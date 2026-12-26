@@ -83,7 +83,7 @@ int Stage::pick(Sound id) {
 }
 
 void Stage::play(Sound id, glm::vec3 position, float gain, float pitch, uint16_t boat, float delay) {
-    if (delay > 0.0f) {
+    if (delay > 0.0f || !m_scene) { // between updates there is no listener to place it for
         m_later.push_back({delay, id, position, gain, pitch, boat});
         return;
     }

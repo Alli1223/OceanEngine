@@ -1022,6 +1022,7 @@ void tieUp() {
             client.update(0.01f, controls);
             mate.update(0.01f, {});
             controls.use = false;
+            controls.look = {}; // a turn is made once, not again with every step
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     };
@@ -1037,6 +1038,7 @@ void tieUp() {
         run(0.02f, walk);
     }
     const auto action = client.mooring();
+    if (const PlayerState& p = client.predicted(); !action) std::printf("  stuck at (%.2f, %.2f, %.2f), mode %d, aboard %d; the cleat is at (%.2f, %.2f, %.2f)\n", d(p.position.x), d(p.position.y), d(p.position.z), static_cast<int>(p.mode), p.boat, d(cleat.x), d(cleat.y), d(cleat.z));
     check(action && action->castOff, "at the cleat, the line can be cast off");
     PlayerControls use;
     use.use = true;
@@ -1349,7 +1351,13 @@ void soundscape() {
             }
             return power / n;
         };
+        const glm::vec3 bow = t.boat.position;
+        scape.stage().play(Sound::Paper, bow); // from outside an update, where the game reports what has happened
+        check(plays(Sound::Paper) == 0, "a sound asked for between updates waits");
         calm = run(20.0f);
+        scape.stage().play(Sound::Coins, t.boat.position);
+        run(0.1f);
+        check(plays(Sound::Paper) == 1 && plays(Sound::Coins) == 1, "and is heard with the next one");
         const int steps = plays(Sound::StepWood);
         check(plays(Sound::HullCreak) > 0 && plays(Sound::HullCrash) == 0 && plays(Sound::CapstanClank) == 0 && steps == 0, "a ship under sail creaks, and nothing else is imagined");
         t.boat.dropping = true;
