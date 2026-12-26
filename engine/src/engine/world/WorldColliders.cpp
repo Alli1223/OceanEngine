@@ -144,6 +144,12 @@ WorldColliders::~WorldColliders() = default;
 
 std::shared_ptr<const IslandLayout> WorldColliders::layout(const Island& island) const { return m_shared->layout(island); }
 
+std::shared_ptr<const IslandLayout> WorldColliders::layoutIfReady(const Island& island) const {
+    std::scoped_lock lock(m_shared->mutex);
+    const auto it = m_shared->layouts.find(island.id());
+    return it != m_shared->layouts.end() ? it->second : nullptr;
+}
+
 void WorldColliders::prefetch(glm::vec2 p, bool wait) {
     const glm::ivec2 lo = glm::ivec2(glm::floor((p - 24.0f) / kChunk)), hi = glm::ivec2(glm::floor((p + 24.0f) / kChunk));
     for (int z = lo.y; z <= hi.y; ++z)

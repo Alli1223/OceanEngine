@@ -33,6 +33,7 @@ public:
     // Houses with a corner in the circle: position of the origin and yaw.
     void gatherRoofs(glm::vec2 p, float radius, const std::function<void(const HouseType& house, glm::vec3 origin, float yaw)>& found) const;
     std::shared_ptr<const IslandLayout> layout(const Island& island) const;
+    std::shared_ptr<const IslandLayout> layoutIfReady(const Island& island) const; // null until something near it has been loaded
 
 private:
     struct Shared;
