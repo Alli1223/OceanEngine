@@ -28,7 +28,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f06; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f07; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -53,6 +53,7 @@ struct SessionConfig {
     uint16_t ship = 0;  // the boat type everybody spawns on
     bool fleet = false; // one of every other type at anchor nearby
     // Time of day is a function of the sea clock.
+    bool damage = true;  // ships can be holed and sink
     double clockBase = 0.0; // sea time at which it was hoursAtBase
     double hoursAtBase = 9.5;
     float dayLengthMinutes = 24.0f;
@@ -125,6 +126,9 @@ template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.dropping);
     s.value(m.holding);
     if (m.holding) s.vec(m.anchor);
+    s.value(m.water);
+    s.value(m.pump);
+    for (size_t i = 0; i < std::min(kMaxLeaks, m.spec().leakSites.size()); ++i) s.value(m.leaks[i]);
     for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
         s.value(m.lines[i].tied);
         if (!m.lines[i].tied) continue;
@@ -152,6 +156,7 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
     s.value(p.acting);
+    s.value(p.bucketFull);
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {

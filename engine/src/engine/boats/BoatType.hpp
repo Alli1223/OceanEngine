@@ -24,6 +24,7 @@ namespace ocean {
 
 inline constexpr size_t kMaxSails = 4;
 inline constexpr size_t kMaxLines = 4; // mooring lines
+inline constexpr size_t kMaxLeaks = 8;
 
 struct HullSection {
     float z;
@@ -48,7 +49,7 @@ struct SailSpec {
     float hoistSpeed = 0.28f, turnSpeed = 0.7f; // per second
 };
 
-enum class StationKind : uint8_t { Helm, Sail, Anchor };
+enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump };
 struct StationSpec {
     StationKind kind = StationKind::Helm;
     glm::vec3 stand{0.0f}; // feet of the person using it
@@ -63,7 +64,7 @@ struct LadderSpec {
 };
 
 // Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
@@ -79,6 +80,20 @@ struct Room {
 struct CabinLight { // burns by day too
     glm::vec3 position{0.0f};
     float intensity = 1.0f, radius = 6.5f, flicker = 0.2f;
+};
+
+// A place where the planks can give way, seen from inside. normal: into the ship.
+struct LeakSite {
+    glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
+};
+// Where the water that comes in gathers, and what it does to her (boats/Damage.hpp).
+struct Flood {
+    float zMin = 0.0f, zMax = 0.0f;
+    float floor = 0.0f, depth = 1.0f; // y when dry, and how deep it gets before she founders. Keep heads above it.
+    float seconds = 240.0f;           // for the smallest hole to fill her
+    float buckets = 14.0f;            // to empty her
+    float pumpSeconds = 60.0f;        // the same for one person at the pump, if she has one
+    float settle = 0.6f;              // weight of the water when full, as metres of draught at the waterline
 };
 
 // How a ship is painted and furnished. Same ship underneath.
@@ -120,6 +135,8 @@ struct BoatType {
     std::vector<CabinLight> cabinLights;
     std::vector<Furnishing> furnishings; // what she is delivered with; people move it about
     std::vector<Room> rooms;    // at most kHullRooms
+    std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
+    Flood flood;
 };
 
 struct DeckHole { // for stairs
@@ -157,6 +174,9 @@ struct HullGate { // opening in the bulwark on both sides
 // Collision for a hull: decks filling it at the given levels (lowest first where they lie
 // above each other), and its skin up to the rim.
 void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates);
+
+// On the inside of the skin.
+LeakSite leakInSide(const HullShape& hull, float z, float y, float side);
 
 BoatType sloop();
 BoatType galleon(ShipStyle style = ShipStyle::Wooden);

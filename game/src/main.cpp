@@ -18,7 +18,7 @@ namespace {
 void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
-                     "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-3] [--gold N] [--full-store] [--give ITEM] [--treasure-map] [--mute] [--record-audio FILE.wav] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-4] [--gold N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--mute] [--record-audio FILE.wav] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
@@ -96,6 +96,10 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             if (!parseNumber(next(), options.tool)) return false;
         } else if (arg == "--gold") {
             if (!parseNumber(next(), options.gold)) return false;
+        } else if (arg == "--holes") {
+            if (!parseNumber(next(), options.holes)) return false;
+        } else if (arg == "--flood") {
+            if (!parseNumber(next(), options.flood)) return false;
         } else if (arg == "--full-store") {
             options.fullStore = true;
         } else if (arg == "--give") {

@@ -42,6 +42,10 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::HullCrash, "hull striking something", G::Ships, -13, 5, false, 8, 240, 0.35f, sounds::hullCrash},
     {S::HullScrape, "hull scraping", G::Ships, -20, 1, true, 6, 120, 0.2f, sounds::hullScrape},
     {S::RopeTie, "mooring line", G::Ships, -24, 4, false, 3, 50, 0.15f, sounds::ropeTie},
+    {S::LeakGush, "water spouting in", G::Ships, -23, 1, true, 1.5f, 26, 0.3f, sounds::leakGush},
+    {S::NailBlow, "hammer on a nail", G::Ships, -20, 6, false, 2.5f, 60, 0.35f, sounds::nailBlow},
+    {S::PumpStroke, "stroke of the pump", G::Ships, -23, 4, false, 3, 45, 0.2f, sounds::pumpStroke},
+    {S::ShipBell, "ship's bell", G::Ships, -19, 1, false, 7, 160, 0.4f, sounds::shipBell},
 
     {S::StepWood, "step on wood", G::People, -26, 9, false, 2, 45, 0.35f, sounds::stepWood},
     {S::StepSand, "step on sand", G::People, -29, 9, false, 2, 30, 0.02f, sounds::stepSand},

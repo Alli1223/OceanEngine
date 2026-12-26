@@ -503,6 +503,10 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
             }
             item.holder = 0;
         }
+        if (const BoatState* boat = item.boat ? findBoat(boats, item.boat) : nullptr; boat && boat->awash()) { // floats off
+            changeFrame(item, 0, boats);
+            item.position.y = std::max(item.position.y, sim.sea->height(flat(item.position)) - 0.2f);
+        }
         if (!item.boat) { // the world only exists around people
             const glm::vec2 p = flat(item.position);
             if (std::ranges::none_of(people, [&](const Person& w) { return glm::length(flat(worldPose(*w.state, boats).position) - p) < 220.0f; })) continue;

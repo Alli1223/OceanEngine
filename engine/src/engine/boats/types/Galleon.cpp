@@ -74,6 +74,10 @@ BoatType galleon(ShipStyle style) {
     b.solids.push_back({{0.0f, kUpper + 0.6f, kWheelZ}, {0.35f, 0.6f, 0.15f}});
     b.solids.push_back({{0.0f, kMain + 0.5f, 6.5f}, {0.38f, 0.5f, 0.38f}}); // capstan
     b.furnishings = furnishings();
+    b.solids.push_back({{0.0f, kMain + 0.45f, kPumpZ}, {0.2f, 0.45f, 0.24f}});
+    for (const auto& [side, z] : {std::pair(1.0f, -8.3f), std::pair(1.0f, -1.5f), std::pair(1.0f, 0.3f), std::pair(1.0f, 4.0f), std::pair(-1.0f, -7.9f), std::pair(-1.0f, -0.6f), std::pair(-1.0f, 2.4f), std::pair(-1.0f, 4.6f)})
+        b.leakSites.push_back(leakInSide(b.hull, z, kHold + 0.85f, side));
+    b.flood = {.zMin = kHoldAft + 0.05f, .zMax = kHoldFore - 0.05f, .floor = kHold, .depth = 1.3f, .seconds = 260.0f, .buckets = 26.0f, .pumpSeconds = 55.0f, .settle = 1.7f};
 
     // Three masts, each with a course and a topsail that move together
     b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f},
@@ -97,6 +101,7 @@ BoatType galleon(ShipStyle style) {
         {StationKind::Anchor, {0.0f, kMain, 7.25f}, 3.14159f, 0},
         {StationKind::Anchor, {0.78f, kMain, 6.5f}, -1.5708f, 0},
         {StationKind::Anchor, {-0.78f, kMain, 6.5f}, 1.5708f, 0},
+        {StationKind::Pump, {0.0f, kMain, kPumpZ - 0.72f}, 0.0f, 0},
     };
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.25f, kMain) + 0.42f), -1.6f, -1.25f}, kMain, {-side, 0.0f}});
@@ -109,6 +114,8 @@ BoatType galleon(ShipStyle style) {
         {K::ShipWheel, M::Wheel, {0.0f, kUpper + 1.05f, kWheelZ}, 0, 0.0f, 1.25f},
         {K::Rudder, M::Rudder, {0.0f, 0.2f, -14.1f}, 0, 0.0f, 1.8f},
         {K::Capstan, M::Capstan, {0.0f, kMain, 6.5f}, 0, 0.0f, 1.15f},
+        {K::BilgePump, M::Fixed, {0.0f, kMain, kPumpZ}},
+        {K::PumpHandle, M::Pump, {0.0f, kMain + 0.98f, kPumpZ + 0.10f}},
         {K::Anchor, M::Anchor, b.hawse, 0, 0.0f, 1.3f},
         {K::ShipFlag, M::Flag, {0.0f, 20.6f, kMainMast}, 0, 0.0f, 1.5f},
         {K::ShipFlag, M::Flag, {0.0f, 19.0f, kForeMast}, 0, 0.0f, 1.1f},

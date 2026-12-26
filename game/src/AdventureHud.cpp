@@ -211,6 +211,9 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::CannotAfford: text = me ? "There is not enough gold for that" : ""; break;
         case EventKind::StoreFull: text = me ? "There is no room for another in the store" : ""; break;
         case EventKind::ShipFull: text = me ? "There is no room left on this ship" : ""; break;
+        case EventKind::Holed: text = "The hull is holed! All hands!"; break;
+        case EventKind::Foundering: text = "She is full of water and going down!"; break;
+        case EventKind::ShipLost: text = "The ship is lost. Another lies at anchor: press H"; break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -418,7 +421,7 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
     }
 
     // What there is to hold, and the crew's purse
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket"};
     const float y = screen.y - 34.0f;
     float left = 26.0f;
     for (size_t i = 0; i < kTools.size(); ++i) {

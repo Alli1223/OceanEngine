@@ -56,6 +56,8 @@ private:
         size_t next = 0;
     };
     void addBoat(const BoatState& boat, glm::vec2 windDirection);
+    void addDamage(const BoatState& boat, double time, float dt); // DamageView.cpp
+    void addJet(glm::vec3 from, glm::vec3 velocity, float width, float life, size_t drops, double time, float floor);
     void addRopes(std::span<const BoatState> boats);
     void addWater(const BoatState& boat, double time);
     void disturb(const BoatState& boat, double time, const SeaSurface& sea, HullWater& hull);
@@ -68,6 +70,7 @@ private:
     RopeView m_ropes;
     std::map<uint16_t, Wake> m_wakes;
     std::map<uint16_t, Contact> m_contacts;
+    std::map<uint16_t, std::pair<float, float>> m_pumps; // where the handle was, how much comes out
     std::map<uint8_t, float> m_gait; // phase of the walk cycle
 };
 

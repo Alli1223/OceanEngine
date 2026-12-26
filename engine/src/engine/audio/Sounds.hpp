@@ -22,7 +22,7 @@ enum class Sound : uint8_t {
     // Weather
     WindBreeze, WindStrong, WindHowl, Leaves, RainLight, RainHeavy, RainRoof, ThunderNear, ThunderFar, FogHorn,
     // Ships
-    HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie,
+    HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie, LeakGush, NailBlow, PumpStroke, ShipBell,
     // People
     StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder, Dig, Paper, Coins, ChestThud, Discovery,
     // Wildlife
@@ -59,6 +59,7 @@ Clip seaCalm(Rng&, int), seaRough(Rng&, int), shoreWash(Rng&, int), waveBreak(Rn
 Clip windBreeze(Rng&, int), windStrong(Rng&, int), windHowl(Rng&, int), leaves(Rng&, int), rainLight(Rng&, int), rainHeavy(Rng&, int), rainRoof(Rng&, int), thunderNear(Rng&, int), thunderFar(Rng&, int), fogHorn(Rng&, int);
 // sounds/ShipSounds.cpp
 Clip hullWash(Rng&, int), bowSlam(Rng&, int), hullCreak(Rng&, int), timberGroan(Rng&, int), ropeCreak(Rng&, int), sailFlap(Rng&, int), halyard(Rng&, int), wheelCreak(Rng&, int), capstanClank(Rng&, int), chainRun(Rng&, int), anchorThud(Rng&, int), hullCrash(Rng&, int), hullScrape(Rng&, int), ropeTie(Rng&, int);
+Clip leakGush(Rng&, int), nailBlow(Rng&, int), pumpStroke(Rng&, int), shipBell(Rng&, int);
 // sounds/PeopleSounds.cpp
 Clip stepWood(Rng&, int), stepSand(Rng&, int), stepGrass(Rng&, int), stepStone(Rng&, int), stepWater(Rng&, int), land(Rng&, int), bump(Rng&, int), swim(Rng&, int), ladder(Rng&, int);
 Clip dig(Rng&, int), paper(Rng&, int), coins(Rng&, int), chestThud(Rng&, int), discovery(Rng&, int);

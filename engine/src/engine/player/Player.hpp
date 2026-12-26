@@ -60,6 +60,7 @@ struct PlayerState {
     uint8_t carrying = 0; // index into itemTypes() + 1; 0 = nothing. The server decides.
     Tool tool{};
     bool acting = false; // digging, for example
+    bool bucketFull = false; // the server decides
 };
 
 struct PlayerEnvironment {

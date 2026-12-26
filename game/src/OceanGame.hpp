@@ -72,6 +72,8 @@ struct LaunchOptions {
     std::string give;         // host: an item of this kind on the deck in front of the first player
     bool treasureMap = false; // host: start with a map of the home island and one of another
     int gold = 0;             // host: to start with
+    int holes = 0;            // host: start with this many in the hull
+    float flood = 0.0f;       // host: and this full of water, 0..1
     bool fullStore = false;   // host: one of every piece of furniture in the ship's store
     int crew = 0;             // extra clients that just stand there (tests)
     std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
@@ -127,6 +129,7 @@ private:
     void drawSoundSettings();
     void drawAdventureSettings();
     void fillStore();
+    void holeShip(int size);
     void handOut(uint8_t type); // host: an item at the feet of our player
 
     LaunchOptions m_options;

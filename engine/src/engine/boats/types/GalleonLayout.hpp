@@ -22,7 +22,7 @@ inline constexpr float kBerthAft = -11.4f, kPantry = -6.3f, kCrew = 0.6f, kBerth
 inline constexpr float kHoldAft = -9.6f, kHoldFore = 6.2f;
 inline constexpr float kMainMast = 0.0f, kForeMast = 10.4f, kMizzen = -9.3f; // z
 inline constexpr float kDoor = 0.5f, kDoorHeight = 1.95f;              // half width, height
-inline constexpr float kWheelZ = -7.2f;
+inline constexpr float kWheelZ = -7.2f, kPumpZ = -1.05f;
 
 inline const std::vector<DeckLevel>& decks() {
     static const std::vector<DeckLevel> d{

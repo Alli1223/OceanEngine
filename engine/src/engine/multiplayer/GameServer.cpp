@@ -150,6 +150,14 @@ BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
     return boat;
 }
 
+// Back at her berth, as good as new. The furniture is still in its place.
+void GameServer::refloat(size_t which) {
+    BoatState fresh = spawnBoat(m_boats[which].type, which);
+    fresh.id = m_boats[which].id;
+    fresh.fitted = m_boats[which].fitted;
+    m_boats[which] = fresh;
+}
+
 void GameServer::run(std::stop_token stop) {
     using Clock = std::chrono::steady_clock;
     const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kServerStep));
@@ -285,6 +293,8 @@ void GameServer::stepClient(Client& c) {
             for (BoatState& boat : m_boats)
                 if (boat.id == mooring->boat) applyMooring(boat, *mooring);
         // Hands on the ship's gear act on the ship as it is now.
+        const auto under = std::ranges::find(m_boats, c.state.boat, &BoatState::id);
+        workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep);
         if (c.state.station >= 0)
             for (BoatState& boat : m_boats)
                 if (boat.id == c.state.boat)
@@ -294,10 +304,7 @@ void GameServer::stepClient(Client& c) {
             size_t which = 0; // the one they are on, or the flagship
             for (size_t i = 0; i < m_boats.size(); ++i)
                 if (m_boats[i].id == c.state.boat) which = i;
-            BoatState fresh = spawnBoat(m_boats[which].type, which);
-            fresh.id = m_boats[which].id;
-            fresh.fitted = m_boats[which].fitted;
-            m_boats[which] = fresh;
+            refloat(which);
         }
     }
     c.queue.erase(c.queue.begin(), c.queue.begin() + static_cast<std::ptrdiff_t>(done));
@@ -338,6 +345,21 @@ void GameServer::step() {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
             stepBoat(boat, {*m_sim->sea, *m_sim->world, solids}, kBoatStep);
         }
+        if (!m_config.damage) {
+            boat.leaks = {};
+            boat.water = 0.0f;
+            boat.blow = {};
+            continue;
+        }
+        const bool manned = std::ranges::any_of(m_clients, [&](const auto& e) { return e.second.state.boat == boat.id; });
+        const DamageEvent event = stepDamage(boat, m_sim->sea->weather({boat.position.x, boat.position.z}).x, manned, m_rng, static_cast<float>(kServerStep));
+        if (event == DamageEvent::Lost) {
+            for (auto& [address, client] : m_clients) // up in the rigging
+                if (client.state.boat == boat.id) client.state.station = -1, changeFrame(client.state, 0, m_boats);
+            refloat(static_cast<size_t>(&boat - m_boats.data()));
+        }
+        if (event != DamageEvent::None && (manned || &boat == &m_boats.front()))
+            m_adventure.announce(event == DamageEvent::Holed ? EventKind::Holed : event == DamageEvent::Foundering ? EventKind::Foundering : EventKind::ShipLost, boat.id);
     }
     m_time += kServerStep;
     m_sim->sea->setTime(m_time);

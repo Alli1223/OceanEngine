@@ -39,6 +39,10 @@ BoatType sloop() {
     };
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.45f, kDeck) + 0.42f), -1.6f, -1.45f}, kDeck, {-side, 0.0f}});
+    // No room below: the water wells up through the deck
+    for (const glm::vec2 p : {glm::vec2(1.0f, -2.6f), {1.0f, 0.9f}, {1.0f, 2.9f}, {1.0f, 4.7f}, {-1.0f, -2.6f}, {-1.0f, 1.2f}, {-1.0f, 4.5f}})
+        b.leakSites.push_back({{p.x * (b.hull.halfWidth(p.y, kDeck) - 0.62f), kDeck + 0.005f, p.y}, {0.0f, 1.0f, 0.0f}});
+    b.flood = {.zMin = kBreak, .zMax = 7.2f, .floor = kDeck, .depth = 0.36f, .seconds = 170.0f, .buckets = 14.0f, .settle = 0.75f};
     b.spawns = {{0.9f, kDeck, -1.4f}, {-0.9f, kDeck, -1.4f}, {1.1f, kDeck, -0.2f}, {-1.1f, kDeck, -0.2f},
                 {1.2f, kDeck, 1.6f}, {-1.2f, kDeck, 1.6f}, {1.1f, kQuarter, -4.2f}, {-1.1f, kQuarter, -4.2f}};
 

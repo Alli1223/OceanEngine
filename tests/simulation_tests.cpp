@@ -1,5 +1,6 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include "engine/boats/Damage.hpp"
 #include <engine/audio/Mixer.hpp>
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
@@ -1848,7 +1849,7 @@ void furnishing() {
     // One does not fit into another
     const auto sofa = itemTypes()[pieceType("sofa")];
     PlayerState q;
-    q.position = {0.0f, p.position.y, -1.0f};
+    q.position = {0.0f, p.position.y, -1.6f};
     q.pitch = -0.6f;
     const std::array<glm::vec3, 1> toes{q.position};
     Placement first;
@@ -2018,8 +2019,187 @@ void sharedFurniture() {
 
 } // namespace
 
+// Holes: what makes them, what they do, and how the crew gets rid of the water again
+void damage() {
+    Rng rng(5);
+    for (const auto& [speed, size] : {std::pair(1.8f, 0), std::pair(3.0f, 1), std::pair(5.0f, 2), std::pair(8.0f, 3)}) {
+        BoatState b = makeBoat(1, 1, {}, 0.0f);
+        b.blow = {{-3.0f, 0.0f, -8.0f}, speed};
+        const DamageEvent e = stepDamage(b, 0.0f, true, rng, 1.0f / 60.0f);
+        check(b.leaks[4] == size && (e == DamageEvent::Holed) == (size > 0), "a blow makes a hole to match, near where it fell");
+    }
+    // Onto the beach under sail, and creeping up to it
+    for (const float sail : {1.0f, 0.12f}) {
+        SessionConfig c;
+        Tank t(c);
+        const Island island = *t.sim.world->islandInCell(0, 0);
+        const glm::vec2 side{-island.villageDir.y, island.villageDir.x}, p = island.center + side * (island.radius + 60.0f);
+        t.boat.position = {p.x, 0.0f, p.y};
+        t.sim.prefetch(t.boat.position, true);
+        t.sim.prefetch({island.center.x, 0, island.center.y}, true);
+        t.boat.rotation = glm::angleAxis(std::atan2(-side.x, -side.y), glm::vec3(0, 1, 0));
+        t.boat.sails[0].lowered = sail;
+        float hardest = 0.0f, fastest = 0.0f;
+        t.run(sail < 0.5f ? 100.0f : 60.0f, [&] {
+            fastest = std::max(fastest, t.speed());
+            hardest = std::max(hardest, t.boat.blow.speed);
+            stepDamage(t.boat, 0.0f, true, rng, kBoatStep);
+        });
+        std::printf("  aground at up to %.1f m/s: hardest blow %.1f m/s, %d holes, water %.2f\n", d(fastest), d(hardest), openLeaks(t.boat), d(t.boat.water));
+        check((openLeaks(t.boat) > 0) == (sail > 0.5f), sail > 0.5f ? "running aground under full sail holes her" : "touching the beach gently does not");
+    }
+    for (const uint16_t type : {uint16_t{0}, uint16_t{1}}) {
+        Tank t(openSea(1.5f));
+        t.boat = makeBoat(type, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+        const BoatType& spec = t.boat.spec();
+        std::printf("  %s\n", spec.name.c_str());
+        check(!spec.leakSites.empty() && spec.leakSites.size() <= kMaxLeaks, "she can be holed");
+        t.run(8.0f);
+        auto draught = [&](float seconds) { double y = 0.0; int n = 0; t.run(seconds, [&] { y += d(t.boat.position.y) - d(t.sim.sea->height({t.boat.position.x, t.boat.position.z})); ++n; }); return y / n; };
+        const double dry = draught(12.0f);
+        // Full to the brim she lies low but upright
+        t.boat.water = 0.99f;
+        t.run(12.0f);
+        float tilt = 0.0f;
+        const double full = draught(15.0f);
+        t.run(10.0f, [&] { tilt = std::max(tilt, t.tilt()); });
+        std::printf("    lies %.2f m deeper when full, tilts up to %.0f deg\n", dry - full, d(tilt));
+        check(dry - full > 0.25 && dry - full < 1.1 && tilt < 20.0f, "she lies deeper, but swims");
+        // Every hole can be got at with a hammer
+        Walker w(t);
+        t.boat.water = 0.0f;
+        size_t reached = 0;
+        for (size_t i = 0; i < spec.leakSites.size(); ++i) {
+            const LeakSite& site = spec.leakSites[i];
+            t.boat.leaks = {};
+            t.boat.leaks[i] = 2;
+            bool found = false;
+            for (int turn = 0; turn < 24 && !found; ++turn) { // stand about, look at it
+                const float a = 0.2618f * static_cast<float>(turn);
+                Body body{{site.position.x + 1.15f * std::sin(a), spec.flood.floor, site.position.z + 1.15f * std::cos(a)}, {}};
+                const glm::vec3 wanted = body.position;
+                resolveSolids(t.boat.solids(), {0.3f, 1.7f, 0.3f}, body);
+                if (glm::length(body.position - wanted) > 0.05f || overTheSide(spec, body.position, 0.0f)) continue;
+                w.p.position = body.position;
+                w.p.boat = 1;
+                w.p.mode = PlayerMode::Walk;
+                w.p.station = -1;
+                const glm::vec3 to = site.position - (body.position + glm::vec3(0.0f, 1.62f, 0.0f));
+                w.p.yaw = std::atan2(to.x, to.z);
+                w.p.pitch = std::atan2(to.y, glm::length(glm::vec2(to.x, to.z)));
+                found = leakInReach(w.p, t.boat) == static_cast<int>(i);
+            }
+            if (!found) { std::printf("    cannot get at hole %zu\n", i); continue; }
+            ++reached;
+            HullWork work;
+            PlayerInput in;
+            in.buttons = buttons::Act;
+            w.p.tool = Tool::Hammer;
+            w.p.acting = true;
+            int steps = 0;
+            while (t.boat.leaks[i] != kPatched && steps < 60 * 20) workOnHull(work, w.p, in, &t.boat, kPlayerStep), ++steps;
+            const float took = static_cast<float>(steps) * kPlayerStep;
+            if (std::abs(took - 2.0f * kNailsPerSize * kNailSeconds) > 0.2f) { std::printf("    patched in %.1f s\n", d(took)); check(false, "patching takes a few blows"); }
+        }
+        check(reached == spec.leakSites.size(), "every hole can be patched");
+        // Bailing: scoop below, throw it where it stays out
+        t.boat.leaks = {};
+        t.boat.water = 0.5f;
+        w.p.tool = Tool::Bucket;
+        w.p.acting = false;
+        w.p.pitch = -0.4f;
+        const glm::vec3 below = type == 0 ? glm::vec3(0.0f, spec.flood.floor, 2.4f) : glm::vec3(0.7f, spec.flood.floor, 3.4f);
+        const glm::vec3 above = type == 0 ? glm::vec3(1.1f, spec.flood.floor, 2.4f) : glm::vec3(0.0f, 2.5f, 5.2f);
+        HullWork work;
+        int trips = 0;
+        auto click = [&](glm::vec3 where, float yaw) {
+            w.p.position = where;
+            w.p.yaw = yaw;
+            PlayerInput in;
+            workOnHull(work, w.p, in, &t.boat, kPlayerStep);
+            in.buttons = buttons::Act;
+            workOnHull(work, w.p, in, &t.boat, kPlayerStep);
+        };
+        const float before = t.boat.water;
+        click(below, 0.0f);
+        check(w.p.bucketFull && t.boat.water < before, "a bucket fills");
+        click(below, 0.0f);
+        check(!w.p.bucketFull && std::abs(t.boat.water - before) < 1e-4f, "emptied inside, the water stays in the ship");
+        for (; t.boat.water > 0.0f && trips < 100; ++trips) click(below, 0.0f), click(above, 1.5708f);
+        std::printf("    half full: dry after %d buckets\n", trips);
+        check(t.boat.water <= 0.0f && trips < 20, "bailing empties her");
+        for (int i = 0; i < static_cast<int>(spec.stations.size()); ++i)
+            if (spec.stations[static_cast<size_t>(i)].kind == StationKind::Pump) {
+                t.boat.water = 0.5f;
+                float seconds = 0.0f;
+                while (t.boat.water > 0.0f && seconds < 200.0f) operateStation(t.boat, spec.stations[static_cast<size_t>(i)], {0.0f, 1.0f}, kPlayerStep), seconds += kPlayerStep;
+                std::printf("    pumped dry in %.0f s\n", d(seconds));
+                check(seconds < 60.0f, "and so does the pump");
+            }
+        // Left alone with one hole she fills, and then she goes
+        t.boat.leaks[0] = 1;
+        float filling = 0.0f, going = 0.0f, deepest = 0.0f;
+        DamageEvent last = DamageEvent::None;
+        while (last != DamageEvent::Foundering && filling < 600.0f) last = stepDamage(t.boat, 0.0f, true, rng, 0.05f), filling += 0.05f;
+        placeOnBoat(w.p, t.boat, 0);
+        bool swam = false;
+        float tipped = 0.0f, fastest = 0.0f;
+        while (last != DamageEvent::Lost && going < 60.0f) {
+            w.step(0, 0, 0);
+            last = stepDamage(t.boat, 0.0f, true, rng, kPlayerStep);
+            going += kPlayerStep;
+            tipped = std::max(tipped, t.tilt());
+            fastest = std::max(fastest, glm::length(t.boat.velocity));
+            deepest = std::min(deepest, t.boat.position.y);
+            if (w.p.boat == 0) swam = swam || w.p.mode == PlayerMode::Swim;
+        }
+        std::printf("    fills in %.0f s, gone %.0f s later: %.0f m down, tilted %.0f deg, up to %.1f m/s\n", d(filling), d(going), d(-deepest), d(tipped), d(fastest));
+        check(filling > 120.0f && filling < 400.0f, "there is time to do something about it");
+        check(deepest < -7.0f && fastest < 12.0f && tipped < 80.0f, "she goes under");
+        check(swam && w.p.position.y > t.sim.sea->height({w.p.position.x, w.p.position.z}) - 1.8f, "and leaves her crew swimming");
+    }
+}
+
+// Two clients see the same water, and lose the same ship.
+void sharedDamage() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (auto& cl : clients) cl.update(0.0102f, {});
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const size_t furniture = clients[0].ships().empty() ? 0 : clients[0].ships()[0].fittings.size();
+    server.modifyBoats([](std::vector<BoatState>& boats) { springLeak(boats.front(), {3.0f, -1.0f, 0.0f}, 3); boats.front().water = 0.3f; });
+    run(1.5);
+    const BoatState &a = clients[0].boats().front(), &b = clients[1].boats().front();
+    std::printf("  water %.3f and %.3f\n", d(a.water), d(b.water));
+    check(openLeaks(a) == 1 && a.leaks == b.leaks && a.water > 0.3f && std::abs(a.water - b.water) < 0.01f, "both see the hole and the water");
+    server.modifyBoats([](std::vector<BoatState>& boats) { boats.front().water = 1.3f; });
+    run(10.0);
+    check(clients[0].predicted().boat == 0 && clients[1].predicted().boat == 0, "the sea takes them both");
+    run(5.0);
+    const BoatState& fresh = clients[0].boats().front();
+    std::printf("  now %.2f of water, y %.2f, %u corrections\n", d(fresh.water), d(fresh.position.y), clients[0].stats().corrections);
+    check(fresh.water == 0.0f && openLeaks(fresh) == 0 && fresh.position.y > -2.0f && !clients[0].ships().empty() && clients[0].ships()[0].fittings.size() == furniture, "a new ship takes her place, furnished as she was");
+    PlayerControls home;
+    home.returnAboard = true;
+    clients[0].update(0.0102f, home);
+    run(1.0);
+    check(clients[0].predicted().boat == fresh.id, "and they can go aboard");
+}
+
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

@@ -44,6 +44,6 @@ const std::vector<ItemType>& itemTypes();
 uint8_t itemType(const std::string& id); // index
 
 // What somebody has out when their hands are not full.
-enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Count }; // Hammer: moving furniture about
+enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Count }; // Hammer: moving furniture about, and patching the hull
 
 } // namespace ocean

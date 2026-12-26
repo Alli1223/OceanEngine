@@ -1,5 +1,6 @@
 #include "engine/items/ItemView.hpp"
 
+#include "engine/boats/Damage.hpp"
 #include "engine/items/Fittings.hpp"
 
 #include "engine/multiplayer/Protocol.hpp"
@@ -105,8 +106,17 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
     for (const Hole& h : adventure.holes) add(PropKind::DugHole, h.position, lean({h.position.x, h.position.z}), {0.5f, 0.0f, 1.0f, 0.0f}, 0.4f + 0.6f * std::min(static_cast<float>(h.depth) / kDigStrokes, 1.0f));
     for (const Person& person : people) {
         const auto held = std::ranges::find(adventure.items, person.id, &ItemState::holder);
-        inHands(person, held != adventure.items.end() ? &*held : nullptr, boats, eye, dt);
+        inHands(person, held != adventure.items.end() ? &*held : nullptr, boats, eye, time, dt);
     }
+    std::erase_if(m_splashes, [&](const Splash& s) { return time < s.when || time > s.when + 0.9; });
+    for (const Splash& s : m_splashes)
+        for (int i = 0; i < 26; ++i) {
+            const auto r = [&](float k) { return glm::fract(std::sin(static_cast<float>(i + 1) * k) * 4375.85f); };
+            const auto age = static_cast<float>(time - s.when) - 0.12f * r(3.3f);
+            if (age < 0.0f) continue;
+            const glm::vec3 v0 = s.velocity * (0.7f + 0.6f * r(12.9f)) + 1.3f * glm::vec3(r(78.2f) - 0.5f, r(37.7f) - 0.4f, r(93.1f) - 0.5f), v = v0 - glm::vec3(0.0f, 9.0f * age, 0.0f);
+            add(PropKind::WaterDrop, s.from + v0 * age - glm::vec3(0.0f, 4.5f * age * age, 0.0f), glm::rotation(glm::vec3(0, 0, 1), glm::normalize(v)), {0.4f, 0.0f, 1.0f, 0.0f}, 0.04f + 0.06f * r(51.3f));
+        }
 
     const auto island = sim.world->nearestIsland({eye.position.x, eye.position.z}, 250.0f);
     const auto village = island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
@@ -125,10 +135,12 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
     }
 }
 
-void ItemView::inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, float dt) {
+void ItemView::inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, double time, float dt) {
     const PlayerState& p = person.state;
     float& phase = m_dig[person.id];
-    phase = p.acting && p.tool == Tool::Shovel ? std::fmod(phase + dt / kDigSeconds, 1.0f) : 0.0f;
+    const BoatState* ship = p.boat ? findBoat(boats, p.boat) : nullptr;
+    const bool nailing = p.acting && p.tool == Tool::Hammer && ship && leakInReach(p, *ship) >= 0;
+    phase = p.acting && p.tool == Tool::Shovel ? std::fmod(phase + dt / kDigSeconds, 1.0f) : nailing ? std::fmod(phase + dt / kNailSeconds, 1.0f) : 0.0f;
     const float push = p.acting ? thrust(phase) : 0.0f;
 
     // Where the hands are: in front of the camera, or of the body
@@ -144,6 +156,16 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         at = worldPose(p, boats).position;
     }
     const bool own = person.throughTheirEyes;
+    float& swing = m_swing.try_emplace(person.id, 1.0f).first->second;
+    swing += dt;
+    if (bool& full = m_buckets[person.id]; full != p.bucketFull) {
+        full = p.bucketFull;
+        swing = 0.0f;
+        if (!full && p.tool == Tool::Bucket) {
+            const glm::vec3 out = q * glm::vec3(0, 0, 1);
+            m_splashes.push_back({at + q * glm::vec3(0.0f, own ? -0.4f : 1.1f, 0.7f), 3.4f * glm::normalize(glm::vec3(out.x, 0.0f, out.z) + glm::vec3(0.0f, 0.45f, 0.0f)), time});
+        }
+    }
     if (held && held->spec().furniture()) {
         const ItemType& type = held->spec();
         if (person.placing) return; // shown where it would go
@@ -160,6 +182,14 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
     } else if (p.tool == Tool::Shovel && p.station < 0 && p.mode == PlayerMode::Walk) {
         if (own) add(PropKind::Shovel, at + q * glm::vec3(-0.24f, -0.36f - 0.10f * push, 0.18f + 0.22f * push), q * turn(0.18f, {0, 0, 1}) * turn(1.02f + 0.95f * push, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.8f);
         else add(PropKind::Shovel, at + q * glm::vec3(0.0f, 1.18f - 0.16f * push, 0.20f), q * turn(2.05f + 0.55f * push, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.95f);
+    } else if (p.tool == Tool::Hammer && p.station < 0 && p.mode == PlayerMode::Walk) {
+        const float blow = nailing ? (phase < 0.7f ? -0.75f * glm::smoothstep(0.0f, 0.7f, phase) : glm::mix(-0.75f, 0.55f, glm::smoothstep(0.7f, 0.98f, phase))) : 0.0f; // back, then down on the nail
+        if (own) add(PropKind::Hammer, at + q * glm::vec3(-0.25f, -0.30f, 0.46f + 0.10f * blow), q * turn(0.15f, {0, 0, 1}) * turn(0.45f + 1.1f * blow, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.85f);
+        else add(PropKind::Hammer, at + q * glm::vec3(-0.17f, nailing ? 1.05f : 0.72f, nailing ? 0.42f : 0.06f), q * turn(nailing ? 0.6f + 0.9f * blow : 2.2f, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 1.2f);
+    } else if (p.tool == Tool::Bucket && p.station < 0 && p.mode == PlayerMode::Walk) {
+        const float s = swing < 0.45f ? std::sin(swing / 0.45f * glm::pi<float>()) : 0.0f, tip = p.bucketFull ? 0.55f * s : 1.25f * s; // dip, or fling
+        const glm::vec3 in = p.bucketFull ? glm::vec3(0.0f, -0.22f * s, 0.12f * s) : glm::vec3(0.0f, 0.12f * s, 0.20f * s);
+        add(p.bucketFull ? PropKind::BucketFull : PropKind::Bucket, at + q * (in + (own ? glm::vec3(-0.17f, -0.55f, 0.55f) : glm::vec3(0.0f, 0.80f, 0.40f))), q * turn(tip + (own ? 0.12f : 0.0f), kX), {0.5f, 0.0f, 1.0f, 0.0f}, own ? 0.9f : 1.0f);
     } else if (p.tool == Tool::Map && p.station < 0 && p.mode == PlayerMode::Walk && !own) { // one's own is drawn large on the screen
         add(PropKind::MapScroll, at + q * glm::vec3(0.0f, 1.02f, 0.46f), q * turn(-0.5f, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 1.15f);
     }

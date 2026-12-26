@@ -27,6 +27,12 @@ struct MooringLine {
     float length = 0.0f;  // of rope between it and the cleat; the crew takes up the slack
 };
 
+inline constexpr uint8_t kPatched = 4; // BoatState::leaks: 0 = sound, 1..3 = a hole of that size
+struct Blow {
+    glm::vec3 at{0.0f}; // boat space
+    float speed = 0.0f; // m/s
+};
+
 // Everything there is to know about a boat: the whole state is replicated, the furniture on
 // its own (items/Fittings.hpp).
 struct BoatState {
@@ -45,6 +51,14 @@ struct BoatState {
 
     std::array<MooringLine, kMaxLines> lines{}; // one per cleat
 
+    std::array<uint8_t, kMaxLeaks> leaks{}; // one per BoatType::leakSites
+    float water = 0.0f; // in the hull: 1 = full, then she founders and at 2 she is gone
+    float pump = 0.0f;  // radians its handle has worked
+
+    // Only the server needs these (boats/Damage.hpp)
+    Blow blow;                       // the hardest since the last look at the damage
+    float sore = 0.0f, mend = 0.0f; // seconds
+
     std::shared_ptr<const std::vector<Solid>> fitted; // hull and furniture; none = just the hull
 
     const BoatType& spec() const { return boatTypes()[type]; }
@@ -52,6 +66,7 @@ struct BoatState {
     glm::vec3 toWorld(glm::vec3 local) const { return position + rotation * local; }
     glm::vec3 toLocal(glm::vec3 world) const { return glm::conjugate(rotation) * (world - position); }
     glm::vec3 velocityAt(glm::vec3 world) const;
+    bool awash() const { return water >= 1.1f; } // the sea has her: nobody stays below, nothing holds it out
     float heading() const; // yaw of the bow: it points along (sin, cos)
 };
 
@@ -68,6 +83,7 @@ struct BoatModel {
     glm::vec3 inertia{1.0f};
     float mass = 1.0f;
     float waterplane = 1.0f; // m^2
+    float volume = 1.0f;     // m^3 up to the rim
     float halfLength = 1.0f, halfBeam = 1.0f;
     float lowest = 0.0f; // y of the keel
 };

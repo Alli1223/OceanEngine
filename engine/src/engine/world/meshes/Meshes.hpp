@@ -102,6 +102,15 @@ void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furni
 void meshChest(MeshBuilder&, int tier);
 void meshBottle(MeshBuilder&);
 void meshShovel(MeshBuilder&);
+// Damage.cpp
+void meshLeakHole(MeshBuilder&);
+void meshLeakPatch(MeshBuilder&);
+void meshWaterDrop(MeshBuilder&);
+void meshBilgeWater(MeshBuilder&);
+void meshBilgePump(MeshBuilder&);
+void meshPumpHandle(MeshBuilder&);
+void meshBucket(MeshBuilder&, bool full);
+void meshHammer(MeshBuilder&);
 void meshMapScroll(MeshBuilder&);
 void meshDugHole(MeshBuilder&);
 

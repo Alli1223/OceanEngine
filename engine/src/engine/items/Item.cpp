@@ -113,7 +113,7 @@ void stepItem(ItemState& item, const ItemEnvironment& env, float dt) {
 
     uint16_t aboard = 0;
     for (const BoatState& boat : env.boats) {
-        if (glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
+        if (boat.awash() || glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
         Body local{boat.toLocal(body.position), glm::conjugate(boat.rotation) * (body.velocity - boat.velocityAt(body.position))};
         const glm::vec3 before = local.position;
         const float deck = resolveSolids(boat.solids(), shape, local);

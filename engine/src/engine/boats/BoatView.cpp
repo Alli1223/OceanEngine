@@ -30,6 +30,8 @@ void BoatView::update(std::span<const BoatState> boats, std::span<const VisibleS
     m_hulls.clear();
     for (const BoatState& boat : boats) {
         addBoat(boat, wind);
+        addDamage(boat, time, dt);
+        if (boat.awash()) continue; // nothing keeps the sea out any more
         if (m_hulls.size() >= kMaxHulls) continue;
         addWater(boat, time);
         if (sea) disturb(boat, time, *sea, m_hulls.back());
@@ -51,6 +53,7 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         case PartMotion::Fixed: break;
         case PartMotion::Wheel: rotation = rotation * turn(boat.wheel * 7.0f, kZ); break; // clockwise = starboard
         case PartMotion::Rudder: rotation = rotation * turn(boat.wheel * 0.6f, kY); break;
+        case PartMotion::Pump: rotation = rotation * turn(0.38f * std::sin(boat.pump), kX); break;
         case PartMotion::Capstan: rotation = rotation * turn(boat.cable * 0.9f, kY); break;
         case PartMotion::Yard: rotation = rotation * turn(sail.angle, kY); break;
         case PartMotion::SailCloth: {
@@ -217,7 +220,7 @@ void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState>
         rate = 0.0f;
     }
     float reach = 0.0f;
-    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map) && p.mode == PlayerMode::Walk)) reach = 1.0f;
+    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map || p.tool == Tool::Bucket || (p.tool == Tool::Hammer && p.acting)) && p.mode == PlayerMode::Walk)) reach = 1.0f;
     if (boat && p.station >= 0) { // faces the work, not where they look
         const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
         rotation = boat->rotation * turn(s.facing, kY);

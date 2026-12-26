@@ -66,6 +66,7 @@ template <class S> void serializeConfig(S& s, SessionConfig& c) {
     s.value(w.componentCount);
     s.value(c.ship);
     s.value(c.fleet);
+    s.value(c.damage);
     s.value(c.clockBase);
     s.value(c.hoursAtBase);
     s.value(c.clockPaused);

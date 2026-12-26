@@ -1,5 +1,6 @@
 #include "engine/player/Player.hpp"
 
+#include "engine/boats/Damage.hpp"
 #include "engine/boats/Mooring.hpp"
 #include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
@@ -89,7 +90,7 @@ void placeOnBoat(PlayerState& p, const BoatState& boat, size_t spawn) {
 void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& env, float dt) {
     const BoatState* aboardOf = p.boat ? findBoat(env.boats, p.boat) : nullptr;
     if (!aboardOf) p.boat = 0;
-    if ((in.buttons & buttons::Return) && !env.boats.empty() && !p.boat) {
+    if ((in.buttons & buttons::Return) && !env.boats.empty() && !p.boat && !env.boats.front().awash()) {
         placeOnBoat(p, env.boats.front(), in.sequence);
         return;
     }
@@ -101,6 +102,20 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     if (in.frame != p.boat) { // the view was turned while this side already had the person elsewhere
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();
+    }
+
+    // She is going down: the sea takes everybody it reaches, whatever deck they are on.
+    if (aboardOf && aboardOf->awash()) {
+        const glm::vec3 feet = aboardOf->toWorld(p.position);
+        if (const float sea = env.sea.height({feet.x, feet.z}); sea > feet.y + 0.3f) {
+            changeFrame(p, 0, env.boats);
+            p.station = -1;
+            p.mode = PlayerMode::Swim;
+            p.grounded = false;
+            p.position.y = std::max(p.position.y, sea - kFloatDepth);
+            p.velocity = glm::vec3(0.0f);
+            return;
+        }
     }
 
     // --- Stations -----------------------------------------------------------------------------
@@ -171,7 +186,10 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     // --- Aboard: everything happens in the boat's space -------------------------------------------
     if (aboardOf) {
         const BoatState& boat = *aboardOf;
-        accelerate(p, wish * (run ? kRun : kWalk), p.grounded ? 14.0f : 2.0f, dt);
+        const auto level = waterInside(boat);
+        const bool wading = level && p.position.z > boat.spec().flood.zMin && p.position.z < boat.spec().flood.zMax;
+        const float wade = wading ? 1.0f - 0.5f * glm::smoothstep(0.2f, 1.2f, *level - p.position.y) : 1.0f;
+        accelerate(p, wish * ((run ? kRun : kWalk) * wade), p.grounded ? 14.0f : 2.0f, dt);
         if (p.grounded && (in.buttons & buttons::Jump)) {
             p.velocity.y = jump;
             p.grounded = false;
@@ -220,6 +238,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     // Ladders: swim up to one to climb it, or walk into it on a pier.
     const bool walking = p.mode == PlayerMode::Walk && p.grounded && depth < 0.0f;
     for (const BoatState& boat : env.boats) {
+        if (boat.awash()) continue;
         const auto& ladders = boat.spec().ladders;
         const glm::vec3 local = boat.toLocal(p.position);
         for (size_t i = 0; i < ladders.size() && (p.mode == PlayerMode::Swim || walking); ++i) {
@@ -252,7 +271,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     uint16_t aboard = 0;
     for (const BoatState& boat : env.boats) {
         const BoatType& type = boat.spec();
-        if (glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
+        if (boat.awash() || glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
         Body local{boat.toLocal(body.position), glm::conjugate(boat.rotation) * (body.velocity - boat.velocityAt(body.position))};
         const glm::vec3 before = local.position;
         const float deck = resolveSolids(boat.solids(), kBody, local);

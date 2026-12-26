@@ -5,6 +5,7 @@
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
 
+#include <engine/boats/Damage.hpp>
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -157,6 +158,10 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
                      "S  lower   W  raise     A / D  turn into the wind     F  let go"};
             break;
         }
+        case StationKind::Pump:
+            gauge(0.0f, std::min(boat->water, 1.0f));
+            lines = {boat->water > 0.0f ? std::format("Water in the hull {:.0f} %", std::ceil(static_cast<double>(std::min(boat->water, 1.0f)) * 100.0)) : "She is dry", "Hold W  work the pump     F  let go"};
+            break;
         case StationKind::Anchor:
             lines = {boat->cable <= 0.0f ? "Anchor up" : boat->dropping ? "Anchor away!" : std::format("{}, {:.0f} m of cable out", boat->holding ? "At anchor" : "Anchor hanging", static_cast<double>(boat->cable)),
                      boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
@@ -170,7 +175,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             lines = {rope->castOff ? "F  cast off the line" : "F  throw a line to the pier"};
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
-            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : "man the capstan (anchor)";
+            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : "man the capstan (anchor)";
             lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
         }
         const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));
@@ -179,6 +184,11 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
         if (!state.empty()) centredText(draw, {centre.x, size.y - 34.0f}, soft, state);
+        if (self.tool == Tool::Bucket) {
+            if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
+            else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};
+            else if (lines.empty()) lines = {boat->water > 0.0f ? "The water is further down" : "There is nothing to bail"};
+        }
     } else if (self.mode == PlayerMode::Swim) {
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
     } else {
@@ -211,6 +221,17 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         }
     } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
         lines = {self.acting ? "Digging..." : "Hold click to dig"};
+    }
+    if (boat && boat->water < 1.0f && !self.carrying && leakInReach(self, *boat) >= 0)
+        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? "Nailing planks over it..." : "Hold click  nail planks over the hole"} : std::vector<std::string>{"4  take the hammer to close the hole"};
+    if (boat && boat->water > 0.0f && !(self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Pump)) { // how she is doing, wherever they are on her
+        const float share = std::min(boat->water, 1.0f), half = 110.0f, y = 72.0f;
+        const bool bad = share > 0.6f;
+        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x + half, y + 5}, IM_COL32(0, 0, 0, 120), 5.0f);
+        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x - half + 2.0f * half * share, y + 5}, bad ? IM_COL32(220, 70, 40, 235) : IM_COL32(60, 150, 175, 235), 5.0f);
+        const int holes = openLeaks(*boat);
+        centredText(draw, {centre.x, y + 22.0f}, bad ? IM_COL32(255, 150, 120, 240) : soft,
+                    boat->water >= 1.0f ? "Going down! Swim clear, then H" : std::format("Water in the hull {:.0f} %{}", std::ceil(static_cast<double>(share) * 100.0), holes == 0 ? "" : holes == 1 ? "     1 hole" : std::format("     {} holes", holes)));
     }
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};

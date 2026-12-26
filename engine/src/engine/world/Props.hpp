@@ -37,6 +37,7 @@ enum class PropKind : uint16_t {
     Sailor, SailorBandana, SailorStraw, SailorBeard,
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
+    LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
     Count

@@ -43,7 +43,7 @@ struct Hole {
     glm::vec3 position{0.0f};
     uint8_t depth = 0; // strokes
 };
-enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Count };
+enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -108,6 +108,7 @@ public:
 
     const AdventureState& state() const { return m_state; }
     void earn(uint32_t gold) { m_state.gold += gold; }
+    void announce(EventKind kind, uint16_t value = 0) { tell(kind, 0, value); }
     bool stow(uint8_t type, int count = 1); // into the store
     // For tests and tools
     ItemState* spawn(uint8_t type, glm::vec3 position, uint16_t boat = 0, uint16_t worth = 0);

@@ -2,6 +2,7 @@
 
 #include "WorldSettings.hpp"
 
+#include <engine/boats/Damage.hpp>
 #include <engine/core/Log.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/Noise.hpp>
@@ -653,6 +654,8 @@ void OceanGame::onUpdate(float dt) {
     updateSound(dt);
     if (hosting() && m_client && m_client->playing()) { // what the command line asked for
         if (!m_options.give.empty()) handOut(ocean::itemType(std::exchange(m_options.give, {})));
+        for (int n = std::exchange(m_options.holes, 0); n > 0; --n) holeShip(1 + n % 3);
+        if (const float water = std::exchange(m_options.flood, 0.0f); water > 0.0f) m_server->modifyBoats([&](std::vector<ocean::BoatState>& boats) { boats.front().water = water; });
         if (std::exchange(m_options.fullStore, false)) fillStore();
         if (const int gold = std::exchange(m_options.gold, 0); gold > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(static_cast<uint32_t>(gold)); });
         if (std::exchange(m_options.treasureMap, false))
@@ -839,6 +842,7 @@ void OceanGame::drawMultiplayerSettings() {
                 }
             ImGui::EndCombo();
         }
+        if (ImGui::Checkbox("Ships can be damaged and sink", &m_config.damage)) pushConfig();
         if (ImGui::Checkbox("The other ships lie at anchor nearby", &m_config.fleet)) pushConfig();
     }
     ImGui::InputTextWithHint("##address", "address or address:port", m_joinText.data(), m_joinText.size());
@@ -898,6 +902,14 @@ void OceanGame::handOut(uint8_t type) {
     });
 }
 
+void OceanGame::holeShip(int size) {
+    m_server->modifyBoats([&](std::vector<ocean::BoatState>& boats) {
+        ocean::BoatState& boat = boats.front();
+        const auto& sites = boat.spec().leakSites;
+        if (!sites.empty()) ocean::springLeak(boat, sites[(m_frameNumber + static_cast<size_t>(ocean::openLeaks(boat)) * 3) % sites.size()].position, size);
+    });
+}
+
 void OceanGame::fillStore() {
     m_server->modifyAdventure([](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
         for (size_t t = 0; t < ocean::itemTypes().size(); ++t)
@@ -918,6 +930,7 @@ void OceanGame::drawAdventureSettings() {
     ImGui::SameLine();
     if (ImGui::Button("500 gold")) m_server->modifyAdventure([](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(500); });
     if (ImGui::Button("One of all furniture in the store")) fillStore();
+    if (ImGui::Button("Knock a hole in the ship")) holeShip(1 + static_cast<int>(m_frameNumber % 3));
     if (ImGui::Button("A chest at my feet")) handOut(static_cast<uint8_t>(m_frameNumber % 3));
 }
 

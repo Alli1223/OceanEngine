@@ -44,12 +44,19 @@ public:
 
 private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params = {0.5f, 0.0f, 1.0f, 0.0f}, float scale = 1.0f);
-    void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, float dt);
+    void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, double time, float dt);
 
     std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
     std::array<size_t, kPropKindCount> m_casters{}; // the first so many of each kind stand in the open
     std::vector<PointLight> m_lights;
     void shine(const ItemType& type, glm::vec3 position, const glm::quat& rotation, bool indoors, float seed);
+    struct Splash { // out of a bucket
+        glm::vec3 from, velocity;
+        double when;
+    };
+    std::vector<Splash> m_splashes;
+    std::map<uint8_t, bool> m_buckets; // were they full?
+    std::map<uint8_t, float> m_swing;  // seconds since a bucket was filled or emptied
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
     std::map<uint32_t, float> m_turned; // which way townspeople face
 };

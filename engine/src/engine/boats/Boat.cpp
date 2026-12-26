@@ -19,6 +19,7 @@ constexpr int kColumnsZ = 16, kColumnsX = 6;
 
 BoatModel buildModel(const BoatType& type) {
     BoatModel m;
+    m.volume = 0.0f;
     const HullShape& hull = type.hull;
     const float length = hull.zMax() - hull.zMin(), dz = length / kColumnsZ;
     float volume = 0.0f, moment = 0.0f, depth = 0.0f, height = 0.0f;
@@ -33,6 +34,7 @@ BoatModel buildModel(const BoatType& type) {
             m.columns.push_back(c);
             const float v = std::max(-bottom, 0.0f) * c.area; // displaced at rest
             volume += v;
+            m.volume += c.height * c.area;
             moment += v * z;
             if (v > 0.0f) m.waterplane += c.area;
         }
@@ -109,6 +111,15 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
     };
     auto pointVelocity = [&](glm::vec3 at) { return boat.velocity + glm::cross(boat.spin, at - com); };
 
+    // --- Water inside: she lies deeper, and past saving she loses her buoyancy, bow first
+    const float flooded = std::min(boat.water, 1.0f), lost = glm::smoothstep(1.0f, 1.5f, boat.water);
+    if (boat.water > 0.0f) {
+        const Flood& f = type.flood;
+        const glm::vec3 middle = boat.toWorld({0.0f, model.centreOfMass.y, 0.5f * (f.zMin + f.zMax) * (1.0f - lost) + 0.35f * lost * model.halfLength});
+        push(middle, {0.0f, -kWater * kGravity * model.waterplane * f.settle * flooded, 0.0f});
+    }
+    const float lift = glm::mix(1.0f, (model.mass / kWater + model.waterplane * type.flood.settle) / model.volume, lost);
+
     // --- Water: sampled on a grid under the hull, applied column by column -----------------
     constexpr int kNx = 3, kNz = 8;
     std::array<SeaSample, kNx * kNz> water;
@@ -136,7 +147,7 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         const float depth = std::clamp((surface - bottom.y) / std::max(up.y, 0.3f), 0.0f, c.height);
         if (depth <= 0.0f) continue;
         const glm::vec3 point = bottom + up * (0.5f * depth);
-        push(point, {0.0f, kWater * kGravity * c.area * depth, 0.0f});
+        push(point, {0.0f, lift * kWater * kGravity * c.area * depth, 0.0f});
 
         // Drag relative to the moving water: against heaving, rolling, pitching and drifting sideways.
         const float wet = std::min(depth, 1.0f);
@@ -148,7 +159,7 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         const float closing = std::clamp(sinking, 0.0f, 4.0f);
         // Water pushed aside doesn't push back as hard on the way up, or waves would fling her into the air.
         const float flare = type.flare * glm::mix(0.5f, 1.0f, glm::smoothstep(-1.0f, 0.5f, sinking));
-        push(point, {0.0f, kWater * c.area * (flare * kGravity * std::min(plunge, 2.2f) + type.slam * std::min(plunge, 1.0f) * closing * closing), 0.0f});
+        push(point, {0.0f, (1.0f - lost) * kWater * c.area * (flare * kGravity * std::min(plunge, 2.2f) + type.slam * std::min(plunge, 1.0f) * closing * closing), 0.0f});
         const glm::vec3 slip = pointVelocity(point) - flow * glm::vec3(0.35f, 1.0f, 0.35f);
         const float sideways = glm::dot(slip, port);
         push(point, -kWater * c.area * wet * (2.3f * glm::dot(slip, up) * up + (0.9f * sideways + 0.55f * sideways * std::abs(sideways)) * port));
@@ -167,19 +178,21 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         seaRise += s.velocity.y / static_cast<float>(water.size());
     }
     const float near = 1.0f - glm::smoothstep(1.0f, 5.0f, std::abs(boat.position.y - seaHeight));
-    force.y -= model.mass * type.heaveDamping * near * (boat.velocity.y - seaRise);
+    force.y -= (1.0f - lost) * model.mass * type.heaveDamping * near * (boat.velocity.y - seaRise);
 
     // --- Sails and resistance ----------------------------------------------------------------
     const glm::vec3 ahead = glm::normalize(glm::vec3(bow.x, 0.0f, bow.z)), left{ahead.z, 0.0f, -ahead.x};
     const glm::vec3 wind{env.sea.windDirection().x, 0.0f, env.sea.windDirection().y};
     const float windPower = std::clamp(env.sea.windSpeed({boat.position.x, boat.position.z}) / 7.5f, 0.3f, 1.8f);
+    force.y -= lost * model.mass * 1.5f * (boat.velocity.y + 1.8f); // down she goes, at her own pace
     const float maxDrive = model.mass * type.acceleration;
+    const float sluggish = 1.0f - 0.35f * flooded;
     float drive = 0.0f;
     for (size_t i = 0; i < type.sails.size(); ++i) {
         const SailState& sail = boat.sails[i];
         const glm::vec3 normal = ahead * std::cos(sail.angle) + left * std::sin(sail.angle); // the way the sail pushes
         const float filled = std::max(glm::dot(wind, normal), 0.0f);
-        const float power = maxDrive * type.sails[i].share * sail.lowered;
+        const float power = sluggish * maxDrive * type.sails[i].share * sail.lowered;
         const float forward = power * (type.drift + (1.0f - type.drift) * filled * windPower);
         drive += forward;
         push(com + ahead * 0.5f, ahead * forward);
@@ -263,11 +276,18 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         const float s = glm::length(slide);
         push(at, normal * press - (s > 1e-3f ? slide / s * std::min(friction * press, model.mass * 1.5f * s) : glm::vec3(0.0f)));
     };
+    auto struck = [&](glm::vec3 local, float closing) {
+        if (closing > boat.blow.speed) boat.blow = {local, closing};
+    };
     if (shallowest > boat.position.y + model.keelPoints[0].y - 3.0f || shallowest > -4.0f)
         for (const glm::vec3& k : model.keelPoints) {
             const glm::vec3 p = boat.toWorld(k);
             const float bed = env.world.height(glm::vec2(p.x, p.z));
-            if (p.y < bed) contact(p, env.world.normal(glm::vec2(p.x, p.z), 1.0f), bed - p.y, 0.5f);
+            if (p.y >= bed) continue;
+            const glm::vec3 n = env.world.normal(glm::vec2(p.x, p.z), 1.0f);
+            // What counts is how fast she runs up the slope, not that a swell sets her down on it.
+            if (const float slope = glm::length(glm::vec2(n.x, n.z)); slope > 0.03f) struck(k, -glm::dot(pointVelocity(p), glm::vec3(n.x, 0.0f, n.z)) / slope);
+            contact(p, n, bed - p.y, 0.5f);
         }
     for (const Solid& solid : env.solids)
         for (const glm::vec3& k : model.sidePoints) {
@@ -282,6 +302,7 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
             const bool alongX = std::abs(centre.x) - solid.half.x > std::abs(centre.y) - solid.half.z;
             const glm::vec2 n = solid.directionToWorld(alongX ? glm::vec2(centre.x < 0 ? -1 : 1, 0) : glm::vec2(0, centre.y < 0 ? -1 : 1));
             const float depth = alongX ? solid.half.x - (centre.x < 0 ? -q.x : q.x) : solid.half.z - (centre.y < 0 ? -q.y : q.y);
+            struck(k, -glm::dot(pointVelocity(p), glm::vec3(n.x, 0.0f, n.y)));
             contact({p.x, glm::mix(com.y, p.y, 0.2f), p.z}, {n.x, 0.0f, n.y}, depth, 0.2f); // low down: shoves her, but hardly tips her over
         }
 
@@ -308,6 +329,11 @@ void operateStation(BoatState& boat, const StationSpec& station, glm::vec2 axes,
         sail.angle = std::clamp(sail.angle - axes.x * spec.turnSpeed * dt, -spec.maxAngle, spec.maxAngle);
         break;
     }
+    case StationKind::Pump:
+        if (std::abs(axes.y) < 0.3f) break;
+        boat.pump += 5.0f * dt;
+        if (boat.water < 1.0f) boat.water = std::max(boat.water - dt / type.flood.pumpSeconds, 0.0f);
+        break;
     case StationKind::Anchor:
         if (axes.y < -0.5f && boat.cable <= 0.0f) boat.dropping = true; // let go
         else if (!boat.dropping) boat.cable = std::max(boat.cable - std::max(axes.y, 0.0f) * type.raiseSpeed * dt, 0.0f);
@@ -334,6 +360,8 @@ BoatState interpolateBoats(const BoatState& a, const BoatState& b, float t, floa
     s.spin = glm::mix(a.spin, b.spin, t);
     s.wheel = glm::mix(a.wheel, b.wheel, t);
     s.cable = glm::mix(a.cable, b.cable, t);
+    s.water = glm::mix(a.water, b.water, t);
+    s.pump = glm::mix(a.pump, b.pump, t);
     for (size_t i = 0; i < kMaxSails; ++i) {
         s.sails[i].lowered = glm::mix(a.sails[i].lowered, b.sails[i].lowered, t);
         s.sails[i].angle = glm::mix(a.sails[i].angle, b.sails[i].angle, t);

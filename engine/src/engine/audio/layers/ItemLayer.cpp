@@ -1,5 +1,6 @@
 #include "engine/audio/Soundscape.hpp"
 
+#include "engine/boats/Damage.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/physics/SeaSurface.hpp"
 
@@ -70,6 +71,14 @@ public:
             const glm::vec3 at = p.position + glm::vec3(std::sin(p.yaw), 0.4f, std::cos(p.yaw));
             if (p.tool == Tool::Map && h.tool != Tool::Map) stage.play(Sound::Paper, at, 1.0f, 1.0f, p.boat);
             h.tool = p.tool;
+            if (p.bucketFull != h.bucket) stage.play(p.bucketFull ? Sound::SplashSmall : Sound::SplashBig, at, p.bucketFull ? 0.8f : 0.35f, p.bucketFull ? 1.1f : 1.5f, p.boat);
+            h.bucket = p.bucketFull;
+            const BoatState* ship = p.boat ? findBoat(scene.boats, p.boat) : nullptr;
+            const bool nailing = p.acting && p.tool == Tool::Hammer && ship && leakInReach(p, *ship) >= 0;
+            const float raised = h.nail;
+            h.nail = nailing ? h.nail + scene.dt / kNailSeconds : 0.0f;
+            if (nailing && raised < 0.96f && h.nail >= 0.96f) stage.play(Sound::NailBlow, at + glm::vec3(0.0f, 0.5f, 0.0f), 1.0f, 1.0f, p.boat);
+            if (h.nail >= 1.0f) h.nail -= 1.0f;
             const bool dig = p.acting && p.tool == Tool::Shovel && !p.boat;
             const float before = h.dig;
             h.dig = dig ? h.dig + scene.dt / kDigSeconds : 0.0f;
@@ -87,7 +96,8 @@ private:
     };
     struct Hands {
         Tool tool = Tool::Hands;
-        float dig = 0.0f;
+        float dig = 0.0f, nail = 0.0f;
+        bool bucket = false;
     };
     std::map<uint16_t, Thing> m_things;
     std::map<uint16_t, std::pair<uint32_t, std::set<uint16_t>>> m_placed; // by boat: revision and what stood there

@@ -49,6 +49,12 @@ void main() {
     if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
     if (inMaterial == kMatCloth) albedo *= 0.56 + 0.42 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
 
+    if (inMaterial == kMatBilge) { // like the sea outside: dark, with drifting lines of foam
+        float t = f.cameraPos.w;
+        float pattern = foamPattern(1.1 * inLocalPos.xz + vec2(0.12 * t, 0.07 * t));
+        albedo = mix(inColor * (0.8 + 0.5 * pattern), vec3(0.42, 0.62, 0.62), 0.6 * smoothstep(0.76, 0.80, pattern));
+    }
+
     if (inMaterial == kMatFlame) {
         float flick = 0.85 + 0.15 * sin(f.cameraPos.w * 17.0 + inParams.w + P.y * 9.0);
         outColor = vec4(inColor * 14.0 * flick, 1.0);
