@@ -97,6 +97,11 @@ void meshGalleonHull(MeshBuilder&, ShipStyle);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);
 void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 
+// Navigation.cpp
+void meshBinnacle(MeshBuilder&);
+void meshCompassCard(MeshBuilder&);
+void meshSpyglass(MeshBuilder&);
+
 // Sailors.cpp
 void meshSailor(MeshBuilder&, int look);
 enum class VillagerLook : uint8_t { Farmer, Matron, Elder, Granny, Fisher, Cook, Weaver, Boy, Girl, Count };

@@ -105,6 +105,7 @@ BoatType galleon(ShipStyle style) {
     };
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.25f, kMain) + 0.42f), -1.6f, -1.25f}, kMain, {-side, 0.0f}});
+    addCrowsNest(b, {.floor = {0.0f, 19.1f, kMainMast}, .radius = 1.0f, .rail = 0.85f, .mast = 0.13f, .shrouds = {-0.45f, 0.05f, 0.55f}});
     b.spawns = {{1.6f, kMain, -2.6f}, {-1.6f, kMain, -2.6f}, {2.0f, kMain, 1.2f}, {-2.0f, kMain, 1.2f},
                 {1.9f, kMain, 3.4f},  {-1.9f, kMain, 3.4f},  {1.8f, kMain, 5.6f}, {-1.8f, kMain, 5.6f}};
 
@@ -117,10 +118,11 @@ BoatType galleon(ShipStyle style) {
         {K::BilgePump, M::Fixed, {0.0f, kMain, kPumpZ}},
         {K::PumpHandle, M::Pump, {0.0f, kMain + 0.98f, kPumpZ + 0.10f}},
         {K::Anchor, M::Anchor, b.hawse, 0, 0.0f, 1.3f},
-        {K::ShipFlag, M::Flag, {0.0f, 20.6f, kMainMast}, 0, 0.0f, 1.5f},
+        {K::ShipFlag, M::Flag, {0.0f, 23.4f, kMainMast}, 0, 0.0f, 1.5f},
         {K::ShipFlag, M::Flag, {0.0f, 19.0f, kForeMast}, 0, 0.0f, 1.1f},
         {K::ShipFlag, M::Flag, {0.0f, 16.6f, kMizzen}, 0, 0.0f, 1.1f},
     };
+    addCompass(b, kUpper, kWheelZ);
     auto rig = [&](uint32_t i, float course, float topsail, float above) {
         const glm::vec3 low = b.sails[i].mast, high = low + glm::vec3(0.0f, above, -0.05f);
         b.parts.push_back({K::Yard, M::Yard, low, i, 0.0f, course});

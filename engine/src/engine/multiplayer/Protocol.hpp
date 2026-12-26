@@ -29,7 +29,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0b; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0c; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -233,6 +233,16 @@ template <class S> void serialize(S& s, Chat& m) {
     s.value(m.held);
     s.value(m.until);
 }
+template <class S> void serialize(S& s, Sighting& m) {
+    s.value(m.id);
+    s.value(m.kind);
+    s.value(m.player);
+    s.value(m.clear);
+    s.value(m.position.x);
+    s.value(m.position.y);
+    s.value(m.until);
+    if constexpr (S::kReading) if (m.kind >= SightKind::Count) s.fail();
+}
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -245,6 +255,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.gluts, kMaxGluts);
     serializeList(s, m.taken, kMaxTaken);
     serializeList(s, m.chats, kMaxChats);
+    serializeList(s, m.sightings, kMaxSightings);
 }
 template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
     s.value(m.id);

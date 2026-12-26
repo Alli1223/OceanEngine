@@ -37,6 +37,7 @@ public:
     void setChunk(ChunkKey key, const ChunkScatter& scatter);
     void removeChunk(ChunkKey key);
     void clear();
+    void setMagnification(float m) { m_magnification = m; } // things are drawn as if they were that much nearer
 
     // Animals etc. for this frame (frame slot buffers, no upload latency).
     void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances, size_t shadowCasters = ~size_t{0}); // only the first so many throw shadows
@@ -91,6 +92,7 @@ private:
     std::array<DynamicSlot, rhi::kFramesInFlight> m_dynamic;
     std::vector<PointLight> m_dynamicLights;
     rhi::Pipeline m_pipeline, m_shadowPipeline;
+    float m_magnification = 1.0f;
     uint32_t m_drawCalls = 0;
     uint64_t m_instances = 0;
 };

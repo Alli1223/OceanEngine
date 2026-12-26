@@ -147,6 +147,29 @@ Clip cluck(Rng& rng, int variant) { // "bok, bok... b'gok"
     fadeOut(out, 0.1f);
     return {out, {}};
 }
+Clip hail(Rng& rng, int variant) { // "land ho": a short call, then a long one that rises and falls away
+    Samples out = silence(1.7f);
+    struct Call {
+        float at, length, from, to, first, second, gain;
+    };
+    const float base = 205.0f * rng.range(0.94f, 1.08f), lift = variant % 2 ? 1.50f : 1.34f;
+    float phase = 0.0f;
+    White breath(rng.next());
+    for (const Call& c : {Call{0.02f, 0.20f, base, 1.08f * base, 690.0f, 1250.0f, 0.75f}, Call{0.27f, 0.80f + 0.05f * static_cast<float>(variant % 3), lift * base, 0.92f * lift * base, 480.0f, 860.0f, 1.0f}}) {
+        Filter mouth(c.first, 4.0f), front(c.second, 5.0f), top(2600.0f, 2.0f), chest(300.0f, 1.0f);
+        for (size_t k = 0; seconds(k) < c.length; ++k) {
+            const float x = seconds(k) / c.length, e = step(0.0f, 0.10f, x) * (1.0f - step(0.55f, 1.0f, x));
+            const float wobble = 0.012f * std::sin(seconds(k) * 2.0f * kPi * 5.6f) * step(0.3f, 0.6f, x);
+            phase = std::fmod(phase + (c.from + (c.to - c.from) * x) * (1.0f + 0.05f * std::sin(x * kPi) + wobble) / kRate, 1.0f);
+            const float glottis = 1.0f - 2.0f * phase + 0.10f * breath();
+            const size_t to = k + frames(c.at);
+            if (to < out.size()) out[to] += c.gain * e * (0.80f * mouth.band(glottis) + 0.50f * front.band(glottis) + 0.12f * top.band(glottis) + 0.22f * chest.low(glottis));
+        }
+    }
+    fadeOut(out, 0.1f);
+    return {out, {}};
+}
+
 Clip mumble(Rng& rng, int variant) { // the tune of a sentence without its words
     Samples out = silence(1.9f);
     constexpr std::array<std::pair<float, float>, 6> kVowels{{{640.0f, 1150.0f}, {470.0f, 1750.0f}, {330.0f, 2050.0f}, {480.0f, 880.0f}, {350.0f, 780.0f}, {560.0f, 1450.0f}}}; // formants

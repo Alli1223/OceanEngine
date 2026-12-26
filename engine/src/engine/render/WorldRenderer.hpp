@@ -187,11 +187,12 @@ private:
     std::unique_ptr<PropRenderer> m_props;
 
     // Per frame slot (CPU written)
-    std::array<rhi::Buffer, rhi::kFramesInFlight> m_frameData, m_lights, m_hulls, m_rooms, m_weather;
+    std::array<rhi::Buffer, rhi::kFramesInFlight> m_frameData, m_lights, m_hulls, m_rooms, m_weather, m_near;
     VkDeviceAddress m_currentFrameData = 0;
     uint32_t m_lightCount = 0;
     std::vector<PointLight> m_lightScratch;
     std::vector<HouseRoom> m_roomScratch;
+    std::vector<uint32_t> m_nearScratch;
     rhi::Buffer m_ambient; // written on the GPU
 
     // View-independent resources

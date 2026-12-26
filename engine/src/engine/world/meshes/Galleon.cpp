@@ -269,17 +269,16 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
         for (const float z : {-1.85f, -0.65f}) { const HullSection s = hull.at(z); lathe(b, {side * (s.halfBeam - 0.05f), kMain - 0.05f, z}, {{0.09f, 0.0f}, {0.09f, s.rim - kMain + 0.12f}}, b.c.honey, 9); ball(b, {side * (s.halfBeam - 0.05f), s.rim + 0.17f, z}, vec3(0.12f), b.c.gold, 1); }
     }
 
-    mast(b, kMainMast, kHold, 20.6f, 0.26f, 14.0f, {-0.35f, 0.45f, 1.25f}, hull);
+    mast(b, kMainMast, kHold, 23.4f, 0.26f, 14.0f, {}, hull); // her shrouds lead up to the crow's nest
     mast(b, kForeMast, kMain, 19.0f, 0.23f, 13.6f, {-1.3f, -0.6f, 0.1f}, hull);
     mast(b, kMizzen, kMain, 16.6f, 0.20f, 12.9f, {-1.6f, -0.8f, 0.0f}, hull);
-    // Crow's nest
-    lathe(b, {0, 19.0f, kMainMast}, {{0.25f, 0.0f}, {0.55f, 0.12f}, {0.62f, 0.75f}, {0.68f, 0.76f}, {0.68f, 0.84f}, {0.55f, 0.85f}}, b.c.rail, 16);
+    for (const CrowsNest& nest : type.nests) crowsNest(b, hull, nest, b.c.honey, b.c.rail, kRope * 0.6f);
     // Bowsprit and stays
     const vec3 sprit{0, 8.5f, 20.2f};
     rod(b, {0, 5.7f, 13.6f}, sprit, 0.20f, 0.09f, b.c.honey, 10);
     ball(b, sprit, vec3(0.13f), b.c.gold);
     const vec3 rope = kRope * 0.55f;
-    for (const auto& [p, q] : std::initializer_list<std::pair<vec3, vec3>>{{sprit, {0, 18.6f, kForeMast}}, {{0, 7.6f, 18.0f}, {0, 13.2f, kForeMast}}, {{0, 18.2f, kForeMast}, {0, 20.2f, kMainMast}}, {{0, 18.0f, kMainMast}, {0, 16.2f, kMizzen}}, {{0, 16.2f, kMizzen}, {0, 6.5f, -13.9f}}})
+    for (const auto& [p, q] : std::initializer_list<std::pair<vec3, vec3>>{{sprit, {0, 18.6f, kForeMast}}, {{0, 7.6f, 18.0f}, {0, 13.2f, kForeMast}}, {{0, 18.2f, kForeMast}, {0, 18.3f, kMainMast}}, {{0, 18.0f, kMainMast}, {0, 16.2f, kMizzen}}, {{0, 16.2f, kMizzen}, {0, 6.5f, -13.9f}}})
         rod(b, p, q, 0.018f, 0.018f, rope, 5);
     // Flags for a party, clear of everybody's head
     for (const float side : {1.0f, -1.0f}) {

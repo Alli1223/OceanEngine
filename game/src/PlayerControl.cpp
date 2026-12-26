@@ -138,7 +138,10 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
     const PlayerState& self = client.predicted();
     const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
     std::vector<std::string> lines;
-    if (boat && self.station >= 0) {
+    const int rigging = boat ? reachableRigging(self, *boat) : -1;
+    if (boat && self.mode == PlayerMode::Climb && boat->spec().ladders[self.ladder % boat->spec().ladders.size()].rigging) {
+        lines = {"W  climb     S  down     Space  let go"};
+    } else if (boat && self.station >= 0) {
         const StationSpec& station = boat->spec().stations[static_cast<size_t>(self.station)];
         const float bar = 150.0f, y = size.y - 150.0f;
         auto gauge = [&](float from, float to) { // -1..1 or 0..1 along a bar
@@ -173,6 +176,10 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         const bool pier = client.pierWithinReach();
         if (const auto rope = client.mooring()) {
             lines = {rope->castOff ? "F  cast off the line" : "F  throw a line to the pier"};
+        } else if (rigging >= 0) {
+            const bool aloft = self.position.y > boat->spec().ladders[static_cast<size_t>(rigging)].top - 0.5f;
+            lines = {aloft ? "F  climb down" : "F  climb to the crow's nest"};
+            if (aloft) lines.push_back("G  call out what you see");
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
             const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : "man the capstan (anchor)";
@@ -183,7 +190,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
-        if (!state.empty()) centredText(draw, {centre.x, size.y - 34.0f}, soft, state);
+        if (!state.empty()) centredText(draw, {centre.x, size.y - 62.0f}, soft, state);
         if (self.tool == Tool::Bucket) {
             if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
             else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};
@@ -193,7 +200,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
     } else {
         if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
-        centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
+        centredText(draw, {centre.x, size.y - 62.0f}, soft, "H  back to the ship");
     }
     // Things and people come before the ship's gear when they are what is looked at
     if (const auto what = client.interaction(); what && self.station < 0) {
@@ -240,6 +247,10 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         }
     } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
         lines = {self.acting ? "Digging..." : "Hold click to dig"};
+    }
+    if (self.tool == Tool::Spyglass && self.station < 0 && self.mode == PlayerMode::Walk && !self.carrying) {
+        if (self.acting) lines = {"Wheel  closer or wider     G  call out what you see"};
+        else if (lines.empty()) lines = {"Hold click  look through the spyglass", "G  call out what you see"};
     }
     if (boat && boat->water < 1.0f && !self.carrying && leakInReach(self, *boat) >= 0)
         lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? "Nailing planks over it..." : "Hold click  nail planks over the hole"} : std::vector<std::string>{"4  take the hammer to close the hole"};

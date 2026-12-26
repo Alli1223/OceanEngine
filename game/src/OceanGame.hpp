@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AdventureHud.hpp"
+#include "LookoutHud.hpp"
 #include "SpeechBubbles.hpp"
 #include "FurniturePanel.hpp"
 #include "TradePanel.hpp"
@@ -143,6 +144,9 @@ private:
     ocean::ItemView m_itemView;
     AdventureHud m_adventureHud;
     SpeechBubbles m_speech;
+    LookoutHud m_lookoutHud;
+    Spyglass m_glass;
+    float m_fovY = 1.0f; // of the naked eye
     FurniturePanel m_furniture;
     TradePanel m_trade;
     uint16_t m_order = 0; // for the server, with the next step

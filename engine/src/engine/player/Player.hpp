@@ -78,6 +78,8 @@ void placeOnBoat(PlayerState& player, const BoatState& boat, size_t spawn);
 const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);
 // Station within reach, or -1.
 int reachableStation(const PlayerState& player, const BoatState& boat);
+// Rigging to climb that they stand at and look towards, or the way down from a crow's nest: index into BoatType::ladders, or -1.
+int reachableRigging(const PlayerState& player, const BoatState& boat);
 
 // Feet position and heading in world space.
 struct PlayerPose {

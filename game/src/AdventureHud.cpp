@@ -1,6 +1,7 @@
 #include "AdventureHud.hpp"
 
 #include "HudText.hpp"
+#include "LookoutHud.hpp"
 #include "Wayfinding.hpp"
 
 #include <engine/core/Hash.hpp>
@@ -222,6 +223,9 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::PierFull: text = me ? "There is no more room here: take something aboard first" : ""; break;
         case EventKind::Knocked: text = std::format("Careful, the glass! {} % is still whole", e.value); break;
         case EventKind::WishGranted: text = std::format("\"Oh, thank you!\"  {} gold", e.value); break;
+        case EventKind::Called:
+            if (const auto s = std::ranges::find(a.sightings, e.value, &Sighting::id); s != a.sightings.end()) text = sightMessage(client, *s, who);
+            break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -450,11 +454,14 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
             if (glm::length(goal.center - flat(camera.position())) > 1.25f * goal.radius) target = goal.center;
             }
         }
-        drawCompass(client, camera, target);
+        if (!self.boat || compassAboard) drawCompass(client, camera, target);
+    } else if (boat && compassAboard && self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Helm) {
+        drawCompass(client, camera, {});
     }
 
     // What there is to hold, and the crew's purse
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass"};
+    static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
     const float y = screen.y - 34.0f;
     float left = 26.0f;
     for (size_t i = 0; i < kTools.size(); ++i) {

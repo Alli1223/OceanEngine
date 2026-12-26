@@ -61,16 +61,29 @@ struct LadderSpec {
     glm::vec3 foot{0.0f}; // just outside the hull, under water
     float top = 1.0f;     // height of the deck it leads to
     glm::vec2 inward{1.0f, 0.0f}; // direction to step off at the top
+    // Up the rigging, from the rail to a crow's nest: taken with "use", and one can stop half way.
+    bool rigging = false;
+    glm::vec2 lean{0.0f}; // it is not upright: x and z per metre climbed
+    float step = 0.95f;   // how far inwards the top step goes
+
+    glm::vec3 at(float y) const { return {foot.x + lean.x * (y - foot.y), y, foot.z + lean.y * (y - foot.y)}; }
+};
+// Round a mast, high up. The best place to look out from (items/Lookout.hpp).
+struct CrowsNest {
+    glm::vec3 floor{0.0f}; // its centre, where one stands
+    float radius = 1.0f, rail = 0.85f, mast = 0.12f; // mast: radius there
+    std::vector<float> shrouds{}; // z of their feet along the rail, relative to the mast; one climbs the middle one
 };
 
 // Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
     glm::vec3 pivot{0.0f};
     uint32_t index = 0; // which sail
     float yaw = 0.0f, scale = 1.0f;
+    float tilt = 0.0f; // towards the stern, for things to be read from the helm
 };
 
 // Enclosed space the whole width of the hull: dry, dim, and out of the rain.
@@ -128,6 +141,7 @@ struct BoatType {
 
     std::vector<Solid> solids;  // decks, bulwarks, masts
     std::vector<LadderSpec> ladders;
+    std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
@@ -174,6 +188,16 @@ struct HullGate { // opening in the bulwark on both sides
 // Collision for a hull: decks filling it at the given levels (lowest first where they lie
 // above each other), and its skin up to the rim.
 void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates);
+
+// The nest, its floor and rail to stand in, and the way up on both sides.
+void addCrowsNest(BoatType& type, const CrowsNest& nest);
+// A shroud of hers: from the rail to the edge of the nest. offset: z of its foot relative to the mast.
+struct Shroud {
+    glm::vec3 foot, head;
+};
+Shroud shroudOf(const HullShape& hull, const CrowsNest& nest, float side, float offset);
+// The compass on its stand, to starboard of a wheel at z.
+void addCompass(BoatType& type, float deck, float wheelZ);
 
 // On the inside of the skin.
 LeakSite leakInSide(const HullShape& hull, float z, float y, float side);

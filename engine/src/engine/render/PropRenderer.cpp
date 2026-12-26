@@ -141,7 +141,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
     for (const auto& [key, chunk] : m_chunks) {
         if (!chunk.instances || !frustum.intersectsBox(chunk.min, chunk.max)) continue;
         const glm::vec3 closest = glm::clamp(camera, chunk.min, chunk.max);
-        const float dist = glm::length(closest - camera);
+        const float dist = glm::length(closest - camera) / (shadow ? 1.0f : m_magnification);
         bool pushed = false;
         for (size_t k = 0; k < kWorldKindCount; ++k) {
             const auto [first, count] = chunk.ranges[k];
@@ -159,7 +159,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
                 for (uint32_t i = 0; i < count; ++i) {
                     const glm::vec4 sphere = chunk.spheres[chunk.firstSphere[k] + i];
                     const glm::vec3 at{sphere};
-                    const float away = glm::length(at - camera);
+                    const float away = glm::length(at - camera) / (shadow ? 1.0f : m_magnification);
                     if (away > limit || !frustum.intersectsBox(at - sphere.w, at + sphere.w)) continue;
                     const MeshRange& m = m_meshes[k][shadow && def.openings ? 2 : def.lod1 > 0.0f && away > def.lod1 ? 1 : 0];
                     vkCmdDrawIndexed(cmd, m.indexCount, 1, m.firstIndex, m.vertexOffset, first + i);

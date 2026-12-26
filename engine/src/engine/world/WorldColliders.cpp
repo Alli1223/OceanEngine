@@ -12,6 +12,7 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <unordered_map>
 
@@ -88,6 +89,7 @@ struct WorldColliders::Shared {
     };
     std::map<std::pair<int, int>, std::shared_ptr<const Chunk>> chunks; // null while building
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
+    std::set<uint64_t> asked; // layouts on their way
 
     std::shared_ptr<const IslandLayout> layout(const Island& island) {
         {
@@ -174,6 +176,13 @@ std::shared_ptr<const IslandLayout> WorldColliders::layoutIfReady(const Island& 
     std::scoped_lock lock(m_shared->mutex);
     const auto it = m_shared->layouts.find(island.id());
     return it != m_shared->layouts.end() ? it->second : nullptr;
+}
+
+std::shared_ptr<const IslandLayout> WorldColliders::layoutSoon(const Island& island) const {
+    if (auto ready = layoutIfReady(island)) return ready;
+    std::scoped_lock lock(m_shared->mutex);
+    if (m_shared->asked.insert(island.id()).second) m_jobs.submit([shared = m_shared, island] { shared->layout(island); });
+    return nullptr;
 }
 
 std::shared_ptr<const VillageLife> WorldColliders::life(const Island& island, bool wait) const {

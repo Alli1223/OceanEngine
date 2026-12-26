@@ -18,13 +18,14 @@ bool insideRoom(Room r, vec3 l) {
 
 // Which room a point is in: 0 = none, otherwise its number + 2 (1 is a ship's cabin).
 int houseRoom(vec3 P, FrameData f) {
-    float away = length(P - f.cameraPos.xyz);
-    for (uint i = 0u; i < f.roomCount; ++i) {
+    int cell = nearCell(P.xz, f);
+    if (cell < 0) return 0;
+    for (uint bits = f.near.w[cell + 8]; bits != 0u; bits &= bits - 1u) {
+        int i = findLSB(bits);
         vec4 origin = f.rooms.r[i].origin;
-        if (f.rooms.r[i].count.y > away) break; // the nearest to the camera come first
         vec2 d = P.xz - origin.xz;
         if (dot(d, d) > origin.w * origin.w) continue;
-        if (insideRoom(f.rooms.r[i], roomLocal(f.rooms.r[i], P))) return int(i) + 2;
+        if (insideRoom(f.rooms.r[i], roomLocal(f.rooms.r[i], P))) return i + 2;
     }
     return 0;
 }

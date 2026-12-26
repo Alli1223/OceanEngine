@@ -691,6 +691,139 @@ void walking() {
     check(w.p.station == -1, "leaves the helm");
 }
 
+// Up to the crow's nest and down again, on every ship.
+void rigging() {
+    for (uint16_t type = 0; type < boatTypes().size(); ++type) {
+        const BoatType& ship = boatTypes()[type];
+        Tank t(openSea(1.2f));
+        t.boat = makeBoat(type, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+        Walker w(t);
+        bool up = !ship.nests.empty(), kept = up, down = up, dropped = up;
+        for (size_t i = 0; i < ship.ladders.size(); ++i) {
+            const LadderSpec& l = ship.ladders[i];
+            if (!l.rigging) continue;
+            const float out = std::atan2(-l.inward.x, -l.inward.y);
+            // Walks to the rail from the middle of the deck
+            placeOnBoat(w.p, t.boat, 0);
+            w.p.position = {l.foot.x + 2.2f * l.inward.x, l.foot.y, l.foot.z};
+            for (int k = 0; k < 150 && reachableRigging(w.p, t.boat) < 0; ++k) w.step(0, 1, out);
+            w.step(0, 0, out, buttons::Use);
+            if (w.p.mode != PlayerMode::Climb) std::printf("  stood at (%.2f, %.2f, %.2f), foot (%.2f, %.2f, %.2f)\n", d(w.p.position.x), d(w.p.position.y), d(w.p.position.z), d(l.foot.x), d(l.foot.y), d(l.foot.z));
+            int steps = 0;
+            for (; steps < 900 && w.p.mode == PlayerMode::Climb; ++steps) w.step(0, 1, out);
+            for (int k = 0; k < 30; ++k) w.step(0, 0, out);
+            const glm::vec3 floor = ship.nests[0].floor;
+            up &= w.p.boat == 1 && w.p.grounded && glm::length(w.p.position - floor) < ship.nests[0].radius;
+            std::printf("  %s: up in %.1f s, at (%.2f, %.2f, %.2f)\n", ship.id.c_str(), steps / 60.0, d(w.p.position.x), d(w.p.position.y), d(w.p.position.z));
+            for (int k = 0; k < 1200; ++k) w.step(0, 1, 0.9f * static_cast<float>(k / 60), buttons::Run); // round and round, against the rail
+            kept &= w.p.boat == 1 && std::abs(w.p.position.y - floor.y) < 0.1f;
+            w.step(0, 0, out, buttons::Use);
+            for (int k = 0; k < 200; ++k) w.step(0, 0, out); // holds on where they are
+            const float held = w.p.position.y;
+            for (steps = 0; steps < 900 && w.p.mode == PlayerMode::Climb; ++steps) w.step(0, -1, out);
+            for (int k = 0; k < 90; ++k) w.step(0, 0, out);
+            down &= std::abs(held - l.top) < 0.2f && w.p.boat == 1 && w.p.grounded && w.p.position.y < l.foot.y;
+            w.step(0, 0, out, buttons::Use);
+            for (int k = 0; k < 100; ++k) w.step(0, 1, out);
+            w.step(0, 0, out, buttons::Jump);
+            for (int k = 0; k < 150; ++k) w.step(0, 0, out);
+            dropped &= w.p.boat == 1 && w.p.grounded && w.p.mode == PlayerMode::Walk;
+        }
+        check(up, ship.id + ": one can climb to the nest");
+        check(kept, ship.id + ": and does not fall out of it");
+        check(down, ship.id + ": and down again, stopping on the way");
+        check(dropped, ship.id + ": letting go lands on deck");
+    }
+}
+
+// What is seen from where
+void lookout() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+    JobSystem jobs{2};
+    SimulationWorld sim(c, jobs);
+    const Island home = *sim.world->islandInCell(0, 0);
+    int seen = 0, clear = 0, wrong = 0;
+    for (int i = 0; i < 16; ++i) { // from all round, near and far
+        const float a = 0.39f * static_cast<float>(i);
+        const glm::vec2 way{std::cos(a), std::sin(a)}, from = home.center + way * (home.radius + 700.0f);
+        const Sight near = lookOut({from.x, 6.0f, from.y}, {-way.x, 0.0f, -way.y}, false, 0, {}, *sim.world, *sim.sea), glass = lookOut({from.x, 6.0f, from.y}, {-way.x, 0.0f, -way.y}, true, 0, {}, *sim.world, *sim.sea);
+        const bool land = near.kind == SightKind::Land && near.island && near.distance <= 701.0f; // it, or one in front of it
+        seen += land;
+        clear += glass.kind == SightKind::Land && glass.clear;
+        const Sight deck = lookOut({from.x, 6.0f, from.y}, {-0.3f * way.x, -0.95f, -0.3f * way.y}, false, 0, {}, *sim.world, *sim.sea);
+        wrong += deck.kind != SightKind::Spot;
+    }
+    std::printf("  land from %d of 16 sides, %d clear through the glass\n", seen, clear);
+    check(seen == 16 && clear == 16, "an island is seen, and the glass shows which");
+    check(wrong == 0, "looking at the deck shows nothing");
+    check(sightRange(20.7f, false, 0.0f) > 1.8f * sightRange(6.0f, false, 0.0f) && sightRange(20.7f, true, 0.0f) <= kFurthest + 1.0f && sightRange(6.0f, false, 1.0f) < 250.0f, "further from the nest, hardly at all in fog");
+    const std::array<BoatState, 2> boats{makeBoat(1, 1, {6000.0f, 0.0f, 6000.0f}, 0.0f), makeBoat(0, 2, {6000.0f, 0.0f, 6250.0f}, 0.0f)};
+    const Sight ship = lookOut({6000.0f, 6.0f, 6000.0f}, {0.0f, 0.0f, 1.0f}, false, 1, boats, *sim.world, *sim.sea);
+    check(ship.kind == SightKind::Ship && ship.boat == 2, "the other ship is seen, not one's own");
+    SessionConfig wild = c;
+    wild.world.islandChance = 0.0f;
+    wild.sea.weather.mode = wild.sea.weather.previous = WeatherMode::Dynamic;
+    SimulationWorld open(wild, jobs);
+    open.sea->setTime(5000.0);
+    int storms = 0, fogs = 0;
+    for (int i = 0; i < 40; ++i) {
+        const glm::vec2 at{9000.0f + 1700.0f * static_cast<float>(i), 5000.0f};
+        for (const WeatherSystem& s : open.sea->weatherField(at).systems) {
+            const glm::vec2 way = s.center - at;
+            const Sight w = lookOut({at.x, 20.0f, at.y}, glm::normalize(glm::vec3(way.x, 0.0f, way.y)), false, 0, {}, *open.world, *open.sea);
+            storms += w.kind == SightKind::Storm;
+            fogs += w.kind == SightKind::Fog;
+        }
+    }
+    std::printf("  %d storms and %d banks of fog\n", storms, fogs);
+    check(storms > 0 && fogs > 0, "storms and fog are seen coming");
+}
+
+// One calls, everybody knows
+void sharedLookout() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls controls;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            clients[0].update(0.0102f, controls);
+            clients[1].update(0.0102f, {});
+            controls.order = 0;
+            controls.look = {};
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const Island home = *clients[0].world()->islandInCell(0, 0);
+    const PlayerPose pose = worldPose(clients[0].predicted(), clients[0].boats());
+    const glm::vec2 way = home.center - glm::vec2(pose.position.x, pose.position.z);
+    controls.look = {std::remainder(std::atan2(way.x, way.y) - pose.yaw, glm::two_pi<float>()), 0.0f};
+    run(0.2);
+    controls.order = orderFor(Order::CallOut, 0);
+    run(0.6);
+    const auto &a = clients[0].adventure(), &b = clients[1].adventure();
+    check(a.sightings.size() == 1 && b.sightings.size() == 1 && b.sightings[0].kind == SightKind::Land && b.sightings[0].player == clients[0].id() && glm::length(b.sightings[0].position - home.center) < 1.0f, "land is called, and both have it marked");
+    check(!b.events.empty() && b.events.back().kind == EventKind::Called && b.events.back().value == b.sightings[0].id, "and hear of it");
+    controls.order = orderFor(Order::CallOut, 0);
+    run(0.6);
+    check(b.sightings.size() == 1 && std::ranges::count(b.events, EventKind::Called, &AdventureEvent::kind) == 1, "saying it again at once changes nothing");
+    controls.tool = Tool::Spyglass;
+    controls.act = true;
+    run(0.5);
+    const auto mate = std::ranges::find(clients[1].others(), clients[0].id(), &PlayerSnapshot::id);
+    check(mate != clients[1].others().end() && mate->state.tool == Tool::Spyglass && mate->state.acting, "the other sees the glass raised");
+}
+
 void boarding() {
     Tank t(openSea(0.7f));
     Walker w(t);
@@ -2652,7 +2785,7 @@ void sharedTrade() {
 
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
-                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
+                                                        {"rigging", rigging}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

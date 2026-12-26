@@ -38,6 +38,7 @@ public:
     void draw(const ocean::GameClient& client, const ocean::FlyCamera& camera, float dt);
     void nextMap() { ++m_page; }
     bool showSelf = true; // on the treasure map
+    bool compassAboard = false; // on the screen there too, besides the real one by the wheel
 
 private:
     struct Message {

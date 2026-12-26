@@ -24,31 +24,20 @@ void meshSloopHull(MeshBuilder& b) {
     for (const float x : {-0.95f, -w + 0.12f, 0.95f, w - 0.12f}) b.box({x, kQuarter + 0.4f, kBreak}, {0.045f, 0.4f, 0.045f}, kDark * 1.6f, kStd);
     for (const float side : {1.0f, -1.0f}) b.box({side * 0.5f * (0.95f + w - 0.12f), kQuarter + 0.82f, kBreak}, {0.5f * (w - 1.0f), 0.04f, 0.07f}, kDark * 1.6f, kStd);
 
-    // Mast with a crow's nest hoop, bowsprit and rigging
+    // Mast with a crow's nest, bowsprit and rigging
     rod(b, {0, 0.2f, 1.0f}, {0, 6.0f, 1.0f}, 0.19f, 0.165f, kOak * 1.25f, 10);
-    rod(b, {0, 6.0f, 1.0f}, {0, 11.4f, 1.0f}, 0.165f, 0.08f, kOak * 1.25f, 10);
-    b.box({0, 11.4f, 1.0f}, {0.11f, 0.05f, 0.11f}, kDark, kStd);
+    rod(b, {0, 6.0f, 1.0f}, {0, 13.3f, 1.0f}, 0.165f, 0.07f, kOak * 1.25f, 10);
+    b.box({0, 13.3f, 1.0f}, {0.11f, 0.05f, 0.11f}, kDark, kStd);
     for (const float y : {1.6f, 2.6f, 5.0f, 9.3f}) rod(b, {0, y, 1.0f}, {0, y + 0.12f, 1.0f}, 0.2f, 0.2f, kIron, 10);
     rod(b, {0, 2.6f, 6.4f}, {0, 3.9f, 10.6f}, 0.13f, 0.07f, kOak * 1.2f, 8);
     const vec3 top{0, 9.4f, 1.0f};
     rod(b, top, {0, 3.85f, 10.4f}, 0.022f, 0.022f, kRope * 0.7f, 4);           // forestay
     rod(b, top + vec3(0, 0.9f, 0), {0, 2.9f, -7.1f}, 0.022f, 0.022f, kRope * 0.7f, 4); // backstay
+    for (const CrowsNest& nest : type.nests) crowsNest(b, hull, nest, kOak * 1.3f, kDark * 1.8f, kRope * 0.65f);
     for (const float side : {1.0f, -1.0f}) {
-        const vec3 high = top + vec3(side * 0.12f, -0.3f, 0);
-        std::array<vec3, 3> feet;
-        for (size_t i = 0; i < 3; ++i) {
-            const float z = 0.1f + 0.75f * static_cast<float>(i);
-            feet[i] = {side * (hull.halfWidth(z, hull.at(z).rim - 0.02f) + 0.05f), hull.at(z).rim + 0.05f, z};
-            rod(b, feet[i], high, 0.02f, 0.016f, kRope * 0.6f, 4);
-            b.box(feet[i] - vec3(0, 0.12f, 0), {0.05f, 0.14f, 0.05f}, kIron, kStd);
-        }
-        for (int i = 1; i < 15; ++i) { // ratlines
-            const float t = static_cast<float>(i) * 0.06f;
-            rod(b, glm::mix(feet[0], high, t), glm::mix(feet[2], high, t), 0.012f, 0.012f, kRope * 0.75f, 3);
-        }
         // Boarding ladder below the gate
         for (const LadderSpec& l : type.ladders) {
-            if (l.foot.x * side < 0) continue;
+            if (l.rigging || l.foot.x * side < 0) continue;
             for (int i = 0; i < 8; ++i) {
                 const float y = kDeck - 0.1f - 0.3f * static_cast<float>(i);
                 b.box({side * (hull.halfWidth(l.foot.z, y) + 0.08f), y, l.foot.z}, {0.1f, 0.03f, 0.28f}, kPlank * 0.7f, kStd);
@@ -78,7 +67,7 @@ void meshSloopHull(MeshBuilder& b) {
 }
 
 void meshShipWheel(MeshBuilder& b) { // hub at the origin, turns about Z
-    constexpr int kSpokes = 8;
+    constexpr int kSpokes = 10; // with a gap where the helmsman sees the compass
     constexpr float kRadius = 0.46f;
     std::vector<vec3> rim;
     for (int i = 0; i <= 24; ++i) {
@@ -87,9 +76,9 @@ void meshShipWheel(MeshBuilder& b) { // hub at the origin, turns about Z
     }
     b.tube(rim, std::vector<float>(rim.size(), 0.035f), 6, [](int, int k) { return kOak * (k % 2 ? 1.1f : 1.4f); }, kStd, false);
     for (int i = 0; i < kSpokes; ++i) {
-        const float a = static_cast<float>(i) / kSpokes * 2.0f * kPi;
+        const float a = (0.25f + static_cast<float>(i) / kSpokes) * 2.0f * kPi;
         const vec3 d{std::cos(a), std::sin(a), 0};
-        rod(b, d * 0.05f, d * (kRadius + 0.17f), 0.02f, i == 2 ? 0.032f : 0.022f, i == 2 ? kBrass : kOak * 1.3f, 5); // king spoke: up = rudder amidships
+        rod(b, d * 0.05f, d * (kRadius + 0.17f), 0.02f, i == 0 ? 0.032f : 0.022f, i == 0 ? kBrass : kOak * 1.3f, 5); // king spoke: up = rudder amidships
     }
     rod(b, {0, 0, -0.08f}, {0, 0, 0.08f}, 0.09f, 0.09f, kBrass, 8);
     b.grainWood(0, vec3(1.0f), true);

@@ -39,6 +39,7 @@ BoatType sloop() {
     };
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.45f, kDeck) + 0.42f), -1.6f, -1.45f}, kDeck, {-side, 0.0f}});
+    addCrowsNest(b, {.floor = {0.0f, 9.5f, 1.0f}, .radius = 0.78f, .rail = 0.8f, .mast = 0.1f, .shrouds = {-0.9f, -0.15f, 0.6f}});
     // No room below: the water wells up through the deck
     for (const glm::vec2 p : {glm::vec2(1.0f, -2.6f), {1.0f, 0.9f}, {1.0f, 2.9f}, {1.0f, 4.7f}, {-1.0f, -2.6f}, {-1.0f, 1.2f}, {-1.0f, 4.5f}})
         b.leakSites.push_back({{p.x * (b.hull.halfWidth(p.y, kDeck) - 0.62f), kDeck + 0.005f, p.y}, {0.0f, 1.0f, 0.0f}});
@@ -54,9 +55,10 @@ BoatType sloop() {
         {K::SailCloth, M::SailCloth, b.sails[0].mast, 0},
         {K::Capstan, M::Capstan, {0.0f, kDeck, 4.1f}},
         {K::Anchor, M::Anchor, b.hawse},
-        {K::ShipFlag, M::Flag, {0.0f, 10.4f, 1.0f}},
+        {K::ShipFlag, M::Flag, {0.0f, 13.3f, 1.0f}},
         {K::Barrels, M::Fixed, {-1.65f, kDeck, 2.95f}, 0, 0.0f, 0.75f},
     };
+    addCompass(b, kQuarter, -4.75f);
     b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};
     return b;
 }

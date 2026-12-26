@@ -264,9 +264,29 @@ bool Adventure::takeUp(uint8_t id, PlayerState& p, uint16_t fitting, std::span<c
     return true;
 }
 
+// To the whole crew. The same thing again only shows it for longer.
+void Adventure::callOut(uint8_t id, const PlayerState& p, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const Sight sight = lookOut(p, boats, *sim.world, *sim.sea);
+    const double now = sim.sea->time();
+    auto same = [&](const Sighting& s) { return s.kind == sight.kind && (sight.kind == SightKind::Spot ? s.player == id : glm::length(s.position - sight.position) < 60.0f); };
+    const auto before = std::ranges::find_if(m_state.sightings, same);
+    Sighting s{m_nextSighting, sight.kind, id, sight.clear, sight.position, now + kSightingSeconds * (sight.kind == SightKind::Spot ? 0.25 : 1.0)};
+    if (before != m_state.sightings.end()) {
+        s.clear |= before->clear;
+        const bool news = sight.kind == SightKind::Spot || s.clear != before->clear || before->until - now < kSightingSeconds - 5.0;
+        if (!news) return;
+        m_state.sightings.erase(before);
+    }
+    m_nextSighting = static_cast<uint16_t>(m_nextSighting % 0xffff + 1);
+    m_state.sightings.push_back(s);
+    keepLast(m_state.sightings, kMaxSightings);
+    tell(EventKind::Called, id, s.id);
+}
+
 void Adventure::obey(uint8_t id, PlayerState& p, uint16_t order, std::span<const BoatState> boats, const SimulationWorld& sim) {
     const auto what = static_cast<Order>(order >> 8);
     const auto type = static_cast<uint8_t>(order & 0xff);
+    if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
@@ -518,7 +538,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
     const bool pressed = (in.buttons & buttons::Act) && !hands.acting;
     hands.acting = (in.buttons & buttons::Act) != 0;
 
-    if ((in.buttons & buttons::Order) && p.mode == PlayerMode::Walk) return obey(id, p, in.target, boats, sim);
+    if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in.target, boats, sim);
     if (p.carrying && pressed && p.station < 0 && itemTypes()[p.carrying - 1u].furniture()) { // nobody throws a piano
         if (p.boat) place(id, p, in.turn, boats);
         else drop(id, p, boats, sim);
@@ -727,6 +747,8 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         b.position = boat.position;
         m_motions.push_back({boat.id, b.acceleration, b.twist});
     }
+
+    std::erase_if(m_state.sightings, [&](const Sighting& s) { return s.until < sim.sea->time(); });
 
     m_toes.clear();
     for (const Person& person : people) m_toes.push_back({person.id, person.state->boat, person.state->position});

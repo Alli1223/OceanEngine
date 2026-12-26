@@ -18,7 +18,7 @@ namespace ocean {
 namespace {
 
 constexpr BodyShape kBody{};
-constexpr float kWalk = 3.2f, kRun = 5.6f, kSwim = 2.4f, kFastSwim = 3.8f, kJump = 5.2f, kGravity = 14.0f, kClimb = 1.9f;
+constexpr float kWalk = 3.2f, kRun = 5.6f, kSwim = 2.4f, kFastSwim = 3.8f, kJump = 5.2f, kGravity = 14.0f, kClimb = 1.9f, kRigging = 2.6f;
 constexpr float kFloatDepth = 1.38f; // of the feet when swimming
 constexpr float kReach = 1.5f;       // to a station
 
@@ -53,6 +53,26 @@ int reachableStation(const PlayerState& player, const BoatState& boat) {
             nearest = d;
             best = static_cast<int>(i);
         }
+    }
+    return best;
+}
+
+int reachableRigging(const PlayerState& p, const BoatState& boat) {
+    if (p.boat != boat.id || p.mode != PlayerMode::Walk || p.station >= 0 || p.carrying) return -1;
+    const auto& ladders = boat.spec().ladders;
+    int best = -1;
+    float nearest = 1.5f;
+    for (size_t i = 0; i < ladders.size(); ++i) {
+        const LadderSpec& l = ladders[i];
+        if (!l.rigging) continue;
+        const bool aloft = std::abs(p.position.y - l.top) < 0.5f;
+        if (!aloft && (p.position.y > l.foot.y + 0.3f || p.position.y < l.foot.y - 1.7f)) continue;
+        const glm::vec3 to = (aloft ? l.at(l.top) : l.foot) - p.position;
+        const float d = glm::length(glm::vec2(to.x, to.z)), facing = glm::dot(glm::vec2(to.x, to.z) / std::max(d, 1e-3f), glm::vec2(std::sin(p.yaw), std::cos(p.yaw)));
+        const float score = d - (aloft ? 0.6f * facing : 0.0f);
+        if (score > nearest || (!aloft && facing < 0.6f)) continue;
+        nearest = score;
+        best = static_cast<int>(i);
     }
     return best;
 }
@@ -135,6 +155,13 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             return;
         }
         if ((in.buttons & buttons::Use) && !reachableMooring(p, env.boats, env.colliders)) { // the server sees to the lines
+            if (const int r = reachableRigging(p, boat); r >= 0) {
+                p.mode = PlayerMode::Climb;
+                p.ladder = static_cast<uint8_t>(r);
+                p.velocity = glm::vec3(0.0f);
+                p.grounded = false;
+                return;
+            }
             const int s = reachableStation(p, boat);
             if (s >= 0 && !(env.stationTaken && env.stationTaken(p.boat, s))) {
                 p.station = static_cast<int8_t>(s);
@@ -146,6 +173,27 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             const auto& ladders = boat.spec().ladders;
             const LadderSpec& l = ladders[p.ladder % ladders.size()];
             p.velocity = glm::vec3(0.0f);
+            if (l.rigging) {
+                if (in.buttons & buttons::Jump) { // lets go
+                    p.mode = PlayerMode::Walk;
+                    p.velocity = 1.5f * glm::vec3(l.inward.x, 0.0f, l.inward.y);
+                    return;
+                }
+                const float y = std::clamp(p.position.y, l.foot.y, l.top);
+                const glm::vec3 to = l.at(y) - p.position;
+                const float away = glm::length(to);
+                p.position += to * std::min(1.0f, 4.5f * dt / std::max(away, 1e-3f)); // takes hold of it first
+                if (away > 0.35f || std::abs(in.moveY) < 0.1f) return;
+                p.velocity = glm::vec3(l.lean.x, 1.0f, l.lean.y) * (in.moveY > 0.0f ? kRigging : -kRigging);
+                p.position += p.velocity * dt;
+                const bool top = p.position.y >= l.top, bottom = in.moveY < 0.0f && p.position.y <= l.foot.y;
+                if (!top && !bottom) return;
+                p.position += glm::vec3(l.inward.x, 0.0f, l.inward.y) * (top ? l.step : 0.95f);
+                p.position.y = top ? l.top + 0.02f : l.foot.y;
+                p.velocity = glm::vec3(0.0f);
+                p.mode = PlayerMode::Walk;
+                return;
+            }
             p.position.x = l.foot.x;
             p.position.z = l.foot.z;
             p.position.y += (in.moveY < -0.1f ? -kClimb : kClimb) * dt; // climbs unless told to go down
@@ -165,7 +213,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
                 }
             }
             if (p.position.y >= l.top + 0.05f) {
-                p.position += glm::vec3(l.inward.x, 0.0f, l.inward.y) * 0.95f;
+                p.position += glm::vec3(l.inward.x, 0.0f, l.inward.y) * l.step;
                 p.mode = PlayerMode::Walk;
             } else if (p.position.y < l.foot.y - 0.3f || (in.buttons & buttons::Jump)) {
                 p.mode = PlayerMode::Swim;
@@ -181,7 +229,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     // Something heavy in the arms: no running, and slower the heavier it is. Diggers stand still.
     const bool run = (in.buttons & buttons::Run) && !p.carrying;
     const float load = p.carrying ? itemTypes()[p.carrying - 1u].carrySpeed : 1.0f, jump = kJump * std::sqrt(load);
-    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : load;
+    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : load; // small steps with a glass at the eye
 
     // --- Aboard: everything happens in the boat's space -------------------------------------------
     if (aboardOf) {
@@ -242,6 +290,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         const auto& ladders = boat.spec().ladders;
         const glm::vec3 local = boat.toLocal(p.position);
         for (size_t i = 0; i < ladders.size() && (p.mode == PlayerMode::Swim || walking); ++i) {
+            if (ladders[i].rigging) continue;
             const glm::vec3 d = local - ladders[i].foot;
             const glm::vec3 inward = boat.rotation * glm::vec3(ladders[i].inward.x, 0.0f, ladders[i].inward.y);
             if (std::abs(d.x) > 0.9f || std::abs(d.z) > 1.1f || glm::dot(wish, inward) < (walking ? 0.7f : 0.2f)) continue;

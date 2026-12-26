@@ -40,9 +40,17 @@ void WorldStreamer::reset(std::shared_ptr<const WorldGenerator> world) {
     m_world = std::move(world);
 }
 
-void WorldStreamer::update(glm::vec3 camera) {
+void WorldStreamer::update(glm::vec3 camera, const WorldFocus& focus) {
     const float cs = m_settings.chunkSize;
-    const float maxDist = m_settings.lodDistances[3];
+    const float ordinary = m_settings.lodDistances[3] * focus.reach;
+    const bool magnified = focus.zoom > 1.0f && focus.halfAngle > 0.0f;
+    const float maxDist = magnified ? std::max(ordinary, focus.furthest) : ordinary;
+    // How much nearer than it is a chunk is to look
+    auto zoomOf = [&](glm::vec2 way, float distance) {
+        if (!magnified) return 1.0f;
+        const float cosine = glm::dot(way, focus.direction) / std::max(distance, 1.0f), slack = focus.halfAngle + cs / std::max(distance, cs);
+        return cosine > std::cos(std::min(slack, 1.5f)) ? focus.zoom : 1.0f;
+    };
     const auto cx = static_cast<int32_t>(std::floor(camera.x / cs));
     const auto cz = static_cast<int32_t>(std::floor(camera.z / cs));
     const int32_t radius = static_cast<int32_t>(std::ceil(maxDist / cs)) + 1;
@@ -60,8 +68,10 @@ void WorldStreamer::update(glm::vec3 camera) {
             const glm::vec2 centre = (glm::vec2(static_cast<float>(x), static_cast<float>(z)) + 0.5f) * cs;
             const float horizontal = glm::length(centre - glm::vec2(camera.x, camera.z));
             if (horizontal > maxDist) continue;
+            const float zoom = horizontal > m_settings.lodDistances[0] ? zoomOf(centre - glm::vec2(camera.x, camera.z), horizontal) : 1.0f;
+            if (zoom <= 1.0f && horizontal > ordinary) continue;
             // Height matters too: from high up, nearby chunks can be coarser.
-            const float distance = std::sqrt(horizontal * horizontal + 0.5f * camera.y * camera.y);
+            const float distance = std::sqrt(horizontal * horizontal + 0.5f * camera.y * camera.y) / zoom;
             ChunkState& state = m_chunks[{x, z}];
             if (!state.classified) {
                 const glm::vec2 min = glm::vec2(static_cast<float>(x), static_cast<float>(z)) * cs;
@@ -75,7 +85,7 @@ void WorldStreamer::update(glm::vec3 camera) {
                     lod = l;
                     break;
                 }
-            const bool wantScatter = !state.scatterDone && horizontal < m_settings.scatterDistance;
+            const bool wantScatter = !state.scatterDone && horizontal / zoom < m_settings.scatterDistance;
             if (state.pendingLod >= 0) continue;
             if (state.loadedLod != lod || wantScatter) requests.push_back({{x, z}, lod, wantScatter, distance});
         }
@@ -94,7 +104,8 @@ void WorldStreamer::update(glm::vec3 camera) {
     for (auto it = m_chunks.begin(); it != m_chunks.end();) {
         const glm::vec2 centre = (glm::vec2(static_cast<float>(it->first.x), static_cast<float>(it->first.z)) + 0.5f) * cs;
         const float d = glm::length(centre - glm::vec2(camera.x, camera.z));
-        if (d > maxDist + 2.0f * cs && it->second.pendingLod < 0) {
+        const bool shown = d <= ordinary + 2.0f * cs || (d <= maxDist + 2.0f * cs && zoomOf(centre - glm::vec2(camera.x, camera.z), d) > 1.0f);
+        if (!shown && it->second.pendingLod < 0) {
             if (it->second.loaded) {
                 m_removed.push_back(it->first);
                 --m_loadedCount;

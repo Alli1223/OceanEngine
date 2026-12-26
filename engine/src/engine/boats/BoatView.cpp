@@ -54,6 +54,10 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         case PartMotion::Wheel: rotation = rotation * turn(boat.wheel * 7.0f, kZ); break; // clockwise = starboard
         case PartMotion::Rudder: rotation = rotation * turn(boat.wheel * 0.6f, kY); break;
         case PartMotion::Pump: rotation = rotation * turn(0.38f * std::sin(boat.pump), kX); break;
+        case PartMotion::Compass: // the card swings in its bowl: it turns with the world, not with the ship
+            rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading(), kY);
+            m_lights.push_back({.position = position + boat.rotation * glm::vec3(0.0f, 0.30f, -0.10f), .radius = 1.3f, .color = {1.0f, 0.72f, 0.40f}, .intensity = 0.22f, .flicker = 0.1f, .seed = part.pivot.z});
+            break;
         case PartMotion::Capstan: rotation = rotation * turn(boat.cable * 0.9f, kY); break;
         case PartMotion::Yard: rotation = rotation * turn(sail.angle, kY); break;
         case PartMotion::SailCloth: {
@@ -214,13 +218,14 @@ void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState>
         const LadderSpec& l = boat ? boat->spec().ladders[p.ladder % boat->spec().ladders.size()] : LadderSpec{};
         rotation = (boat ? boat->rotation : glm::quat(1, 0, 0, 0)) * turn(std::atan2(l.inward.x, l.inward.y), kY);
         stride = 0.45f;
-        rate = 7.0f;
+        rate = l.rigging ? 3.0f * std::abs(p.velocity.y) : 7.0f;
+        if (l.rigging) rotation = rotation * turn(std::atan(glm::length(l.lean)), kX);
     } else if (!p.grounded) {
         stride = 0.4f;
         rate = 0.0f;
     }
     float reach = 0.0f;
-    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map || p.tool == Tool::Bucket || (p.tool == Tool::Hammer && p.acting)) && p.mode == PlayerMode::Walk)) reach = 1.0f;
+    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map || p.tool == Tool::Bucket || p.tool == Tool::Spyglass || (p.tool == Tool::Hammer && p.acting)) && p.mode == PlayerMode::Walk)) reach = 1.0f;
     if (boat && p.station >= 0) { // faces the work, not where they look
         const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
         rotation = boat->rotation * turn(s.facing, kY);

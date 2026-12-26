@@ -191,6 +191,12 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         const float s = swing < 0.45f ? std::sin(swing / 0.45f * glm::pi<float>()) : 0.0f, tip = p.bucketFull ? 0.55f * s : 1.25f * s; // dip, or fling
         const glm::vec3 in = p.bucketFull ? glm::vec3(0.0f, -0.22f * s, 0.12f * s) : glm::vec3(0.0f, 0.12f * s, 0.20f * s);
         add(p.bucketFull ? PropKind::BucketFull : PropKind::Bucket, at + q * (in + (own ? glm::vec3(-0.17f, -0.55f, 0.55f) : glm::vec3(0.0f, 0.80f, 0.40f))), q * turn(tip + (own ? 0.12f : 0.0f), kX), {0.5f, 0.0f, 1.0f, 0.0f}, own ? 0.9f : 1.0f);
+    } else if (p.tool == Tool::Spyglass && p.station < 0 && p.mode == PlayerMode::Walk) {
+        const glm::vec4 plain{0.5f, 0.0f, 1.0f, 0.0f};
+        if (own) {
+            if (!p.acting) add(PropKind::Spyglass, at + q * glm::vec3(-0.20f, -0.27f, 0.30f), q * turn(0.35f, kY) * turn(-0.45f, kX), plain, 0.8f); // at the eye it is drawn on the screen
+        } else if (p.acting) add(PropKind::Spyglass, at + q * (glm::vec3(0.0f, 1.40f, 0.26f)), q * turn(-p.pitch, kX), plain, 1.1f);
+        else add(PropKind::Spyglass, at + q * glm::vec3(-0.10f, 0.98f, 0.30f), q * turn(0.7f, kY) * turn(-0.5f, kX), plain, 1.1f);
     } else if (p.tool == Tool::Map && p.station < 0 && p.mode == PlayerMode::Walk && !own) { // one's own is drawn large on the screen
         add(PropKind::MapScroll, at + q * glm::vec3(0.0f, 1.02f, 0.46f), q * turn(-0.5f, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 1.15f);
     }

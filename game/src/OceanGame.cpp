@@ -256,6 +256,7 @@ void OceanGame::updatePlayer(float dt) {
                 m_turn += static_cast<int>(input().scrollDelta()) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
                 if (input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
+            if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
             const bool wasOpen = m_furniture.isOpen() || m_trade.isOpen();
             const auto what = m_client->interaction();
             if (wasOpen && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) m_furniture.open(FurniturePanel::View::Closed), m_trade.close();
@@ -289,23 +290,29 @@ void OceanGame::updatePlayer(float dt) {
         ocean::PlayerControls controls = readControls(input(), m_playing && m_captured && !m_noClip);
         controls.refloat = std::exchange(m_refloatRequest, false);
         controls.act &= !m_clickSpent;
+        controls.look /= m_glass.magnification();
         controls.tool = m_tool;
         controls.turn = m_turn;
         controls.order = std::exchange(m_order, uint16_t{0});
         m_client->update(dt, controls);
     }
+    const ocean::PlayerState* looker = m_client && m_client->playing() && m_playing && !m_noClip ? &m_client->predicted() : nullptr;
+    if (looker) m_glass.update(looker->acting && looker->tool == ocean::Tool::Spyglass, input().scrollDelta(), dt);
+    else m_glass.putAway();
+    m_camera.fovY() = m_glass.fovY(m_fovY);
+    const ViewMode viewMode = m_glass.raised() > 0.0f ? ViewMode::FirstPerson : m_viewMode;
     for (auto& mate : m_crew) mate->update(dt, {});
     if (!m_client || !m_client->playing()) m_clock += static_cast<double>(dt);
     followSession();
     const bool started = m_client && m_client->playing();
-    if (m_playing && started && !(m_noClip && m_flying)) followPlayer(m_camera, *m_client, *m_world, m_viewMode); // also to take off from the eyes
+    if (m_playing && started && !(m_noClip && m_flying)) followPlayer(m_camera, *m_client, *m_world, viewMode); // also to take off from the eyes
     if (m_noClip && m_flying && m_captured) m_camera.fly(input(), dt, true);
     m_flying = m_noClip && (m_flying || started);
 
     std::vector<ocean::VisibleSailor> sailors;
     if (m_client && m_client->playing()) {
         for (const ocean::PlayerSnapshot& p : m_client->others()) sailors.push_back({p.id, p.state});
-        if (!m_playing || m_noClip || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
+        if (!m_playing || m_noClip || viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
     }
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, sailors, m_clock, dt,
@@ -334,7 +341,11 @@ void OceanGame::updatePlayer(float dt) {
         if (!m_audio && !m_recorder) continue;
         const glm::vec3 at = m_camera.position() + 1.5f * m_camera.forward();
         const bool mine = e.player == m_client->id();
-        if (e.kind == ocean::EventKind::TreasureFound) m_soundscape.stage().play(ocean::Sound::Discovery, at);
+        if (e.kind == ocean::EventKind::Called) {
+            const auto mate = std::ranges::find(m_client->others(), e.player, &ocean::PlayerSnapshot::id);
+            const glm::vec3 mouth = mine || mate == m_client->others().end() ? at : ocean::worldPose(mate->state, m_client->boats()).position + glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
+            m_soundscape.stage().play(ocean::Sound::Hail, mouth, mine ? 0.8f : 1.0f, 0.92f + 0.05f * static_cast<float>(e.player % 5));
+        } else if (e.kind == ocean::EventKind::TreasureFound) m_soundscape.stage().play(ocean::Sound::Discovery, at);
         else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader || e.kind == ocean::EventKind::JobTaken)) m_soundscape.stage().play(ocean::Sound::Paper, at);
     }
@@ -588,7 +599,10 @@ void OceanGame::splashAtCursor() {
 }
 
 void OceanGame::streamWorld() {
-    m_streamer->update(m_camera.position());
+    const ocean::PlayerState* self = m_client && m_client->playing() && m_playing && !m_noClip ? &m_client->predicted() : nullptr;
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    m_streamer->update(m_camera.position(), m_glass.focus(m_camera, screen.x / std::max(screen.y, 1.0f), self && self->boat && m_camera.position().y > 9.0f, ImGui::GetIO().DeltaTime));
+    m_renderer->props().setMagnification(m_glass.magnification());
     for (const ocean::ChunkKey& key : m_streamer->takeRemoved()) {
         m_renderer->terrain().removeChunk(key);
         m_renderer->props().removeChunk(key);
@@ -806,6 +820,7 @@ void OceanGame::onUI() {
     if (m_playing && m_client && !m_options.hideUI) {
         if (m_noClip) drawFlightHud(m_camera, m_captured);
         else {
+            m_lookoutHud.draw(*m_client, m_camera, m_glass);
             m_speech.draw(*m_client, m_camera);
             m_adventureHud.draw(*m_client, m_camera, ImGui::GetIO().DeltaTime);
             drawHud(*m_client, m_camera, m_captured || m_panelOpen, m_panelOpen);
@@ -928,6 +943,7 @@ void OceanGame::fillStore() {
 void OceanGame::drawAdventureSettings() {
     if (!ImGui::CollapsingHeader("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen)) return;
     ImGui::Checkbox("Show me on treasure maps", &m_adventureHud.showSelf);
+    ImGui::Checkbox("Compass on the screen while aboard", &m_adventureHud.compassAboard);
     if (!hosting() || !m_client || !m_client->playing()) return;
     ImGui::TextDisabled("To try things out:");
     if (ImGui::Button("Give the crew a map"))
