@@ -192,8 +192,16 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
     }
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
-    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     F1  settings     Esc  menu");
+    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings     Esc  menu");
     else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));
+}
+
+void drawFlightHud(const FlyCamera& camera, bool captured) {
+    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const std::string text = captured ? std::format("No-clip, {:.0f} m/s     WASD  fly     Space / Ctrl  up / down     Shift  faster     Wheel  speed     C  back to your body", static_cast<double>(camera.speed()))
+                                      : std::string("No-clip     Click to fly     C  back to your body");
+    centredText(draw, {size.x * 0.5f, size.y - 34.0f}, IM_COL32(255, 250, 235, 170), text);
 }
 
 } // namespace game

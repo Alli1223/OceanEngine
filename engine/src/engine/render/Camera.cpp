@@ -25,9 +25,13 @@ void FlyCamera::lookAt(glm::vec3 position, glm::vec3 target, glm::vec3 up) {
 }
 
 void FlyCamera::update(Input& input, float dt) {
-    m_up = {0.0f, 1.0f, 0.0f};
     const bool looking = input.mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
     input.setCursorCaptured(looking);
+    fly(input, dt, looking);
+}
+
+void FlyCamera::fly(const Input& input, float dt, bool looking) {
+    m_up = {0.0f, 1.0f, 0.0f};
     if (looking) {
         const glm::vec2 delta = input.mouseDelta();
         constexpr float kSensitivity = 0.0025f;
@@ -43,8 +47,8 @@ void FlyCamera::update(Input& input, float dt) {
     if (input.keyDown(GLFW_KEY_S)) move -= fwd;
     if (input.keyDown(GLFW_KEY_D)) move += right;
     if (input.keyDown(GLFW_KEY_A)) move -= right;
-    if (input.keyDown(GLFW_KEY_E)) move.y += 1.0f;
-    if (input.keyDown(GLFW_KEY_Q)) move.y -= 1.0f;
+    if (input.keyDown(GLFW_KEY_E) || input.keyDown(GLFW_KEY_SPACE)) move.y += 1.0f;
+    if (input.keyDown(GLFW_KEY_Q) || input.keyDown(GLFW_KEY_LEFT_CONTROL)) move.y -= 1.0f;
     if (glm::dot(move, move) > 0.0f) {
         const float boost = input.keyDown(GLFW_KEY_LEFT_SHIFT) ? 4.0f : 1.0f;
         m_position += glm::normalize(move) * m_speed * boost * dt;

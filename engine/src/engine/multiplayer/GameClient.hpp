@@ -37,6 +37,7 @@ public:
 
     bool connect(const NetAddress& server, const std::string& name, const NetConditions& conditions = {});
     void update(float dt, const PlayerControls& controls);
+    void lookAround(glm::vec3 p); // also load what is around p: the view may be far from the player
 
     Status status() const { return m_status; }
     bool playing() const { return m_sim != nullptr && m_haveSelf; } // there is something to show

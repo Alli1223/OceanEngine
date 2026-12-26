@@ -96,8 +96,15 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
     m_watch = options.watch;
     m_playing = !options.cameraPreset && options.watch.empty() && options.flySpeed == 0.0f;
     if (m_playing) m_showUI = false;
+    m_noClip = m_playing && options.noClip;
     if (options.thirdPerson) m_viewMode = ViewMode::ThirdPerson;
     applyCameraPreset(options.cameraPreset.value_or(0));
+    if (options.recordAudio) {
+        m_sounds.wait();
+        m_recorder = std::make_unique<ocean::AudioRecorder>(m_mixer, *options.recordAudio);
+    } else if (!options.mute && !options.screenshotPath) {
+        m_audio = std::make_unique<ocean::AudioDevice>(m_mixer);
+    }
 
     m_interactive = m_playing && !options.screenshotPath && !options.hideUI;
     if (m_interactive) {
@@ -161,6 +168,7 @@ void OceanGame::join(const std::string& address) {
     m_client.reset();
     m_crew.clear();
     m_server.reset();
+    m_soundscape.reset();
     m_networkMessage.clear();
     m_menu.setAddress(address);
     // Looking up a name can take seconds. The thread owns all it uses, so nobody has to wait for it.
@@ -210,6 +218,8 @@ void OceanGame::leave() {
             createWorld();
         }
     }
+    m_soundscape.reset(); // it only follows a running game
+    m_noClip = m_flying = false;
     m_playing = true;
     m_showUI = false;
     applyCameraPreset(0);
@@ -302,36 +312,73 @@ void OceanGame::updatePlayer(float dt) {
     if (!menu && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
     else if (!menu && input().keyPressed(GLFW_KEY_F2)) {
         m_playing = !m_playing;
+        m_noClip = false;
         captureMouse(m_playing);
         m_showUI = !m_playing;
     }
     if (m_playing && !m_menu.isOpen()) {
         if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
         else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
-        if (input().keyPressed(GLFW_KEY_V)) m_viewMode = m_viewMode == ViewMode::FirstPerson ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
+        if (input().keyPressed(GLFW_KEY_C)) {
+            m_noClip = !m_noClip;
+            if (m_noClip) captureMouse(true);
+        }
+        if (!m_noClip && input().keyPressed(GLFW_KEY_V)) m_viewMode = m_viewMode == ViewMode::FirstPerson ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
         if (input().keyPressed(GLFW_KEY_F1)) {
             m_showUI = !m_showUI;
             if (m_showUI) captureMouse(false);
         }
     }
     if (m_client) {
-        ocean::PlayerControls controls = readControls(input(), m_playing && m_captured);
+        ocean::PlayerControls controls = readControls(input(), m_playing && m_captured && !m_noClip);
         controls.refloat = std::exchange(m_refloatRequest, false);
         m_client->update(dt, controls);
     }
     for (auto& mate : m_crew) mate->update(dt, {});
     if (!m_client || !m_client->playing()) m_clock += static_cast<double>(dt);
     followSession();
-    if (m_playing && m_client && m_client->playing()) followPlayer(m_camera, *m_client, *m_world, m_viewMode);
+    const bool started = m_client && m_client->playing();
+    if (m_playing && started && !(m_noClip && m_flying)) followPlayer(m_camera, *m_client, *m_world, m_viewMode); // also to take off from the eyes
+    if (m_noClip && m_flying && m_captured) m_camera.fly(input(), dt, true);
+    m_flying = m_noClip && (m_flying || started);
 
     std::vector<ocean::VisibleSailor> sailors;
     if (m_client && m_client->playing()) {
         for (const ocean::PlayerSnapshot& p : m_client->others()) sailors.push_back({p.id, p.state});
-        if (!m_playing || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
+        if (!m_playing || m_noClip || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
     }
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, sailors, m_clock, dt,
                       {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
+}
+
+void OceanGame::updateSound(float dt) {
+    if (!m_audio && !m_recorder) return;
+    if (m_client && m_client->playing() && m_client->sea()) {
+        const glm::vec3 eye = m_camera.position();
+        m_client->lookAround(eye);
+        m_audible.clear();
+        m_audible.push_back({m_client->id(), m_client->self(), true});
+        for (const ocean::PlayerSnapshot& p : m_client->others()) m_audible.push_back({p.id, p.state, false});
+        const ocean::Environment env = environment();
+        m_soundscape.configure(m_volume);
+        m_soundscape.update({.ear = {eye, m_camera.forward()},
+                             .time = m_clock,
+                             .dt = dt,
+                             .world = *m_client->world(),
+                             .sea = *m_client->sea(),
+                             .colliders = *m_client->colliders(),
+                             .boats = m_client->boats(),
+                             .hulls = m_boatView.hulls(),
+                             .people = m_audible,
+                             .fauna = m_fauna.get(),
+                             .weather = env.weather.at({eye.x, eye.z}),
+                             .windSpeed = env.windSpeed,
+                             .windDirection = env.windDirection,
+                             .lightning = env.lightning,
+                             .night = env.sky.nightFactor});
+    }
+    if (m_recorder) m_recorder->advance(dt);
 }
 
 OceanGame::~OceanGame() {
@@ -360,6 +407,7 @@ void OceanGame::createWorld() {
     m_renderer->terrain().setPalettes(m_world->params().types);
     m_renderer->props().clear();
     m_renderer->setWorld(m_world);
+    m_soundscape.reset();
     // Stay at the same island when only its settings changed.
     auto island = m_world->islandInCell(m_homeIsland.cellX, m_homeIsland.cellZ);
     if (!island) island = m_world->islandInCell(0, 0);
@@ -542,6 +590,7 @@ void OceanGame::splashAtCursor() {
     const glm::vec3 hit = ray.origin + ray.direction * t;
     m_splashes[m_nextSplash] = {{hit.x, hit.z}, m_ocean->time(), m_splashStrength / 7.0f};
     m_nextSplash = (m_nextSplash + 1) % m_splashes.size();
+    if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::SplashBig, hit, 1.0f);
     if (!m_ocean->particlesActive()) return;
     // Impulse centred just below the surface: pushes water down and outward,
     // like a rock dropped into the sea.
@@ -595,6 +644,7 @@ void OceanGame::onUpdate(float dt) {
             }
         if (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) && !ImGui::GetIO().WantCaptureMouse) splashAtCursor();
     }
+    if (input().keyPressed(GLFW_KEY_M)) m_volume.muted = !m_volume.muted;
     if (input().keyPressed(GLFW_KEY_F5)) reloadShaders();
     if (input().keyPressed(GLFW_KEY_F12)) requestScreenshot("ocean_screenshot.png");
 
@@ -615,6 +665,7 @@ void OceanGame::onUpdate(float dt) {
     m_fauna->update(m_camera.position(), m_clock, dt, m_dayNight.state(),
                     m_world->seaLevel() + m_ocean->seaLevelOffset());
     watchWildlife();
+    updateSound(dt);
 
     if (m_options.probe && m_frameNumber % 120 == 0) printProbe();
     if (m_options.screenshotPath) {
@@ -645,6 +696,11 @@ void OceanGame::printProbe() {
         passes += std::format(" {}={:.2f}", entry.name, static_cast<double>(entry.milliseconds));
         total += entry.milliseconds;
     }
+    ocean::log::info("Sound: {} voices, {:.1f} % of a core, peak {:.2f}", m_mixer.voices(), static_cast<double>(m_mixer.load() * 100.0f), static_cast<double>(m_mixer.level()));
+    std::string heard;
+    for (size_t i = 0; i < ocean::kSoundCount; ++i)
+        if (const uint32_t n = m_soundscape.stage().plays(static_cast<ocean::Sound>(i))) heard += std::format(", {} x{}", ocean::soundDef(static_cast<ocean::Sound>(i)).name, n);
+    if (!heard.empty()) ocean::log::info("Heard so far: {}", heard.substr(2));
     ocean::log::info("GPU {:.1f} ms:{}", static_cast<double>(total), passes);
 }
 
@@ -751,7 +807,10 @@ void OceanGame::onUI() {
         m_menuAction = m_menu.draw(info);
         return;
     }
-    if (m_playing && m_client && !m_options.hideUI) drawHud(*m_client, m_camera, m_captured);
+    if (m_playing && m_client && !m_options.hideUI) {
+        if (m_noClip) drawFlightHud(m_camera, m_captured);
+        else drawHud(*m_client, m_camera, m_captured);
+    }
     if (!m_showUI) return;
     drawStatsWindow();
     drawSettingsWindow();
@@ -832,11 +891,22 @@ void OceanGame::drawStatsWindow() {
     }
     ImGui::Text("%-18s %6.2f ms", "GPU total", static_cast<double>(total));
     ImGui::Separator();
-    ImGui::TextDisabled("F2 play / free camera, F1 hide windows");
+    ImGui::TextDisabled("F2 play / free camera, F1 hide windows, C no-clip (in play), M mute");
     ImGui::TextDisabled("Free camera: RMB+WASD/QE, Shift, wheel");
     ImGui::TextDisabled("LMB splash, N next island, G new world, T +1 h");
     ImGui::TextDisabled("1-9 cameras, F5 shaders, F12 screenshot");
     ImGui::End();
+}
+
+void OceanGame::drawSoundSettings() {
+    if (!ImGui::CollapsingHeader("Sound", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (m_audio && !m_audio->working()) ImGui::TextDisabled("No sound card found");
+    ImGui::SliderFloat("Volume", &m_volume.volume, 0.0f, 1.0f);
+    ImGui::SameLine();
+    ImGui::Checkbox("Mute (M)", &m_volume.muted);
+    for (size_t g = 0; g < ocean::kSoundGroupCount; ++g) ImGui::SliderFloat(ocean::kSoundGroupNames[g], &m_volume.groups[g], 0.0f, 1.5f);
+    ImGui::SliderFloat("Echo", &m_volume.reverb, 0.0f, 1.5f);
+    ImGui::TextDisabled("%d voices, %.1f %% of a core", m_mixer.voices(), static_cast<double>(m_mixer.load() * 100.0f));
 }
 
 void OceanGame::drawSettingsWindow() {
@@ -850,6 +920,7 @@ void OceanGame::drawSettingsWindow() {
     ocean::DayNightSettings& dn = m_dayNight.settings();
 
     drawMultiplayerSettings();
+    drawSoundSettings();
     // World, sea and time are the same for everybody: only the host can change them.
     const bool guest = !hosting();
 

@@ -15,5 +15,7 @@ ocean::PlayerControls readControls(const ocean::Input& input, bool captured);
 void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode);
 // Prompts, station help and name tags, drawn over the scene.
 void drawHud(const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured);
+// The same while flying about in no-clip.
+void drawFlightHud(const ocean::FlyCamera& camera, bool captured);
 
 } // namespace game

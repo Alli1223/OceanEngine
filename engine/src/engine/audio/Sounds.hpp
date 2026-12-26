@@ -1,0 +1,68 @@
+#pragma once
+
+#include "engine/audio/Synth.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+
+// Every sound of the game. They are all synthesised: there are no recordings.
+// To add one:
+//   1. name it here,
+//   2. write a function that makes it (sounds/),
+//   3. describe it in the catalogue in Sounds.cpp, in the same order,
+//   4. play it from one of the layers (layers/, SoundLayer.hpp).
+namespace ocean {
+
+enum class Sound : uint8_t {
+    // Sea
+    SeaCalm, SeaRough, ShoreWash, WaveBreak, WaveLap, Whitecap, Underwater, SplashSmall, SplashBig,
+    // Weather
+    WindBreeze, WindStrong, WindHowl, Leaves, RainLight, RainHeavy, RainRoof, ThunderNear, ThunderFar, FogHorn,
+    // Ships
+    HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie,
+    // People
+    StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder,
+    // Wildlife
+    Gull, Songbird, Parrot, Crickets, Cicadas, Frog, Owl, Sheep,
+    // Villages
+    Fire, CatPurr,
+    Count
+};
+inline constexpr size_t kSoundCount = static_cast<size_t>(Sound::Count);
+
+// What the volume sliders act on.
+enum class SoundGroup : uint8_t { Sea, Weather, Ships, People, Wildlife, Villages, Count };
+inline constexpr size_t kSoundGroupCount = static_cast<size_t>(SoundGroup::Count);
+inline constexpr std::array<const char*, kSoundGroupCount> kSoundGroupNames{"Sea", "Weather", "Ships", "People", "Wildlife", "Villages"};
+
+struct SoundDef {
+    Sound id;
+    const char* name;
+    SoundGroup group;
+    float loudness;     // dB (about LUFS) at full gain and close by; the bank brings every variant to this level
+    int variants;       // different takes, so that it doesn't sound like a machine
+    bool loop;
+    float near, far;    // metres: full volume up to `near`, silent from `far`
+    float reverb;       // how much of it the surroundings throw back
+    synth::Clip (*make)(Rng& rng, int variant);
+};
+const SoundDef& soundDef(Sound id);
+
+namespace sounds {
+using synth::Clip;
+// sounds/SeaSounds.cpp
+Clip seaCalm(Rng&, int), seaRough(Rng&, int), shoreWash(Rng&, int), waveBreak(Rng&, int), waveLap(Rng&, int), whitecap(Rng&, int), underwater(Rng&, int), splashSmall(Rng&, int), splashBig(Rng&, int);
+// sounds/WeatherSounds.cpp
+Clip windBreeze(Rng&, int), windStrong(Rng&, int), windHowl(Rng&, int), leaves(Rng&, int), rainLight(Rng&, int), rainHeavy(Rng&, int), rainRoof(Rng&, int), thunderNear(Rng&, int), thunderFar(Rng&, int), fogHorn(Rng&, int);
+// sounds/ShipSounds.cpp
+Clip hullWash(Rng&, int), bowSlam(Rng&, int), hullCreak(Rng&, int), timberGroan(Rng&, int), ropeCreak(Rng&, int), sailFlap(Rng&, int), halyard(Rng&, int), wheelCreak(Rng&, int), capstanClank(Rng&, int), chainRun(Rng&, int), anchorThud(Rng&, int), hullCrash(Rng&, int), hullScrape(Rng&, int), ropeTie(Rng&, int);
+// sounds/PeopleSounds.cpp
+Clip stepWood(Rng&, int), stepSand(Rng&, int), stepGrass(Rng&, int), stepStone(Rng&, int), stepWater(Rng&, int), land(Rng&, int), bump(Rng&, int), swim(Rng&, int), ladder(Rng&, int);
+// sounds/NatureSounds.cpp
+Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), fire(Rng&, int), catPurr(Rng&, int);
+} // namespace sounds
+
+} // namespace ocean

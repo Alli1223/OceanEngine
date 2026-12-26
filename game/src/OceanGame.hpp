@@ -5,6 +5,10 @@
 #include "SessionOptions.hpp"
 
 #include <engine/app/Application.hpp>
+#include <engine/audio/AudioDevice.hpp>
+#include <engine/audio/Mixer.hpp>
+#include <engine/audio/SoundBank.hpp>
+#include <engine/audio/Soundscape.hpp>
 #include <engine/boats/BoatView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
@@ -52,6 +56,9 @@ struct LaunchOptions : SessionOptions {
     std::optional<glm::vec4> aboard; // free camera at x, y, z on the ship, looking w degrees from the bow to port
     float shipAngle = 132.0f;        // camera 9: degrees from the bow
     bool thirdPerson = false;
+    bool noClip = false; // start out flying
+    bool mute = false;   // no sound card at all
+    std::optional<std::filesystem::path> recordAudio; // write the sound to a WAV file instead of playing it
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     bool moored = false;      // host: start alongside the village pier
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
@@ -88,6 +95,7 @@ private:
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
     void updatePlayer(float dt);
+    void updateSound(float dt);
     void captureMouse(bool captured);
     double clock() const { return m_clock; } // the moment being shown, on the sea clock
 
@@ -106,6 +114,7 @@ private:
     void drawMultiplayerSettings();
     void drawStatsWindow();
     void drawSettingsWindow();
+    void drawSoundSettings();
 
     LaunchOptions m_options;
     ocean::FlyCamera m_camera;
@@ -117,6 +126,8 @@ private:
     ocean::SessionConfig m_config; // in force
     uint32_t m_configSeen = 0, m_worldSeen = 0;
     bool m_playing = true;  // as a person; otherwise the free camera
+    bool m_noClip = false;  // while playing: the view flies about and the body stays where it is
+    bool m_flying = false;  // no-clip has taken over the camera
     bool m_captured = false; // the mouse turns the head
     ViewMode m_viewMode = ViewMode::FirstPerson;
     double m_clock = 0.0;
@@ -137,6 +148,16 @@ private:
     std::unique_ptr<ocean::WorldRenderer> m_renderer;
     std::unique_ptr<ocean::Fauna> m_fauna;
     ocean::DayNightCycle m_dayNight;
+
+    // Sound; the device is last because it reads from the others until it is gone.
+    ocean::SoundBank m_sounds;
+    ocean::Mixer m_mixer{m_sounds};
+    ocean::Soundscape m_soundscape{m_mixer};
+    ocean::MixerSettings m_volume;
+    std::vector<ocean::SoundPerson> m_audible; // scratch
+    std::unique_ptr<ocean::AudioRecorder> m_recorder;
+    std::unique_ptr<ocean::AudioDevice> m_audio;
+
     ocean::PbfSettings m_pendingSettings; // resolution changes apply on reset
     ocean::Island m_homeIsland;
 

@@ -1,13 +1,13 @@
 # Two static libraries, so games link against them without knowing their internals:
-#   ocean_core    simulation, world generation and networking. No window, no GPU.
-#   ocean_engine  platform, Vulkan RHI and rendering on top of it.
+#   ocean_core    simulation, world generation and networking. No window, GPU or sound card.
+#   ocean_engine  platform, Vulkan RHI, rendering and the sound card on top of it.
 file(GLOB_RECURSE OCEAN_CORE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 set(OCEAN_ENGINE_SOURCES ${OCEAN_CORE_SOURCES})
-set(OCEAN_GPU_FILES "/engine/(app|platform|render|rhi|ui)/|/boats/BoatView\\.|/physics/fluid/|/physics/ocean/OceanSimulation\\.")
-list(FILTER OCEAN_CORE_SOURCES EXCLUDE REGEX "${OCEAN_GPU_FILES}")
-list(FILTER OCEAN_ENGINE_SOURCES INCLUDE REGEX "${OCEAN_GPU_FILES}")
+set(OCEAN_DEVICE_FILES "/engine/(app|platform|render|rhi|ui)/|/audio/(AudioDevice|Miniaudio)|/boats/BoatView\\.|/physics/fluid/|/physics/ocean/OceanSimulation\\.")
+list(FILTER OCEAN_CORE_SOURCES EXCLUDE REGEX "${OCEAN_DEVICE_FILES}")
+list(FILTER OCEAN_ENGINE_SOURCES INCLUDE REGEX "${OCEAN_DEVICE_FILES}")
 
 find_package(Threads REQUIRED)
 add_library(ocean_core STATIC ${OCEAN_CORE_SOURCES})
@@ -28,7 +28,8 @@ ocean_add_shaders(ocean_shaders ${CMAKE_SOURCE_DIR}/shaders)
 add_library(ocean_engine STATIC ${OCEAN_ENGINE_SOURCES})
 add_library(Ocean::Engine ALIAS ocean_engine)
 target_link_libraries(ocean_engine PUBLIC
-    Ocean::Core Vulkan::Vulkan glfw GPUOpen::VulkanMemoryAllocator imgui)
+    Ocean::Core Vulkan::Vulkan glfw GPUOpen::VulkanMemoryAllocator imgui
+    PRIVATE miniaudio)
 target_compile_definitions(ocean_engine PUBLIC
     VMA_STATIC_VULKAN_FUNCTIONS=1
     VMA_DYNAMIC_VULKAN_FUNCTIONS=0)
@@ -36,6 +37,7 @@ ocean_set_warnings(ocean_engine)
 
 # Third-party implementation TU: don't apply our warning policy to it.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/engine/rhi/VmaImpl.cpp PROPERTIES COMPILE_OPTIONS "-w")
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/src/engine/audio/MiniaudioImpl.cpp PROPERTIES COMPILE_OPTIONS "-w")
 
 # Shaders are runtime data of the engine; build them whenever the engine builds.
 add_dependencies(ocean_engine ocean_shaders)

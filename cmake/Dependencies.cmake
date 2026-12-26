@@ -49,7 +49,18 @@ FetchContent_Declare(imgui
     GIT_TAG v1.93.1 GIT_SHALLOW TRUE
     SOURCE_SUBDIR _no_cmake_)
 
-FetchContent_MakeAvailable(VulkanMemoryAllocator glslang imgui)
+# miniaudio (single header) talks to the sound card; implementation in engine/src/engine/audio/MiniaudioImpl.cpp.
+FetchContent_Declare(miniaudio
+    GIT_REPOSITORY https://github.com/mackron/miniaudio.git
+    GIT_TAG 0.11.26 GIT_SHALLOW TRUE
+    SOURCE_SUBDIR _no_cmake_)
+
+FetchContent_MakeAvailable(VulkanMemoryAllocator glslang imgui miniaudio)
+
+find_package(Threads REQUIRED)
+add_library(miniaudio INTERFACE)
+target_include_directories(miniaudio SYSTEM INTERFACE ${miniaudio_SOURCE_DIR})
+target_link_libraries(miniaudio INTERFACE Threads::Threads ${CMAKE_DL_LIBS})
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
