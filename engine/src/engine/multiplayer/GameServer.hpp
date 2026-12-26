@@ -52,7 +52,8 @@ private:
 
     void run(std::stop_token stop);
     void buildWorld();
-    BoatState spawnBoat(uint16_t type) const;
+    BoatState spawnBoat(uint16_t type, size_t berth) const;
+    void launchBoats();
     void receivePackets();
     void step();
     void stepClient(Client& client);

@@ -13,7 +13,7 @@ struct PointLight {
     float flicker;   // 0 = steady lamp, 1 = open flame
     float seed;
     float dayFactor; // brightness during the day (lamps switch on at dusk)
-    float pad;
+    float indoor;    // 1 = in a ship's cabin: lights nothing outside it
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LightBuffer { PointLight l[]; };
 
@@ -32,10 +32,11 @@ struct Hull {
     vec4 rotation;     // quaternion
     vec4 extent;       // x = z of the stern, y = z of the bow, z = fullness, w = wake points
     vec4 bounds;       // min xz, max xz
-    vec4 sections[16]; // x = half beam, y = keel, z = rim, w = height of the piled-up water
+    vec4 sections[32]; // x = half beam, y = keel, z = rim, w = height of the piled-up water
     vec4 wake[40];     // xy = position, z = age, w = strength
     vec4 slams[4];     // xyz = bow when it crashed into a wave, w = age
     vec4 slamMotion[4]; // xz = heading, y = strength, w = speed
+    vec4 rooms[4];     // enclosed spaces: z min, z max, y min, y max
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer HullBuffer { Hull h[]; };
 

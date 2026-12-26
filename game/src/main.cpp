@@ -3,6 +3,7 @@
 #include <engine/core/Assert.hpp>
 #include <engine/core/Log.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <csignal>
@@ -18,7 +19,7 @@ void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
                      "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--autosail] [--crew N] [--lag MS] [--loss PERCENT]\n"
-                     "             [--clock SECONDS] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
+                     "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
 
@@ -95,6 +96,18 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             float seconds = 0.0f;
             if (!parseNumber(next(), seconds)) return false;
             options.startTime = static_cast<double>(seconds);
+        } else if (arg == "--ship-angle") {
+            if (!parseNumber(next(), options.shipAngle)) return false;
+        } else if (arg == "--aboard") {
+            glm::vec4 at{0.0f};
+            for (int k = 0; k < 4; ++k)
+                if (!parseNumber(next(), at[k])) return false;
+            options.aboard = at;
+            options.cameraPreset = 9;
+        } else if (arg == "--ship") {
+            options.ship = next();
+            const auto& ships = ocean::boatTypes();
+            if (std::ranges::find(ships, options.ship, &ocean::BoatType::id) == ships.end()) return false;
         } else if (arg == "--ship-at") {
             glm::vec2 at{0.0f};
             if (!parseNumber(next(), at.x) || !parseNumber(next(), at.y)) return false;

@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "scene.glsl"
 #include "surf.glsl"
+#include "hull.glsl"
 
 // Spray without simulation state: droplet candidates sit on a world-anchored
 // scatter around the camera. When a breaking crest passes one, it follows a
@@ -20,6 +21,7 @@ const int kSpindrift = 70000;
 const int kSplashDroplets = 700; // per splash, taken from the front of the range
 
 void emit(vec3 P, vec3 velocity, float age, float life, float radius, float alpha, FrameData f) {
+    if (indoors(P, f)) return;
     vec3 centre = (f.view * vec4(P, 1.0)).xyz;
     vec3 v = (f.view * vec4(velocity, 0.0)).xyz;
     // Droplets never shrink below a pixel (they fade instead) and stretch along their motion.
@@ -82,7 +84,7 @@ void main() {
         float r = hash12(vec2(id & 1023, id >> 10) + 211.7), side = (id & 1) == 0 ? 1.0 : -1.0;
         vec3 ahead = vec3(m.x, 0.0, m.z), beam = vec3(m.z, 0.0, -m.x) * side;
         float aft = 4.5 * rnd.y; // along the shoulder of the bow
-        vec3 p = s.xyz + ahead * (m.w * delay - aft) + beam * (0.35 + 1.5 * sqrt(aft / 4.5)) + vec3(0.0, 0.2, 0.0);
+        vec3 p = s.xyz + ahead * (m.w * delay - aft) + beam * (0.2 + max(hullHalfWidth(f.hulls.h[slam / 4], f.hulls.h[slam / 4].extent.y - 0.8 - aft, 0.3), 0.15)) + vec3(0.0, 0.2, 0.0);
         float throwing = (0.45 + 0.55 * power) * (1.0 - 0.6 * rnd.y);
         vec3 v = ahead * m.w * 0.55 + beam * (1.2 + 3.4 * r) * throwing + vec3(0.0, (2.2 + 5.2 * rnd.z * (0.4 + 0.6 * r)) * throwing, 0.0);
         if (id % 5 == 0) {

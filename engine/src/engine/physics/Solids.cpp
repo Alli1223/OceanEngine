@@ -36,8 +36,10 @@ float resolveSolids(std::span<const Solid> solids, const BodyShape& shape, Body&
                 continue;
             }
             if (distance >= shape.radius || box.bottom() >= feet + shape.height) continue;
-            if (box.bottom() > feet + shape.height * 0.75f && body.velocity.y > 0.0f) { // bumped the head
-                body.velocity.y = 0.0f;
+            const bool overhead = box.bottom() > feet + shape.height * 0.6f;
+            // Bumped the head, or got it into a ceiling: down again, not out to the far edge of the deck.
+            if (overhead && (distance < 1e-4f || (body.velocity.y > 0.0f && box.bottom() > feet + shape.height * 0.75f))) {
+                body.velocity.y = std::min(body.velocity.y, 0.0f);
                 body.position.y = box.bottom() - shape.height;
                 continue;
             }

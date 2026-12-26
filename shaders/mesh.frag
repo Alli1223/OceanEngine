@@ -10,7 +10,25 @@ layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec3 inColor;
 layout(location = 3) flat in uint inMaterial;
 layout(location = 4) flat in vec4 inParams;
+layout(location = 5) in vec3 inLocalPos;
+layout(location = 6) flat in float inGrain;
 layout(location = 0) out vec4 outColor;
+
+// Timber: long streaks and the dark lines of the year rings, drawn out along the plank.
+vec3 woodGrain(vec3 color, vec3 p, float grain) {
+    vec3 q = grain < 1.0 ? p.xyz : grain < 2.0 ? p.yzx : p.zxy; // x runs along the grain
+    vec3 seed = fract(grain) * vec3(61.0, 37.0, 83.0);
+    float pixel = length(fwidth(q));                          // detail fades before it can shimmer
+    float bend = valueNoise3(vec3(q.x * 0.9, q.yz * 3.0) + seed) - 0.5;
+    float rings = valueNoise3(vec3(q.x * 0.55, q.yz * 13.0 + 1.6 * bend) + seed.yzx);
+    float line = 1.0 - smoothstep(0.03, 0.11, abs(fract(rings * 5.0) - 0.5));
+    float fibre = valueNoise3(vec3(q.x * 5.0, q.yz * 95.0) + seed.zxy);
+    float broad = valueNoise3(vec3(q.x * 0.45, q.yz * 2.2) + seed * 1.7); // sun-bleached and damp patches
+    color *= 0.80 + 0.40 * broad;
+    color *= 1.0 - 0.34 * line * (1.0 - smoothstep(0.008, 0.035, pixel));
+    color *= 1.0 + 0.30 * (fibre - 0.5) * (1.0 - smoothstep(0.002, 0.009, pixel));
+    return mix(color, vec3(dot(color, vec3(0.3, 0.55, 0.15))) * vec3(1.06, 1.0, 0.92), 0.22 * broad);
+}
 
 vec3 tintPalette(float t) {
     // Reef fish colours.
@@ -23,12 +41,13 @@ void main() {
     vec3 P = inWorldPos;
     vec3 N = normalize(inNormal);
     vec3 V = normalize(f.cameraPos.xyz - P);
-    vec3 albedo = inColor * (0.85 + 0.3 * inParams.x);
+    vec3 albedo = inColor * (0.85 + 0.3 * fract(inParams.x));
     if (inMaterial == kMatFish && inParams.y > 0.0) albedo = mix(albedo, albedo * tintPalette(fract(inParams.y)) * 2.0, 0.6);
 
     if (inMaterial == kMatWing && inParams.z > 0.0) albedo *= tintPalette(fract(inParams.z));
 
-    if (inMaterial == kMatCloth) albedo *= 0.35 + 0.65 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
+    if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
+    if (inMaterial == kMatCloth) albedo *= 0.56 + 0.42 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
 
     if (inMaterial == kMatFlame) {
         float flick = 0.85 + 0.15 * sin(f.cameraPos.w * 17.0 + inParams.w + P.y * 9.0);
@@ -63,10 +82,12 @@ void main() {
         sun *= underwaterLight(P, depth, f);
         ambient *= underwaterAmbient(depth, f);
     }
+    gIndoors = indoors(P, f);
     vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, wrap), f);
     ambient += mainLight(f) * (depth > 0.0 ? 0.0 : 0.05 + 0.02 * N.y); // sunlight scattered back by the surroundings
     // Light bounces between leaves instead of leaving their undersides black.
     if (foliage) ambient = max(ambient, 0.55 * ambientLight(vec3(0.0, 1.0, 0.0), f) * (depth > 0.0 ? 0.0 : 1.0));
+    if (gIndoors) ambient *= 0.30;
     vec3 color = albedo * (sun + ambient + lamps);
 
     // Simple specular for non-foliage (wet rocks, glossy feathers).

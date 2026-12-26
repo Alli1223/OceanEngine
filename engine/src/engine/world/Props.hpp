@@ -25,7 +25,10 @@ enum class PropKind : uint8_t {
     Lantern, Torch, Campfire, Hut, StiltHouse, Cottage, House, StoneCottage, Well, Barrels, Fence, FishRack, Tent,
     Dock, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
-    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Sailor,
+    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag,
+    GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
+    GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
+    Sailor, SailorBandana, SailorStraw, SailorBeard,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
     Count
@@ -49,7 +52,7 @@ struct PointLight {
     float flicker = 0.0f;     // 0 = steady lamp, 1 = open flame
     float seed = 0.0f;
     float dayFactor = 0.0f;   // brightness multiplier during the day (0 = only at night)
-    float pad = 0.0f;
+    float indoor = 0.0f;      // 1 = in a ship's cabin: lights nothing outside it
 };
 static_assert(sizeof(PointLight) == 48);
 

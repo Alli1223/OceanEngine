@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u;
 
 layout(push_constant) uniform Push {
     FrameRef frame;
@@ -38,11 +38,19 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
     uint material = vtx.color >> 24u;
     float t = f.cameraPos.w;
     float phase = inst.params.w;
-    vec3 p = vtx.position;
+    vec3 p = vtx.position, n = vtx.normal;
     if (material == kMatWing) {
         float flap = sin(phase) * inst.params.y + 0.15; // the CPU advances the phase
         p.y += sin(flap) * abs(vtx.sway) * 1.1;
         p.x *= 1.0 - 0.2 * abs(sin(flap));
+    } else if (abs(vtx.sway) > 5.0 && (material == kMatLeg || material == kMatCloth)) {
+        // Arms: sway = +-(10 + distance below the shoulder). They swing against the legs, or
+        // reach forward to work (params.x >= 1).
+        float below = abs(vtx.sway) - 10.0, side = sign(vtx.sway), reach = floor(inst.params.x);
+        float angle = mix(-side * sin(phase) * inst.params.y * 0.9, 1.25 + 0.10 * side * sin(phase), reach);
+        float c = cos(angle), s = sin(angle);
+        p.yz = vec2(p.y + below - below * c + p.z * s, below * s + p.z * c);
+        n.yz = vec2(n.y * c + n.z * s, n.z * c - n.y * s);
     } else if (material == kMatLeg) {
         p.z += sin(phase) * vtx.sway * inst.params.y;
     } else if (material == kMatSail) {
@@ -57,7 +65,7 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
     }
     float scale = inst.positionScale.w;
     vec3 world = inst.positionScale.xyz + quatRotate(inst.rotation, p * scale);
-    worldNormal = quatRotate(inst.rotation, vtx.normal);
+    worldNormal = quatRotate(inst.rotation, n);
     if (inst.params.y >= 2.0) { // moored boats ride the (sheltered) waves
         WaveSample ws = sampleWaves(f.waves, uint(f.oceanParams.y), inst.positionScale.xz, f.oceanParams.x, 2.5, 3.0, vec2(0.3, 0.0), f.waves.w[0].b.z);
         vec2 slope = clamp(-normalize(cross(ws.tz, ws.tx)).xz, -0.15, 0.15) + 0.02 * vec2(sin(t * 0.9 + phase), cos(t * 0.7 + phase));

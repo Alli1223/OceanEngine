@@ -13,12 +13,28 @@ vec2 hullLocalXZ(Hull h, vec3 P, out float y) {
 
 // Half width of the hull at a point along it; negative where there is no hull.
 float hullHalfWidth(Hull h, float z, float y) {
-    float t = (z - h.extent.x) / (h.extent.y - h.extent.x) * 15.0;
-    if (t < 0.0 || t > 15.0) return -1.0;
-    int i = min(int(t), 14);
+    float t = (z - h.extent.x) / (h.extent.y - h.extent.x) * 31.0;
+    if (t < 0.0 || t > 31.0) return -1.0;
+    int i = min(int(t), 30);
     vec3 s = mix(h.sections[i].xyz, h.sections[i + 1].xyz, t - float(i));
     if (y < s.y || y > s.z) return -1.0;
     return s.x * pow((y - s.y) / (s.z - s.y), h.extent.z);
+}
+
+// Inside a cabin or below deck?
+bool indoors(vec3 P, FrameData f) {
+    for (uint i = 0u; i < f.counts.z; ++i) {
+        vec3 d = P - f.hulls.h[i].position.xyz;
+        float reach = f.hulls.h[i].extent.y + 2.0;
+        if (f.hulls.h[i].rooms[0].y <= f.hulls.h[i].rooms[0].x || dot(d, d) > reach * reach) continue;
+        float y;
+        vec2 l = hullLocalXZ(f.hulls.h[i], P, y);
+        for (int k = 0; k < 4; ++k) {
+            vec4 r = f.hulls.h[i].rooms[k];
+            if (l.y > r.x && l.y < r.y && y > r.z && y < r.w) return abs(l.x) < hullHalfWidth(f.hulls.h[i], l.y, y) - 0.05;
+        }
+    }
+    return false;
 }
 
 // How far below the water a point on a solid object is. The sea level will do for the sea floor,
@@ -29,17 +45,19 @@ float waterDepth(vec3 P, FrameData f) {
     for (uint i = 0u; i < f.counts.z; ++i) {
         vec4 extent = f.hulls.h[i].extent;
         vec3 d = P - f.hulls.h[i].position.xyz;
-        if (dot(d, d) > 400.0) continue;
+        float reach = extent.y + 5.0;
+        if (dot(d, d) > reach * reach) continue;
         float y;
         vec2 l = hullLocalXZ(f.hulls.h[i], P, y);
-        if (abs(l.x) < 6.0 && l.y > extent.x - 2.0 && l.y < extent.y + 4.0) return min(depth, -y);
+        if (abs(l.x) < hullHalfWidth(f.hulls.h[i], l.y, y) - 0.05) return -1.0; // the inside is dry
+        if (abs(l.x) < 7.0 && l.y > extent.x - 2.0 && l.y < extent.y + 4.0) return min(depth, -y);
     }
     return depth;
 }
 
 vec4 hullSection(Hull h, float z) {
-    float t = clamp((z - h.extent.x) / (h.extent.y - h.extent.x), 0.0, 1.0) * 15.0;
-    int i = min(int(t), 14);
+    float t = clamp((z - h.extent.x) / (h.extent.y - h.extent.x), 0.0, 1.0) * 31.0;
+    int i = min(int(t), 30);
     return mix(h.sections[i], h.sections[i + 1], t - float(i));
 }
 
@@ -77,7 +95,7 @@ bool insideHull(vec3 P, FrameData f) {
     for (uint i = 0u; i < f.counts.z; ++i) {
         Hull h = f.hulls.h[i];
         vec3 d = P - h.position.xyz;
-        if (dot(d, d) > h.extent.y * h.extent.y * 1.6) continue;
+        if (dot(d, d) > h.extent.y * h.extent.y * 1.6 + 9.0) continue;
         float y;
         vec2 l = hullLocalXZ(h, P, y);
         if (abs(l.x) < hullHalfWidth(h, l.y, y) - 0.03) return true;
@@ -118,9 +136,10 @@ float wakeFoam(vec3 P, float footprint, FrameData f) {
             }
         }
         if (best < 14.0) {
-            float core = 1.1 + 0.12 * age;
+            float beam = h.sections[16].x; // a big ship leaves a broad wake
+            float core = 0.45 * beam + 0.12 * age;
             cover = max(cover, strength * exp(-age / 7.0) * (1.0 - smoothstep(core * 0.5, core * 1.5, best)));
-            float arm = best - (2.0 + 1.15 * age);
+            float arm = best - (0.8 * beam + 1.15 * age);
             cover = max(cover, 0.55 * strength * exp(-age / 3.0) * exp(-arm * arm / (0.12 + 0.12 * age)));
         }
     }

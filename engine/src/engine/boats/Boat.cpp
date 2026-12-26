@@ -48,6 +48,7 @@ BoatModel buildModel(const BoatType& type) {
     }
     m.sidePoints.emplace_back(0.0f, 1.0f, hull.zMax() - 0.1f);
     m.halfLength = 0.5f * length;
+    m.lowest = depth;
     m.mass = kWater * volume;
     m.centreOfMass = {0.0f, type.centreOfMass, moment / volume}; // under the centre of buoyancy: floats level
     const float L = length, B = 2.0f * m.halfBeam, H = height - depth;
@@ -65,6 +66,17 @@ const BoatModel& boatModel(uint16_t type) {
         return v;
     }();
     return models[type];
+}
+
+void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out) {
+    const HullShape& hull = boat.spec().hull;
+    constexpr int kBoxes = 7;
+    const float dz = (hull.zMax() - hull.zMin()) / kBoxes;
+    for (int i = 0; i < kBoxes; ++i) {
+        const float z = hull.zMin() + dz * (static_cast<float>(i) + 0.5f);
+        const HullSection s = hull.at(z);
+        out.push_back({boat.toWorld({0.0f, 0.5f * (s.keel + s.rim), z}), {0.93f * s.halfBeam, 0.5f * (s.rim - s.keel), 0.5f * dz}, boat.heading()});
+    }
 }
 
 glm::vec3 BoatState::velocityAt(glm::vec3 world) const {

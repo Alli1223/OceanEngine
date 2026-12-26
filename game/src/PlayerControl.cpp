@@ -77,8 +77,10 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         up = glm::normalize(glm::mix(up, mast, 0.5f)); // part of the roll: enough to feel, not to get seasick
     }
     if (mode == ViewMode::ThirdPerson) {
-        float distance = self.station >= 0 ? 17.0f : 4.5f; // at a station: the whole ship
-        const glm::vec3 pivot = eye + glm::vec3(0.0f, self.station >= 0 ? 2.5f : 0.35f, 0.0f);
+        const BoatState* ship = self.station >= 0 ? findBoat(client.boats(), self.boat) : nullptr;
+        const float size = ship ? boatModel(ship->type).halfLength : 0.0f;
+        float distance = ship ? 2.25f * size : 4.5f; // at a station: the whole ship
+        const glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : 0.35f, 0.0f);
         if (self.station < 0) distance = clearDistance(client.boats(), pivot, -forward, distance);
         eye = pivot - forward * distance;
         eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);

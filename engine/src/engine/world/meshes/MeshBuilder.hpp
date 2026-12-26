@@ -154,6 +154,41 @@ public:
         for (size_t i = first; i < m_mesh.vertices.size(); ++i) m_mesh.vertices[i].sway = fn(m_mesh.vertices[i].position);
     }
 
+    // Moves everything since vertex `first`: scaled, turned about Y (+Z to (sin, cos)), then shifted.
+    void place(uint32_t first, vec3 offset, float yaw = 0.0f, float scale = 1.0f) {
+        const float c = std::cos(yaw), s = std::sin(yaw);
+        auto turn = [&](vec3 v) { return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); };
+        for (size_t i = first; i < m_mesh.vertices.size(); ++i) {
+            m_mesh.vertices[i].position = offset + turn(m_mesh.vertices[i].position * scale);
+            m_mesh.vertices[i].normal = turn(m_mesh.vertices[i].normal);
+        }
+    }
+
+    // Gives everything since index `first` that is the colour of timber a grain, along the longest
+    // side of each piece. `bias` favours an axis where pieces are short sections of long planks;
+    // `pale` includes bleached timber (ship::kPlank).
+    void grainWood(uint32_t first, vec3 bias = vec3(1.0f), bool pale = false) {
+        for (size_t i = first; i + 2 < m_mesh.indices.size(); i += 3) {
+            const std::array<uint32_t, 3> id{m_mesh.indices[i], m_mesh.indices[i + 1], m_mesh.indices[i + 2]};
+            const uint32_t packed = m_mesh.vertices[id[0]].color;
+            const auto old = static_cast<MeshMaterial>(packed >> 24);
+            if (old != MeshMaterial::Standard && old != MeshMaterial::Wood) continue;
+            auto linear = [&](int shift) { return std::pow(static_cast<float>((packed >> shift) & 255u) / 255.0f, 2.2f); };
+            const float r = linear(0), g = linear(8) / std::max(r, 1e-4f), blue = linear(16) / std::max(r, 1e-4f);
+            if (g < 0.53f || g > (pale ? 0.73f : 0.66f) || blue < 0.26f || blue > (pale ? 0.43f : 0.40f)) continue;
+            vec3 low(1e9f), high(-1e9f);
+            for (const uint32_t v : id) low = glm::min(low, m_mesh.vertices[v].position), high = glm::max(high, m_mesh.vertices[v].position);
+            const vec3 size = (high - low) * bias;
+            const float axis = size.x >= size.y && size.x >= size.z ? 0.0f : size.y >= size.z ? 1.0f : 2.0f;
+            const float seed = static_cast<float>(packed * 2654435761u >> 24) / 260.0f;
+            for (const uint32_t v : id) {
+                m_mesh.vertices[v].sway = axis + seed;
+                m_mesh.vertices[v].color = (m_mesh.vertices[v].color & 0xFFFFFFu) | (static_cast<uint32_t>(MeshMaterial::Wood) << 24);
+            }
+        }
+    }
+    uint32_t indexCount() const { return static_cast<uint32_t>(m_mesh.indices.size()); }
+
     void finish() {
         float r = 0.0f;
         for (const MeshVertex& v : m_mesh.vertices) r = std::max(r, glm::length(v.position));

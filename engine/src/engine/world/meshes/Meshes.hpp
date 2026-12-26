@@ -1,8 +1,12 @@
 #pragma once
 
+#include <cstdint>
+
 // Builders referenced by PropCatalog.cpp. Trees take a level of detail:
 // 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
 namespace ocean {
+
+enum class ShipStyle : uint8_t; // engine/boats/BoatType.hpp
 class MeshBuilder;
 
 // Vegetation.cpp
@@ -63,7 +67,14 @@ void meshCapstan(MeshBuilder&);
 void meshAnchor(MeshBuilder&);
 void meshAnchorCable(MeshBuilder&);
 void meshShipFlag(MeshBuilder&);
-void meshSailor(MeshBuilder&);
+
+// Galleon.cpp
+void meshGalleonHull(MeshBuilder&, ShipStyle);
+void meshGalleonInterior(MeshBuilder&, ShipStyle);
+void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
+
+// Sailors.cpp
+void meshSailor(MeshBuilder&, int look);
 
 // Animals.cpp (all face local +Z)
 void meshSeagull(MeshBuilder&);

@@ -64,6 +64,8 @@ template <class S> void serializeConfig(S& s, SessionConfig& c) {
     s.value(c.sea.weather.previous);
     s.value(c.sea.weather.changedAt);
     s.value(w.componentCount);
+    s.value(c.ship);
+    s.value(c.fleet);
     s.value(c.clockBase);
     s.value(c.hoursAtBase);
     s.value(c.clockPaused);
@@ -83,7 +85,7 @@ bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out) {
     SessionConfig c;
     serializeConfig(r, c);
     c.sea.waves.componentCount = std::clamp(c.sea.waves.componentCount, 4, 100);
-    if (!r.ok() || !r.rest().empty() || c.sea.weather.mode >= WeatherMode::Count || c.sea.weather.previous >= WeatherMode::Count) return false;
+    if (c.ship >= boatTypes().size() || !r.ok() || !r.rest().empty() || c.sea.weather.mode >= WeatherMode::Count || c.sea.weather.previous >= WeatherMode::Count) return false;
     out = std::move(c);
     return true;
 }

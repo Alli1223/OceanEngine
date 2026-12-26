@@ -25,7 +25,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f02; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f03; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -47,6 +47,8 @@ struct MessageHeader {
 struct SessionConfig {
     WorldParams world;
     SeaSettings sea;
+    uint16_t ship = 0;  // the boat type everybody spawns on
+    bool fleet = false; // one of every other type at anchor nearby
     // Time of day is a function of the sea clock.
     double clockBase = 0.0; // sea time at which it was hoursAtBase
     double hoursAtBase = 9.5;

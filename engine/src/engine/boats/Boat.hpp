@@ -56,8 +56,12 @@ struct BoatModel {
     float mass = 1.0f;
     float waterplane = 1.0f; // m^2
     float halfLength = 1.0f, halfBeam = 1.0f;
+    float lowest = 0.0f; // y of the keel
 };
 const BoatModel& boatModel(uint16_t type);
+
+// Rough world-space boxes around a hull, for other boats to bump into.
+void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out);
 
 struct BoatEnvironment {
     const SeaSurface& sea; // at the time of the step
