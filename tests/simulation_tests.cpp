@@ -1,5 +1,7 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include <Preferences.hpp>
+
 #include <engine/boats/Boat.hpp>
 #include <engine/boats/Mooring.hpp>
 #include <engine/core/JobSystem.hpp>
@@ -17,6 +19,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -1253,8 +1257,8 @@ struct Stranger {
     // Bytes received in this time; remembers the token of a challenge.
     size_t listen(float seconds) {
         size_t bytes = 0;
-        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
-        while (std::chrono::steady_clock::now() < end) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::lround(seconds * 1000.0f)); // a float cannot hold the uptime
+        do {
             while (const auto packet = socket.receive()) {
                 bytes += packet->second.size();
                 ByteReader r(packet->second);
@@ -1262,8 +1266,8 @@ struct Stranger {
                 serialize(r, h);
                 if (h.type == MessageType::Challenge) r.value(token);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
+            if (seconds > 0.0f) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } while (std::chrono::steady_clock::now() < end);
         return bytes;
     }
     NetAddress server;
@@ -1296,7 +1300,7 @@ void hostileInput() {
     GameClient client(jobs);
     client.connect({0x7f000001, server.port()}, "Tester");
     const auto run = [&](float seconds, const std::function<void()>& each) {
-        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::lround(seconds * 1000.0f)); // a float cannot hold the uptime
         while (std::chrono::steady_clock::now() < end) {
             client.update(0.01f, {});
             each();
@@ -1338,6 +1342,59 @@ void hostileInput() {
     check(!boats.empty() && std::isfinite(boats[0].position.x) && std::isfinite(boats[0].rotation.w), "the boat is still a boat");
 }
 
+// Who finds the server full gets in once somebody leaves.
+void fullServer() {
+    GameServer server(SessionConfig{});
+    if (!server.start(0)) return check(false, "server starts");
+    std::vector<std::unique_ptr<Stranger>> crew;
+    for (size_t i = 0; i < kMaxPlayers; ++i) {
+        crew.push_back(std::make_unique<Stranger>(server.port()));
+        crew.back()->hello(0);
+        crew.back()->listen(0.05f);
+        crew.back()->hello(crew.back()->token);
+    }
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, server.port()}, "Tester");
+    const auto run = [&](float seconds) { // hellos keep the crew from timing out
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::lround(seconds * 1000.0f)); // a float cannot hold the uptime
+        while (std::chrono::steady_clock::now() < end) {
+            client.update(0.01f, {});
+            for (const auto& s : crew) {
+                s->hello(s->token);
+                s->listen(0.0f);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(1.0f);
+    check(server.playerCount() == kMaxPlayers && client.status() == GameClient::Status::Full, "it is told that there is no room");
+    crew.back()->socket.send(crew.back()->server, crew.back()->message(MessageType::Bye).data());
+    crew.pop_back();
+    run(6.0f);
+    check(client.status() == GameClient::Status::Playing && client.playing(), "and goes aboard when there is");
+}
+
+// What the menu remembers.
+void preferences() {
+    const auto directory = std::filesystem::temp_directory_path() / ("ocean_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto path = directory / "deeper" / "menu.conf";
+    game::Preferences p = game::Preferences::load(path);
+    check(p.name.empty() && p.servers.empty(), "no file: defaults");
+    p.name = "Anne Bonny";
+    for (int i = 0; i < 9; ++i) p.remember("10.0.0." + std::to_string(i));
+    p.remember("10.0.0.5");
+    check(p.servers.size() == game::Preferences::kMaxServers && p.servers[0] == "10.0.0.5" && p.servers[1] == "10.0.0.8", "the latest first, each once, not too many");
+    check(p.save(path), "saves, making the folder");
+    const game::Preferences q = game::Preferences::load(path);
+    check(q.name == p.name && q.servers == p.servers, "comes back the same");
+    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\n";
+    const game::Preferences r = game::Preferences::load(path);
+    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"}, "survives a damaged file");
+    check(game::trimmed(" \t x y \n") == "x y" && game::trimmed("  ").empty(), "trims");
+    std::filesystem::remove_all(directory);
+}
+
 // A dedicated server stands still while nobody is there.
 void pauseWhenEmpty() {
     GameServer server(SessionConfig{});
@@ -1374,7 +1431,7 @@ void pauseWhenEmpty() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"preferences", preferences}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

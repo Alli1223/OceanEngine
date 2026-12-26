@@ -15,7 +15,7 @@ namespace {
 void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
-                     "             [--join HOST[:PORT] | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
@@ -55,6 +55,8 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             if (!game::parseNumber(next(), options.screenshotInterval) || options.screenshotInterval < 1) return false;
         } else if (arg == "--server" || arg == "--headless") {
             options.dedicated = true;
+        } else if (arg == "--host") {
+            options.host = true;
         } else if (arg == "--join") {
             options.join = std::string(next());
             if (options.join.empty()) return false;

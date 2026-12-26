@@ -135,7 +135,7 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
     m_wantedRevision = s.configRevision;
     if (!m_sim || s.configRevision != m_revision) return; // the configuration comes first
     if (!m_received.empty() && s.time <= m_received.back().time) return; // late or out of order
-    if (m_status == Status::Lost || m_status == Status::Connecting) m_status = Status::Playing;
+    m_status = Status::Playing; // connected at last, found again, or somebody has made room
     ++m_stats.snapshots;
 
     // Clock: the packet that travelled fastest tells the time best.

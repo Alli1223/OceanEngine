@@ -1,7 +1,8 @@
 #pragma once
 
-#include "SessionOptions.hpp"
+#include "Menu.hpp"
 #include "PlayerControl.hpp"
+#include "SessionOptions.hpp"
 
 #include <engine/app/Application.hpp>
 #include <engine/boats/BoatView.hpp>
@@ -17,6 +18,7 @@
 
 #include <array>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -41,7 +43,8 @@ struct LaunchOptions : SessionOptions {
     bool probe = false; // print simulation statistics periodically
     // Multiplayer
     bool dedicated = false;  // server only, no window
-    std::string join;        // address of a server; empty = host a game
+    std::string join;        // address of a server; empty = the menu, or host a game
+    bool host = false;       // at once, without the menu
     std::string name;
     ocean::NetConditions net; // simulated bad connection
     std::string house;               // free camera at a house of this kind (HouseType::id) ...
@@ -57,8 +60,8 @@ struct LaunchOptions : SessionOptions {
 
 // Open-world island sandbox: an endless, seeded ocean of procedurally
 // generated islands with vegetation, villages, lanterns and wildlife, a day and
-// night cycle, and a ship. Everybody plays on a server: starting the game hosts
-// one on this machine (GameServer, on its own thread) that others can join.
+// night cycle, and a ship. Everybody plays on a server: either somebody else's, or
+// one hosted on this machine (GameServer, on its own thread) that others can join.
 class OceanGame final : public ocean::Application {
 public:
     explicit OceanGame(const LaunchOptions& options);
@@ -74,7 +77,13 @@ protected:
 
 private:
     void host();
-    void join(const std::string& address);
+    void join(const std::string& address); // as a guest; looks the address up in the background
+    void connectTo(const ocean::NetAddress& server);
+    void finishJoining();
+    void leave();                          // back to our own, empty world
+    void openMenu(Menu::Page page);
+    void closeMenu();
+    void doMenuAction(Menu::Action action);
     bool hosting() const { return m_server != nullptr; }
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -115,6 +124,11 @@ private:
     std::string m_joinRequest; // connect after this frame
     bool m_hostRequest = false, m_refloatRequest = false;
     std::string m_networkMessage;
+    Menu m_menu;
+    Menu::Action m_menuAction = Menu::Action::None; // for the next frame
+    bool m_interactive = false; // somebody sits in front of it: no screenshots or tests
+    std::future<std::optional<ocean::NetAddress>> m_lookup;
+    std::optional<ocean::SessionConfig> m_ownConfig; // while a guest: what we had before
 
     ocean::WorldParams m_worldParams; // being edited
     std::shared_ptr<ocean::WorldGenerator> m_world;
