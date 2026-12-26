@@ -1,5 +1,6 @@
 #include "engine/boats/BoatView.hpp"
 
+#include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
 
 #include <glm/common.hpp>
@@ -216,7 +217,7 @@ void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState>
         rate = 0.0f;
     }
     float reach = 0.0f;
-    if (p.mode == PlayerMode::Climb) reach = 1.0f;
+    if (p.mode == PlayerMode::Climb || p.carrying || (p.tool != Tool::Hands && p.mode == PlayerMode::Walk)) reach = 1.0f;
     if (boat && p.station >= 0) { // faces the work, not where they look
         const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
         rotation = boat->rotation * turn(s.facing, kY);

@@ -10,16 +10,19 @@
 
 namespace ocean {
 
+enum class Tool : uint8_t; // engine/items/ItemType.hpp
 class SeaSurface;
 class WorldColliders;
 class WorldGenerator;
 
 namespace buttons {
-inline constexpr uint8_t Jump = 1, Run = 2;
+inline constexpr uint16_t Jump = 1, Run = 2;
 // One-shot: set in a single input when the key goes down.
-inline constexpr uint8_t Use = 4;     // take or leave the nearest station
-inline constexpr uint8_t Return = 8;  // back aboard the boat
-inline constexpr uint8_t Refloat = 16; // put a stranded boat back where it started
+inline constexpr uint16_t Use = 4;     // take or leave the nearest station
+inline constexpr uint16_t Return = 8;  // back aboard the boat
+inline constexpr uint16_t Refloat = 16; // put a stranded boat back where it started
+inline constexpr uint16_t Grab = 32;  // act on PlayerInput::target: pick up, talk to; 0 = put down what is carried
+inline constexpr uint16_t Act = 64;    // held: use the tool in hand, or throw what is carried
 } // namespace buttons
 
 inline constexpr float kPlayerStep = 1.0f / 60.0f;
@@ -32,8 +35,12 @@ struct PlayerInput {
     uint16_t frame = 0;    // boat that yaw is relative to, 0 = the world
     float yaw = 0.0f, pitch = 0.0f; // yaw 0 looks along +Z (or the bow)
     float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
-    uint8_t buttons = 0;
+    uint16_t buttons = 0;
+    uint8_t tool = 0;    // Tool the player wants in their hands
+    uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
 };
+
+inline constexpr uint16_t kTownsperson = 0x8000;
 
 enum class PlayerMode : uint8_t { Walk, Swim, Climb };
 
@@ -48,6 +55,9 @@ struct PlayerState {
     bool grounded = false;
     int8_t station = -1; // index into BoatType::stations
     uint8_t ladder = 0;
+    uint8_t carrying = 0; // index into itemTypes() + 1; 0 = nothing. The server decides.
+    Tool tool{};
+    bool acting = false; // digging, for example
 };
 
 struct PlayerEnvironment {

@@ -24,7 +24,7 @@ enum class Sound : uint8_t {
     // Ships
     HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie,
     // People
-    StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder,
+    StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder, Dig, Paper, Coins, ChestThud, Discovery,
     // Wildlife
     Gull, Songbird, Parrot, Crickets, Cicadas, Frog, Owl, Sheep,
     // Villages
@@ -61,6 +61,7 @@ Clip windBreeze(Rng&, int), windStrong(Rng&, int), windHowl(Rng&, int), leaves(R
 Clip hullWash(Rng&, int), bowSlam(Rng&, int), hullCreak(Rng&, int), timberGroan(Rng&, int), ropeCreak(Rng&, int), sailFlap(Rng&, int), halyard(Rng&, int), wheelCreak(Rng&, int), capstanClank(Rng&, int), chainRun(Rng&, int), anchorThud(Rng&, int), hullCrash(Rng&, int), hullScrape(Rng&, int), ropeTie(Rng&, int);
 // sounds/PeopleSounds.cpp
 Clip stepWood(Rng&, int), stepSand(Rng&, int), stepGrass(Rng&, int), stepStone(Rng&, int), stepWater(Rng&, int), land(Rng&, int), bump(Rng&, int), swim(Rng&, int), ladder(Rng&, int);
+Clip dig(Rng&, int), paper(Rng&, int), coins(Rng&, int), chestThud(Rng&, int), discovery(Rng&, int);
 // sounds/NatureSounds.cpp
 Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), fire(Rng&, int), catPurr(Rng&, int);
 } // namespace sounds

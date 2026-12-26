@@ -53,6 +53,12 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Swim, "swimming", G::People, -27, 6, false, 2, 45, 0.05f, sounds::swim},
     {S::Ladder, "climbing", G::People, -26, 5, false, 2, 40, 0.2f, sounds::ladder},
 
+    {S::Dig, "digging", G::People, -23, 6, false, 2.5f, 60, 0.05f, sounds::dig},
+    {S::Paper, "unrolling a map", G::People, -30, 4, false, 1.5f, 20, 0.05f, sounds::paper},
+    {S::Coins, "coins", G::People, -25, 4, false, 2, 40, 0.15f, sounds::coins},
+    {S::ChestThud, "chest set down", G::People, -20, 5, false, 3, 70, 0.3f, sounds::chestThud},
+    {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},
+
     {S::Gull, "seagull", G::Wildlife, -19, 9, false, 12, 330, 0.35f, sounds::gull},
     {S::Songbird, "songbird", G::Wildlife, -24, 12, false, 8, 150, 0.35f, sounds::songbird},
     {S::Parrot, "parrot", G::Wildlife, -22, 6, false, 10, 220, 0.4f, sounds::parrot},

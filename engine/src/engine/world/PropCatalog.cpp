@@ -129,6 +129,14 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::SailorStraw,    "gardener",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 2); }},
     {K::SailorBeard,    "old salt",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 3); }},
 
+    {K::ChestSmall,     "castaway's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 0); }},
+    {K::Chest,          "seafarer's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 1); }},
+    {K::ChestGrand,     "captain's chest", 250,   60,     0,     0,     [](B& b, int) { meshChest(b, 2); }},
+    {K::Bottle,         "bottle",         150,    25,     0,     0,     [](B& b, int) { meshBottle(b); }},
+    {K::Shovel,         "shovel",         150,    40,     0,     0,     [](B& b, int) { meshShovel(b); }},
+    {K::MapScroll,      "map",            100,    25,     0,     0,     [](B& b, int) { meshMapScroll(b); }},
+    {K::DugHole,        "hole",           150,    0,      0,     0,     [](B& b, int) { meshDugHole(b); }},
+
     {K::Seagull,        "seagull",        600,    0,      0,     0,     [](B& b, int) { meshSeagull(b); }},
     {K::Parrot,         "parrot",         500,    0,      0,     0,     [](B& b, int) { meshParrot(b); }},
     {K::Songbird,       "songbird",       300,    0,      0,     0,     [](B& b, int) { meshSongbird(b); }},

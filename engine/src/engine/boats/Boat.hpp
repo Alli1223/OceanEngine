@@ -68,6 +68,9 @@ struct BoatModel {
 };
 const BoatModel& boatModel(uint16_t type);
 
+// Is a point in boat space more than `margin` outside the rail? (Whatever its height.)
+bool overTheSide(const BoatType& type, glm::vec3 local, float margin);
+
 // Rough world-space boxes around a hull, for other boats to bump into.
 void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out);
 

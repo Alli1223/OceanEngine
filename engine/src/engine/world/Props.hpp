@@ -33,6 +33,8 @@ enum class PropKind : uint8_t {
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Sailor, SailorBandana, SailorStraw, SailorBeard,
+    // Things to find and to use (engine/items)
+    ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
     Count

@@ -2,6 +2,7 @@
 
 #include "engine/boats/Boat.hpp"
 #include "engine/net/ByteStream.hpp"
+#include "engine/items/Adventure.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -18,6 +19,7 @@
 //   server -> client  Config     world, sea and clock, in parts
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
+//   server -> client  Adventure  30 / s, items, maps and gold: complete state too
 //   both              Bye
 //
 // Nothing needs a reliable channel: lost packets are covered by the next one.
@@ -25,7 +27,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f04; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f05; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -35,7 +37,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -97,6 +99,8 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.moveX);
     s.value(m.moveY);
     s.value(m.buttons);
+    s.value(m.tool);
+    s.value(m.target);
 }
 
 template <class S> void serialize(S& s, BoatState& m) {
@@ -141,6 +145,11 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     s.value(p.grounded);
     s.value(p.station);
     s.value(p.ladder);
+    s.value(p.carrying);
+    s.value(p.tool);
+    if (p.carrying > itemTypes().size()) p.carrying = 0;
+    if (p.tool >= Tool::Count) p.tool = Tool::Hands;
+    s.value(p.acting);
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
@@ -151,6 +160,47 @@ template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_
         list.resize(count);
     }
     for (size_t i = 0; i < count; ++i) serialize(s, list[i]);
+}
+
+template <class S> void serialize(S& s, ItemState& m) {
+    s.value(m.id);
+    s.value(m.type);
+    if (m.type >= itemTypes().size()) {
+        m.type = 0;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.value(m.holder);
+    s.value(m.boat);
+    s.value(m.worth);
+    s.vec(m.position);
+    s.halfVec(m.velocity);
+    s.value(m.yaw);
+}
+template <class S> void serialize(S& s, Hunt& m) {
+    s.value(m.id);
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.spot.x);
+    s.value(m.spot.y);
+    s.value(m.tier);
+}
+template <class S> void serialize(S& s, Hole& m) {
+    s.vec(m.position);
+    s.value(m.depth);
+}
+template <class S> void serialize(S& s, AdventureEvent& m) {
+    s.value(m.sequence);
+    s.value(m.kind);
+    s.value(m.player);
+    s.value(m.value);
+}
+template <class S> void serialize(S& s, AdventureState& m) {
+    s.value(m.time);
+    s.value(m.gold);
+    serializeList(s, m.items, kMaxItems);
+    serializeList(s, m.hunts, kMaxHunts);
+    serializeList(s, m.holes, kMaxHoles);
+    serializeList(s, m.events, kMaxEvents);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {

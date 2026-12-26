@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AdventureHud.hpp"
 #include "PlayerControl.hpp"
 
 #include <engine/app/Application.hpp>
@@ -8,6 +9,7 @@
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
 #include <engine/boats/BoatView.hpp>
+#include <engine/items/ItemView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/physics/ocean/OceanSimulation.hpp>
@@ -65,6 +67,9 @@ struct LaunchOptions {
     double startTime = 0.0; // seconds the sea clock starts at (tests)
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
     ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
+    int tool = 0;             // in hand at the start
+    std::string give;         // host: an item of this kind on the deck in front of the first player
+    bool treasureMap = false; // host: start with a map of the home island and one of another
     int crew = 0;             // extra clients that just stand there (tests)
     std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
     std::vector<std::pair<std::string, std::string>> worldOverrides; // --world name=value (WorldSettings.cpp)
@@ -117,6 +122,8 @@ private:
     void drawStatsWindow();
     void drawSettingsWindow();
     void drawSoundSettings();
+    void drawAdventureSettings();
+    void handOut(uint8_t type); // host: an item at the feet of our player
 
     LaunchOptions m_options;
     ocean::FlyCamera m_camera;
@@ -124,6 +131,11 @@ private:
     std::unique_ptr<ocean::GameClient> m_client;
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
+    ocean::ItemView m_itemView;
+    AdventureHud m_adventureHud;
+    ocean::Tool m_tool{};
+    bool m_clickSpent = false; // the click that caught the mouse does nothing else
+    std::vector<ocean::ItemView::Person> m_holders; // scratch
     std::vector<ocean::PropInstance> m_instances; // scratch
     ocean::SessionConfig m_config; // in force
     uint32_t m_configSeen = 0, m_worldSeen = 0;

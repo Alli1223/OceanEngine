@@ -20,10 +20,20 @@ struct PlacedProp {
     PropInstance instance;
 };
 
+// Somebody who lives in a village and can be talked to.
+enum class TownRole : uint8_t { TreasureTrader };
+struct Townsperson {
+    TownRole role = TownRole::TreasureTrader;
+    glm::vec3 position{0.0f}; // of the feet
+    float yaw = 0.0f;
+    uint32_t seed = 0; // name and looks
+};
+
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
 struct IslandLayout {
     std::optional<Berth> berth; // at the head of the village pier
+    std::vector<Townsperson> people;
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here

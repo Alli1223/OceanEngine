@@ -1458,10 +1458,223 @@ void soundscape() {
     check(total / updates < 0.6, "and it costs next to nothing");
 }
 
+// Loose things: at rest in calm weather, sliding in a storm, never through the deck, afloat overboard.
+void looseItems() {
+    for (const bool storm : {false, true}) {
+        SessionConfig c = openSea(1.0f);
+        if (storm) c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Storm;
+        Tank t(c);
+        t.boat = makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+        for (auto& sail : t.boat.sails) sail.lowered = storm ? 0.3f : 1.0f;
+        Adventure a(1);
+        std::vector<glm::vec3> start;
+        for (const glm::vec3& p : t.boat.spec().spawns) {
+            a.spawn(static_cast<uint8_t>(start.size() % 3), p + glm::vec3(0.0f, 0.3f, 0.0f), 1, 50);
+            start.push_back(p);
+        }
+        a.spawn(1, {1.5f, 0.1f, 4.8f}, 1, 50); // in the crew's quarters
+        start.push_back({1.5f, 0.1f, 4.8f});
+        t.run(1.0f);
+        std::vector<Adventure::Person> nobody;
+        float slid = 0.0f, fastest = 0.0f, tilt = 0.0f;
+        int step = 0;
+        t.run(40.0f, [&] {
+            if (++step % 2) return;
+            const std::vector<BoatState> boats{t.boat};
+            a.step(nobody, boats, t.sim, 1.0f / 60.0f);
+            tilt = std::max(tilt, t.tilt());
+            if (step == 240)
+                for (size_t i = 0; i < start.size(); ++i) start[i] = a.state().items[i].position;
+            if (step > 240)
+                for (const ItemState& item : a.state().items) fastest = std::max(fastest, glm::length(item.velocity));
+        });
+        int aboard = 0, sunk = 0;
+        for (size_t i = 0; i < start.size(); ++i) {
+            const ItemState& item = a.state().items[i];
+            aboard += item.boat == 1;
+            if (!item.boat && item.position.y < t.sim.sea->height({item.position.x, item.position.z}) - 1.5f) ++sunk;
+            if (item.boat) slid = std::max(slid, glm::length(item.position - start[i]));
+            if (item.boat && (item.position.y < boatModel(1).lowest || !std::isfinite(item.position.x))) ++sunk;
+        }
+        std::printf("  %s: tilt %.0f deg, slid up to %.2f m at up to %.1f m/s, %d of %zu still aboard\n", storm ? "storm" : "calm", d(tilt), d(slid), d(fastest), aboard, start.size());
+        check(sunk == 0, "nothing falls through the ship");
+        if (storm) check(slid > 0.3f && aboard >= static_cast<int>(start.size()) - 3, "in a storm things slide about the deck");
+        else check(slid < 0.05f && aboard == static_cast<int>(start.size()), "in fair weather things stay where they are put");
+    }
+    // Overboard
+    Tank t(openSea(1.0f));
+    t.boat = makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+    Adventure a(1);
+    a.spawn(1, t.boat.toWorld({12.0f, 3.0f, 0.0f}), 0, 50);
+    PlayerState near;
+    near.position = {3990.0f, 0.0f, 4000.0f};
+    const std::vector<Adventure::Person> people{{1, &near}};
+    float worst = 0.0f;
+    int step = 0;
+    t.run(20.0f, [&] {
+        if (++step % 2) return;
+        const std::vector<BoatState> boats{t.boat};
+        a.step(people, boats, t.sim, 1.0f / 60.0f);
+        const ItemState& item = a.state().items[0];
+        if (step > 600 && !item.boat) worst = std::max(worst, std::abs(t.sim.sea->height({item.position.x, item.position.z}) - item.position.y - item.spec().draught));
+    });
+    std::printf("  overboard: floats within %.2f m of its draught\n", d(worst));
+    check(worst < 0.35f && a.state().items[0].boat == 0, "what goes overboard floats");
+}
+
+// The whole hunt: bottle, map, digging, chest, trader.
+void treasure() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    t.boat.position = {9000.0f, 0.0f, 9000.0f};
+    const std::vector<BoatState> boats{t.boat};
+    Adventure a(7);
+    PlayerState p;
+    const glm::vec2 at = home.center + home.villageDir * home.radius;
+    p.position = {at.x, t.sim.world->height(at), at.y};
+    p.grounded = true;
+    t.sim.prefetch(p.position, true);
+    t.sim.colliders->layout(home);
+    std::vector<Adventure::Person> people{{1, &p}};
+    double slowest = 0.0;
+    auto turn = [&](PlayerInput in) {
+        const auto began = std::chrono::steady_clock::now();
+        a.act(1, p, in, boats, t.sim);
+        a.step(people, boats, t.sim, kPlayerStep);
+        slowest = std::max(slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+    };
+    auto stand = [&](glm::vec3 where) { // half a metre beside it, looking at it
+        p.position = where + glm::vec3(0.6f, 0.0f, 0.0f);
+        p.position.y = t.sim.world->height({p.position.x, p.position.z});
+        const glm::vec3 look = where - p.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+        p.yaw = std::atan2(look.x, look.z);
+        p.pitch = std::atan2(look.y, glm::length(glm::vec2(look.x, look.z)));
+        t.sim.prefetch(p.position, true);
+    };
+    auto use = [&](Interaction::Kind kind) {
+        const auto what = findInteraction(1, p, a.state().items, boats, t.sim);
+        if (!what || what->kind != kind) return false;
+        PlayerInput in;
+        in.buttons = buttons::Grab;
+        in.target = what->target;
+        turn(in);
+        turn({});
+        return true;
+    };
+    turn({});
+    check(a.state().items.size() == 1 && a.state().items[0].spec().use == ItemUse::Read, "a bottle has washed up");
+    if (a.state().items.empty()) return;
+    std::printf("  bottle %.0f m from the visitor, at height %.1f\n", d(glm::length(a.state().items[0].position - p.position)), d(a.state().items[0].position.y));
+    stand(a.state().items[0].position);
+    check(use(Interaction::Kind::Read) && a.state().hunts.size() == 1 && a.state().items.empty(), "there is a map in it");
+    if (a.state().hunts.empty()) return;
+    const Hunt hunt = a.state().hunts[0];
+    check(hunt.cellX == home.cellX && hunt.cellZ == home.cellZ, "of this island");
+
+    auto dig = [&](glm::vec2 where) {
+        stand({where.x, t.sim.world->height(where), where.y});
+        p.position -= glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) * 0.4f;
+        p.tool = Tool::Shovel;
+        p.acting = true;
+        PlayerInput in;
+        in.buttons = buttons::Act;
+        in.tool = static_cast<uint8_t>(Tool::Shovel);
+        for (int i = 0; i < 60 * 5; ++i) turn(in);
+        p.acting = false;
+        turn({});
+    };
+    dig(hunt.spot + glm::vec2(9.0f, 0.0f));
+    check(a.state().items.empty() && a.state().hunts.size() == 1 && a.state().events.back().kind == EventKind::NothingHere, "nothing where there is no X");
+    dig(hunt.spot);
+    check(a.state().items.size() == 1 && a.state().hunts.empty(), "a chest under the X");
+    if (a.state().items.empty()) return;
+    for (int i = 0; i < 120; ++i) turn({});
+    const uint16_t worth = a.state().items[0].worth;
+    stand(a.state().items[0].position);
+    check(use(Interaction::Kind::PickUp) && p.carrying == 1 && a.state().items[0].holder == 1, "it can be carried");
+    const auto layout = t.sim.colliders->layout(home);
+    check(!layout->people.empty(), "there is a trader in the village");
+    std::vector<Solid> blocked;
+    t.sim.prefetch(layout->people[0].position, true);
+    t.sim.colliders->gather({layout->people[0].position.x, layout->people[0].position.z}, 0.4f, blocked);
+    std::erase_if(blocked, [&](const Solid& s) { const glm::vec2 q = glm::abs(s.toLocal({layout->people[0].position.x, layout->people[0].position.z})); return q.x > s.half.x + 0.25f || q.y > s.half.z + 0.25f || s.top() < layout->people[0].position.y + 0.3f; });
+    check(blocked.empty(), "who does not stand inside something");
+    stand(layout->people[0].position + glm::vec3(0.8f, 0.0f, 0.0f));
+    p.yaw = std::atan2(layout->people[0].position.x - p.position.x, layout->people[0].position.z - p.position.z);
+    p.pitch = -0.1f;
+    check(use(Interaction::Kind::Sell) && a.state().gold == worth && a.state().items.empty() && !p.carrying, "and sold");
+    std::printf("  %u gold\n", a.state().gold);
+    for (int i = 0; i < 6; ++i) use(Interaction::Kind::AskForMap);
+    std::printf("  %zu maps from the trader, for islands", a.state().hunts.size());
+    bool elsewhere = true, sound = true;
+    for (const Hunt& h : a.state().hunts) {
+        const Island i = *t.sim.world->islandInCell(h.cellX, h.cellZ);
+        std::printf(" %.0f m", d(glm::length(i.center - home.center)));
+        elsewhere &= h.cellX != home.cellX || h.cellZ != home.cellZ;
+        sound &= t.sim.world->height(h.spot) > 1.2f && glm::length(h.spot - i.center) < 1.2f * i.radius;
+    }
+    std::printf(" away; slowest step %.1f ms\n", slowest);
+    check(a.state().hunts.size() == kMaxHunts && elsewhere && sound && a.state().events.back().kind == EventKind::TooManyMaps, "the trader knows of treasure on other islands, but not without end");
+}
+
+// The same over the network: one picks up and throws, the other sees it.
+void sharedItems() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.03f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls controls;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            clients[0].update(0.0102f, controls);
+            clients[1].update(0.0102f, {});
+            controls.use = false;
+        }
+    };
+    run(4.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const PlayerState me = clients[0].predicted();
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.spawn(1, me.position + glm::vec3(std::sin(me.yaw), 0.05f, std::cos(me.yaw)) * 1.0f, me.boat, 99); });
+    controls.look.y = -0.01f;
+    run(0.8);
+    controls.look.y = 0.0f;
+    run(0.4);
+    const auto what = clients[0].interaction();
+    check(what && what->kind == Interaction::Kind::PickUp, "it lies there to be picked up");
+    const uint32_t before = clients[0].stats().corrections;
+    controls.use = true;
+    run(0.8);
+    check(clients[0].predicted().carrying == 2, "one of them picks it up");
+    auto chest = [&](const GameClient& cl) { // there is also a bottle on the beach
+        const auto it = std::ranges::find(cl.adventure().items, uint8_t{1}, &ItemState::type);
+        return it != cl.adventure().items.end() ? *it : ItemState{};
+    };
+    check(chest(clients[1]).holder == clients[0].id() && clients[1].others()[0].state.carrying == 2, "the other sees who has it");
+    controls.move.y = 1.0f;
+    run(1.5);
+    controls.move.y = 0.0f;
+    std::printf("  %u corrections while walking with it, last %.3f m\n", clients[0].stats().corrections - before, d(clients[0].stats().correction));
+    controls.act = true;
+    run(0.1);
+    controls.act = false;
+    run(1.5);
+    check(!clients[0].predicted().carrying && chest(clients[1]).id != 0 && chest(clients[1]).holder == 0, "and throws it");
+    const ItemState mine = chest(clients[0]), theirs = chest(clients[1]);
+    check(mine.id == theirs.id && mine.boat == theirs.boat && glm::length(mine.position - theirs.position) < 0.15f, "both see it lying in the same place");
+    check(clients[0].stats().corrections - before < 12, "without jerking about");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

@@ -99,3 +99,70 @@ Clip ladder(Rng& rng, int) {
 }
 
 } // namespace ocean::sounds
+
+// Things in people's hands
+namespace ocean::sounds {
+using namespace synth;
+
+Clip dig(Rng& rng, int) {
+    Samples out = silence(0.95f);
+    // The blade goes in, and the sand slides off it
+    puff(out, 0.0f, 0.02f, 0.05f, rng.range(1500.0f, 2100.0f), 0.6f, 0.8f, rng.next());
+    puff(out, 0.02f, 0.012f, 0.05f, 150.0f, 0.7f, 0.9f, rng.next());
+    ring(out, 0.015f, rng.range(900.0f, 1250.0f), 0.03f, 0.07f);
+    puff(out, 0.36f, 0.08f, 0.10f, rng.range(1000.0f, 1500.0f), 0.5f, 0.45f, rng.next());
+    puff(out, 0.50f, 0.05f, 0.09f, rng.range(2400.0f, 3400.0f), 0.5f, 0.28f, rng.next());
+    fadeOut(out, 0.25f);
+    return {out, {}};
+}
+Clip paper(Rng& rng, int) {
+    Samples out = silence(0.8f);
+    for (int i = 0; i < 26; ++i) {
+        const float x = rng.uniform();
+        puff(out, 0.02f + 0.55f * x, 0.002f, rng.range(0.004f, 0.02f), rng.range(1800.0f, 5200.0f), 1.2f, 0.45f * (1.0f - 0.6f * x), rng.next());
+    }
+    puff(out, 0.0f, 0.15f, 0.15f, 2600.0f, 0.5f, 0.12f, rng.next());
+    fadeOut(out, 0.2f);
+    return {out, {}};
+}
+Clip coins(Rng& rng, int) {
+    Samples out = silence(1.3f);
+    for (int i = 0; i < 15; ++i) {
+        const float at = 0.62f * std::pow(rng.uniform(), 1.4f), f = rng.range(2300.0f, 4300.0f), g = rng.range(0.08f, 0.24f);
+        ring(out, at, f, rng.range(0.05f, 0.14f), g);
+        ring(out, at, f * 1.53f, 0.05f, 0.5f * g);
+        ring(out, at, f * 2.31f, 0.025f, 0.3f * g);
+        puff(out, at, 0.0004f, 0.003f, 5200.0f, 0.8f, 0.5f * g, rng.next());
+    }
+    puff(out, 0.0f, 0.01f, 0.06f, 500.0f, 0.6f, 0.12f, rng.next()); // the purse
+    fadeOut(out, 0.4f);
+    return {out, {}};
+}
+Clip chestThud(Rng& rng, int) {
+    Samples out = silence(0.9f);
+    for (const auto& [at, gain] : {std::pair{0.0f, 1.0f}, std::pair{rng.range(0.05f, 0.09f), 0.4f}}) { // one edge, then flat
+        ring(out, at, rng.range(82.0f, 98.0f), 0.07f, 0.9f * gain, 0.5f);
+        ring(out, at, rng.range(190.0f, 230.0f), 0.04f, 0.45f * gain, 0.3f);
+        puff(out, at, 0.0015f, 0.02f, 620.0f, 0.6f, 0.6f * gain, rng.next());
+    }
+    for (int i = 0; i < 5; ++i) ring(out, 0.02f + 0.16f * rng.uniform(), rng.range(2100.0f, 3700.0f), 0.05f, 0.022f); // something shifts inside
+    fadeOut(out, 0.3f);
+    return {out, {}};
+}
+Clip discovery(Rng&, int) { // a small rising phrase on something like a glockenspiel and a low string
+    Samples out = silence(3.4f);
+    constexpr std::array<std::pair<float, float>, 6> kNotes{{{0.0f, 392.0f}, {0.14f, 493.9f}, {0.28f, 587.3f}, {0.46f, 784.0f}, {0.46f, 987.8f}, {0.66f, 1174.7f}}};
+    for (const auto& [at, f] : kNotes) {
+        ring(out, at, f, 0.75f, 0.24f);
+        ring(out, at, 2.756f * f, 0.16f, 0.055f);
+        ring(out, at, 5.40f * f, 0.05f, 0.022f);
+    }
+    for (size_t i = 0; i < out.size(); ++i) {
+        const float t = seconds(i), e = step(0.0f, 0.35f, t) * (1.0f - step(1.2f, 3.0f, t));
+        for (const float f : {98.0f, 196.4f, 293.9f}) out[i] += 0.045f * e * std::sin(2.0f * kPi * f * t);
+    }
+    fadeOut(out, 0.8f);
+    return {out, {}};
+}
+
+} // namespace ocean::sounds

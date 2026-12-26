@@ -251,6 +251,11 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
         const glm::vec2 lamp = p + glm::normalize(square - p) * 0.55f;
         ctx.light({lamp.x, ctx.height(p) + 1.9f, lamp.y}, {.radius = 6.5f, .intensity = 1.6f});
     }
+    { // the treasure trader, next to the stall nearest the sea
+        const float a = seaAngle + (style.market.empty() ? 1.0f : 1.18f + (kTwoPi - 2.36f) * 0.5f / static_cast<float>(style.market.size()) - 0.26f);
+        const glm::vec2 p = around(a, 6.2f);
+        ctx.layout.people.push_back({TownRole::TreasureTrader, {p.x, ctx.height(p), p.y}, yawFacing(square - p), hashCombine(is.seed, 77)});
+    }
     if (style.festoons && style.centrepiece != PropKind::Campfire)
         ctx.light({square.x, ctx.height(square) + 2.9f, square.y}, {.color = {1.0f, 0.60f, 0.27f}, .radius = 12.0f, .intensity = 5.0f, .flicker = 0.05f});
     const glm::vec2 post = around(seaAngle + 0.36f, 8.2f);

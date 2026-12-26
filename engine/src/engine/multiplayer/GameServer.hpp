@@ -34,6 +34,8 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void moorAtPier(); // the first ship, at the home village
+    void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
+    AdventureState adventure() const;
     float stepMilliseconds() const;
 
 private:
@@ -70,6 +72,7 @@ private:
     std::unique_ptr<SimulationWorld> m_sim;
     std::vector<BoatState> m_boats;
     BoatHistory m_history;
+    Adventure m_adventure;
     std::map<NetAddress, Client> m_clients;
     double m_time = 0.0;
     uint64_t m_tick = 0;

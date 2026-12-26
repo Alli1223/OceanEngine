@@ -17,6 +17,7 @@
 
 namespace ocean {
 
+struct ItemState;
 class Fauna;
 class SeaSurface;
 class WorldColliders;
@@ -44,6 +45,7 @@ struct SoundScene {
     std::span<const BoatState> boats;
     std::span<const HullWater> hulls;
     std::span<const SoundPerson> people;
+    std::span<const ItemState> items;
     const Fauna* fauna = nullptr;
     WeatherAmounts weather{0.0f};
     float windSpeed = 7.5f;

@@ -71,6 +71,13 @@ const BoatModel& boatModel(uint16_t type) {
     return models[type];
 }
 
+bool overTheSide(const BoatType& type, glm::vec3 local, float margin) {
+    const HullShape& h = type.hull;
+    const float along = std::max(h.zMin() - local.z, local.z - h.zMax());
+    const float z = std::clamp(local.z, h.zMin(), h.zMax());
+    return std::max(along, std::abs(local.x) - h.at(z).halfBeam) > margin;
+}
+
 void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out) {
     const HullShape& hull = boat.spec().hull;
     constexpr int kBoxes = 7;

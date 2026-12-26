@@ -1,6 +1,7 @@
 #include "engine/player/Player.hpp"
 
 #include "engine/boats/Mooring.hpp"
+#include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -23,15 +24,8 @@ constexpr float kReach = 1.5f;       // to a station
 glm::vec3 lookForward(float yaw) { return {std::sin(yaw), 0.0f, std::cos(yaw)}; }
 glm::vec3 lookRight(float yaw) { return {-std::cos(yaw), 0.0f, std::sin(yaw)}; }
 
-// Horizontal distance outside the rail; negative inside.
-float outsideHull(const BoatType& type, glm::vec3 local) {
-    const HullShape& h = type.hull;
-    const float along = std::max(h.zMin() - local.z, local.z - h.zMax());
-    const float z = std::clamp(local.z, h.zMin(), h.zMax());
-    return std::max(along, std::abs(local.x) - h.at(z).halfBeam);
-}
 bool insideDecks(const BoatType& type, glm::vec3 local) { // over the hull, above the waterline
-    return outsideHull(type, local) < 0.0f && local.y > 0.6f && local.y < 24.0f;
+    return !overTheSide(type, local, 0.0f) && local.y > 0.6f && local.y < 24.0f;
 }
 
 void accelerate(PlayerState& p, glm::vec3 wish, float rate, float dt) {
@@ -101,6 +95,9 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     }
     p.pitch = std::clamp(in.pitch, -1.55f, 1.55f);
     p.yaw = in.yaw;
+    if (p.carrying > itemTypes().size()) p.carrying = 0;
+    p.tool = p.carrying || in.tool >= static_cast<uint8_t>(Tool::Count) ? Tool::Hands : static_cast<Tool>(in.tool);
+    p.acting = (in.buttons & buttons::Act) && p.station < 0 && p.mode == PlayerMode::Walk && (p.grounded || p.tool != Tool::Shovel);
     if (in.frame != p.boat) { // the view was turned while this side already had the person elsewhere
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();
@@ -166,14 +163,17 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
 
     glm::vec3 wish = lookForward(p.yaw) * std::clamp(in.moveY, -1.0f, 1.0f) + lookRight(p.yaw) * std::clamp(in.moveX, -1.0f, 1.0f);
     if (const float l = glm::length(wish); l > 1.0f) wish /= l;
-    const bool run = (in.buttons & buttons::Run) != 0;
+    // Something heavy in the arms: no running, and slower the heavier it is. Diggers stand still.
+    const bool run = (in.buttons & buttons::Run) && !p.carrying;
+    const float load = p.carrying ? itemTypes()[p.carrying - 1u].carrySpeed : 1.0f, jump = kJump * std::sqrt(load);
+    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : load;
 
     // --- Aboard: everything happens in the boat's space -------------------------------------------
     if (aboardOf) {
         const BoatState& boat = *aboardOf;
         accelerate(p, wish * (run ? kRun : kWalk), p.grounded ? 14.0f : 2.0f, dt);
         if (p.grounded && (in.buttons & buttons::Jump)) {
-            p.velocity.y = kJump;
+            p.velocity.y = jump;
             p.grounded = false;
         }
         p.velocity.y -= kGravity * dt;
@@ -187,7 +187,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         }
         p.position = body.position;
         p.velocity = body.velocity;
-        if (outsideHull(boat.spec(), p.position) > 0.15f && !p.grounded) changeFrame(p, 0, env.boats);
+        if (overTheSide(boat.spec(), p.position, 0.15f) && !p.grounded) changeFrame(p, 0, env.boats);
         else if (p.position.y < std::min(-3.0f, boatModel(boat.type).lowest - 0.5f)) changeFrame(p, 0, env.boats);
         return;
     }
@@ -210,7 +210,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         const float wade = 1.0f - 0.55f * glm::smoothstep(0.3f, 1.2f, depth);
         accelerate(p, wish * ((run ? kRun : kWalk) * wade), p.grounded ? 12.0f : 1.5f, dt);
         if (p.grounded && (in.buttons & buttons::Jump)) {
-            p.velocity.y = kJump * std::sqrt(wade);
+            p.velocity.y = jump * std::sqrt(wade);
             p.grounded = false;
         }
         p.velocity.y -= kGravity * dt;

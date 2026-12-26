@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "HudText.hpp"
+
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
 
@@ -24,16 +26,7 @@ glm::vec3 direction(float yaw, float pitch) {
     return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
 }
 
-constexpr float kTextScale = 1.45f;
-
-void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) {
-    ImFont* font = ImGui::GetFont();
-    const float size = ImGui::GetFontSize() * kTextScale * scale;
-    const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
-    const ImVec2 p{at.x - extent.x * 0.5f, at.y - extent.y * 0.5f};
-    draw.AddText(font, size, {p.x + 1.5f, p.y + 1.5f}, IM_COL32(0, 0, 0, (color >> IM_COL32_A_SHIFT) * 3 / 4), text.c_str());
-    draw.AddText(font, size, p, color, text.c_str());
-}
+void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) { hudText(draw, at, color, text, scale); }
 // How far the camera can back off before it runs into a boat.
 // How far back the camera can go before something solid is in the way.
 float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted) {
@@ -87,6 +80,7 @@ PlayerControls readControls(const Input& input, bool captured) {
     c.run = input.keyDown(GLFW_KEY_LEFT_SHIFT);
     c.use = input.keyPressed(GLFW_KEY_F) || input.keyPressed(GLFW_KEY_E);
     c.returnAboard = input.keyPressed(GLFW_KEY_H);
+    c.act = input.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
     return c;
 }
 
@@ -190,6 +184,23 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
     } else {
         if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
         centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
+    }
+    // Things and people come before the ship's gear when they are what is looked at
+    if (const auto what = client.interaction(); what && self.station < 0) {
+        const auto held = std::ranges::find(client.adventure().items, client.id(), &ItemState::holder);
+        const ItemState* item = client.item(what->target);
+        const auto village = villageAround(worldPose(self, client.boats()).position, *client.simulation());
+        const size_t person = what->target & (kTownsperson - 1u);
+        const std::string name = village && person < village->people.size() ? townspersonName(village->people[person]) : "the trader";
+        switch (what->kind) {
+        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : "it")}; break;
+        case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
+        case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
+        case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
+        case Interaction::Kind::Sell: lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
+        }
+    } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
+        lines = {self.acting ? "Digging..." : "Hold click to dig"};
     }
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
     if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings");

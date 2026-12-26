@@ -92,6 +92,15 @@ void GameClient::receivePackets(double now) {
             Snapshot s;
             serialize(r, s);
             if (r.ok()) onSnapshot(s, now);
+        } else if (h.type == MessageType::Adventure) {
+            AdventureState a;
+            serialize(r, a);
+            if (!r.ok() || !m_sim) continue;
+            if (!m_adventures.empty() && a.time < m_adventures.back().time - 5.0) m_adventures.clear();
+            if (!m_adventures.empty() && a.time <= m_adventures.back().time) continue;
+            m_adventures.push_back(std::move(a));
+            while (m_adventures.size() > 2 && m_adventures[1].time < m_viewTime) m_adventures.pop_front();
+            if (m_adventures.size() > 60) m_adventures.pop_front();
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
         } else if (h.type == MessageType::Full) {
@@ -108,6 +117,8 @@ void GameClient::applyConfig(SessionConfig config) {
         m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
         m_history.clear();
         m_received.clear();
+        m_adventures.clear();
+        m_adventure = {};
         m_pending.clear();
         m_haveSelf = false;
         ++m_worldGeneration;
@@ -161,7 +172,7 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
         if (m_pending.front().input.sequence == acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
-            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode &&
+            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->carrying == truth.carrying &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
                 m_pending.pop_front();
                 return; // the prediction was right
@@ -227,6 +238,35 @@ bool GameClient::pierWithinReach() const {
     return boat && ocean::pierWithinReach(*boat, *m_sim->colliders);
 }
 
+std::optional<Interaction> GameClient::interaction() const {
+    if (!m_sim) return std::nullopt;
+    PlayerState state = m_state;
+    state.yaw = m_yaw;
+    state.pitch = m_pitch;
+    const auto what = findInteraction(m_id, state, m_adventure.items, m_boats, *m_sim);
+    const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
+    const bool gear = !m_state.carrying && (mooring() || (boat && reachableStation(m_state, *boat) >= 0));
+    return what && gear && what->aim < 0.9f ? std::nullopt : what;
+}
+const ItemState* GameClient::item(uint16_t id) const {
+    const auto it = std::ranges::find(m_adventure.items, id, &ItemState::id);
+    return it != m_adventure.items.end() ? &*it : nullptr;
+}
+
+void GameClient::updateAdventure() {
+    if (m_adventures.empty()) return;
+    const AdventureState *a = &m_adventures.front(), *b = a;
+    for (const AdventureState& s : m_adventures) {
+        b = &s;
+        if (s.time >= m_viewTime) break;
+        a = &s;
+    }
+    const float t = b->time > a->time ? static_cast<float>(std::clamp((m_viewTime - a->time) / (b->time - a->time), 0.0, 1.0)) : 1.0f;
+    m_adventure = *b;
+    for (ItemState& item : m_adventure.items)
+        if (const auto from = std::ranges::find(a->items, item.id, &ItemState::id); from != a->items.end() && from->holder == item.holder) item = interpolateItems(*from, item, t, m_boats);
+}
+
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
     const std::vector<BoatState> boats = m_history.at(input.viewTime);
     m_sim->sea->setTime(input.viewTime);
@@ -243,7 +283,9 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     in.pitch = m_pitch;
     in.moveX = c.move.x;
     in.moveY = c.move.y;
-    in.buttons = static_cast<uint8_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | m_oneShot);
+    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | m_oneShot);
+    in.tool = static_cast<uint8_t>(c.tool);
+    in.target = m_target;
     m_oneShot = 0;
     m_previous = m_state;
     const uint16_t frame = m_state.boat;
@@ -332,7 +374,15 @@ void GameClient::update(float dt, const PlayerControls& controls) {
 
     m_yaw = wrapAngle(m_yaw + controls.look.x);
     m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
-    m_oneShot |= static_cast<uint8_t>((controls.use ? buttons::Use : 0) | (controls.returnAboard ? buttons::Return : 0) | (controls.refloat ? buttons::Refloat : 0));
+    uint16_t use = 0;
+    if (controls.use) { // on the ship's gear, or on something lying or standing about?
+        use = buttons::Use;
+        if (const auto what = interaction()) {
+            use = buttons::Grab;
+            m_target = what->target;
+        }
+    }
+    m_oneShot |= static_cast<uint16_t>(use | (controls.returnAboard ? buttons::Return : 0) | (controls.refloat ? buttons::Refloat : 0));
 
     const PlayerPose here = worldPose(m_state, m_history.at(m_viewTime));
     m_sim->prefetch(here.position);
@@ -355,6 +405,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     m_shown.yaw = m_yaw;
     m_shown.pitch = m_pitch;
     interpolateOthers(dt);
+    updateAdventure();
 }
 
 } // namespace ocean

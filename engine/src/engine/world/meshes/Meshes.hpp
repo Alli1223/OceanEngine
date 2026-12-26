@@ -97,6 +97,13 @@ void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 // Sailors.cpp
 void meshSailor(MeshBuilder&, int look);
 
+// Items.cpp
+void meshChest(MeshBuilder&, int tier);
+void meshBottle(MeshBuilder&);
+void meshShovel(MeshBuilder&);
+void meshMapScroll(MeshBuilder&);
+void meshDugHole(MeshBuilder&);
+
 // Animals.cpp (all face local +Z)
 void meshSeagull(MeshBuilder&);
 void meshParrot(MeshBuilder&);

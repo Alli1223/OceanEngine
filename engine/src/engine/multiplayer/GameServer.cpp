@@ -21,7 +21,7 @@ constexpr double kClientTimeout = 8.0;
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 }
 
-GameServer::GameServer(const SessionConfig& config) : m_config(config), m_time(config.startTime) {}
+GameServer::GameServer(const SessionConfig& config) : m_config(config), m_adventure(config.world.seed), m_time(config.startTime) {}
 GameServer::~GameServer() {
     if (m_thread.joinable()) {
         m_thread.request_stop();
@@ -75,6 +75,14 @@ void GameServer::moorAtPier() {
     m_sim->prefetch(berth->edge, true);
     moorAlongside(m_boats.front(), *berth, *m_sim->colliders);
 }
+void GameServer::modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change) {
+    std::scoped_lock lock(m_mutex);
+    change(m_adventure, m_boats, *m_sim);
+}
+AdventureState GameServer::adventure() const {
+    std::scoped_lock lock(m_mutex);
+    return m_adventure.state();
+}
 float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
     return m_stepMs;
@@ -84,6 +92,7 @@ void GameServer::buildWorld() {
     m_encodedConfig = encodeConfig(m_config);
     m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
     m_history.clear();
+    m_adventure.newWorld();
     launchBoats();
 }
 
@@ -214,12 +223,16 @@ void GameServer::receivePackets() {
             }
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left", known->name);
+            m_adventure.leave(known->id);
             m_clients.erase(it);
         }
     }
     std::erase_if(m_clients, [&](const auto& e) {
         const bool gone = m_time - e.second.lastHeard > kClientTimeout;
-        if (gone) log::info("Server: lost the connection to {}", e.second.name);
+        if (gone) {
+            log::info("Server: lost the connection to {}", e.second.name);
+            m_adventure.leave(e.second.id);
+        }
         return gone;
     });
 }
@@ -242,6 +255,7 @@ void GameServer::sendConfig(const Client& client) {
 void GameServer::stepClient(Client& c) {
     c.budget = std::min(c.budget + 1.0f, kMaxBudget);
     if (!c.spawned) {
+        m_adventure.leave(c.id);
         placeOnBoat(c.state, m_boats.front(), static_cast<size_t>(c.id - 1));
         c.spawned = true;
     }
@@ -264,7 +278,9 @@ void GameServer::stepClient(Client& c) {
                                         });
                                     }};
         const auto mooring = (in.buttons & buttons::Use) ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
+        if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
         stepPlayer(c.state, in, env, kPlayerStep);
+        m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
             for (BoatState& boat : m_boats)
                 if (boat.id == mooring->boat) applyMooring(boat, *mooring);
@@ -321,6 +337,10 @@ void GameServer::step() {
         }
     }
     m_time += kServerStep;
+    m_sim->sea->setTime(m_time);
+    std::vector<Adventure::Person> people;
+    for (auto& [address, client] : m_clients) people.push_back({client.id, &client.state});
+    m_adventure.step(people, m_boats, *m_sim, static_cast<float>(kServerStep));
     m_history.push(m_time, m_boats);
     if (++m_tick % kStepsPerSnapshot == 0) sendSnapshots();
 }
@@ -338,6 +358,15 @@ void GameServer::sendSnapshots() {
         s.you = c.id;
         s.acknowledged = c.lastSequence;
         serialize(w, s);
+        m_socket.send(address, w.data());
+    }
+    AdventureState a = m_adventure.state();
+    a.time = m_time;
+    for (const auto& [address, c] : m_clients) {
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Adventure, .session = c.session};
+        serialize(w, h);
+        serialize(w, a);
         m_socket.send(address, w.data());
     }
 }

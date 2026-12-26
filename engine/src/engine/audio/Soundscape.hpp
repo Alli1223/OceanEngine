@@ -44,6 +44,7 @@ std::unique_ptr<SoundLayer> makeSeaLayer();
 std::unique_ptr<SoundLayer> makeWeatherLayer();
 std::unique_ptr<SoundLayer> makeShipLayer();
 std::unique_ptr<SoundLayer> makePeopleLayer();
+std::unique_ptr<SoundLayer> makeItemLayer();
 std::unique_ptr<SoundLayer> makeWildlifeLayer();
 std::unique_ptr<SoundLayer> makeVillageLayer();
 
