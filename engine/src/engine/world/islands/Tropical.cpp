@@ -77,10 +77,13 @@ IslandType tropicalIsland() {
          .range = 3.0f, .speed = 0.35f, .scale = {0.8f, 1.5f}, .sideways = true, .needsPlants = false, .viewDistance = 70.0f},
     };
 
-    t.village.houses = {{K::Hut, 1.2f}, {K::StiltHouse, 1.6f}};
+    t.village.landmarks = {K::BeachBar, K::BoatShed};
+    t.village.houses = {{K::Hut, 1.4f}, {K::StiltHouse, 1.6f}, {K::BoatShed, 0.3f}};
+    t.village.market = {K::FishStall, K::MarketStall};
+    t.village.gardens = {K::FlowerBed, K::FlowerBed, K::Vegetables};
     t.village.centrepiece = K::Campfire;
     t.village.campfire = false; // it is the centrepiece
-    t.village.clutter = {K::Barrels, K::FishRack, K::Torch};
+    t.village.clutter = {K::Barrels, K::FishRack, K::Torch, K::Laundry};
 
     t.features = {
         {.name = "stone heads", .chance = 0.3f, .build = buildStatues},

@@ -13,6 +13,7 @@
 #include "engine/weather/Weather.hpp"
 #include "engine/world/AsyncHeightfield.hpp"
 #include "engine/world/DayNightCycle.hpp"
+#include "engine/world/HouseType.hpp"
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -186,10 +187,11 @@ private:
     std::unique_ptr<PropRenderer> m_props;
 
     // Per frame slot (CPU written)
-    std::array<rhi::Buffer, rhi::kFramesInFlight> m_frameData, m_lights, m_hulls, m_weather;
+    std::array<rhi::Buffer, rhi::kFramesInFlight> m_frameData, m_lights, m_hulls, m_rooms, m_weather;
     VkDeviceAddress m_currentFrameData = 0;
     uint32_t m_lightCount = 0;
     std::vector<PointLight> m_lightScratch;
+    std::vector<HouseRoom> m_roomScratch;
     rhi::Buffer m_ambient; // written on the GPU
 
     // View-independent resources

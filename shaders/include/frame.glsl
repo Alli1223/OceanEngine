@@ -13,7 +13,7 @@ struct PointLight {
     float flicker;   // 0 = steady lamp, 1 = open flame
     float seed;
     float dayFactor; // brightness during the day (lamps switch on at dusk)
-    float indoor;    // 1 = in a ship's cabin: lights nothing outside it
+    float indoor;    // the room it is in: 0 = outdoors, 1 = a ship's cabin, from 2 up = room of a house (house.glsl)
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LightBuffer { PointLight l[]; };
 
@@ -47,6 +47,16 @@ struct WeatherSystem {
     vec4 amounts;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer WeatherBuffer { WeatherSystem s[]; };
+
+// An enclosed space in a house (HouseType.hpp; see house.glsl).
+struct Room {
+    vec4 origin;  // of the house; w = radius around it
+    vec4 frame;   // cos and sin of its yaw, half size
+    vec4 heights; // floor, top of the walls, rise of the roof (0 = flat ceiling), roof shape: ridge along x, along z, hipped
+    vec4 count;   // x = openings, y = nearest it comes to the camera (they are sorted by this)
+    vec4 openings[10]; // position along the wall, half width + 10 x side (+z, -z, -x, +x), bottom, top
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer RoomBuffer { Room r[]; };
 
 struct FrameData {
     mat4 view;
@@ -93,6 +103,8 @@ struct FrameData {
     HullBuffer hulls;
     WeatherBuffer weather;
     vec2 rainDrift; // how far the wind has carried the rain
+    RoomBuffer rooms;
+    uint roomCount, roomPad;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer FrameRef { FrameData f; };

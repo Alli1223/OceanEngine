@@ -9,6 +9,17 @@ namespace {
 using K = PropKind;
 using B = MeshBuilder;
 
+// A house is drawn in full, inside and out, up to this distance; beyond it the windows are painted on.
+constexpr float kHouseDetail = 42.0f;
+template <PropKind kind>
+constexpr PropDef houseOutside(const char* name) {
+    return {kind, name, 1700, 400, kHouseDetail, 1700, [](B& b, int lod) { meshHouse(b, kind, lod); }, true, true};
+}
+template <PropKind kind>
+constexpr PropDef houseInside(const char* name) {
+    return {kind, name, kHouseDetail, 0, 0, 0, [](B& b, int) { meshHouseInside(b, kind); }, true};
+}
+
 // clang-format off
 constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     // kind             name              draw    shadow  lod1   lod2   mesh
@@ -52,14 +63,34 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::Coral0,         "staghorn coral", 110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 0); }},
     {K::Coral1,         "brain coral",    110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 1); }},
 
+    houseOutside<K::Hut>("fisherman's hut"), houseInside<K::HutInside>("inside of the fisherman's hut"),
+    houseOutside<K::StiltHouse>("stilt house"), houseInside<K::StiltHouseInside>("inside of the stilt house"),
+    houseOutside<K::BeachBar>("beach bar"), houseInside<K::BeachBarInside>("inside of the beach bar"),
+    houseOutside<K::BoatShed>("boat shed"), houseInside<K::BoatShedInside>("inside of the boat shed"),
+    houseOutside<K::Cottage>("cottage"), houseInside<K::CottageInside>("inside of the cottage"),
+    houseOutside<K::StoneCottage>("bakery"), houseInside<K::StoneCottageInside>("inside of the bakery"),
+    houseOutside<K::House>("town house"), houseInside<K::HouseInside>("inside of the town house"),
+    houseOutside<K::Tavern>("tavern"), houseInside<K::TavernInside>("inside of the tavern"),
+    houseOutside<K::GeneralStore>("general store"), houseInside<K::GeneralStoreInside>("inside of the general store"),
+
+    {K::FestoonPole,     "festoon pole",     300,    60,     0,     0,     [](B& b, int) { meshFestoonPole(b); }, true},
+    {K::StringLights,    "string of lights", 350,    0,      0,     0,     [](B& b, int) { meshStringLights(b); }},
+    {K::BuntingLine,     "bunting",          250,    50,     0,     0,     [](B& b, int) { meshBuntingLine(b); }},
+    {K::MarketStall,     "market stall",     400,    80,     0,     0,     [](B& b, int) { meshMarketStall(b, 0); }, true},
+    {K::FishStall,       "fish stall",       400,    80,     0,     0,     [](B& b, int) { meshMarketStall(b, 1); }, true},
+    {K::TownBench,       "bench",            200,    50,     0,     0,     [](B& b, int) { meshTownBench(b); }},
+    {K::FlowerBed,       "flower bed",       110,    25,     0,     0,     [](B& b, int) { meshFlowerBed(b); }, true},
+    {K::Vegetables,      "kitchen garden",   130,    30,     0,     0,     [](B& b, int) { meshVegetables(b); }, true},
+    {K::SignPost,        "signpost",         250,    50,     0,     0,     [](B& b, int) { meshSignPost(b); }},
+    {K::PavingStones,    "paving stones",    150,    0,      0,     0,     [](B& b, int) { meshPavingStones(b); }},
+    {K::Laundry,         "laundry",          250,    60,     0,     0,     [](B& b, int) { meshLaundry(b); }, true},
+    {K::WoodPile,        "wood pile",        250,    60,     0,     0,     [](B& b, int) { meshWoodPile(b); }, true},
+    {K::Cart,            "cart",             300,    70,     0,     0,     [](B& b, int) { meshCart(b); }, true},
+    {K::ChimneySmoke,    "chimney smoke",    600,    0,      0,     0,     [](B& b, int) { meshSmoke(b); }},
+
     {K::Lantern,        "lantern",        700,    100,    0,     0,     [](B& b, int) { meshLantern(b); }},
     {K::Torch,          "torch",          500,    80,     0,     0,     [](B& b, int) { meshTorch(b); }},
     {K::Campfire,       "campfire",       500,    60,     0,     0,     [](B& b, int) { meshCampfire(b); }},
-    {K::Hut,            "hut",            1700,   400,    0,     0,     [](B& b, int) { meshHut(b); }},
-    {K::StiltHouse,     "stilt house",    1700,   400,    0,     0,     [](B& b, int) { meshStiltHouse(b); }},
-    {K::Cottage,        "cottage",        1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 0); }},
-    {K::House,          "house",          1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 1); }},
-    {K::StoneCottage,   "stone cottage",  1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 2); }},
     {K::Well,           "well",           500,    120,    0,     0,     [](B& b, int) { meshWell(b); }},
     {K::Barrels,        "barrels",        250,    60,     0,     0,     [](B& b, int) { meshBarrels(b); }},
     {K::Fence,          "fence",          350,    60,     0,     0,     [](B& b, int) { meshFence(b); }},

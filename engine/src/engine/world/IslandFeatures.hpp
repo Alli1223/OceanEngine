@@ -11,6 +11,8 @@
 // which ones an island type can have, and how often.
 namespace ocean {
 
+struct HouseType;
+
 struct LightStyle {
     glm::vec3 color{1.0f, 0.62f, 0.3f};
     float radius = 13.0f, intensity = 4.5f, flicker = 0.12f, dayFactor = 0.0f;
@@ -31,6 +33,10 @@ struct LayoutContext {
     void light(glm::vec3 position, const LightStyle& style = {});
     void lantern(glm::vec3 position, float yaw); // lamp post with its light
     void campfire(glm::vec2 p);
+    // Walls, furniture, lamps and smoke of a house. Returns where people come out of its door.
+    glm::vec2 house(const HouseType& type, glm::vec3 position, float yaw);
+    // Something 8 m long along its +Z, strung between two points.
+    void strung(PropKind kind, glm::vec3 from, glm::vec3 to);
     void clear(glm::vec2 p, float radius) { layout.clearings.emplace_back(p, radius); }
     bool isClear(glm::vec2 p, float radius) const;
 

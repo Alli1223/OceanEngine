@@ -13,6 +13,7 @@
 namespace ocean {
 
 class JobSystem;
+class WorldColliders;
 
 // Keys and mouse of the local player for one frame.
 struct PlayerControls {
@@ -60,6 +61,7 @@ public:
     bool pierWithinReach() const;                 // from the ship they are on
     bool stationTaken(uint16_t boat, int station) const;
     const SeaSurface* sea() const { return m_sim ? m_sim->sea.get() : nullptr; } // at the time of the last step
+    const WorldColliders* colliders() const { return m_sim ? m_sim->colliders.get() : nullptr; }
 
     struct Stats {
         float delay = 0.0f;      // how far in the past the world is shown, seconds

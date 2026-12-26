@@ -128,11 +128,15 @@ struct WildlifeSpec {
 };
 
 struct VillageStyle {
-    std::vector<FloraVariant> houses;  // front door faces local +Z
+    std::vector<PropKind> landmarks;   // one of each, nearest the square, as far as there is room: a tavern, a shop
+    std::vector<FloraVariant> houses;  // the rest (HouseType.hpp)
     PropKind centrepiece = PropKind::Well;
     bool campfire = true;
     PropKind streetLight = PropKind::Lantern;
-    std::vector<PropKind> clutter;     // barrels, fences, ... beside the houses
+    std::vector<PropKind> market;      // around the square: stalls, carts
+    std::vector<PropKind> gardens;     // beside the front door
+    std::vector<PropKind> clutter;     // barrels, laundry, ... along the sides of the houses
+    bool festoons = true;              // strings of lights and bunting over the square
     bool beachedBoat = true;           // a rowing boat pulled up on the sand
 };
 

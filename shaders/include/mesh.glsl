@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u, kMatSmoke = 11u;
 
 layout(push_constant) uniform Push {
     FrameRef frame;
@@ -64,6 +64,13 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         p.y *= 1.0 + 0.15 * sin(t * 9.0 + phase) * vtx.sway;
     }
     float scale = inst.positionScale.w;
+    if (material == kMatSmoke) { // puffs swell, drift off with the wind and thin out
+        float age = fract(t * 0.075 + phase + vtx.sway), wander = phase * 7.0 + vtx.sway * 40.0;
+        float size = (0.55 + 1.5 * age) * smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.45, 1.0, age));
+        vec3 climb = vec3(0.30 * sin(wander + age * 5.0), 5.0 * age, 0.30 * cos(wander * 1.3 + age * 4.0));
+        worldNormal = n;
+        return inst.positionScale.xyz + scale * (p * size + climb) + vec3(f.wind.x, 0.0, f.wind.y) * (f.wind.z * 1.3 * age * age + 0.5 * age);
+    }
     vec3 world = inst.positionScale.xyz + quatRotate(inst.rotation, p * scale);
     worldNormal = quatRotate(inst.rotation, n);
     if (inst.params.y >= 2.0) { // moored boats ride the (sheltered) waves

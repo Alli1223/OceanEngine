@@ -3,9 +3,15 @@
 #include "WorldSettings.hpp"
 
 #include <engine/core/Log.hpp>
+#include <engine/world/HouseType.hpp>
 #include <engine/world/Noise.hpp>
+#include <engine/world/Scatter.hpp>
 #include <engine/rhi/Device.hpp>
 #include <engine/rhi/GpuProfiler.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
 
 #include <GLFW/glfw3.h>
 #include <glm/geometric.hpp>
@@ -353,6 +359,26 @@ void OceanGame::applyCameraPreset(int preset) {
         m_camera.lookAt(target + glm::vec3(std::sin(yaw) * away, 0.2f * size, std::cos(yaw) * away), target);
         break;
     }
+    case 10: { // a house of the village, or of the nearest one that has it
+        const ocean::HouseType& type = *std::ranges::find(ocean::houseTypes(), m_options.house, &ocean::HouseType::id);
+        std::vector<ocean::Island> islands;
+        const glm::vec2 reach(6.0f * m_worldParams.cellSize);
+        m_world->islandsInBox(island.center - reach, island.center + reach, islands);
+        std::ranges::sort(islands, {}, [&](const ocean::Island& i) { return glm::length(i.center - island.center); });
+        for (const ocean::Island& i : islands) {
+            if (!i.village) continue;
+            const ocean::IslandLayout layout = ocean::layoutIsland(*m_world, i);
+            const auto it = std::ranges::find(layout.props, type.outside, &ocean::PlacedProp::kind);
+            if (it == layout.props.end()) continue;
+            const float yaw = 2.0f * std::atan2(it->instance.rotation.y, it->instance.rotation.w), c = std::cos(yaw), s = std::sin(yaw);
+            const auto& [x, y, z, turn, tilt] = m_options.houseEye;
+            const float a = yaw + glm::radians(turn), t = glm::radians(tilt);
+            const glm::vec3 eye = glm::vec3(it->instance.positionScale) + glm::vec3(c * x + s * z, y, -s * x + c * z);
+            m_camera.lookAt(eye, eye + glm::vec3(std::sin(a) * std::cos(t), std::sin(t), std::cos(a) * std::cos(t)));
+            break;
+        }
+        break;
+    }
     case 8: // in the village square
         if (!island.village) return applyCameraPreset(7);
         m_camera.lookAt(at(island.square + island.villageDir * 13.0f, m_world->height(island, island.square) + 2.4f),
@@ -539,6 +565,13 @@ void OceanGame::printProbe() {
                      m_renderer->props().chunkCount(), m_renderer->pointLightCount(), m_fauna->count(),
                      static_cast<double>(m_dayNight.settings().timeOfDay),
                      static_cast<double>(m_ocean->waves().significantHeight()), static_cast<double>(fps()));
+    std::string passes;
+    float total = 0.0f;
+    for (const auto& entry : profiler().results()) {
+        passes += std::format(" {}={:.2f}", entry.name, static_cast<double>(entry.milliseconds));
+        total += entry.milliseconds;
+    }
+    ocean::log::info("GPU {:.1f} ms:{}", static_cast<double>(total), passes);
 }
 
 void OceanGame::onFrameStart(const ocean::FrameContext& frame) {

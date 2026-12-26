@@ -82,12 +82,13 @@ void main() {
         sun *= underwaterLight(P, depth, f);
         ambient *= underwaterAmbient(depth, f);
     }
-    gIndoors = indoors(P, f);
+    gRoom = indoors(P, f) ? 1 : inMaterial == kMatFoliage ? 0 : houseRoom(P, f);
     vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, wrap), f);
     ambient += mainLight(f) * (depth > 0.0 ? 0.0 : 0.05 + 0.02 * N.y); // sunlight scattered back by the surroundings
     // Light bounces between leaves instead of leaving their undersides black.
     if (foliage) ambient = max(ambient, 0.55 * ambientLight(vec3(0.0, 1.0, 0.0), f) * (depth > 0.0 ? 0.0 : 1.0));
-    if (gIndoors) ambient *= 0.30;
+    if (gRoom == 1) ambient *= 0.30;
+    if (gRoom >= 2) ambient *= 0.42; // daylight from the windows
     vec3 color = albedo * (sun + ambient + lamps);
 
     // Simple specular for non-foliage (wet rocks, glossy feathers).

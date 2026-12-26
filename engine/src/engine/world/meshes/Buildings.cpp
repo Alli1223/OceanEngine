@@ -25,37 +25,6 @@ void meshTorch(MeshBuilder& b) {
     b.setSway(flameStart, [](vec3 p) { return std::max(p.y - 1.78f, 0.0f) / 0.42f; });
 }
 
-void meshHut(MeshBuilder& b) {
-    const vec3 wood{0.36f, 0.25f, 0.14f}, darkWood{0.2f, 0.13f, 0.07f}, thatch{0.48f, 0.38f, 0.2f};
-    const vec3 window{1.0f, 0.72f, 0.38f};
-    // Stilts and floor
-    for (float x : {-1.2f, 1.2f})
-        for (float z : {-1.2f, 1.2f}) b.box({x, -0.2f, z}, {0.09f, 0.75f, 0.09f}, darkWood, MeshMaterial::Standard);
-    b.box({0.0f, 0.5f, 0.0f}, {1.45f, 0.08f, 1.45f}, darkWood, MeshMaterial::Standard);
-    // Walls (door gap at +Z, windows on +-X)
-    const float wy = 1.45f, wh = 0.87f;
-    b.box({0.0f, wy, -1.3f}, {1.3f, wh, 0.06f}, wood, MeshMaterial::Standard);
-    b.box({-1.3f, wy, 0.0f}, {0.06f, wh, 1.3f}, wood, MeshMaterial::Standard);
-    b.box({1.3f, wy, 0.0f}, {0.06f, wh, 1.3f}, wood, MeshMaterial::Standard);
-    b.box({-0.85f, wy, 1.3f}, {0.45f, wh, 0.06f}, wood, MeshMaterial::Standard);
-    b.box({0.85f, wy, 1.3f}, {0.45f, wh, 0.06f}, wood, MeshMaterial::Standard);
-    b.box({0.0f, 2.1f, 1.3f}, {0.4f, 0.22f, 0.06f}, wood, MeshMaterial::Standard);
-    // Warm interior glow seen through the door, and windows.
-    b.box({0.0f, 1.25f, 1.15f}, {0.38f, 0.65f, 0.01f}, window * 0.6f, MeshMaterial::Lamp);
-    b.box({-1.37f, 1.55f, 0.0f}, {0.01f, 0.22f, 0.3f}, window, MeshMaterial::Lamp);
-    b.box({1.37f, 1.55f, 0.0f}, {0.01f, 0.22f, 0.3f}, window, MeshMaterial::Lamp);
-    // Thatched pyramid roof with overhang
-    const vec3 apex{0.0f, 3.7f, 0.0f};
-    const float r = 1.95f, y = 2.15f;
-    const vec3 c[4] = {{-r, y, -r}, {r, y, -r}, {r, y, r}, {-r, y, r}};
-    for (int i = 0; i < 4; ++i) {
-        b.flatTri(c[i], apex, c[(i + 1) % 4], thatch * (i % 2 ? 0.9f : 1.0f), MeshMaterial::Standard);
-        b.flatTri(c[(i + 1) % 4], apex - vec3(0, 0.12f, 0), c[i], thatch * 0.5f, MeshMaterial::Standard); // underside
-    }
-    // Steps
-    b.box({0.0f, 0.25f, 1.75f}, {0.35f, 0.05f, 0.18f}, darkWood, MeshMaterial::Standard);
-}
-
 void meshCampfire(MeshBuilder& b) {
     for (int i = 0; i < 9; ++i) {
         const float a = static_cast<float>(i) / 9.0f * 2.0f * kPi;
@@ -153,75 +122,6 @@ void barrel(MeshBuilder& b, vec3 p, float s) {
 }
 
 } // namespace
-
-void meshStiltHouse(MeshBuilder& b) {
-    const vec3 wood{0.38f, 0.27f, 0.16f}, dark{0.21f, 0.14f, 0.08f}, thatch{0.46f, 0.36f, 0.19f};
-    for (float x : {-2.6f, 0.0f, 2.6f})
-        for (float z : {-1.8f, 0.4f, 2.9f}) b.box({x, 0.1f, z}, {0.11f, 1.2f, 0.11f}, dark, MeshMaterial::Standard);
-    b.box({0, 1.25f, 0.55f}, {3.0f, 0.08f, 2.6f}, dark, MeshMaterial::Standard); // floor and veranda
-    for (int i = 0; i < 16; ++i) { // plank walls
-        const float x = -2.6f + 5.2f * (static_cast<float>(i) + 0.5f) / 16.0f;
-        const vec3 c = wood * (i % 2 ? 0.88f : 1.05f);
-        b.box({x, 2.35f, -1.9f}, {0.16f, 1.05f, 0.05f}, c, MeshMaterial::Standard);
-        if (std::abs(x) > 0.5f) b.box({x, 2.35f, 1.4f}, {0.16f, 1.05f, 0.05f}, c, MeshMaterial::Standard);
-    }
-    b.box({0, 3.25f, 1.4f}, {0.5f, 0.15f, 0.05f}, wood, MeshMaterial::Standard);
-    for (float s : {-1.0f, 1.0f}) {
-        b.box({s * 2.6f, 2.35f, -0.25f}, {0.05f, 1.05f, 1.65f}, wood * 0.95f, MeshMaterial::Standard);
-        b.flatTri({s * 2.6f, 3.4f, -1.9f}, {s * 2.6f, 3.4f, 1.4f}, {s * 2.6f, 4.9f, -0.25f}, wood * 0.85f, MeshMaterial::Standard);
-        window(b, {s * 2.65f, 2.45f, -0.25f}, {s, 0, 0}, 0.45f, 0.38f);
-        window(b, {s * 1.55f, 2.45f, 1.45f}, {0, 0, 1}, 0.4f, 0.38f);
-        for (float x : {0.8f, 2.8f}) b.box({s * x, 2.2f, 3.0f}, {0.06f, 0.95f, 0.06f}, dark, MeshMaterial::Standard);
-        b.box({s * 1.8f, 1.95f, 3.0f}, {1.0f, 0.04f, 0.04f}, dark, MeshMaterial::Standard);
-    }
-    b.box({0, 2.15f, 1.3f}, {0.42f, 0.85f, 0.02f}, vec3(1.0f, 0.68f, 0.34f) * 0.6f, MeshMaterial::Lamp); // doorway
-    gableRoof(b, {0, 3.25f, -0.25f}, 3.2f, 2.35f, 1.95f, thatch, 0.13f);
-    b.flatQuad({-3.0f, 3.25f, 2.1f}, {3.0f, 3.25f, 2.1f}, {3.0f, 2.95f, 3.4f}, {-3.0f, 2.95f, 3.4f}, thatch * 0.9f, MeshMaterial::Standard);
-    for (int i = 0; i < 5; ++i)
-        b.box({0, 1.05f - 0.25f * static_cast<float>(i), 3.3f + 0.25f * static_cast<float>(i)}, {0.6f, 0.04f, 0.14f}, dark, MeshMaterial::Standard);
-}
-
-void meshCottage(MeshBuilder& b, int variant) {
-    // 0: small cottage, 1: two-storey house, 2: stone cottage with a slate roof.
-    const float hx = variant == 1 ? 3.6f : 2.8f, hz = variant == 1 ? 2.5f : 2.1f, wall = variant == 1 ? 4.6f : 2.5f;
-    const vec3 stone{0.33f, 0.31f, 0.28f}, plaster = variant == 1 ? vec3(0.66f, 0.55f, 0.40f) : vec3(0.72f, 0.69f, 0.60f);
-    const vec3 beam{0.13f, 0.09f, 0.06f}, walls = variant == 2 ? stone * 1.15f : plaster;
-    const vec3 roof = variant == 2 ? vec3(0.17f, 0.19f, 0.22f) : variant == 1 ? vec3(0.42f, 0.16f, 0.09f) : vec3(0.40f, 0.31f, 0.17f);
-    b.box({0, -0.3f, 0}, {hx + 0.08f, 0.8f, hz + 0.08f}, stone, MeshMaterial::Standard); // foundation reaches into slopes
-    b.box({0, 0.5f + wall * 0.5f, 0}, {hx, wall * 0.5f, hz}, walls, MeshMaterial::Standard);
-    const float top = 0.5f + wall, rise = hz * 1.05f;
-    for (float s : {-1.0f, 1.0f})
-        b.flatTri({s * hx, top, -hz}, {s * hx, top, hz}, {s * hx, top + rise, 0}, walls * 0.95f, MeshMaterial::Standard);
-    if (variant != 2) { // timber frame
-        const float e = 0.03f;
-        for (float sx : {-1.0f, 1.0f})
-            for (float sz : {-1.0f, 1.0f}) b.box({sx * hx, 0.5f + wall * 0.5f, sz * hz}, {0.1f, wall * 0.5f, 0.1f}, beam, MeshMaterial::Standard);
-        for (float y : {0.6f, variant == 1 ? 2.75f : top - 0.08f, top - 0.08f}) {
-            b.box({0, y, 0}, {hx + e, 0.08f, hz + e}, beam, MeshMaterial::Standard);
-        }
-        for (float s : {-1.0f, 1.0f})
-            for (float x : {-0.42f, 0.42f}) {
-                b.box({x * hx, 0.5f + wall * 0.5f, s * hz}, {0.07f, wall * 0.5f, e}, beam, MeshMaterial::Standard);
-                b.box({x * hx * 1.7f, 0.5f + wall * 0.5f, s * hz}, {0.06f, wall * 0.52f, e}, beam, MeshMaterial::Standard, {1, 0, 0},
-                      {x > 0 ? 0.35f : -0.35f, 1, 0});
-            }
-    }
-    b.box({0, 1.45f, hz + 0.02f}, {0.48f, 0.98f, 0.06f}, {0.20f, 0.11f, 0.06f}, MeshMaterial::Standard); // door
-    b.box({0, 1.45f, hz + 0.07f}, {0.4f, 0.9f, 0.03f}, {0.12f, 0.24f, 0.22f}, MeshMaterial::Standard);
-    b.box({0, 0.3f, hz + 0.45f}, {0.65f, 0.2f, 0.4f}, stone * 0.9f, MeshMaterial::Standard); // step
-    b.flatQuad({-0.8f, 2.65f, hz}, {0.8f, 2.65f, hz}, {0.8f, 2.42f, hz + 0.75f}, {-0.8f, 2.42f, hz + 0.75f}, roof, MeshMaterial::Standard);
-    for (int storey = 0; storey < (variant == 1 ? 2 : 1); ++storey) {
-        const float y = 1.75f + 2.25f * static_cast<float>(storey);
-        for (float s : {-1.0f, 1.0f}) {
-            window(b, {s * hx * 0.62f, y, hz}, {0, 0, 1}, 0.4f, 0.42f);
-            window(b, {s * hx * 0.5f, y, -hz}, {0, 0, -1}, 0.4f, 0.42f);
-            window(b, {s * hx, y, 0}, {s, 0, 0}, 0.42f, 0.42f);
-        }
-    }
-    gableRoof(b, {0, top - 0.12f, 0}, hx + 0.4f, hz + 0.45f, rise + 0.25f, roof, 0.09f);
-    b.box({hx * 0.6f, top + rise * 0.75f, -hz * 0.35f}, {0.32f, rise * 0.75f, 0.32f}, stone, MeshMaterial::Standard); // chimney
-    b.box({hx * 0.6f, top + rise * 1.5f, -hz * 0.35f}, {0.4f, 0.08f, 0.4f}, stone * 0.8f, MeshMaterial::Standard);
-}
 
 void meshWell(MeshBuilder& b) {
     const vec3 stone{0.36f, 0.34f, 0.31f}, wood{0.26f, 0.18f, 0.10f};

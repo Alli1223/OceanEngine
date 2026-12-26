@@ -22,7 +22,11 @@ enum class PropKind : uint8_t {
     // Ground and sea floor
     Rock0, Rock1, Boulder, Log, Stump, Driftwood, Kelp, Seagrass, Coral0, Coral1,
     // Man-made
-    Lantern, Torch, Campfire, Hut, StiltHouse, Cottage, House, StoneCottage, Well, Barrels, Fence, FishRack, Tent,
+    // Houses: each is followed by its inside (HouseType.hpp)
+    Hut, HutInside, StiltHouse, StiltHouseInside, BeachBar, BeachBarInside, BoatShed, BoatShedInside,
+    Cottage, CottageInside, StoneCottage, StoneCottageInside, House, HouseInside, Tavern, TavernInside, GeneralStore, GeneralStoreInside,
+    FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
+    Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, Bollard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
     SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
@@ -52,7 +56,7 @@ struct PointLight {
     float flicker = 0.0f;     // 0 = steady lamp, 1 = open flame
     float seed = 0.0f;
     float dayFactor = 0.0f;   // brightness multiplier during the day (0 = only at night)
-    float indoor = 0.0f;      // 1 = in a ship's cabin: lights nothing outside it
+    float indoor = 0.0f;      // 1 = in a ship's cabin: lights nothing outside it; 2 = in a house (WorldRenderer fills in which room)
 };
 static_assert(sizeof(PointLight) == 48);
 
@@ -66,6 +70,8 @@ struct PropDef {
     // Distances at which the coarser meshes take over; 0 = there is only one mesh.
     float lod1, lod2;
     void (*build)(MeshBuilder&, int lod);
+    bool apart = false;    // few but rich in detail: culled and given its level of detail one by one
+    bool openings = false; // mesh 2 is for the shadows: coarse, but the sun shines in through its windows
 };
 const PropDef& propDef(PropKind kind);
 
