@@ -20,6 +20,7 @@
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
 //   server -> client  Adventure  30 / s, items, maps and gold: complete state too
+//   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   both              Bye
 //
 // Nothing needs a reliable channel: lost packets are covered by the next one.
@@ -27,7 +28,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f05; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f06; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -37,7 +38,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -100,6 +101,7 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.moveY);
     s.value(m.buttons);
     s.value(m.tool);
+    s.value(m.turn);
     s.value(m.target);
 }
 
@@ -194,6 +196,11 @@ template <class S> void serialize(S& s, AdventureEvent& m) {
     s.value(m.player);
     s.value(m.value);
 }
+template <class S> void serialize(S& s, Stored& m) {
+    s.value(m.type);
+    s.value(m.count);
+    if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
+}
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -201,6 +208,29 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.hunts, kMaxHunts);
     serializeList(s, m.holes, kMaxHoles);
     serializeList(s, m.events, kMaxEvents);
+    serializeList(s, m.store, kMaxStored);
+}
+template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
+    s.value(m.id);
+    s.value(m.type);
+    if (m.type >= itemTypes().size()) {
+        m.type = 0;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.value(m.worth);
+    for (int i = 0; i < 3; ++i) {
+        auto mm = static_cast<int16_t>(std::lround(m.position[i] * 1000.0f));
+        s.value(mm);
+        if constexpr (S::kReading) m.position[i] = static_cast<float>(mm) / 1000.0f;
+    }
+    auto turn = static_cast<uint16_t>(std::lround(m.yaw / 6.28318531f * 65536.0f));
+    s.value(turn);
+    if constexpr (S::kReading) m = rounded([&] { Fitting f = m; f.yaw = static_cast<float>(turn) / 65536.0f * 6.28318531f; return f; }());
+}
+template <class S> void serialize(S& s, FittedBoat& m) {
+    s.value(m.boat);
+    s.value(m.revision);
+    serializeList(s, m.fittings, kMaxFittings);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {

@@ -28,7 +28,7 @@ public:
     void update(std::span<const BoatState> boats, std::span<const VisibleSailor> sailors, double time, float dt, glm::vec2 windDirection,
                 const SeaSurface* sea);
 
-    std::span<const PropInstance> instances(PropKind kind) const { return m_instances[static_cast<size_t>(kind)]; }
+    std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }
     const std::vector<PointLight>& lights() const { return m_lights; }
     std::span<const HullWater> hulls() const { return m_hulls; }
 
@@ -62,7 +62,7 @@ private:
     void addSailor(const VisibleSailor& sailor, std::span<const BoatState> boats, float dt);
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params, float scale = 1.0f);
 
-    std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
+    std::array<std::vector<PropInstance>, kWorldKindCount> m_instances;
     std::vector<PointLight> m_lights;
     std::vector<HullWater> m_hulls;
     RopeView m_ropes;

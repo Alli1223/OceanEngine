@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -26,7 +27,8 @@ struct MooringLine {
     float length = 0.0f;  // of rope between it and the cleat; the crew takes up the slack
 };
 
-// Everything there is to know about a boat: the whole state is replicated.
+// Everything there is to know about a boat: the whole state is replicated, the furniture on
+// its own (items/Fittings.hpp).
 struct BoatState {
     uint16_t id = 0;
     uint16_t type = 0;
@@ -43,7 +45,10 @@ struct BoatState {
 
     std::array<MooringLine, kMaxLines> lines{}; // one per cleat
 
+    std::shared_ptr<const std::vector<Solid>> fitted; // hull and furniture; none = just the hull
+
     const BoatType& spec() const { return boatTypes()[type]; }
+    std::span<const Solid> solids() const { return fitted ? std::span<const Solid>(*fitted) : std::span<const Solid>(spec().solids); }
     glm::vec3 toWorld(glm::vec3 local) const { return position + rotation * local; }
     glm::vec3 toLocal(glm::vec3 world) const { return glm::conjugate(rotation) * (world - position); }
     glm::vec3 velocityAt(glm::vec3 world) const;

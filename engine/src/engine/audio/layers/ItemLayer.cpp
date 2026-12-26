@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
+#include <utility>
 
 // Things: picked up, set down, dropped in the water, sliding over the deck; digging, and maps being unrolled.
 namespace ocean {
@@ -16,7 +18,7 @@ namespace {
 
 class ItemLayer final : public SoundLayer {
 public:
-    void reset() override { m_things.clear(), m_hands.clear(); }
+    void reset() override { m_things.clear(), m_hands.clear(), m_placed.clear(); }
 
     void update(const SoundScene& scene, Stage& stage) override {
         for (const ItemState& item : scene.items) {
@@ -46,6 +48,22 @@ public:
             return true;
         });
 
+        for (const FittedBoat& ship : scene.ships) { // put in their place, or taken from it
+            auto& [revision, ids] = m_placed[ship.boat];
+            if (revision == ship.revision) continue;
+            const BoatState* boat = findBoat(scene.boats, ship.boat);
+            std::set<uint16_t> now;
+            for (const Fitting& f : ship.fittings) {
+                now.insert(f.id);
+                if (revision == 0 || ids.contains(f.id) || !boat || stage.distance(boat->toWorld(f.position)) > 30.0f) continue;
+                const glm::vec3 size = f.spec().extent();
+                const float bulk = std::clamp(4.0f * size.x * size.z * std::max(size.y, 0.1f), 0.0f, 1.0f);
+                stage.play(size.y < 0.05f ? Sound::Paper : Sound::ChestThud, f.position, 0.35f + 0.55f * bulk, 1.7f - 0.9f * bulk, ship.boat);
+            }
+            revision = ship.revision;
+            ids = std::move(now);
+        }
+
         for (const SoundPerson& person : scene.people) {
             Hands& h = m_hands[person.id];
             const PlayerState& p = person.state;
@@ -72,6 +90,7 @@ private:
         float dig = 0.0f;
     };
     std::map<uint16_t, Thing> m_things;
+    std::map<uint16_t, std::pair<uint32_t, std::set<uint16_t>>> m_placed; // by boat: revision and what stood there
     std::map<uint8_t, Hands> m_hands;
 };
 

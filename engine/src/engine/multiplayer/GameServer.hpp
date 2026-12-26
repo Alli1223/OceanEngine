@@ -51,6 +51,7 @@ private:
         double lastHeard = 0.0;
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
+        std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
     };
 
     void run(std::stop_token stop);

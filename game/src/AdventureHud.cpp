@@ -206,6 +206,11 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::Sold: text = who + std::format(" {} the treasure for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::TooManyMaps: text = me ? "Follow one of your maps first: you have enough" : ""; break;
         case EventKind::NoMapsLeft: text = me ? "Nobody has hidden anything around here" : ""; break;
+        case EventKind::Bought: text = who + (me ? " buy " : " buys ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name + ": it is in the ship's store"; break;
+        case EventKind::SoldBack: text = who + (me ? " sell " : " sells ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name + std::format(" for {} gold", furnitureReturn(static_cast<uint8_t>(e.value))); break;
+        case EventKind::CannotAfford: text = me ? "There is not enough gold for that" : ""; break;
+        case EventKind::StoreFull: text = me ? "There is no room for another in the store" : ""; break;
+        case EventKind::ShipFull: text = me ? "There is no room left on this ship" : ""; break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -379,6 +384,26 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
         draw.AddCircleFilled(at, 1.8f, c);
     }
 
+    // The outline of a piece of furniture: the one looked at, or the one in the hands where it would go
+    const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
+    auto outline = [&](const ItemType& type, glm::vec3 position, float yaw, ImU32 color) {
+        const Solid room = roomOf(type, position, yaw);
+        std::array<std::optional<ImVec2>, 8> corner;
+        for (size_t i = 0; i < 8; ++i) {
+            const glm::vec2 side = room.directionToWorld({(i & 1 ? 1.0f : -1.0f) * room.half.x, (i & 4 ? 1.0f : -1.0f) * room.half.z});
+            const glm::vec4 clip = viewProj * glm::vec4(boat->toWorld(room.center + glm::vec3(side.x, (i & 2 ? 1.0f : -1.0f) * room.half.y, side.y)), 1.0f);
+            if (clip.w > 0.05f) corner[i] = ImVec2{(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y};
+        }
+        for (size_t i = 0; i < 8; ++i)
+            for (const size_t bit : {1u, 2u, 4u})
+                if (!(i & bit) && corner[i] && corner[i | bit]) draw.AddLine(*corner[i], *corner[i | bit], color, 2.0f);
+    };
+    if (boat && self.station < 0) {
+        if (const auto where = client.placement(); where && self.carrying) outline(itemTypes()[self.carrying - 1u], where->position, where->yaw, where->fits ? IM_COL32(150, 235, 130, 220) : IM_COL32(240, 80, 50, 220));
+        else if (const auto what = client.interaction(); what && what->kind == Interaction::Kind::PickUp)
+            if (const Fitting* f = client.fitting(what->target)) outline(f->spec(), f->position, f->yaw, IM_COL32(255, 225, 150, 200));
+    }
+
     std::optional<glm::vec2> target;
     if (self.tool == Tool::Map && self.station < 0) {
         if (a.hunts.empty()) hudText(draw, {0.5f * screen.x, 0.42f * screen.y}, IM_COL32(255, 250, 235, 235), "No maps yet. Look for bottles on the beach, or ask the trader in a village.", 1.05f);
@@ -393,7 +418,7 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
     }
 
     // What there is to hold, and the crew's purse
-    constexpr std::array kTools{"Hands", "Shovel", "Map"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer"};
     const float y = screen.y - 34.0f;
     float left = 26.0f;
     for (size_t i = 0; i < kTools.size(); ++i) {

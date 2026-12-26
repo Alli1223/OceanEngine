@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <random>
+#include <utility>
 
 namespace ocean {
 
@@ -101,6 +102,13 @@ void GameClient::receivePackets(double now) {
             m_adventures.push_back(std::move(a));
             while (m_adventures.size() > 2 && m_adventures[1].time < m_viewTime) m_adventures.pop_front();
             if (m_adventures.size() > 60) m_adventures.pop_front();
+        } else if (h.type == MessageType::Fittings) {
+            FittedBoat f;
+            serialize(r, f);
+            if (!r.ok()) continue;
+            const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
+            if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
+            else if (f.revision > known->revision) *known = std::move(f);
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
         } else if (h.type == MessageType::Full) {
@@ -133,6 +141,7 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
         m_history.clear();
         m_offsets.clear();
         m_pending.clear();
+        m_fitted.clear();
         m_haveSelf = m_clockSet = false;
         m_revision = 0;
     }
@@ -150,12 +159,24 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
     for (const auto& o : m_offsets) best = std::max(best, o.second);
     m_jitter = std::max(static_cast<float>(best - offset), m_jitter * 0.985f); // rises at once, relaxes over seconds
 
+    fitOut(s.boats);
     m_history.push(s.time, s.boats);
     m_received.push_back({s.time, s.players});
     while (m_received.size() > 2 && m_received.front().time < s.time - kHistorySeconds) m_received.pop_front();
     m_id = s.you;
     const auto me = std::ranges::find(s.players, m_id, &PlayerSnapshot::id);
     if (me != s.players.end()) reconcile(me->state, s.acknowledged);
+}
+
+void GameClient::fitOut(std::vector<BoatState>& boats) {
+    std::erase_if(m_fitted, [&](const FittedBoat& f) { return std::ranges::none_of(boats, [&](const BoatState& b) { return b.id == f.boat; }); });
+    for (BoatState& boat : boats) {
+        const auto f = std::ranges::find(m_fitted, boat.id, &FittedBoat::boat);
+        if (f == m_fitted.end()) continue;
+        Fitted& own = m_solids[boat.id];
+        if (!own.solids || own.revision != f->revision || own.type != boat.type) own = {f->revision, boat.type, solidsWith(boat.spec(), f->fittings)};
+        boat.fitted = own.solids;
+    }
 }
 
 void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
@@ -243,7 +264,7 @@ std::optional<Interaction> GameClient::interaction() const {
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
-    const auto what = findInteraction(m_id, state, m_adventure.items, m_boats, *m_sim);
+    const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim);
     const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
     const bool gear = !m_state.carrying && (mooring() || (boat && reachableStation(m_state, *boat) >= 0));
     return what && gear && what->aim < 0.9f ? std::nullopt : what;
@@ -251,6 +272,25 @@ std::optional<Interaction> GameClient::interaction() const {
 const ItemState* GameClient::item(uint16_t id) const {
     const auto it = std::ranges::find(m_adventure.items, id, &ItemState::id);
     return it != m_adventure.items.end() ? &*it : nullptr;
+}
+
+const Fitting* GameClient::fitting(uint16_t id) const {
+    const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
+    if (ship == m_fitted.end()) return nullptr;
+    const auto it = std::ranges::find(ship->fittings, id, &Fitting::id);
+    return it != ship->fittings.end() ? &*it : nullptr;
+}
+std::optional<Placement> GameClient::placement() const {
+    const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 ? findBoat(m_boats, m_state.boat) : nullptr;
+    const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
+    if (!boat || ship == m_fitted.end()) return std::nullopt;
+    PlayerState state = m_state;
+    state.yaw = m_yaw;
+    state.pitch = m_pitch;
+    std::vector<glm::vec3> people{state.position};
+    for (const PlayerSnapshot& p : m_others)
+        if (p.state.boat == state.boat) people.push_back(p.state.position);
+    return placementFor(itemTypes()[m_state.carrying - 1u], m_turn, gazeAboard(state, *boat), boat->spec(), ship->fittings, people);
 }
 
 void GameClient::updateAdventure() {
@@ -285,7 +325,12 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     in.moveY = c.move.y;
     in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | m_oneShot);
     in.tool = static_cast<uint8_t>(c.tool);
+    in.turn = static_cast<uint8_t>(m_turn);
     in.target = m_target;
+    if (m_order && !(in.buttons & buttons::Grab)) {
+        in.buttons |= buttons::Order;
+        in.target = std::exchange(m_order, uint16_t{0});
+    }
     m_oneShot = 0;
     m_previous = m_state;
     const uint16_t frame = m_state.boat;
@@ -374,6 +419,8 @@ void GameClient::update(float dt, const PlayerControls& controls) {
 
     m_yaw = wrapAngle(m_yaw + controls.look.x);
     m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
+    m_turn = ((controls.turn % kTurnSteps) + kTurnSteps) % kTurnSteps;
+    if (controls.order) m_order = controls.order;
     uint16_t use = 0;
     if (controls.use) { // on the ship's gear, or on something lying or standing about?
         use = buttons::Use;

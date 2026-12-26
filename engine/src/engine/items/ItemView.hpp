@@ -6,6 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <array>
+#include <optional>
 #include <map>
 #include <span>
 #include <vector>
@@ -22,12 +23,23 @@ public:
         uint8_t id = 0;
         PlayerState state;
         bool throughTheirEyes = false; // the camera is their head
+        bool placing = false;          // what they carry is shown where it would go
     };
     struct Eye {
         glm::vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f}, up{0.0f, 1.0f, 0.0f};
     };
     void update(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     void clear();
+    // Things in their place aboard. held: what the player at this camera carries and where it would go.
+    struct Preview {
+        const ItemType* type = nullptr;
+        uint16_t boat = 0;
+        Placement where;
+    };
+    void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held);
+    void show(uint8_t type, const Eye& eye, double time); // turning in front of the camera, as in a shop
+    const std::vector<PointLight>& lights() const { return m_lights; }
+    size_t shadowCasters(PropKind kind) const { return m_casters[static_cast<size_t>(kind)]; }
     std::span<const PropInstance> instances(PropKind kind) const { return m_instances[static_cast<size_t>(kind)]; }
 
 private:
@@ -35,6 +47,9 @@ private:
     void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, float dt);
 
     std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
+    std::array<size_t, kPropKindCount> m_casters{}; // the first so many of each kind stand in the open
+    std::vector<PointLight> m_lights;
+    void shine(const ItemType& type, glm::vec3 position, const glm::quat& rotation, bool indoors, float seed);
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
     std::map<uint32_t, float> m_turned; // which way townspeople face
 };

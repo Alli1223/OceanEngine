@@ -2,6 +2,8 @@
 #include "engine/boats/BoatType.hpp"
 #include "engine/world/meshes/Meshes.hpp"
 
+#include <utility>
+
 namespace ocean {
 
 namespace {
@@ -21,7 +23,7 @@ constexpr PropDef houseInside(const char* name) {
 }
 
 // clang-format off
-constexpr std::array<PropDef, kPropKindCount> kCatalog{{
+constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     // kind             name              draw    shadow  lod1   lod2   mesh
     {K::Palm0,          "palm A",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 0); }},
     {K::Palm1,          "palm B",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 1); }},
@@ -159,8 +161,20 @@ constexpr bool inEnumOrder() {
 }
 static_assert(inEnumOrder(), "PropCatalog: one row per PropKind, in the order of the enum");
 
+template <size_t I>
+constexpr PropDef furniture() {
+    constexpr size_t piece = I / kFurnitureStyles;
+    return {pieceMesh(piece, I % kFurnitureStyles), kPieces[piece].name, 90, 40, 0, 0, [](B& b, int) { meshPiece(b, piece, I % kFurnitureStyles ? ShipStyle::Cute80s : ShipStyle::Wooden); }};
+}
+template <size_t... I>
+constexpr std::array<PropDef, sizeof...(I)> allFurniture(std::index_sequence<I...>) { return {furniture<I>()...}; }
+constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * kFurnitureStyles>{});
+
 } // namespace
 
-const PropDef& propDef(PropKind kind) { return kCatalog[static_cast<size_t>(kind)]; }
+const PropDef& propDef(PropKind kind) {
+    const auto k = static_cast<size_t>(kind);
+    return k < kWorldKindCount ? kCatalog[k] : kFurniture[k - kWorldKindCount];
+}
 
 } // namespace ocean

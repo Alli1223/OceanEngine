@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/world/Furniture.hpp"
 #include "engine/physics/Solids.hpp"
 #include "engine/world/Props.hpp"
 
@@ -117,6 +118,7 @@ struct BoatType {
     std::vector<PartSpec> parts;
     std::vector<glm::vec3> lanterns;
     std::vector<CabinLight> cabinLights;
+    std::vector<Furnishing> furnishings; // what she is delivered with; people move it about
     std::vector<Room> rooms;    // at most kHullRooms
 };
 

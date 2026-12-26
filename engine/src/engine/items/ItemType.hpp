@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/boats/BoatType.hpp"
+#include "engine/world/Furniture.hpp"
 #include "engine/world/Props.hpp"
 
 #include <cstdint>
@@ -9,6 +11,7 @@
 // Things people can pick up, carry about, throw and stow aboard. To add one:
 //   1. give it a mesh (Props.hpp, PropCatalog.cpp),
 //   2. add a row to itemTypes() (ItemType.cpp).
+// Furniture has its own table (world/Furniture.hpp); every row of it becomes an item too.
 // How it lies, slides, floats and slows its carrier follows from the numbers.
 namespace ocean {
 
@@ -28,12 +31,19 @@ struct ItemType {
     float carrySpeed = 0.75f; // of the walking speed
     float throwSpeed = 4.0f;
     bool treasure = false; // traders buy it
+    int piece = -1;        // furniture: the row in kPieces
+
+    bool furniture() const { return piece >= 0; }
+    Mount mount() const { return piece >= 0 ? furnitureMount(kPieces[static_cast<size_t>(piece)].kind) : Mount::Floor; }
+    glm::vec3 extent() const; // half width, height, half depth: how much room it needs
+    glm::vec3 solid() const;  // the same for people to bump into; height 0 = nothing
+    PropKind look(ShipStyle style) const { return piece >= 0 ? pieceMesh(static_cast<size_t>(piece), static_cast<size_t>(style)) : mesh; }
 };
 
 const std::vector<ItemType>& itemTypes();
 uint8_t itemType(const std::string& id); // index
 
 // What somebody has out when their hands are not full.
-enum class Tool : uint8_t { Hands, Shovel, Map, Count };
+enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Count }; // Hammer: moving furniture about
 
 } // namespace ocean

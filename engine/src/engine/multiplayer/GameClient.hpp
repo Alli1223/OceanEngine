@@ -23,6 +23,8 @@ struct PlayerControls {
     bool use = false, returnAboard = false, refloat = false; // pressed this frame
     bool act = false; // held: dig, or throw what is carried
     Tool tool{};
+    int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
+    uint16_t order = 0; // this frame: orderFor(...)
 };
 
 // One player's connection. Shows the world a few hundredths of a second in the
@@ -66,6 +68,9 @@ public:
     // Things, maps and gold. Items are shown at the same moment as the boats.
     const AdventureState& adventure() const { return m_adventure; }
     const ItemState* item(uint16_t id) const;
+    std::span<const FittedBoat> ships() const { return m_fitted; } // furniture and other things in their place
+    const Fitting* fitting(uint16_t id) const;                     // on the ship they are on
+    std::optional<Placement> placement() const;                    // of what they carry, aboard
     const SimulationWorld* simulation() const { return m_sim.get(); }
     bool stationTaken(uint16_t boat, int station) const;
     const SeaSurface* sea() const { return m_sim ? m_sim->sea.get() : nullptr; } // at the time of the last step
@@ -135,6 +140,16 @@ private:
     };
     std::map<uint8_t, Glide> m_glides;
 
+    std::vector<FittedBoat> m_fitted;
+    struct Fitted {
+        uint32_t revision = 0;
+        uint16_t type = 0xffff;
+        std::shared_ptr<const std::vector<Solid>> solids;
+    };
+    std::map<uint16_t, Fitted> m_solids; // by boat
+    void fitOut(std::vector<BoatState>& boats);
+    int m_turn = 0;
+    uint16_t m_order = 0;
     std::deque<AdventureState> m_adventures; // received
     AdventureState m_adventure;               // shown
 

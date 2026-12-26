@@ -307,19 +307,11 @@ void meshGalleonInterior(MeshBuilder& builder, ShipStyle look) {
     Painter b(builder, look);
     const BoatType type = galleon(look);
     const uint32_t first = b.indexCount();
-    for (const Furnishing& f : furnishings()) furnish(b, f);
     for (const CabinLight& l : type.cabinLights) {
-        if (l.radius <= 4.0f) continue; // the stove
         const float y = l.position.y;
         cabinLantern(b, l.position, (y > kMain ? kUpper : y > kBerth ? kMain : kBerth) - kSlab);
     }
-    // Pictures and garlands
-    painting(b, {-1.9f, 3.85f, kCabin - 0.10f}, 0.42f, 0.30f, kPi, 0);
-    painting(b, {1.9f, 3.85f, kCabin - 0.10f}, 0.42f, 0.30f, kPi, 1);
-    painting(b, {-0.55f, 1.50f, kBerthFore - 0.10f}, 0.40f, 0.28f, kPi, 1);
-    painting(b, {0.95f, 1.45f, kBerthFore - 0.10f}, 0.28f, 0.28f, kPi, 0);
-    painting(b, {-1.75f, 1.50f, kCrew + 0.10f}, 0.36f, 0.28f, 0.0f, 0);
-    painting(b, {1.05f, 1.55f, kPantry + 0.10f}, 0.34f, 0.26f, 0.0f, 0);
+    // Garlands
     bunting(b, {-3.0f, 2.28f, 1.0f}, {-2.5f, 2.28f, 9.2f}, 0.12f, 18, 0.20f);
     bunting(b, {3.0f, 2.28f, 1.0f}, {2.5f, 2.28f, 9.2f}, 0.12f, 18, 0.20f);
     bunting(b, {-3.4f, 4.66f, -5.25f}, {3.4f, 4.66f, -5.25f}, 0.14f, 16, 0.18f);

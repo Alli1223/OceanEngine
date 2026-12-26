@@ -255,6 +255,9 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
         const float a = seaAngle + (style.market.empty() ? 1.0f : 1.18f + (kTwoPi - 2.36f) * 0.5f / static_cast<float>(style.market.size()) - 0.26f);
         const glm::vec2 p = around(a, 6.2f);
         ctx.layout.people.push_back({TownRole::TreasureTrader, {p.x, ctx.height(p), p.y}, yawFacing(square - p), hashCombine(is.seed, 77)});
+        // and across the square, somebody who sells furniture
+        const glm::vec2 q = around(2.0f * seaAngle - a, 6.2f);
+        ctx.layout.people.push_back({TownRole::FurnitureSeller, {q.x, ctx.height(q), q.y}, yawFacing(square - q), hashCombine(is.seed, 78)});
     }
     if (style.festoons && style.centrepiece != PropKind::Campfire)
         ctx.light({square.x, ctx.height(square) + 2.9f, square.y}, {.color = {1.0f, 0.60f, 0.27f}, .radius = 12.0f, .intensity = 5.0f, .flicker = 0.05f});

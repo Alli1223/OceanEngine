@@ -178,7 +178,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         }
         p.velocity.y -= kGravity * dt;
         Body body{p.position + p.velocity * dt, p.velocity};
-        const float ground = resolveSolids(boat.spec().solids, kBody, body);
+        const float ground = resolveSolids(boat.solids(), kBody, body);
         const float fall = p.grounded ? 0.3f : 0.0f; // stay on the deck down small steps
         p.grounded = body.velocity.y <= 0.0f && body.position.y <= ground + fall;
         if (p.grounded) {
@@ -255,7 +255,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         if (glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
         Body local{boat.toLocal(body.position), glm::conjugate(boat.rotation) * (body.velocity - boat.velocityAt(body.position))};
         const glm::vec3 before = local.position;
-        const float deck = resolveSolids(type.solids, kBody, local);
+        const float deck = resolveSolids(boat.solids(), kBody, local);
         if (local.position != before) {
             body.position = boat.toWorld(local.position);
             body.velocity = boat.rotation * local.velocity + boat.velocityAt(body.position);

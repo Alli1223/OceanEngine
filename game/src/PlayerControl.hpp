@@ -14,7 +14,7 @@ ocean::PlayerControls readControls(const ocean::Input& input, bool captured);
 // Puts the camera behind the player's eyes, or behind their back.
 void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode);
 // Prompts, station help and name tags, drawn over the scene.
-void drawHud(const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured);
+void drawHud(const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured, bool panelOpen);
 // The same while flying about in no-clip.
 void drawFlightHud(const ocean::FlyCamera& camera, bool captured);
 

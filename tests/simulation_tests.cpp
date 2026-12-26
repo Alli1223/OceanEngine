@@ -1562,7 +1562,7 @@ void treasure() {
         t.sim.prefetch(p.position, true);
     };
     auto use = [&](Interaction::Kind kind) {
-        const auto what = findInteraction(1, p, a.state().items, boats, t.sim);
+        const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
         if (!what || what->kind != kind) return false;
         PlayerInput in;
         in.buttons = buttons::Grab;
@@ -1679,10 +1679,347 @@ void sharedItems() {
     check(clients[0].stats().corrections - before < 12, "without jerking about");
 }
 
+uint8_t pieceType(const char* id) {
+    const uint8_t t = itemType(id);
+    check(itemTypes()[t].furniture(), id);
+    return t;
+}
+void lookAt(PlayerState& p, const BoatState& boat, glm::vec3 target) { // boat space
+    const glm::vec3 d = boat.rotation * (target - p.position - glm::vec3(0.0f, kEyeHeight, 0.0f));
+    p.yaw = std::atan2(d.x, d.z) - boat.heading();
+    p.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+}
+
+// Furniture: put anywhere there is room, stays there, can be taken up again.
+void furnishing() {
+    Tank t(openSea(1.0f));
+    const auto ships = boatTypes();
+    const auto galleon = static_cast<uint16_t>(std::ranges::find(ships, "galleon", &BoatType::id) - ships.begin());
+    std::vector<BoatState> boats{makeBoat(galleon, 1, {4000.0f, 0.0f, 4000.0f}, 0.7f)};
+    Adventure a(3);
+    a.fitOut(boats);
+    const BoatType& ship = boats[0].spec();
+    const size_t delivered = a.ships()[0].fittings.size();
+    check(delivered == ship.furnishings.size() && delivered > 60 && delivered <= kMaxFittings, "she comes furnished");
+    check(boats[0].solids().size() > ship.solids.size(), "and one bumps into it");
+    const float deck = ship.spawns[0].y;
+
+    // An empty ship to try things out on
+    PlayerState p;
+    p.boat = 1;
+    p.grounded = true;
+    std::vector<Adventure::Person> people{{1, &p}};
+    auto step = [&](PlayerInput in) {
+        a.act(1, p, in, boats, t.sim);
+        a.step(people, boats, t.sim, kPlayerStep);
+        a.fitOut(boats);
+    };
+    auto press = [&](uint8_t turn = 0) {
+        PlayerInput in;
+        in.turn = turn;
+        in.buttons = buttons::Grab;
+        const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+        if (!what) return Interaction::Kind::Read; // never offered aboard
+        in.target = what->target;
+        step(in);
+        step({});
+        return what->kind;
+    };
+    auto give = [&](Order what, uint8_t type) {
+        PlayerInput in;
+        in.buttons = buttons::Order;
+        in.target = orderFor(what, type);
+        step(in);
+        step({});
+    };
+    auto count = [&] { return a.ships()[0].fittings.size(); };
+    auto stored = [&](uint8_t type) {
+        const auto it = std::ranges::find(a.state().store, type, &Stored::type);
+        return it == a.state().store.end() ? 0 : static_cast<int>(it->count);
+    };
+
+    // The captain's cabin: move the desk
+    p.position = {1.0f, deck, -9.6f};
+    p.position.y = floorUnder(ship.solids, p.position + glm::vec3(0.0f, 0.5f, 0.0f));
+    const auto desk = std::ranges::find(a.ships()[0].fittings, pieceType("desk"), &Fitting::type);
+    check(desk != a.ships()[0].fittings.end(), "there is a desk");
+    const glm::vec3 was = desk->position;
+    lookAt(p, boats[0], was + glm::vec3(0.0f, 0.5f, 0.0f));
+    check(press() != Interaction::Kind::PickUp, "bare hands leave the furniture alone");
+    p.tool = Tool::Hammer;
+    const uint32_t revision = a.ships()[0].revision;
+    check(press() == Interaction::Kind::PickUp && p.carrying == pieceType("desk") + 1 && count() == delivered - 1, "the hammer takes it up");
+    check(a.ships()[0].revision > revision, "and that is news");
+    lookAt(p, boats[0], {0.6f, p.position.y, -7.6f}); // where the cat and the rug are: onto the rug, clear of the cat
+    press(6);
+    const bool placed = p.carrying == 0;
+    check(placed && count() == delivered, "and puts it down elsewhere");
+    if (placed) {
+        const Fitting& f = a.ships()[0].fittings.back();
+        std::printf("  desk moved %.2f m, now at %.2f %.2f %.2f\n", d(glm::length(f.position - was)), d(f.position.x), d(f.position.y), d(f.position.z));
+        check(glm::length(f.position - was) > 1.5f && std::abs(f.position.y - p.position.y) < 0.03f, "on the floor");
+        const Solid room = roomOf(f.spec(), f.position, f.yaw);
+        bool toes = false;
+        for (float y : {0.2f, 1.0f}) toes = toes || pushOut(Solid{p.position + glm::vec3(0.0f, y, 0.0f), {0.2f, 0.1f, 0.2f}}, room).has_value();
+        check(!toes, "not on anybody's toes");
+    }
+
+    // A storm changes nothing
+    const std::vector<Fitting> before = a.ships()[0].fittings;
+    for (int i = 0; i < 600; ++i) {
+        boats[0].rotation = glm::angleAxis(0.6f * std::sin(static_cast<float>(i) * 0.05f), glm::normalize(glm::vec3(0.4f, 0.0f, 1.0f)));
+        step({});
+    }
+    boats[0].rotation = glm::angleAxis(0.7f, glm::vec3(0.0f, 1.0f, 0.0f));
+    bool same = before.size() == count();
+    for (size_t i = 0; same && i < before.size(); ++i) same = before[i].position == a.ships()[0].fittings[i].position && before[i].yaw == a.ships()[0].fittings[i].yaw;
+    check(same, "it all stays put in a storm");
+
+    // The store, and a lantern on the desk that comes down when the desk goes
+    const uint8_t lantern = pieceType("table-lantern");
+    check(stored(lantern) == 2, "there are two lanterns in the store to begin with");
+    p.position = {1.0f, p.position.y, -9.6f};
+    give(Order::TakeOut, lantern);
+    check(p.carrying == lantern + 1 && stored(lantern) == 1, "taken out of the store");
+    give(Order::PutAway, lantern);
+    check(!p.carrying && stored(lantern) == 2, "and put away");
+    give(Order::TakeOut, lantern);
+    const Fitting table = *std::ranges::find(a.ships()[0].fittings, pieceType("desk"), &Fitting::type);
+    lookAt(p, boats[0], table.position + glm::vec3(0.0f, table.spec().solid().y, 0.0f));
+    press();
+    const auto light = std::ranges::find(a.ships()[0].fittings, lantern, &Fitting::type);
+    check(light != a.ships()[0].fittings.end(), "the lantern is put down");
+    if (light != a.ships()[0].fittings.end()) {
+        std::printf("  lantern %.2f m above the floor, desk %.2f\n", d(light->position.y - table.position.y), d(table.spec().solid().y));
+        check(light->position.y > table.position.y + 0.5f, "on the desk");
+        p.tool = Tool::Hammer;
+        lookAt(p, boats[0], table.position + glm::vec3(0.0f, 0.4f, 0.0f));
+        const auto kind = press();
+        check(kind == Interaction::Kind::PickUp && p.carrying == pieceType("desk") + 1, "the desk is taken from under it");
+        const auto now = std::ranges::find(a.ships()[0].fittings, lantern, &Fitting::type);
+        check(now != a.ships()[0].fittings.end() && now->position.y < table.position.y + 0.06f, "and it stands on the floor");
+        give(Order::PutAway, pieceType("desk"));
+    }
+
+    // Every piece has to fit somewhere in the emptied cabin or on the open deck, whichever way it is turned
+    const std::vector<Fitting> none;
+    int nowhere = 0, tried = 0, bad = 0;
+    for (const ItemType& type : itemTypes()) {
+        if (!type.furniture()) continue;
+        int spots = 0;
+        for (const glm::vec3 stand : {glm::vec3(0.0f, p.position.y, -9.5f), glm::vec3(0.0f, p.position.y, -1.0f)})
+            for (int yaw = 0; yaw < 12; ++yaw)
+                for (const float pitch : {-0.9f, -0.5f, 0.0f, 0.5f}) {
+                    PlayerState q;
+                    q.position = stand;
+                    q.yaw = 0.5235988f * static_cast<float>(yaw);
+                    q.pitch = pitch;
+                    const std::array<glm::vec3, 1> toes{q.position};
+                    const Placement where = placementFor(type, yaw % 5, gazeAboard(q, boats[0]), ship, none, toes);
+                    ++tried;
+                    if (!where.fits) continue;
+                    ++spots;
+                    if (type.mount() == Mount::Floor) bad += std::abs(floorUnder(ship.solids, where.position + glm::vec3(0.0f, 0.02f, 0.0f)) - where.position.y) > 0.03f;
+                    bad += glm::length(where.position - q.position) > kFitReach + 1.5f;
+                }
+        if (spots == 0) ++nowhere, std::printf("  nowhere: %s\n", type.id.c_str());
+    }
+    std::printf("  %d placements tried\n", tried);
+    check(nowhere == 0, "there is a place for every piece");
+    check(bad == 0, "and it stands on something");
+
+    // Pictures do not hang over each other, though they do side by side
+    {
+        const uint8_t chart = pieceType("wall-chart");
+        PlayerState q;
+        q.position = {-2.2f, p.position.y, -6.9f};
+        q.pitch = 0.1f;
+        const std::array<glm::vec3, 1> toes{q.position};
+        const Placement there = placementFor(itemTypes()[chart], 0, gazeAboard(q, boats[0]), ship, none, toes);
+        check(there.fits, "a chart on the bulkhead");
+        for (const float off : {0.0f, 0.03f, 0.07f, -0.05f}) {
+            const std::array<Fitting, 1> hung{rounded({1, pieceType("sunset-painting"), 0, there.position + glm::vec3(0.3f, -0.2f, off), there.yaw})};
+            check(!placementFor(itemTypes()[chart], 0, gazeAboard(q, boats[0]), ship, hung, toes).fits, "not over a painting");
+        }
+        const std::array<Fitting, 1> beside{rounded({1, pieceType("sunset-painting"), 0, there.position + glm::vec3(1.4f, 0.0f, 0.0f), there.yaw})};
+        check(placementFor(itemTypes()[chart], 0, gazeAboard(q, boats[0]), ship, beside, toes).fits, "but beside one");
+    }
+
+    // One does not fit into another
+    const auto sofa = itemTypes()[pieceType("sofa")];
+    PlayerState q;
+    q.position = {0.0f, p.position.y, -1.0f};
+    q.pitch = -0.6f;
+    const std::array<glm::vec3, 1> toes{q.position};
+    Placement first;
+    for (int i = 0; i < 12 && !first.fits; ++i) { // clear of the hatch and the masts
+        q.yaw = 0.5235988f * static_cast<float>(i);
+        first = placementFor(sofa, 0, gazeAboard(q, boats[0]), ship, none, toes);
+    }
+    check(first.fits, "a sofa on deck");
+    const std::array<Fitting, 1> one{rounded({1, pieceType("sofa"), 0, first.position, first.yaw})};
+    q.pitch = -0.75f;
+    const Placement second = placementFor(sofa, 0, gazeAboard(q, boats[0]), ship, one, toes);
+    if (second.fits) {
+        const Solid room = roomOf(sofa, second.position, second.yaw);
+        const auto push = pushOut(room, roomOf(sofa, one[0].position, one[0].yaw));
+        check(!push || glm::length(*push) < 0.02f, "a second one goes beside or on top, not into it");
+    }
+
+    // All of it, over the network, exactly
+    FittedBoat full{1, 9, {}};
+    for (size_t i = 0; i < kMaxFittings; ++i) full.fittings.push_back(rounded({static_cast<uint16_t>(i + 1), static_cast<uint8_t>(4 + i % 40), 7, {0.0317f * static_cast<float>(i), -1.234567f, 9.87f}, 0.0711f * static_cast<float>(i)}));
+    ByteWriter w;
+    serialize(w, full);
+    FittedBoat back;
+    ByteReader r(w.data());
+    serialize(r, back);
+    bool exact = r.ok() && back.fittings.size() == full.fittings.size();
+    for (size_t i = 0; exact && i < full.fittings.size(); ++i) exact = back.fittings[i].position == full.fittings[i].position && back.fittings[i].yaw == full.fittings[i].yaw && back.fittings[i].type == full.fittings[i].type;
+    std::printf("  a full ship takes %zu bytes\n", w.data().size());
+    check(exact, "arrives exactly as sent");
+    check(w.data().size() < 1380, "in one packet");
+
+    // Changing ships and coming back
+    const size_t mine = count();
+    const uint16_t keep = boats[0].type;
+    boats[0].type = 0;
+    a.fitOut(boats);
+    check(a.ships()[0].fittings.size() == boats[0].spec().furnishings.size(), "another ship has her own things");
+    boats[0].type = keep;
+    a.fitOut(boats);
+    check(count() == mine, "and ours wait for us");
+}
+
+// The furniture seller in the village square
+void furnitureShop() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    const auto town = t.sim.colliders->layout(home);
+    const auto seller = std::ranges::find(town->people, TownRole::FurnitureSeller, &Townsperson::role);
+    check(seller != town->people.end(), "there is a furniture seller");
+    if (seller == town->people.end()) return;
+    for (const Townsperson& other : town->people)
+        if (&other != &*seller) check(glm::length(other.position - seller->position) > 2.0f, "with room around them");
+    std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    Adventure a(5);
+    PlayerState p;
+    p.position = seller->position + glm::vec3(1.2f, 0.0f, 0.0f);
+    p.grounded = true;
+    const glm::vec3 look = seller->position - p.position;
+    p.yaw = std::atan2(look.x, look.z);
+    a.fitOut(boats);
+    const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+    check(what && what->kind == Interaction::Kind::Browse, "who has something to sell");
+    std::vector<Adventure::Person> people{{1, &p}};
+    auto give = [&](Order what, uint8_t type) {
+        PlayerInput in;
+        in.buttons = buttons::Order;
+        in.target = orderFor(what, type);
+        a.act(1, p, in, boats, t.sim);
+        a.act(1, p, {}, boats, t.sim);
+        a.step(people, boats, t.sim, kPlayerStep);
+    };
+    const uint8_t sofa = pieceType("sofa");
+    const uint16_t price = furniturePrice(sofa);
+    auto owned = [&] {
+        const auto it = std::ranges::find(a.state().store, sofa, &Stored::type);
+        return it == a.state().store.end() ? 0 : static_cast<int>(it->count);
+    };
+    const uint32_t start = a.state().gold;
+    give(Order::Buy, sofa);
+    check(start >= price || (owned() == 0 && a.state().gold == start && a.state().events.back().kind == EventKind::CannotAfford), "nothing on credit");
+    a.earn(1000u);
+    const uint32_t rich = a.state().gold;
+    give(Order::Buy, sofa);
+    check(owned() == 1 && a.state().gold == rich - price, "a sofa is bought");
+    give(Order::SellBack, sofa);
+    check(owned() == 0 && a.state().gold == rich - price + furnitureReturn(sofa), "and sold back for less");
+    give(Order::SellBack, sofa);
+    check(a.state().gold == rich - price + furnitureReturn(sofa), "only once");
+    p.position.x += 40.0f;
+    give(Order::Buy, sofa);
+    check(owned() == 0, "not from across the island");
+    a.stow(sofa);
+    a.newWorld();
+    check(owned() == 1, "what one owns survives a new world");
+}
+
+// Two people in the same cabin, over a poor line
+void sharedFurniture() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls controls;
+    controls.tool = Tool::Hammer;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            clients[0].update(0.0102f, controls);
+            clients[1].update(0.0102f, {});
+            controls.use = false;
+            controls.look = {};
+            controls.order = 0;
+        }
+    };
+    run(3.5);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    auto agree = [&] {
+        if (clients[0].ships().empty() || clients[1].ships().empty()) return false;
+        const auto &a = clients[0].ships()[0], &b = clients[1].ships()[0];
+        if (a.revision != b.revision || a.fittings.size() != b.fittings.size()) return false;
+        for (size_t i = 0; i < a.fittings.size(); ++i)
+            if (a.fittings[i].id != b.fittings[i].id || a.fittings[i].position != b.fittings[i].position || a.fittings[i].yaw != b.fittings[i].yaw) return false;
+        return true;
+    };
+    check(agree(), "both see the ship as she was delivered");
+    const size_t before = clients[0].ships().empty() ? 0 : clients[0].ships()[0].fittings.size();
+    const uint8_t crate = pieceType("ice-box");
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.stow(crate); });
+    run(0.3);
+    controls.order = orderFor(Order::TakeOut, crate);
+    run(0.6);
+    check(clients[0].predicted().carrying == crate + 1, "one takes an ice box from the store");
+    bool fits = false;
+    for (int i = 0; i < 24 && !fits; ++i) { // look round for a free spot
+        const float want = -0.55f;
+        controls.look = {0.27f, want - clients[0].predicted().pitch};
+        run(0.15);
+        const auto where = clients[0].placement();
+        fits = where && where->fits;
+    }
+    check(fits, "finds a place for it");
+    const auto shown = clients[0].placement();
+    controls.use = true;
+    run(0.8);
+    check(!clients[0].predicted().carrying && agree() && clients[1].ships()[0].fittings.size() == before + 1, "puts it there, and both see it");
+    if (clients[0].ships()[0].fittings.size() == before + 1 && shown) {
+        const Fitting& f = clients[0].ships()[0].fittings.back();
+        std::printf("  %.3f m from where it was shown\n", d(glm::length(f.position - shown->position)));
+        check(glm::length(f.position - shown->position) < 0.12f, "where it was shown");
+    }
+    const uint32_t corrections = clients[0].stats().corrections;
+    controls.move.y = 1.0f; // into it, and along it
+    run(1.5);
+    controls.move = {1.0f, 0.6f};
+    run(1.2);
+    controls.move = {};
+    run(0.3);
+    std::printf("  %u corrections bumping into it, last %.3f m\n", clients[0].stats().corrections - corrections, d(clients[0].stats().correction));
+    check(clients[0].stats().corrections - corrections < 6, "it is as solid for the server as for them");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

@@ -296,6 +296,7 @@ void GameServer::stepClient(Client& c) {
                 if (m_boats[i].id == c.state.boat) which = i;
             BoatState fresh = spawnBoat(m_boats[which].type, which);
             fresh.id = m_boats[which].id;
+            fresh.fitted = m_boats[which].fitted;
             m_boats[which] = fresh;
         }
     }
@@ -320,7 +321,9 @@ void GameServer::step() {
         }
     }
     receivePackets();
+    m_adventure.fitOut(m_boats);
     for (auto& [address, client] : m_clients) stepClient(client);
+    m_adventure.fitOut(m_boats);
 
     std::vector<Solid> solids;
     const int substeps = static_cast<int>(std::lround(kServerStep / static_cast<double>(kBoatStep)));
@@ -369,6 +372,20 @@ void GameServer::sendSnapshots() {
         serialize(w, a);
         m_socket.send(address, w.data());
     }
+    // Furniture seldom changes: three times when it does, then every second in case all were lost.
+    for (auto& [address, c] : m_clients)
+        for (size_t i = 0; i < m_adventure.ships().size(); ++i) {
+            FittedBoat ship = m_adventure.ships()[i];
+            auto& [revision, times] = c.fitted[ship.boat];
+            if (revision != ship.revision) revision = ship.revision, times = 0;
+            if (times >= 3 && (m_tick / kStepsPerSnapshot + i * 7) % 30 != 0) continue;
+            ++times;
+            ByteWriter w;
+            MessageHeader h{.type = MessageType::Fittings, .session = c.session};
+            serialize(w, h);
+            serialize(w, ship);
+            m_socket.send(address, w.data());
+        }
 }
 
 } // namespace ocean

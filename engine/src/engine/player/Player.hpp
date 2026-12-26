@@ -22,6 +22,7 @@ inline constexpr uint16_t Use = 4;     // take or leave the nearest station
 inline constexpr uint16_t Return = 8;  // back aboard the boat
 inline constexpr uint16_t Refloat = 16; // put a stranded boat back where it started
 inline constexpr uint16_t Grab = 32;  // act on PlayerInput::target: pick up, talk to; 0 = put down what is carried
+inline constexpr uint16_t Order = 128; // PlayerInput::target says what: buy, take out of the store, ... (items/Adventure.hpp)
 inline constexpr uint16_t Act = 64;    // held: use the tool in hand, or throw what is carried
 } // namespace buttons
 
@@ -37,6 +38,7 @@ struct PlayerInput {
     float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
     uint16_t buttons = 0;
     uint8_t tool = 0;    // Tool the player wants in their hands
+    uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
 };
 

@@ -39,7 +39,7 @@ public:
     void clear();
 
     // Animals etc. for this frame (frame slot buffers, no upload latency).
-    void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances);
+    void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances, size_t shadowCasters = ~size_t{0}); // only the first so many throw shadows
 
     void setDynamicLights(std::vector<PointLight> lights) { m_dynamicLights = std::move(lights); } // moving lamps
 
@@ -66,16 +66,17 @@ private:
     };
     struct GpuChunk {
         rhi::Buffer instances;
-        std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{}; // first, count
+        std::array<std::pair<uint32_t, uint32_t>, kWorldKindCount> ranges{}; // first, count
         glm::vec3 min{0.0f}, max{0.0f};
         std::vector<PointLight> lights;
         std::vector<HouseRoom> rooms;
         std::vector<glm::vec4> spheres; // of the kinds drawn one by one: position and radius, in the order of the instances
-        std::array<uint32_t, kPropKindCount> firstSphere{};
+        std::array<uint32_t, kWorldKindCount> firstSphere{};
     };
     struct DynamicSlot {
         rhi::Buffer buffer;
         std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{};
+        std::array<uint32_t, kPropKindCount> casters{}; // the first so many also throw shadows
         uint32_t used = 0;
     };
     void drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline, uint32_t frameIndex, VkDeviceAddress frame,

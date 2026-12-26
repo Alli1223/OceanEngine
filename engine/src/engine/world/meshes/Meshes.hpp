@@ -6,7 +6,7 @@
 // 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
 namespace ocean {
 
-enum class PropKind : uint8_t;
+enum class PropKind : uint16_t;
 enum class ShipStyle : uint8_t; // engine/boats/BoatType.hpp
 class MeshBuilder;
 
@@ -98,6 +98,7 @@ void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 void meshSailor(MeshBuilder&, int look);
 
 // Items.cpp
+void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furniture on its own
 void meshChest(MeshBuilder&, int tier);
 void meshBottle(MeshBuilder&);
 void meshShovel(MeshBuilder&);

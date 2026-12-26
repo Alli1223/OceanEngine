@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AdventureHud.hpp"
+#include "FurniturePanel.hpp"
 #include "PlayerControl.hpp"
 
 #include <engine/app/Application.hpp>
@@ -70,6 +71,8 @@ struct LaunchOptions {
     int tool = 0;             // in hand at the start
     std::string give;         // host: an item of this kind on the deck in front of the first player
     bool treasureMap = false; // host: start with a map of the home island and one of another
+    int gold = 0;             // host: to start with
+    bool fullStore = false;   // host: one of every piece of furniture in the ship's store
     int crew = 0;             // extra clients that just stand there (tests)
     std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
     std::vector<std::pair<std::string, std::string>> worldOverrides; // --world name=value (WorldSettings.cpp)
@@ -123,6 +126,7 @@ private:
     void drawSettingsWindow();
     void drawSoundSettings();
     void drawAdventureSettings();
+    void fillStore();
     void handOut(uint8_t type); // host: an item at the feet of our player
 
     LaunchOptions m_options;
@@ -133,6 +137,11 @@ private:
     ocean::BoatView m_boatView;
     ocean::ItemView m_itemView;
     AdventureHud m_adventureHud;
+    FurniturePanel m_furniture;
+    uint16_t m_order = 0; // for the server, with the next step
+    int m_turn = 0;       // of what is about to be put down
+    uint8_t m_carried = 0;
+    bool m_panelOpen = false; // and the mouse is free for it
     ocean::Tool m_tool{};
     bool m_clickSpent = false; // the click that caught the mouse does nothing else
     std::vector<ocean::ItemView::Person> m_holders; // scratch

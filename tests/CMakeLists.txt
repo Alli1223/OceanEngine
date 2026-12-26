@@ -2,6 +2,6 @@
 add_executable(ocean_tests simulation_tests.cpp)
 target_link_libraries(ocean_tests PRIVATE Ocean::Engine)
 ocean_set_warnings(ocean_tests)
-foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items sounds soundscape mooring_sloop mooring_galleon grounding walking boarding ashore restart config tie_up session bad_network)
+foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items furnishing furniture_shop shared_furniture sounds soundscape mooring_sloop mooring_galleon grounding walking boarding ashore restart config tie_up session bad_network)
     add_test(NAME ${name} COMMAND ocean_tests ${name})
 endforeach()

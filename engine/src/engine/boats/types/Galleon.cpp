@@ -73,10 +73,7 @@ BoatType galleon(ShipStyle style) {
     b.solids.push_back({{0.0f, 6.0f, kMizzen}, {0.20f, 6.0f, 0.20f}});
     b.solids.push_back({{0.0f, kUpper + 0.6f, kWheelZ}, {0.35f, 0.6f, 0.15f}});
     b.solids.push_back({{0.0f, kMain + 0.5f, 6.5f}, {0.38f, 0.5f, 0.38f}}); // capstan
-    for (const Furnishing& f : furnishings()) {
-        const glm::vec3 size = furnitureSize(f.kind);
-        if (size.y > 0.0f) b.solids.push_back({f.at + glm::vec3(0.0f, 0.5f * size.y, 0.0f), {size.x, 0.5f * size.y, size.z}, f.yaw});
-    }
+    b.furnishings = furnishings();
 
     // Three masts, each with a course and a topsail that move together
     b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f},
@@ -133,7 +130,7 @@ BoatType galleon(ShipStyle style) {
         {{1.0f, 4.30f, -7.4f}, 1.5f}, {{-1.0f, 4.30f, -11.2f}, 1.5f},                   // cabin
         {{1.35f, 4.30f, 11.3f}, 1.1f, 5.0f}, {{-1.35f, 4.30f, 11.3f}, 1.1f, 5.0f},      // head, washroom
         {{1.75f, 2.02f, 3.2f}, 1.2f}, {{-1.75f, 2.02f, 3.2f}, 1.2f}, {{0.0f, 2.02f, 7.0f}, 1.4f}, // crew
-        {{-1.9f, 2.02f, -2.1f}, 1.5f}, {{1.6f, 2.02f, -3.2f}, 1.3f}, {{2.3f, 0.75f, -5.3f}, 1.2f, 4.0f, 0.8f}, // galley, and the fire in its stove
+        {{-1.9f, 2.02f, -2.1f}, 1.5f}, {{1.6f, 2.02f, -3.2f}, 1.3f}, // galley
         {{-1.2f, 2.02f, -8.8f}, 1.2f}, {{0.6f, -0.35f, -3.6f}, 1.9f, 8.0f}, {{0.0f, -0.35f, 3.0f}, 2.2f, 8.0f},       // pantry, hold
     };
     b.rooms = {{kBerthAft, kBerthFore, -3.2f, kMain - 0.08f}, {kAft - 0.05f, kCabin, kMain - 0.05f, kUpper - 0.08f}, {kFore, kForeEnd, kMain - 0.05f, kUpper - 0.08f}};

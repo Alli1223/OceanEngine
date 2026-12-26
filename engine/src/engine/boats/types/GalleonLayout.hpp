@@ -169,6 +169,13 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Barrel, {2.15f, kHold, 1.4f}},
         {F::Barrel, {2.1f, kHold, 2.2f}},
         {F::Cat, {-1.7f, kHold, 3.0f}, 1.2f, 2},
+        // Pictures: the middle of the back
+        {F::Painting, {-1.9f, 3.85f, kCabin - 0.10f}, kBack, 0},
+        {F::Painting, {1.9f, 3.85f, kCabin - 0.10f}, kBack, 1},
+        {F::Painting, {-0.55f, 1.50f, kBerthFore - 0.10f}, kBack, 1},
+        {F::Painting, {0.95f, 1.45f, kBerthFore - 0.10f}, kBack, 0},
+        {F::Painting, {-1.75f, 1.50f, kCrew + 0.10f}, 0.0f, 0},
+        {F::Painting, {1.05f, 1.55f, kPantry + 0.10f}, 0.0f, 0},
         // On deck
         {F::Barrel, {1.9f, kMain, -4.55f}},
         {F::Apples, {-1.9f, kMain, -4.55f}},

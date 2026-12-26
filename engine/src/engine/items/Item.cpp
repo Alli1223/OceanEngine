@@ -68,7 +68,7 @@ void stepItem(ItemState& item, const ItemEnvironment& env, float dt) {
 
         Body body{item.position, item.velocity};
         const BodyShape shape = shapeOf(type, -item.velocity.y, dt);
-        const auto& solids = boat->spec().solids;
+        const std::span<const Solid> solids = boat->solids();
         const bool resting = resolveSolids(solids, shape, body) >= item.position.y - 0.02f && item.velocity.y <= 0.01f;
         const float grip = type.grip * -pull.y;
         if (resting && glm::length(glm::vec2(item.velocity.x, item.velocity.z)) < 0.06f && glm::length(along) < grip) {
@@ -116,7 +116,7 @@ void stepItem(ItemState& item, const ItemEnvironment& env, float dt) {
         if (glm::length(boat.position - body.position) > boatModel(boat.type).halfLength + 3.0f) continue;
         Body local{boat.toLocal(body.position), glm::conjugate(boat.rotation) * (body.velocity - boat.velocityAt(body.position))};
         const glm::vec3 before = local.position;
-        const float deck = resolveSolids(boat.spec().solids, shape, local);
+        const float deck = resolveSolids(boat.solids(), shape, local);
         if (local.position != before) {
             body.position = boat.toWorld(local.position);
             body.velocity = boat.rotation * local.velocity + boat.velocityAt(body.position);
@@ -158,7 +158,7 @@ void letGo(ItemState& item, glm::vec3 from, glm::vec3 to, const ItemEnvironment&
     const BoatState* boat = item.boat ? findBoat(env.boats, item.boat) : nullptr;
     std::vector<Solid> solids;
     if (!boat) env.colliders.gather({from.x, from.z}, 2.0f, solids);
-    const std::span<const Solid> around = boat ? std::span<const Solid>(boat->spec().solids) : solids;
+    const std::span<const Solid> around = boat ? boat->solids() : solids;
     Body body{from, {}};
     constexpr int kSteps = 6;
     for (int i = 0; i < kSteps; ++i) {

@@ -70,8 +70,8 @@ const std::vector<HouseType>& houseTypes() {
 }
 
 const HouseType* houseType(PropKind outside) {
-    static const std::array<const HouseType*, kPropKindCount> byKind = [] {
-        std::array<const HouseType*, kPropKindCount> a{};
+    static const std::array<const HouseType*, kWorldKindCount> byKind = [] {
+        std::array<const HouseType*, kWorldKindCount> a{};
         for (const HouseType& h : houseTypes()) a[static_cast<size_t>(h.outside)] = &h;
         return a;
     }();

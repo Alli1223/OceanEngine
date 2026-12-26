@@ -45,7 +45,7 @@ float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, flo
     };
     for (const BoatState& boat : client.boats()) {
         if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
-        walk(boat.spec().solids, boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
+        walk(boat.solids(), boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
     }
     if (const WorldColliders* colliders = client.colliders()) { // houses above all; thin things don't hide anybody
         std::vector<Solid> solids;
@@ -108,7 +108,7 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
     camera.lookAt(eye, eye + forward, up);
 }
 
-void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
+void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
     ImDrawList& draw = *ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const ImU32 white = IM_COL32(255, 250, 235, 235), soft = IM_COL32(255, 250, 235, 170);
@@ -193,7 +193,17 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         const size_t person = what->target & (kTownsperson - 1u);
         const std::string name = village && person < village->people.size() ? townspersonName(village->people[person]) : "the trader";
         switch (what->kind) {
-        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : "it")}; break;
+        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
+        case Interaction::Kind::Place: {
+            const auto where = client.placement();
+            const ItemType& type = itemTypes()[self.carrying ? self.carrying - 1u : 0u];
+            const bool fits = where && where->fits;
+            const std::string turn = type.mount() == Mount::Wall ? "" : "     Wheel, Q / R  turn it";
+            if (type.furniture()) lines = {fits ? "F  put it here" : type.mount() == Mount::Wall ? "It needs a free piece of wall" : type.mount() == Mount::Ceiling ? "It needs a free piece of ceiling" : "It does not fit here", "X  into the ship's store" + turn};
+            else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
+            break;
+        }
+        case Interaction::Kind::Browse: lines = {name, std::format("F  see what {} sells", name)}; break;
         case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
         case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
         case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
@@ -202,6 +212,9 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
     } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
         lines = {self.acting ? "Digging..." : "Hold click to dig"};
     }
+    if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
+    else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
+    if (panelOpen) lines.clear(); // its keys do nothing now
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
     if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings");
     else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));

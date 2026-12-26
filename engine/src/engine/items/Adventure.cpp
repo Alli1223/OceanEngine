@@ -39,12 +39,18 @@ std::string townspersonName(const Townsperson& person) {
 
 uint16_t salePrice(const ItemState& item) { return item.spec().treasure ? item.worth : uint16_t{0}; }
 
+uint16_t furniturePrice(uint8_t type) {
+    const ItemType& t = itemTypes()[std::min<size_t>(type, itemTypes().size() - 1)];
+    return t.furniture() ? kPieces[static_cast<size_t>(t.piece)].price : uint16_t{0};
+}
+uint16_t furnitureReturn(uint8_t type) { return static_cast<uint16_t>(furniturePrice(type) / 2); }
+
 std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationWorld& sim) {
     const auto island = sim.world->nearestIsland(flat(p), 100.0f);
     return island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
 }
 
-std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const BoatState> boats, const SimulationWorld& sim) {
+std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim) {
     if (state.station >= 0 || state.mode == PlayerMode::Climb) return std::nullopt;
     const PlayerPose pose = worldPose(state, boats);
     const glm::vec3 eye = pose.position + glm::vec3(0.0f, kEyeHeight, 0.0f);
@@ -60,10 +66,15 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
                 const float aim = aimAt(t.position + glm::vec3(0.0f, 1.1f, 0.0f));
                 if (glm::length(t.position - pose.position) > kTalkReach || aim < 0.45f) continue;
                 const auto target = static_cast<uint16_t>(kTownsperson | i);
+                if (t.role == TownRole::FurnitureSeller) {
+                    if (!full) return Interaction{Interaction::Kind::Browse, target, aim};
+                    continue;
+                }
                 if (full && held != items.end() && salePrice(*held) > 0) return Interaction{Interaction::Kind::Sell, target, aim};
                 if (!full) return Interaction{Interaction::Kind::AskForMap, target, aim};
             }
-    if (full) return Interaction{Interaction::Kind::PutDown, 0, 1.0f};
+    const BoatState* boat = state.boat ? findBoat(boats, state.boat) : nullptr;
+    if (full) return Interaction{boat ? Interaction::Kind::Place : Interaction::Kind::PutDown, 0, 1.0f};
 
     std::optional<Interaction> best;
     float score = 0.35f;
@@ -77,13 +88,32 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
         score = s;
         best = Interaction{item.spec().use == ItemUse::Read ? Interaction::Kind::Read : Interaction::Kind::PickUp, item.id, aim};
     }
+    // What has been put in its place: treasure for anybody, furniture for those who came to move it
+    const auto ship = std::ranges::find(ships, state.boat, &FittedBoat::boat);
+    if (boat && ship != ships.end() && !(best && best->aim > 0.985f)) {
+        const Fitting* f = fittingInView(gazeAboard(state, *boat), boat->spec(), ship->fittings);
+        if (f && (state.tool == Tool::Hammer || !f->spec().furniture())) return Interaction{Interaction::Kind::PickUp, f->id, 1.0f};
+    }
     return best;
 }
 
+bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const glm::vec3 p = worldPose(state, boats).position;
+    const auto village = villageAround(p, sim);
+    return village && std::ranges::any_of(village->people, [&](const Townsperson& t) { return t.role == role && glm::length(t.position - p) < kTalkReach + 1.0f; });
+}
+
+Adventure::Adventure(uint32_t seed) : m_rng(hashCombine(seed, 0x7a11u)) {
+    stow(itemType("table-lantern"), 2); // something to begin with
+    stow(itemType("flower-vase"));
+    stow(itemType("coffee-pot"));
+}
+
 void Adventure::newWorld() {
-    const uint32_t gold = m_state.gold;
-    m_state = {};
-    m_state.gold = gold;
+    AdventureState fresh;
+    fresh.gold = m_state.gold;
+    fresh.store = std::move(m_state.store);
+    m_state = std::move(fresh);
     m_hands.clear();
     m_visited.clear();
     m_boats.clear();
@@ -95,6 +125,148 @@ void Adventure::tell(EventKind kind, uint8_t player, uint16_t value) {
     keepLast(m_state.events, kMaxEvents);
 }
 
+uint16_t Adventure::newId() {
+    for (;;) {
+        const uint16_t id = m_nextItem;
+        m_nextItem = static_cast<uint16_t>(m_nextItem % (kTownsperson - 1) + 1);
+        const bool taken = std::ranges::any_of(m_state.items, [&](const ItemState& i) { return i.id == id; }) ||
+                           std::ranges::any_of(m_fitted, [&](const auto& e) { return std::ranges::any_of(e.second.fittings.fittings, [&](const Fitting& f) { return f.id == id; }); });
+        if (!taken) return id;
+    }
+}
+
+// --- Furniture
+
+void Adventure::fitOut(std::span<BoatState> boats) {
+    bool same = m_ships.size() == boats.size();
+    for (size_t i = 0; i < boats.size(); ++i) {
+        BoatState& boat = boats[i];
+        const BoatType& type = boat.spec();
+        const auto [it, fresh] = m_fitted.try_emplace(type.family);
+        Fitted& own = it->second;
+        if (fresh) {
+            own.fittings.fittings = deliveredWith(type);
+            for (Fitting& f : own.fittings.fittings) f.id = newId();
+            own.fittings.revision = ++m_revision;
+        }
+        else if (const auto last = m_family.find(boat.id); last == m_family.end() || last->second != type.family) own.fittings.revision = ++m_revision; // news to everybody
+        if (!own.solids) own.solids = solidsWith(type, own.fittings.fittings);
+        boat.fitted = own.solids;
+        same = same && m_ships[i].boat == boat.id && m_ships[i].revision == own.fittings.revision;
+    }
+    if (same) return;
+    m_ships.clear();
+    m_family.clear();
+    for (const BoatState& boat : boats) {
+        m_family[boat.id] = boat.spec().family;
+        m_ships.push_back(m_fitted[boat.spec().family].fittings);
+        m_ships.back().boat = boat.id;
+    }
+}
+
+FittedBoat* Adventure::shipOf(uint16_t boat) {
+    const auto it = std::ranges::find(m_ships, boat, &FittedBoat::boat);
+    return it != m_ships.end() ? &*it : nullptr;
+}
+void Adventure::changed(FittedBoat& ship) {
+    ship.revision = ++m_revision;
+    Fitted& own = m_fitted[m_family[ship.boat]];
+    own.fittings = ship;
+    own.solids = nullptr; // fitOut makes them anew
+}
+
+bool Adventure::stow(uint8_t type, int count) {
+    if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return false;
+    auto it = std::ranges::lower_bound(m_state.store, type, {}, &Stored::type);
+    if (it == m_state.store.end() || it->type != type) it = m_state.store.insert(it, {type, 0});
+    if (it->count + count > 99) return false;
+    it->count = static_cast<uint8_t>(it->count + count);
+    return true;
+}
+
+bool Adventure::place(uint8_t id, PlayerState& p, uint8_t turn, std::span<const BoatState> boats) {
+    const auto item = std::ranges::find(m_state.items, id, &ItemState::holder);
+    const BoatState* boat = p.boat ? findBoat(boats, p.boat) : nullptr;
+    FittedBoat* ship = shipOf(p.boat);
+    if (item == m_state.items.end() || !boat || !ship) return false;
+    if (ship->fittings.size() >= kMaxFittings) {
+        tell(EventKind::ShipFull, id);
+        return false;
+    }
+    std::vector<glm::vec3> people{p.position};
+    for (const Toes& t : m_toes)
+        if (t.id != id && t.boat == p.boat) people.push_back(t.position);
+    const Placement where = placementFor(item->spec(), turn % kTurnSteps, gazeAboard(p, *boat), boat->spec(), ship->fittings, people);
+    if (!where.fits) return false;
+    ship->fittings.push_back(rounded({newId(), item->type, item->worth, where.position, where.yaw}));
+    m_state.items.erase(item);
+    p.carrying = 0;
+    changed(*ship);
+    return true;
+}
+
+bool Adventure::takeUp(uint8_t id, PlayerState& p, uint16_t fitting, std::span<const BoatState> boats) {
+    const BoatState* boat = p.boat ? findBoat(boats, p.boat) : nullptr;
+    FittedBoat* ship = shipOf(p.boat);
+    if (!boat || !ship) return false;
+    const auto it = std::ranges::find(ship->fittings, fitting, &Fitting::id);
+    if (it == ship->fittings.end()) return false;
+    const Fitting f = *it;
+    ItemState* item = spawn(f.type, f.position, p.boat, f.worth);
+    if (!item) return false;
+    item->holder = id;
+    item->yaw = f.yaw;
+    p.carrying = static_cast<uint8_t>(f.type + 1);
+    p.tool = Tool::Hands;
+    ship->fittings.erase(it);
+    settleFittings(f, boat->spec(), ship->fittings);
+    changed(*ship);
+    return true;
+}
+
+void Adventure::obey(uint8_t id, PlayerState& p, uint16_t order, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const auto what = static_cast<Order>(order >> 8);
+    const auto type = static_cast<uint8_t>(order & 0xff);
+    if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
+    const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
+    const bool have = stored != m_state.store.end() && stored->count > 0;
+    auto takeOne = [&] {
+        if (--stored->count == 0) m_state.store.erase(stored);
+    };
+    switch (what) {
+    case Order::Buy: {
+        const uint16_t price = furniturePrice(type);
+        if (price == 0 || !nearTownsperson(p, TownRole::FurnitureSeller, boats, sim)) return;
+        if (m_state.gold < price) return tell(EventKind::CannotAfford, id, type);
+        if (!stow(type)) return tell(EventKind::StoreFull, id, type);
+        m_state.gold -= price;
+        return tell(EventKind::Bought, id, type);
+    }
+    case Order::SellBack:
+        if (!have || furnitureReturn(type) == 0 || !nearTownsperson(p, TownRole::FurnitureSeller, boats, sim)) return;
+        takeOne();
+        m_state.gold += furnitureReturn(type);
+        return tell(EventKind::SoldBack, id, type);
+    case Order::TakeOut:
+        if (!have || !p.boat || p.carrying || p.station >= 0) return;
+        if (ItemState* item = spawn(type, arms(p), p.boat)) {
+            item->holder = id;
+            p.carrying = static_cast<uint8_t>(type + 1);
+            p.tool = Tool::Hands;
+            takeOne();
+        }
+        return;
+    case Order::PutAway:
+        if (!p.boat || !p.carrying) return;
+        if (const auto item = std::ranges::find(m_state.items, id, &ItemState::holder); item != m_state.items.end() && item->type == type) {
+            if (!stow(type)) return tell(EventKind::StoreFull, id, type);
+            m_state.items.erase(item);
+            p.carrying = 0;
+        }
+        return;
+    }
+}
+
 ItemState* Adventure::spawn(uint8_t type, glm::vec3 position, uint16_t boat, uint16_t worth) {
     if (m_state.items.size() >= kMaxItems) { // the oldest thing lying ashore or adrift makes room, then the oldest of all
         auto old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.boat; });
@@ -103,10 +275,7 @@ ItemState* Adventure::spawn(uint8_t type, glm::vec3 position, uint16_t boat, uin
         m_state.items.erase(old);
     }
     ItemState item;
-    do {
-        item.id = m_nextItem;
-        m_nextItem = static_cast<uint16_t>(m_nextItem % (kTownsperson - 1) + 1);
-    } while (std::ranges::any_of(m_state.items, [&](const ItemState& i) { return i.id == item.id; }));
+    item.id = newId();
     item.type = type;
     item.boat = boat;
     item.worth = worth;
@@ -142,6 +311,12 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
     const bool pressed = (in.buttons & buttons::Act) && !hands.acting;
     hands.acting = (in.buttons & buttons::Act) != 0;
 
+    if ((in.buttons & buttons::Order) && p.mode == PlayerMode::Walk) return obey(id, p, in.target, boats, sim);
+    if (p.carrying && pressed && p.station < 0 && itemTypes()[p.carrying - 1u].furniture()) { // nobody throws a piano
+        if (p.boat) place(id, p, in.turn, boats);
+        else drop(id, p, boats, sim);
+        return;
+    }
     if (p.carrying && pressed && p.station < 0) { // throw it
         for (ItemState& item : m_state.items)
             if (item.holder == id) {
@@ -153,13 +328,21 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
         return;
     }
     if (in.buttons & buttons::Grab) {
-        const auto what = findInteraction(id, p, m_state.items, boats, sim);
-        if (what && (what->target == in.target || (in.target == 0 && p.carrying))) {
+        const auto what = findInteraction(id, p, m_state.items, m_ships, boats, sim);
+        if (what && what->target == in.target) {
             const glm::vec2 here = flat(worldPose(p, boats).position);
             const auto item = std::ranges::find(m_state.items, in.target, &ItemState::id);
-            switch (in.target == 0 ? Interaction::Kind::PutDown : what->kind) {
+            switch (what->kind) {
             case Interaction::Kind::PutDown: drop(id, p, boats, sim); break;
+            case Interaction::Kind::Place: // where there is no room, a chest is simply let go of
+                if (!place(id, p, in.turn, boats) && !itemTypes()[p.carrying - 1u].furniture()) drop(id, p, boats, sim);
+                break;
+            case Interaction::Kind::Browse: break; // see Order
             case Interaction::Kind::PickUp:
+                if (item == m_state.items.end()) {
+                    takeUp(id, p, in.target, boats);
+                    break;
+                }
                 item->holder = id;
                 p.carrying = static_cast<uint8_t>(item->type + 1);
                 p.tool = Tool::Hands;
@@ -303,6 +486,9 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         b.position = boat.position;
         m_motions.push_back({boat.id, b.acceleration, b.twist});
     }
+
+    m_toes.clear();
+    for (const Person& person : people) m_toes.push_back({person.id, person.state->boat, person.state->position});
 
     const ItemEnvironment env{boats, m_motions, *sim.sea, *sim.world, *sim.colliders};
     for (ItemState& item : m_state.items) {

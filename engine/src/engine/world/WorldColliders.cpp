@@ -113,7 +113,7 @@ struct WorldColliders::Shared {
             for (const Island& is : islands) found.push_back(layout(is));
             ChunkScatter scatter;
             scatterChunk(*world, hf, origin, kChunk, islands, found, scatter);
-            for (size_t k = 0; k < kPropKindCount; ++k) {
+            for (size_t k = 0; k < kWorldKindCount; ++k) {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);

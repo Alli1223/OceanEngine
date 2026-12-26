@@ -21,7 +21,7 @@ struct PlacedProp {
 };
 
 // Somebody who lives in a village and can be talked to.
-enum class TownRole : uint8_t { TreasureTrader };
+enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller };
 struct Townsperson {
     TownRole role = TownRole::TreasureTrader;
     glm::vec3 position{0.0f}; // of the feet
@@ -40,7 +40,7 @@ struct IslandLayout {
 };
 
 struct ChunkScatter {
-    std::array<std::vector<PropInstance>, kPropKindCount> instances;
+    std::array<std::vector<PropInstance>, kWorldKindCount> instances;
     std::vector<PointLight> lights;
     size_t totalInstances() const {
         size_t n = 0;
