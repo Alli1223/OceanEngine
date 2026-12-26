@@ -10,7 +10,7 @@
 
 // Things people can pick up, carry about, throw and stow aboard. To add one:
 //   1. give it a mesh (Props.hpp, PropCatalog.cpp),
-//   2. add a row to itemTypes() (ItemType.cpp).
+//   2. add a row to itemTypes() (ItemType.cpp). With a price merchants trade in it, as a parcel they send it.
 // Furniture has its own table (world/Furniture.hpp); every row of it becomes an item too.
 // How it lies, slides, floats and slows its carrier follows from the numbers.
 namespace ocean {
@@ -31,8 +31,13 @@ struct ItemType {
     float carrySpeed = 0.75f; // of the walking speed
     float throwSpeed = 4.0f;
     bool treasure = false; // traders buy it
+    uint16_t price = 0;    // merchandise: what it costs on average (Trade.hpp)
+    std::string home;      // the type of island it is made on; empty = here and there
+    bool parcel = false;   // something to deliver
+    bool fragile = false;  // knocks cost money
     int piece = -1;        // furniture: the row in kPieces
 
+    bool goods() const { return price > 0; }
     bool furniture() const { return piece >= 0; }
     Mount mount() const { return piece >= 0 ? furnitureMount(kPieces[static_cast<size_t>(piece)].kind) : Mount::Floor; }
     glm::vec3 extent() const; // half width, height, half depth: how much room it needs

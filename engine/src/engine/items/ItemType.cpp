@@ -14,6 +14,19 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "seafarer-chest", .name = "a seafarer's chest", .mesh = PropKind::Chest, .radius = 0.31f, .height = 0.48f, .draught = 0.3f, .carrySpeed = 0.75f, .throwSpeed = 4.2f, .treasure = true},
         {.id = "captain-chest", .name = "a captain's chest", .mesh = PropKind::ChestGrand, .radius = 0.36f, .height = 0.58f, .grip = 0.32f, .draught = 0.38f, .carrySpeed = 0.62f, .throwSpeed = 3.2f, .treasure = true},
         {.id = "bottle", .name = "a message in a bottle", .mesh = PropKind::Bottle, .use = ItemUse::Read, .radius = 0.12f, .height = 0.14f, .draught = 0.08f, .carrySpeed = 1.0f, .throwSpeed = 8.0f},
+        // Merchandise
+        {.id = "rum-keg", .name = "a keg of rum", .mesh = PropKind::RumKeg, .radius = 0.30f, .height = 0.43f, .grip = 0.30f, .draught = 0.3f, .carrySpeed = 0.70f, .throwSpeed = 3.5f, .price = 45, .home = "tropical"},
+        {.id = "fruit-crate", .name = "a crate of fruit", .mesh = PropKind::FruitCrate, .radius = 0.33f, .height = 0.33f, .carrySpeed = 0.80f, .price = 24, .home = "tropical"},
+        {.id = "spice-box", .name = "a box of spices", .mesh = PropKind::SpiceBox, .radius = 0.26f, .height = 0.30f, .draught = 0.15f, .carrySpeed = 0.88f, .throwSpeed = 4.8f, .price = 72, .home = "tropical"},
+        {.id = "wool-bale", .name = "a bale of wool", .mesh = PropKind::WoolBale, .radius = 0.36f, .height = 0.43f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.78f, .price = 34, .home = "temperate"},
+        {.id = "cheese-box", .name = "a box of cheeses", .mesh = PropKind::CheeseBox, .radius = 0.30f, .height = 0.26f, .carrySpeed = 0.80f, .price = 28, .home = "temperate"},
+        {.id = "honey-crate", .name = "a crate of honey", .mesh = PropKind::HoneyCrate, .radius = 0.28f, .height = 0.26f, .carrySpeed = 0.82f, .price = 62, .home = "temperate"},
+        {.id = "fish-barrel", .name = "a barrel of salt fish", .mesh = PropKind::FishBarrel, .radius = 0.29f, .height = 0.55f, .draught = 0.35f, .carrySpeed = 0.68f, .throwSpeed = 3.2f, .price = 20},
+        {.id = "sailcloth", .name = "a bolt of sailcloth", .mesh = PropKind::Sailcloth, .radius = 0.36f, .height = 0.32f, .grip = 0.45f, .draught = 0.15f, .carrySpeed = 0.80f, .price = 40},
+        // Parcels
+        {.id = "mail-sack", .name = "a sack of mail", .mesh = PropKind::MailSack, .radius = 0.24f, .height = 0.52f, .grip = 0.5f, .draught = 0.15f, .carrySpeed = 0.90f, .throwSpeed = 5.0f, .parcel = true},
+        {.id = "hen-crate", .name = "a hen in a crate", .mesh = PropKind::HenCrate, .radius = 0.29f, .height = 0.42f, .draught = 0.12f, .carrySpeed = 0.82f, .throwSpeed = 3.0f, .parcel = true},
+        {.id = "glass-crate", .name = "a crate of glassware", .mesh = PropKind::GlassCrate, .radius = 0.29f, .height = 0.34f, .carrySpeed = 0.75f, .throwSpeed = 3.0f, .parcel = true, .fragile = true},
     };
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];

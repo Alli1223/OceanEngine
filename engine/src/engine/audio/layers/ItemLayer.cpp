@@ -42,6 +42,7 @@ public:
             t.falling = item.holder ? 0.0f : item.velocity.y;
             t.wet = wet;
             t.before = item;
+            if (item.spec().mesh == PropKind::HenCrate && stage.distance(p) < 25.0f && stage.chance(item.holder || slide > 0.3f || !grounded ? 0.7f : 0.14f)) stage.play(Sound::Cluck, item.boat ? item.position : p, 1.0f, 1.0f, item.boat);
         }
         std::erase_if(m_things, [&](auto& entry) {
             if (std::ranges::any_of(scene.items, [&](const ItemState& i) { return i.id == entry.first; })) return false;
@@ -50,6 +51,9 @@ public:
         });
 
         for (const FittedBoat& ship : scene.ships) { // put in their place, or taken from it
+            for (const Fitting& f : ship.fittings)
+                if (f.spec().mesh == PropKind::HenCrate)
+                    if (const BoatState* boat = findBoat(scene.boats, ship.boat); boat && stage.distance(boat->toWorld(f.position)) < 25.0f && stage.chance(0.14f)) stage.play(Sound::Cluck, f.position, 1.0f, 1.0f, ship.boat);
             auto& [revision, ids] = m_placed[ship.boat];
             if (revision == ship.revision) continue;
             const BoatState* boat = findBoat(scene.boats, ship.boat);

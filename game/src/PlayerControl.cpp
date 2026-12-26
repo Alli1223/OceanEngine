@@ -199,9 +199,9 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
     if (const auto what = client.interaction(); what && self.station < 0) {
         const auto held = std::ranges::find(client.adventure().items, client.id(), &ItemState::holder);
         const ItemState* item = client.item(what->target);
-        const auto village = villageAround(worldPose(self, client.boats()).position, *client.simulation());
-        const size_t person = what->target & (kTownsperson - 1u);
-        const std::string name = village && person < village->people.size() ? townspersonName(village->people[person]) : "the trader";
+        const glm::vec3 here = worldPose(self, client.boats()).position;
+        const auto person = townspersonFor(what->target, here, *client.simulation());
+        const std::string name = person ? townspersonName(*person) : "the trader";
         switch (what->kind) {
         case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
         case Interaction::Kind::Place: {
@@ -213,11 +213,20 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
             break;
         }
-        case Interaction::Kind::Browse: lines = {name, std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Deliver:
+            if (held != client.adventure().items.end())
+                if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};
+            break;
         case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
         case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
         case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
-        case Interaction::Kind::Sell: lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
+        case Interaction::Kind::Sell:
+            if (held != client.adventure().items.end() && held->spec().goods()) {
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts).sell)};
+                break;
+            }
+            lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
         }
     } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
         lines = {self.acting ? "Digging..." : "Hold click to dig"};

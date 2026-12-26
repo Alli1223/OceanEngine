@@ -356,6 +356,7 @@ void GameServer::step() {
         if (event == DamageEvent::Lost) {
             for (auto& [address, client] : m_clients) // up in the rigging
                 if (client.state.boat == boat.id) client.state.station = -1, changeFrame(client.state, 0, m_boats);
+            m_adventure.shipLost(boat, *m_sim);
             refloat(static_cast<size_t>(&boat - m_boats.data()));
         }
         if (event != DamageEvent::None && (manned || &boat == &m_boats.front()))

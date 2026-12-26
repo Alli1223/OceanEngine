@@ -32,6 +32,7 @@ Solid propSolid(PropKind kind) {
     case K::FishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
     case K::TownBench: return {{0.0f, 0.2f, 0.0f}, {0.80f, 0.27f, 0.25f}};
     case K::Vegetables: return {{1.25f, 0.6f, -1.0f}, {0.15f, 0.7f, 0.15f}}; // the scarecrow
+    case K::NoticeBoard: return {{0.28f, 1.0f, 0.03f}, {1.05f, 1.1f, 0.28f}};
     case K::SignPost: return {{0.0f, 1.0f, 0.0f}, {0.1f, 1.2f, 0.1f}};
     case K::WoodPile: return {{0.0f, 0.6f, 0.0f}, {1.05f, 0.75f, 0.30f}};
     case K::Cart: return {{0.0f, 0.6f, 0.0f}, {0.92f, 0.6f, 0.95f}};

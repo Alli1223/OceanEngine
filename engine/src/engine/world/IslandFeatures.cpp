@@ -263,6 +263,12 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
         ctx.light({square.x, ctx.height(square) + 2.9f, square.y}, {.color = {1.0f, 0.60f, 0.27f}, .radius = 12.0f, .intensity = 5.0f, .flicker = 0.05f});
     const glm::vec2 post = around(seaAngle + 0.36f, 8.2f);
     ctx.placeOnGround(PropKind::SignPost, post, dockYaw);
+    { // The merchant, at the landward end of the pier: nobody carries a crate further than they must
+        const glm::vec2 board = root - sea * 2.6f - along * 3.1f, stand = root - sea * 1.7f - along * 2.0f, face = glm::normalize(1.2f * along - sea);
+        ctx.placeOnGround(PropKind::NoticeBoard, board, yawFacing(along));
+        ctx.clear(stand, 2.6f);
+        ctx.layout.people.push_back({TownRole::Merchant, {stand.x, std::max(ctx.height(stand), 0.0f), stand.y}, yawFacing(face), hashCombine(is.seed, 79)});
+    }
     if (style.festoons) {
         constexpr int kPoles = 6;
         std::array<glm::vec3, kPoles> hook{};

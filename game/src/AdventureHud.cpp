@@ -1,6 +1,7 @@
 #include "AdventureHud.hpp"
 
 #include "HudText.hpp"
+#include "Wayfinding.hpp"
 
 #include <engine/core/Hash.hpp>
 #include <engine/world/HouseType.hpp>
@@ -36,14 +37,8 @@ const ImU32 kInk = shade(64, 38, 18, 255), kRed = shade(168, 32, 20, 255);
 constexpr std::array<const char*, 3> kTierNames{"A castaway's chest", "A seafarer's chest", "A captain's chest"};
 
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
-float bearing(glm::vec2 d) { return std::atan2(d.x, -d.y); } // radians clockwise from north
 ImU32 fade(ImU32 c, float a) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(static_cast<float>(c >> IM_COL32_A_SHIFT) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT); }
 
-const char* compassPoint(float angle) {
-    constexpr std::array kPoints{"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
-    return kPoints[static_cast<size_t>(std::lround(angle / glm::quarter_pi<float>()) + 16) % 8];
-}
-std::string distanceText(float metres) { return metres < 950.0f ? std::format("{:.0f} m", static_cast<double>(std::round(metres / 10.0f) * 10.0f)) : std::format("{:.1f} km", static_cast<double>(metres / 1000.0f)); }
 
 // Old paper with an uneven edge
 void paper(ImDrawList& draw, ImVec2 lo, ImVec2 hi, uint32_t seed) {
@@ -214,6 +209,18 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::Holed: text = "The hull is holed! All hands!"; break;
         case EventKind::Foundering: text = "She is full of water and going down!"; break;
         case EventKind::ShipLost: text = "The ship is lost. Another lies at anchor: press H"; break;
+        case EventKind::BoughtGoods: text = who + (me ? " buy " : " buys ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name; break;
+        case EventKind::SoldGoods: text = who + std::format(" {} it for {} gold", me ? "sell" : "sells", e.value); break;
+        case EventKind::JobTaken:
+            if (const auto job = std::ranges::find(a.deliveries, e.value, &Delivery::id); job != a.deliveries.end())
+                text = who + (me ? " take on " : " takes on ") + itemTypes()[job->type].name + " for " + islandName(*client.world(), client.world()->islandInCell(job->cellX, job->cellZ).value_or(Island{})) + "  (3 for the way)";
+            break;
+        case EventKind::Delivered: text = std::format("Delivered! {} gold", e.value); break;
+        case EventKind::DeliveredLate: text = std::format("Delivered late: {} gold", e.value); break;
+        case EventKind::JobLost: text = "Lost on the way: " + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name; break;
+        case EventKind::TooManyJobs: text = me ? "The crew has enough to deliver already" : ""; break;
+        case EventKind::PierFull: text = me ? "There is no more room here: take something aboard first" : ""; break;
+        case EventKind::Knocked: text = std::format("Careful, the glass! {} % is still whole", e.value); break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -243,11 +250,10 @@ void AdventureHud::drawCompass(const GameClient& client, const FlyCamera& camera
         if (const auto x = place(bearing(*target - flat(camera.position())))) cross(draw, {*x, y + 11.0f}, 5.0f, 2.5f);
 }
 
-void AdventureHud::drawChart(const GameClient& client, const Hunt& hunt, glm::vec2 corner, float size) {
+void AdventureHud::drawChart(const GameClient& client, const Island& goal, glm::vec2 corner, float size) {
     ImDrawList& draw = *ImGui::GetBackgroundDrawList();
     const WorldGenerator& world = *client.world();
     const glm::vec2 here = flat(worldPose(client.self(), client.boats()).position);
-    const Island goal = world.islandInCell(hunt.cellX, hunt.cellZ).value_or(Island{});
     const glm::vec2 middle = 0.5f * (here + goal.center);
     const float reach = std::max(0.5f * std::max(std::abs(here.x - goal.center.x), std::abs(here.y - goal.center.y)) + 420.0f, 800.0f);
     paper(draw, {corner.x, corner.y}, {corner.x + size, corner.y + size}, 77);
@@ -357,7 +363,26 @@ void AdventureHud::drawMap(const GameClient& client, const Hunt& hunt, size_t pa
     hudText(draw, {lo.x + 0.5f * size, lo.y + 0.80f * head}, fade(kInk, 0.85f), std::string(kTierNames[hunt.tier % kTierNames.size()]) + ".  " + where, 0.72f, 0.5f, false);
     if (pages > 1) hudText(draw, {lo.x + 0.5f * size, lo.y + size + head + 16.0f}, shade(255, 250, 235, 210), std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages), 0.8f);
     else hudText(draw, {lo.x + 0.5f * size, lo.y + size + head + 16.0f}, shade(255, 250, 235, 210), "1  put it away", 0.8f);
-    if (!there) drawChart(client, hunt, {lo.x - gap - chart, lo.y + head}, chart);
+    if (!there) drawChart(client, m.island, {lo.x - gap - chart, lo.y + head}, chart);
+}
+
+// Where a parcel has to go: the chart, with a label pinned under it.
+void AdventureHud::drawDelivery(const GameClient& client, const Delivery& job, size_t page, size_t pages) {
+    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    const Island goal = client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{});
+    const glm::vec2 way = goal.square - flat(worldPose(client.self(), client.boats()).position);
+    const float size = std::min(0.50f * screen.y, 0.44f * screen.x), label = 0.22f * size;
+    const glm::vec2 lo{0.5f * (screen.x - size), 0.5f * (screen.y - size - label) + 14.0f};
+    drawChart(client, goal, lo, size);
+    paper(draw, {lo.x + 0.03f * size, lo.y + size + 4.0f}, {lo.x + 0.97f * size, lo.y + size + label}, 2000u + job.id);
+    const float x = lo.x + 0.5f * size, y = lo.y + size + 4.0f;
+    const std::string what = itemTypes()[job.type].name;
+    hudText(draw, {x, y + 0.24f * label}, kInk, "Deliver " + what + " to " + islandName(*client.world(), goal), 0.82f, 0.5f, false);
+    hudText(draw, {x, y + 0.50f * label}, fade(kInk, 0.85f), glm::length(way) < 120.0f ? "You are there: the merchant is at the pier" : std::format("{} to the {}", distanceText(glm::length(way)), compassPoint(bearing(way))), 0.8f, 0.5f, false);
+    const double now = client.adventure().time;
+    hudText(draw, {x, y + 0.74f * label}, now > job.due ? kRed : fade(kInk, 0.85f), jobText(job, now), 0.8f, 0.5f, false);
+    hudText(draw, {x, y + label + 14.0f}, shade(255, 250, 235, 210), pages > 1 ? std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages) : "1  put it away", 0.8f);
 }
 
 void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float dt) {
@@ -409,13 +434,20 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
 
     std::optional<glm::vec2> target;
     if (self.tool == Tool::Map && self.station < 0) {
-        if (a.hunts.empty()) hudText(draw, {0.5f * screen.x, 0.42f * screen.y}, IM_COL32(255, 250, 235, 235), "No maps yet. Look for bottles on the beach, or ask the trader in a village.", 1.05f);
+        const size_t pages = a.hunts.size() + a.deliveries.size();
+        if (pages == 0) hudText(draw, {0.5f * screen.x, 0.42f * screen.y}, IM_COL32(255, 250, 235, 235), "No maps yet. Look for bottles on the beach, or ask the trader in a village.", 1.05f);
         else {
-            const size_t page = m_page % a.hunts.size();
+            const size_t page = m_page % pages;
+            if (page >= a.hunts.size()) {
+                const Delivery& job = a.deliveries[page - a.hunts.size()];
+                drawDelivery(client, job, page, pages);
+                target = client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{}).square;
+            } else {
             const Hunt& hunt = a.hunts[page];
-            drawMap(client, hunt, page, a.hunts.size());
+            drawMap(client, hunt, page, pages);
             const Island goal = client.world()->islandInCell(hunt.cellX, hunt.cellZ).value_or(Island{});
             if (glm::length(goal.center - flat(camera.position())) > 1.25f * goal.radius) target = goal.center;
+            }
         }
         drawCompass(client, camera, target);
     }
@@ -427,7 +459,7 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
     for (size_t i = 0; i < kTools.size(); ++i) {
         const bool out = static_cast<size_t>(self.tool) == i;
         std::string text = std::format("{}  {}", i + 1, kTools[i]);
-        if (i == 2 && !a.hunts.empty()) text += std::format(" ({})", a.hunts.size());
+        if (const size_t maps = a.hunts.size() + a.deliveries.size(); i == 2 && maps > 0) text += std::format(" ({})", maps);
         hudText(draw, {left, y}, out ? IM_COL32(255, 222, 140, 245) : IM_COL32(255, 250, 235, 175), text, 0.85f, 0.0f);
         left += 30.0f + ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * kTextScale * 0.85f, 1e6f, 0.0f, text.c_str()).x;
     }
@@ -437,9 +469,17 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
     draw.AddCircleFilled({screen.x - 44.0f - width, y}, 10.0f, IM_COL32(150, 98, 20, 255));
     draw.AddCircleFilled({screen.x - 44.5f - width, y - 1.0f}, 8.0f, IM_COL32(240, 186, 66, 255));
 
+    for (size_t i = 0; i < a.deliveries.size(); ++i) { // what is on its way, above the purse
+        const Delivery& job = a.deliveries[i];
+        const std::string to = islandName(*client.world(), client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{}));
+        const double rest = job.due - a.time;
+        hudText(draw, {screen.x - 26.0f, y - 32.0f - 27.0f * static_cast<float>(a.deliveries.size() - 1 - i)}, rest < 0.0 ? IM_COL32(255, 140, 110, 225) : rest < 60.0 ? IM_COL32(255, 205, 120, 235) : IM_COL32(255, 250, 235, 185),
+                std::format("{} to {}   {}", itemTypes()[job.type].name, to, rest < 0.0 ? "late" : clockText(rest)), 0.85f, 1.0f);
+    }
+
     for (Message& m : m_messages) m.age += dt;
     std::erase_if(m_messages, [](const Message& m) { return m.age > 6.0f; });
-    if (self.tool == Tool::Map && !a.hunts.empty()) return; // the map is in front of them
+    if (self.tool == Tool::Map && a.hunts.size() + a.deliveries.size() > 0) return; // the map is in front of them
     float line = 0.17f * screen.y;
     for (const Message& m : m_messages) {
         const float alpha = std::min(m.age * 5.0f, 1.0f) * std::min((6.0f - m.age) * 1.2f, 1.0f);

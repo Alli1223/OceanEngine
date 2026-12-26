@@ -256,12 +256,15 @@ void OceanGame::updatePlayer(float dt) {
                 m_turn += static_cast<int>(input().scrollDelta()) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
                 if (input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
-            const bool wasOpen = m_furniture.isOpen();
+            const bool wasOpen = m_furniture.isOpen() || m_trade.isOpen();
             const auto what = m_client->interaction();
-            if (wasOpen && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) m_furniture.open(FurniturePanel::View::Closed);
-            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Browse) m_furniture.open(FurniturePanel::View::Shop);
-            else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), m_tool = ocean::Tool::Hammer;
-            if (m_furniture.isOpen()) {
+            if (wasOpen && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) m_furniture.open(FurniturePanel::View::Closed), m_trade.close();
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Browse) {
+                const auto person = ocean::townspersonFor(what->target, ocean::worldPose(*self, m_client->boats()).position, *m_client->simulation());
+                if (person && person->role == ocean::TownRole::Merchant) m_trade.open();
+                else m_furniture.open(FurniturePanel::View::Shop);
+            } else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), m_tool = ocean::Tool::Hammer;
+            if (m_furniture.isOpen() || m_trade.isOpen()) {
                 if (m_captured) captureMouse(false);
                 m_panelOpen = true;
             } else if (m_panelOpen) {
@@ -329,8 +332,8 @@ void OceanGame::updatePlayer(float dt) {
         const glm::vec3 at = m_camera.position() + 1.5f * m_camera.forward();
         const bool mine = e.player == m_client->id();
         if (e.kind == ocean::EventKind::TreasureFound) m_soundscape.stage().play(ocean::Sound::Discovery, at);
-        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack) m_soundscape.stage().play(ocean::Sound::Coins, at);
-        else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader)) m_soundscape.stage().play(ocean::Sound::Paper, at);
+        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate) m_soundscape.stage().play(ocean::Sound::Coins, at);
+        else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader || e.kind == ocean::EventKind::JobTaken)) m_soundscape.stage().play(ocean::Sound::Paper, at);
     }
 }
 
@@ -803,7 +806,8 @@ void OceanGame::onUI() {
             m_adventureHud.draw(*m_client, m_camera, ImGui::GetIO().DeltaTime);
             drawHud(*m_client, m_camera, m_captured || m_panelOpen, m_panelOpen);
             if (m_client->playing())
-                if (const auto order = m_furniture.draw(*m_client)) m_order = *order;
+                for (const auto order : {m_furniture.draw(*m_client), m_trade.draw(*m_client)})
+                    if (order) m_order = *order;
         }
     }
     if (!m_showUI) return;
@@ -898,7 +902,7 @@ void OceanGame::handOut(uint8_t type) {
     if (!m_server || !m_client || !m_client->playing()) return;
     const ocean::PlayerState p = m_client->predicted();
     m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
-        a.spawn(type, p.position + glm::vec3(1.3f * std::sin(m_client->lookYaw()), 0.6f, 1.3f * std::cos(m_client->lookYaw())), p.boat, static_cast<uint16_t>(60 + 120 * type));
+        a.spawn(type, p.position + glm::vec3(1.3f * std::sin(m_client->lookYaw()), 0.6f, 1.3f * std::cos(m_client->lookYaw())), p.boat, ocean::itemTypes()[type].treasure ? static_cast<uint16_t>(60 + 120 * type) : uint16_t{0});
     });
 }
 
@@ -918,7 +922,7 @@ void OceanGame::fillStore() {
 }
 
 void OceanGame::drawAdventureSettings() {
-    if (!ImGui::CollapsingHeader("Treasure", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (!ImGui::CollapsingHeader("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen)) return;
     ImGui::Checkbox("Show me on treasure maps", &m_adventureHud.showSelf);
     if (!hosting() || !m_client || !m_client->playing()) return;
     ImGui::TextDisabled("To try things out:");

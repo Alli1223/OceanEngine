@@ -21,7 +21,7 @@ struct PlacedProp {
 };
 
 // Somebody who lives in a village and can be talked to.
-enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller };
+enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller, Merchant };
 struct Townsperson {
     TownRole role = TownRole::TreasureTrader;
     glm::vec3 position{0.0f}; // of the feet

@@ -29,7 +29,7 @@ enum class PropKind : uint16_t {
     Cottage, CottageInside, StoneCottage, StoneCottageInside, House, HouseInside, Tavern, TavernInside, GeneralStore, GeneralStoreInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
-    Dock, Bollard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
+    Dock, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
     SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
@@ -38,6 +38,7 @@ enum class PropKind : uint16_t {
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer,
+    RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
     Count

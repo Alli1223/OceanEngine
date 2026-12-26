@@ -102,6 +102,19 @@ void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furni
 void meshChest(MeshBuilder&, int tier);
 void meshBottle(MeshBuilder&);
 void meshShovel(MeshBuilder&);
+// Goods.cpp
+void meshNoticeBoard(MeshBuilder&);
+void meshRumKeg(MeshBuilder&);
+void meshFruitCrate(MeshBuilder&);
+void meshSpiceBox(MeshBuilder&);
+void meshWoolBale(MeshBuilder&);
+void meshCheeseBox(MeshBuilder&);
+void meshHoneyCrate(MeshBuilder&);
+void meshFishBarrel(MeshBuilder&);
+void meshSailcloth(MeshBuilder&);
+void meshMailSack(MeshBuilder&);
+void meshHenCrate(MeshBuilder&);
+void meshGlassCrate(MeshBuilder&);
 // Damage.cpp
 void meshLeakHole(MeshBuilder&);
 void meshLeakPatch(MeshBuilder&);

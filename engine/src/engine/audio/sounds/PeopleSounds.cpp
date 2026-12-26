@@ -125,6 +125,28 @@ Clip paper(Rng& rng, int) {
     fadeOut(out, 0.2f);
     return {out, {}};
 }
+Clip cluck(Rng& rng, int variant) { // "bok, bok... b'gok"
+    Samples out = silence(1.3f);
+    const int soft = rng.rangeInt(1, 3);
+    float at = 0.0f;
+    for (int i = 0; i <= soft; ++i) {
+        const bool last = i == soft && variant % 2 == 0;
+        const float length = last ? 0.24f : rng.range(0.055f, 0.085f), top = rng.range(560.0f, 660.0f) * (last ? 1.5f : 1.0f);
+        float phase = 0.0f;
+        White white(rng.next());
+        Filter throat(1150.0f, 2.2f), beak(2500.0f, 1.8f);
+        for (size_t k = 0; seconds(k) < length; ++k) {
+            const float x = seconds(k) / length, f = top * (last ? 0.72f + 0.5f * x - 0.28f * x * x : 1.0f - 0.35f * x), e = step(0.0f, 0.10f, x) * (1.0f - step(0.45f, 1.0f, x));
+            phase = std::fmod(phase + f / kRate, 1.0f);
+            const float s = 1.0f - 2.0f * phase + 0.12f * white();
+            const size_t to = k + frames(at);
+            if (to < out.size()) out[to] += e * (last ? 1.0f : 0.6f) * (throat.band(s) + 0.5f * beak.band(s));
+        }
+        at += length + rng.range(0.07f, 0.22f);
+    }
+    fadeOut(out, 0.1f);
+    return {out, {}};
+}
 Clip coins(Rng& rng, int) {
     Samples out = silence(1.3f);
     for (int i = 0; i < 15; ++i) {

@@ -2,6 +2,7 @@
 
 #include "AdventureHud.hpp"
 #include "FurniturePanel.hpp"
+#include "TradePanel.hpp"
 #include "PlayerControl.hpp"
 
 #include <engine/app/Application.hpp>
@@ -141,6 +142,7 @@ private:
     ocean::ItemView m_itemView;
     AdventureHud m_adventureHud;
     FurniturePanel m_furniture;
+    TradePanel m_trade;
     uint16_t m_order = 0; // for the server, with the next step
     int m_turn = 0;       // of what is about to be put down
     uint8_t m_carried = 0;

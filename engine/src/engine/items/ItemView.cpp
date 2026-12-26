@@ -130,8 +130,9 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         float& yaw = m_turned.try_emplace(t.seed, t.yaw).first->second;
         yaw += std::remainder(wanted - yaw, glm::two_pi<float>()) * (1.0f - std::exp(-5.0f * dt));
         const auto phase = static_cast<float>(std::fmod(time * 2.0, 6.283185307179586));
-        constexpr std::array kLooks{PropKind::SailorBeard, PropKind::SailorStraw, PropKind::SailorBandana};
-        add(kLooks[t.seed / 8 % kLooks.size()], t.position + glm::vec3(0.0f, 0.006f * std::sin(phase), 0.0f), turn(yaw, kY), {0.5f, 0.0f, 0.09f, phase});
+        using K = PropKind;
+        constexpr std::array kLooks{K::SailorBeard, K::SailorStraw, K::SailorBeard, K::SailorBandana, K::SailorBeard, K::SailorStraw, K::SailorBandana, K::SailorStraw}; // to go with townspersonName
+        add(kLooks[t.seed % kLooks.size()], t.position + glm::vec3(0.0f, 0.006f * std::sin(phase), 0.0f), turn(yaw, kY), {0.5f, 0.0f, 0.09f, phase});
     }
 }
 

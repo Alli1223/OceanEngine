@@ -45,7 +45,8 @@ private:
         float age = 0.0f;
     };
     void drawMap(const ocean::GameClient& client, const ocean::Hunt& hunt, size_t page, size_t pages);
-    void drawChart(const ocean::GameClient& client, const ocean::Hunt& hunt, glm::vec2 corner, float size);
+    void drawDelivery(const ocean::GameClient& client, const ocean::Delivery& job, size_t page, size_t pages);
+    void drawChart(const ocean::GameClient& client, const ocean::Island& goal, glm::vec2 corner, float size);
     void drawCompass(const ocean::GameClient& client, const ocean::FlyCamera& camera, std::optional<glm::vec2> target);
     const MapPicture& picture(const ocean::GameClient& client, const ocean::Hunt& hunt);
 

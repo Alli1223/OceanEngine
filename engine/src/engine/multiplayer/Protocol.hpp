@@ -28,7 +28,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f07; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f08; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -206,6 +206,23 @@ template <class S> void serialize(S& s, Stored& m) {
     s.value(m.count);
     if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
 }
+template <class S> void serialize(S& s, Delivery& m) {
+    s.value(m.id);
+    s.value(m.type);
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.reward);
+    s.value(m.due);
+    s.value(m.condition);
+    if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
+}
+template <class S> void serialize(S& s, Glut& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.type);
+    s.value(m.count);
+}
+template <class S> void serialize(S& s, uint32_t& m) { s.value(m); }
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -214,6 +231,9 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.holes, kMaxHoles);
     serializeList(s, m.events, kMaxEvents);
     serializeList(s, m.store, kMaxStored);
+    serializeList(s, m.deliveries, kMaxDeliveries);
+    serializeList(s, m.gluts, kMaxGluts);
+    serializeList(s, m.taken, kMaxTaken);
 }
 template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
     s.value(m.id);

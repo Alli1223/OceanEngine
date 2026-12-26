@@ -3,6 +3,7 @@
 #include "engine/core/Hash.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Item.hpp"
+#include "engine/items/Trade.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/world/Scatter.hpp"
 
@@ -43,12 +44,13 @@ struct Hole {
     glm::vec3 position{0.0f};
     uint8_t depth = 0; // strokes
 };
-enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost, Count };
+enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
+                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
     uint8_t player = 0;
-    uint16_t value = 0; // gold, the hunt, or the type of item
+    uint16_t value = 0; // gold, the hunt, the delivery, or the type of item
 };
 // Furniture the crew owns that is not standing anywhere at the moment.
 struct Stored {
@@ -63,6 +65,9 @@ struct AdventureState {
     std::vector<Hole> holes;
     std::vector<AdventureEvent> events; // the latest, oldest first
     std::vector<Stored> store;          // in the order of the types
+    std::vector<Delivery> deliveries;
+    std::vector<Glut> gluts;
+    std::vector<uint32_t> taken; // offers that are gone, latest last
 };
 
 std::string townspersonName(const Townsperson& person);
@@ -70,16 +75,20 @@ uint16_t salePrice(const ItemState& item);
 uint16_t furniturePrice(uint8_t type);  // 0 = not for sale
 uint16_t furnitureReturn(uint8_t type); // what one gets for it second-hand
 
-enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway };
+enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, TakeJob, GiveUpJob };
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
+
+constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint8_t>((period & 15) << 4 | (index & 15)); }
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
 };
-std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim);
+std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {});
+// The person an interaction is about
+std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim);
 // Is somebody with this job close enough to talk to?
 bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const BoatState> boats, const SimulationWorld& sim);
 // The village somebody is in, if it has been loaded.
@@ -109,6 +118,8 @@ public:
     const AdventureState& state() const { return m_state; }
     void earn(uint32_t gold) { m_state.gold += gold; }
     void announce(EventKind kind, uint16_t value = 0) { tell(kind, 0, value); }
+    // She has gone down: her cargo floats up, her furniture is saved.
+    void shipLost(const BoatState& boat, const SimulationWorld& sim);
     bool stow(uint8_t type, int count = 1); // into the store
     // For tests and tools
     ItemState* spawn(uint8_t type, glm::vec3 position, uint16_t boat = 0, uint16_t worth = 0);
@@ -128,6 +139,10 @@ private:
     void obey(uint8_t id, PlayerState& player, uint16_t order, std::span<const BoatState> boats, const SimulationWorld& sim);
     bool place(uint8_t id, PlayerState& player, uint8_t turn, std::span<const BoatState> boats);
     bool takeUp(uint8_t id, PlayerState& player, uint16_t fitting, std::span<const BoatState> boats);
+    void trade(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    ItemState* handOver(uint8_t id, PlayerState& player, uint8_t type, uint16_t worth, const Townsperson& from);
+    void press(const Island& island, uint8_t type, int count);
+    void lookAfterDeliveries(std::span<const Person> people);
     FittedBoat* shipOf(uint16_t boat);
     void changed(FittedBoat& ship);
 
@@ -155,7 +170,8 @@ private:
         glm::vec3 position;
     };
     std::vector<Toes> m_toes; // where everybody stood last
-    float m_sinceLook = 1e9f;
+    float m_sinceLook = 1e9f, m_sinceCalm = 0.0f;
+    uint16_t m_nextDelivery = 1;
 };
 
 } // namespace ocean

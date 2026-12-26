@@ -1,12 +1,13 @@
 #include "FurniturePanel.hpp"
 
+#include "PanelLook.hpp"
+
 #include <engine/world/Furniture.hpp>
 
 #include <imgui.h>
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <format>
 #include <string>
 
@@ -17,16 +18,6 @@ using namespace ocean;
 namespace {
 constexpr std::array<const char*, static_cast<size_t>(Area::Count)> kAreas{"Kitchen", "Head", "Living", "Bedroom", "Decoration", "Cargo"};
 
-std::string title(const ItemType& type) { // "a deep sofa" -> "Deep sofa"
-    std::string s = type.name;
-    for (const char* article : {"a ", "an ", "the ", "some "})
-        if (s.starts_with(article)) {
-            s.erase(0, std::char_traits<char>::length(article));
-            break;
-        }
-    s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
-    return s;
-}
 } // namespace
 
 std::optional<uint16_t> FurniturePanel::draw(const GameClient& client) {
@@ -43,22 +34,7 @@ std::optional<uint16_t> FurniturePanel::draw(const GameClient& client) {
     const float scale = 1.35f;
     ImGui::SetNextWindowPos({screen.x * 0.05f, screen.y * 0.5f}, ImGuiCond_Always, {0.0f, 0.5f});
     ImGui::SetNextWindowSize({std::min(560.0f, screen.x * 0.5f), screen.y * 0.72f});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {18.0f, 14.0f});
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 5.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {9.0f, 5.0f});
-    const std::array<std::pair<ImGuiCol, ImVec4>, 11> colors{{{ImGuiCol_WindowBg, {0.030f, 0.014f, 0.006f, 0.93f}},
-                                                              {ImGuiCol_Border, {0.35f, 0.17f, 0.05f, 0.9f}},
-                                                              {ImGuiCol_Text, {0.95f, 0.85f, 0.66f, 1.0f}},
-                                                              {ImGuiCol_Button, {0.16f, 0.070f, 0.022f, 1.0f}},
-                                                              {ImGuiCol_ButtonHovered, {0.34f, 0.16f, 0.045f, 1.0f}},
-                                                              {ImGuiCol_ButtonActive, {0.50f, 0.25f, 0.07f, 1.0f}},
-                                                              {ImGuiCol_Tab, {0.08f, 0.035f, 0.012f, 1.0f}},
-                                                              {ImGuiCol_TabHovered, {0.34f, 0.16f, 0.045f, 1.0f}},
-                                                              {ImGuiCol_TabSelected, {0.24f, 0.11f, 0.032f, 1.0f}},
-                                                              {ImGuiCol_HeaderHovered, {0.14f, 0.065f, 0.02f, 0.9f}},
-                                                              {ImGuiCol_Separator, {0.35f, 0.17f, 0.05f, 0.6f}}}};
-    for (const auto& [slot, color] : colors) ImGui::PushStyleColor(slot, color);
+    const PanelLook look;
     if (ImGui::Begin("Furniture", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
         ImGui::TextUnformatted(shop ? "Furniture for ships and houses" : "The ship's store");
@@ -88,7 +64,7 @@ std::optional<uint16_t> FurniturePanel::draw(const GameClient& client) {
                 if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(row, {row.x + width, row.y + height + 3.0f})) m_shown = id;
                 if (m_shown == id) ImGui::GetWindowDrawList()->AddRectFilled({row.x - 4.0f, row.y - 1.0f}, {row.x + width, row.y + height + 1.0f}, ImGui::GetColorU32(ImGuiCol_HeaderHovered), 4.0f);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextUnformatted(title(type).c_str());
+                ImGui::TextUnformatted(itemTitle(type).c_str());
                 if (owned > 0) {
                     ImGui::SameLine();
                     ImGui::TextDisabled("x%d", owned);
@@ -137,8 +113,6 @@ std::optional<uint16_t> FurniturePanel::draw(const GameClient& client) {
         ImGui::PopFont();
     }
     ImGui::End();
-    ImGui::PopStyleColor(static_cast<int>(colors.size()));
-    ImGui::PopStyleVar(4);
     if (!isOpen()) m_shown.reset();
     return order;
 }
