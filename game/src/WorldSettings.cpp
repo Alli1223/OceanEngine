@@ -101,13 +101,15 @@ bool drawWorldSettings(ocean::WorldParams& p) {
     e.slider("Island chance", p.islandChance, 0.0f, 1.0f);
     e.slider("Island spacing (m)", p.cellSize, 400.0f, 2000.0f, "%.0f");
     e.range("Island radius (m)", p.radius, 30.0f, 600.0f);
+    e.slider("Huge islands", p.giantChance, 0.0f, 1.0f);
+    e.range("Their radius (m)", p.giantRadius, 490.0f, 740.0f);
     e.slider("Bays and coves", p.coastDetail, 0.0f, 2.0f);
 
     ImGui::SeparatorText("How common");
     for (ocean::IslandType& t : p.types) e.slider(t.name.c_str(), t.weight, 0.0f, 1.0f);
     for (size_t i = 0; i < p.coverWeights.size(); ++i) e.slider(kIslandCovers[i].name, p.coverWeights[i], 0.0f, 1.0f);
     e.slider("Villages", p.villageChance, 0.0f, 1.0f);
-    e.range("Houses", p.villageHouses, 1, 30);
+    e.range("Houses", p.villageHouses, 1, 50);
     e.slider("Landmarks", p.featureChance, 0.0f, 3.0f);
 
     ImGui::SeparatorText("How dense");
@@ -134,7 +136,7 @@ bool drawWorldSettings(ocean::WorldParams& p) {
             ImGui::EndCombo();
         }
         e.changed |= ImGui::Checkbox("Village", &p.homeVillage);
-        e.slider("Radius (m)", p.homeRadius, 60.0f, 500.0f, "%.0f");
+        e.slider("Radius (m)", p.homeRadius, 60.0f, 740.0f, "%.0f");
         ImGui::TreePop();
     }
     ImGui::SeparatorText("Island types");
@@ -194,6 +196,7 @@ bool setWorldParam(ocean::WorldParams& p, std::string_view name, std::string_vie
     else if (name == "coast") p.coastDetail = v;
     else if (name == "chance") p.islandChance = v;
     else if (name == "spacing") p.cellSize = std::max(v, 300.0f);
+    else if (name == "giants") p.giantChance = v;
     else if (name == "size-min") p.radius.min = std::max(v, 30.0f);
     else if (name == "size-max") p.radius.max = std::max(v, 30.0f);
     else return false;
@@ -202,7 +205,7 @@ bool setWorldParam(ocean::WorldParams& p, std::string_view name, std::string_vie
 
 std::string describeIsland(const ocean::WorldGenerator& world, const ocean::Island& island) {
     return std::format("{}, {}{}, {:.0f} m across", world.type(island).name, kIslandCovers[static_cast<size_t>(island.cover)].name,
-                       island.village ? ", village" : "", static_cast<double>(2.0f * island.radius));
+                       island.village ? std::format(", {} of up to {} houses", island.town().name, island.houses) : "", static_cast<double>(2.0f * island.radius));
 }
 
 } // namespace game

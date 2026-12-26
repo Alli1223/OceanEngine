@@ -116,7 +116,7 @@ std::vector<Wish> wishesAt(const WorldGenerator& world, const Island& island, co
     if (foreign.empty() || life.people.empty()) return out;
     // They stand for two market periods: long enough to sail for it
     Rng rng(hashCombine(hashCombine(island.seed, 0x3154u), static_cast<uint32_t>(marketPeriod(time * 0.5))));
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2 + static_cast<int>(life.people.size()) / 14; ++i) {
         const auto who = static_cast<size_t>(rng.rangeInt(0, static_cast<int>(life.people.size()) - 1));
         const uint8_t type = foreign[static_cast<size_t>(rng.rangeInt(0, static_cast<int>(foreign.size()) - 1))];
         const Wish w{.key = rng.next(), .villager = static_cast<uint8_t>(who), .type = type, .pays = static_cast<uint16_t>(std::lround(static_cast<float>(itemTypes()[type].price) * rng.range(1.9f, 2.4f)))};
@@ -141,6 +141,11 @@ std::string gossip(const SimulationWorld& sim, const Island& island, const Villa
     switch ((n + v.seed) % 5) {
     case 0: return pose.walking && pose.doing == Doing::Sleep ? "I'm off to bed. So should you be." : pick(about(pose.doing), v.seed / 5 + n);
     case 1:
+        if (roll % 3 == 0) { // the big town
+            if (island.giant()) return "They come from all over to see this pier. Mind the crane.";
+            if (const auto big = world.nearestGiant(island.square); big && big->village)
+                return std::format("You should see {}! {} houses, and a pier as wide as a street. It's {}.", islandName(world, *big), big->houses, whereTo(big->square - island.square));
+        }
         if (const auto tip = prices(world, island, roll, time, gluts)) return *tip;
         break;
     case 2: { // where somebody else is

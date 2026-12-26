@@ -20,7 +20,6 @@ using K = PropKind;
 using D = Doing;
 constexpr float kTau = glm::two_pi<float>(), kHalfTurn = glm::pi<float>();
 constexpr float kHip = 0.55f; // of somebody sitting: from their feet, were they standing
-constexpr size_t kMostPeople = 16;
 
 float wrap(float a) { return std::remainder(a, kTau); }
 float hourOf(double hours) { return static_cast<float>(hours - 24.0 * std::floor(hours / 24.0)); }
@@ -43,8 +42,8 @@ std::optional<float> headingAt(const std::vector<glm::vec3>& way, const std::vec
     return d.x * d.x + d.z * d.z > 1e-5f ? std::optional(std::atan2(d.x, d.z)) : std::nullopt;
 }
 
-constexpr std::array kNames{"Alba", "Anselm", "Aubrey", "Bramble", "Briony", "Caspian", "Clove", "Corin", "Dell", "Dorrit", "Ellery", "Emrys", "Fenn", "Fern", "Garnet", "Gwill", "Hazel", "Hollis", "Imber", "Ivo", "Jessamy", "Juniper", "Kit", "Larkin", "Linnet", "Lowen", "Marin", "Merrow", "Nesta", "Oriel", "Orrin", "Pascoe", "Perran", "Quill", "Robin", "Rowan", "Sable", "Sorrel", "Tamsin", "Teal", "Thorne", "Ula", "Wenna", "Wren", "Yarrow", "Zennor"};
-constexpr std::array kPetNames{"Pip", "Minnow", "Button", "Sprat", "Bean", "Tuppence", "Nettle", "Squeak", "Dab", "Conker"};
+constexpr std::array kNames{"Alba", "Anselm", "Aubrey", "Bramble", "Briony", "Caspian", "Clove", "Corin", "Dell", "Dorrit", "Ellery", "Emrys", "Fenn", "Fern", "Garnet", "Gwill", "Hazel", "Hollis", "Imber", "Ivo", "Jessamy", "Juniper", "Kit", "Larkin", "Linnet", "Lowen", "Marin", "Merrow", "Nesta", "Oriel", "Orrin", "Pascoe", "Perran", "Quill", "Robin", "Rowan", "Sable", "Sorrel", "Tamsin", "Teal", "Thorne", "Ula", "Wenna", "Wren", "Yarrow", "Zennor", "Alder", "Bryn", "Cedar", "Elowen", "Flint", "Gale", "Isolde", "Jago", "Kerensa", "Lark", "Morwen", "Nye", "Ondine", "Petra", "Rook", "Senara", "Tobin", "Vesper", "Winnow", "Zephyr"};
+constexpr std::array kPetNames{"Pip", "Minnow", "Button", "Sprat", "Bean", "Tuppence", "Nettle", "Squeak", "Dab", "Conker", "Acorn", "Biscuit", "Wick", "Teasel", "Periwinkle", "Noggin"};
 
 struct House {
     const HouseType* type;
@@ -137,12 +136,11 @@ struct Settling {
         for (size_t i = 0; i < houses.size(); ++i) furnishings(static_cast<int>(i));
 
         const glm::vec2 sea = island.villageDir, along{-sea.y, sea.x};
-        std::vector<glm::vec3> dock;
         for (const PlacedProp& p : layout.props) {
             const glm::vec3 at{p.instance.positionScale};
             const float yaw = 2.0f * std::atan2(p.instance.rotation.y, p.instance.rotation.w), c = std::cos(yaw), s = std::sin(yaw);
             auto local = [&](float x, float z) { return at + glm::vec3(c * x + s * z, 0.0f, -s * x + c * z); };
-            const bool inTown = glm::length(glm::vec2(at.x, at.z) - island.square) < 1.3f * island.squareRadius;
+            const bool inTown = island.townDistance({at.x, at.z}) < 8.0f;
             switch (p.kind) {
             case K::MarketStall:
             case K::FishStall: {
@@ -166,24 +164,37 @@ struct Settling {
             case K::Rowboat: if (inTown || p.kind == K::Rowboat) add(D::Tend, local(0.0f, p.kind == K::Cart ? 1.5f : p.kind == K::Rowboat ? 0.0f : 0.85f) + (p.kind == K::Rowboat ? glm::vec3(c, 0.0f, -s) * 1.1f : glm::vec3(0.0f)), p.kind == K::Rowboat ? yaw - 0.5f * kHalfTurn : yaw + kHalfTurn, 0.9f, {}, -1, -1, p.kind); break;
             case K::SignPost: add(D::Look, local(0.5f, 0.8f), yaw, 0.8f); break;
             case K::Lighthouse: add(D::Look, local(0.6f, 3.4f), yaw, 1.0f); break;
-            case K::Dock: dock.push_back(at); break;
             default: break;
             }
         }
         // The pier: ships lie on one side, people fish from the other, and at the end one looks out to sea
-        const glm::vec3 side{along.x, 0.0f, along.y}, out{sea.x, 0.0f, sea.y};
-        for (size_t i = 3; i + 1 < dock.size(); i += 3) {
-            const glm::vec3 edge = dock[i] - side * 1.14f - out * 0.9f;
-            add(D::Fish, edge + side * 0.55f, std::atan2(-along.x, -along.y), 0.6f, edge + glm::vec3(0.0f, -kHip, 0.0f));
+        for (size_t k = 0; k < layout.piers.size(); ++k) {
+            const IslandLayout::Pier& pier = layout.piers[k];
+            const glm::vec3 out{pier.way.x, 0.0f, pier.way.y}, side = k == 0 ? glm::vec3(along.x, 0.0f, along.y) : glm::vec3(-sea.x, 0.0f, -sea.y); // from the arms, out to sea
+            for (float s = k == 0 ? 13.1f : 1.0f; s < pier.length - 3.0f; s += k == 0 ? 12.0f : 8.0f) {
+                const glm::vec3 edge = pier.root + out * s - side * (pier.half - 0.11f);
+                add(D::Fish, edge + side * 0.55f, std::atan2(-side.x, -side.z), 0.6f, edge + glm::vec3(0.0f, -kHip, 0.0f));
+            }
+            add(D::Look, pier.root + out * (pier.length - 0.6f), std::atan2(out.x, out.z), 0.8f);
         }
-        if (!dock.empty()) add(D::Look, dock.back() + out * 1.4f, std::atan2(sea.x, sea.y), 0.8f);
         for (const float s : {-14.0f, -6.0f, 9.0f, 16.0f}) { // and from the top of the beach
             glm::vec2 p = island.square + along * s;
             for (int step = 0; step < 120 && ground(p) > 1.5f; ++step) p += sea * 0.5f;
             add(D::Look, {p.x, ground(p), p.y}, std::atan2(sea.x, sea.y), 1.0f);
         }
-        // Groups talking on the square
+        // Groups talking on the square, and in the streets
         const float turn = rng.range(0.0f, kTau);
+        for (uint32_t i = 0; i < island.streetCount; ++i) {
+            const Street& s = island.streets[i];
+            const glm::vec2 d = s.b - s.a, middle = s.square() ? s.a + glm::vec2(std::cos(turn), std::sin(turn)) * 3.4f : s.a + d * 0.5f;
+            if (glm::length(middle - island.square) < 11.0f || (!s.square() && i % 2)) continue;
+            const float a = s.square() ? turn : std::atan2(d.y, d.x);
+            const int group = groups++;
+            for (const float side : {-0.6f, 0.6f}) {
+                const glm::vec2 p = middle + glm::vec2(std::cos(a), std::sin(a)) * side;
+                add(D::Chat, {p.x, ground(p), p.y}, side > 0.0f ? std::atan2(-std::cos(a), -std::sin(a)) : std::atan2(std::cos(a), std::sin(a)), 0.5f, {}, -1, group);
+            }
+        }
         for (int i = 0; i < 4; ++i) {
             const float a = turn + kTau * static_cast<float>(i) / 4.0f;
             const glm::vec2 middle = island.square + glm::vec2(std::cos(a), std::sin(a)) * 4.9f;
@@ -210,7 +221,7 @@ struct Settling {
             for (int i = 0; i < 4; ++i) life.spots.push_back({.doing = D::Play, .foot = life.loop.front(), .at = life.loop.front()});
         }
         // Hens by some of the houses
-        for (size_t i = 0; i < houses.size() && life.hens.size() < 3; ++i) {
+        for (size_t i = 0; i < houses.size() && life.hens.size() < 2 + houses.size() / 7; ++i) {
             const House& h = houses[i];
             if (houseType(h.type->outside)->floor > 0.8f || !rng.chance(0.5f)) continue;
             const float s = rng.chance(0.5f) ? 1.0f : -1.0f;
@@ -241,6 +252,11 @@ struct Settling {
             if (homely && spot.house != v.home) continue;
             if (doing == D::Keep && spot.by != job.needs) continue;
             float score = rng.range(0.0f, 30.0f) + (from ? 0.35f * glm::length(spot.foot - *from) : 0.0f);
+            if (!homely) { // in a big town they keep to their own part of it, and go no further than there is time for
+                const float hours = since(when.from, when.to);
+                if (from && doing != D::Keep && glm::length(spot.foot - *from) > 50.0f * hours) continue;
+                score += 0.6f * glm::length(spot.foot - houses[static_cast<size_t>(v.home)].origin);
+            }
             if (doing == D::Sweep && spot.house != v.home) score += 100.0f;
             if (spot.group >= 0 && doing != D::Rest) // where there is company
                 for (size_t k = 0; k < life.spots.size(); ++k)
@@ -303,8 +319,9 @@ struct Settling {
             if (s.doing == D::Sleep) homes.push_back(s.house);
         for (size_t i = homes.size(); i > 1; --i) std::swap(homes[i - 1], homes[static_cast<size_t>(rng.rangeInt(0, static_cast<int>(i) - 1))]);
         life.homes = static_cast<int>(uniqueOf(homes).size());
+        const auto most = static_cast<size_t>(island.town().people);
         auto room = [&](uint8_t who) {
-            while (!homes.empty() && life.people.size() < kMostPeople) {
+            while (!homes.empty() && life.people.size() < most) {
                 size_t pick = homes.size() - 1; // children live with somebody
                 if (callings()[who].child)
                     for (size_t i = 0; i < homes.size(); ++i)
@@ -319,11 +336,11 @@ struct Settling {
         for (size_t c = 0; c < callings().size(); ++c) {
             if (callings()[c].needs == K::Count) continue;
             const auto wanted = std::ranges::count_if(life.spots, [&](const Spot& s) { return s.doing == D::Keep && s.by == callings()[c].needs; });
-            if (wanted > 0) room(static_cast<uint8_t>(c));
+            for (std::ptrdiff_t k = 0; k < std::min<std::ptrdiff_t>(wanted, 4); ++k) room(static_cast<uint8_t>(c));
         }
         std::vector<int> have(callings().size(), 0);
         const size_t full = homes.size() + life.people.size();
-        while (!homes.empty() && life.people.size() < std::min(full, kMostPeople)) {
+        while (!homes.empty() && life.people.size() < std::min(full, most)) {
             float best = -1.0f;
             size_t pick = 0;
             for (size_t c = 0; c < callings().size(); ++c) {
@@ -385,13 +402,12 @@ const std::vector<Calling>& callings() {
 
 WalkMap::Site villageSite(const Island& island, const IslandLayout& layout) {
     WalkMap::Site site;
-    site.min = island.square - island.squareRadius * 1.15f;
-    site.max = island.square + island.squareRadius * 1.15f;
+    site.min = island.square - 24.0f;
+    site.max = island.square + 24.0f;
+    auto cover = [&](glm::vec2 p, float margin) { site.min = glm::min(site.min, p - margin), site.max = glm::max(site.max, p + margin); };
     for (const PlacedProp& p : layout.props)
-        if (p.kind == K::Dock) {
-            const glm::vec2 q{p.instance.positionScale.x, p.instance.positionScale.z};
-            site.min = glm::min(site.min, q - 4.0f), site.max = glm::max(site.max, q + 4.0f);
-        }
+        if (houseType(p.kind)) cover({p.instance.positionScale.x, p.instance.positionScale.z}, 11.0f);
+    for (const IslandLayout::Pier& p : layout.piers) cover({p.root.x, p.root.z}, 5.0f), cover(glm::vec2(p.root.x, p.root.z) + p.way * p.length, 5.0f);
     site.centre = {island.square.x + 5.0f * island.villageDir.x, 0.0f, island.square.y + 5.0f * island.villageDir.y};
     return site;
 }
@@ -416,6 +432,11 @@ VillageLife settleVillage(const WorldGenerator& world, const Island& island, con
         default: break;
         }
     }
+    for (uint32_t i = 0; i < island.streetCount; ++i)
+        for (float t = 0.0f; t <= 1.0f; t += 1.0f / std::max(glm::length(island.streets[i].b - island.streets[i].a), 1.0f)) {
+            const glm::vec2 p = glm::mix(island.streets[i].a, island.streets[i].b, t);
+            paths.emplace_back(p.x, p.y, 0.45f * island.streets[i].width);
+        }
     site.ground = [&](glm::vec2 p) { return world.height(island, p); };
     site.solids = solids;
     site.paths = paths;
@@ -442,7 +463,7 @@ VillagerPose VillageLife::pose(size_t who, double time, const DayClock& clock) c
     const float way = stop.along.back();
     VillagerPose out;
     out.doing = spot.doing;
-    out.speed = std::max(v.pace, way / std::max(0.6f * window, 1.0f)); // when the days are short they hurry
+    out.speed = std::max(v.pace, way / std::max(0.8f * window, 1.0f)); // when the days are short they hurry
     auto settling = [](const Spot& s) { return 0.7f + 1.1f * glm::length(s.at - s.foot); }; // seconds to sit down or lie down
     const float journey = std::max(way / out.speed, last.doing == D::Play ? 0.0f : settling(last));
     out.speed = way / journey;

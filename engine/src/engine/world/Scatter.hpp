@@ -33,6 +33,12 @@ struct Townsperson {
 // generated once per island from its seed.
 struct IslandLayout {
     std::optional<Berth> berth; // at the head of the village pier
+    struct Pier {
+        glm::vec3 root;  // on the deck
+        glm::vec2 way;   // out
+        float length, half; // width
+    };
+    std::vector<Pier> piers; // the main one first, then its arms
     std::vector<Townsperson> people;
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;

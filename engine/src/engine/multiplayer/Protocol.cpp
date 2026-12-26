@@ -22,9 +22,10 @@ template <class S> void range(S& s, IntRange& r) {
 template <class S> void serializeWorld(S& s, WorldParams& w) {
     s.value(w.seed);
     for (float* v : {&w.cellSize, &w.islandChance, &w.oceanDepth, &w.shelfDepth, &w.shelfWidth, &w.slopeWidth, &w.villageChance, &w.featureChance,
-                     &w.treeDensity, &w.plantDensity, &w.rockDensity, &w.marineDensity, &w.coastDetail, &w.homeRadius})
+                     &w.treeDensity, &w.plantDensity, &w.rockDensity, &w.marineDensity, &w.coastDetail, &w.homeRadius, &w.giantChance})
         s.value(*v);
     range(s, w.radius);
+    range(s, w.giantRadius);
     range(s, w.villageHouses);
     for (float& v : w.coverWeights) s.value(v);
     s.value(w.homeType);

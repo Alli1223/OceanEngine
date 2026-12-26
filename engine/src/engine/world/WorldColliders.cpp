@@ -27,6 +27,8 @@ Solid propSolid(PropKind kind) {
     auto trunk = [](float r) { return Solid{{0.0f, 2.5f, 0.0f}, {r, 3.0f, r}}; };
     switch (kind) {
     case K::Dock: return {{0.0f, -2.75f, 0.0f}, {1.25f, 2.75f, 2.0f}};
+    case K::PierDeck: return {{0.0f, -2.75f, 0.0f}, {3.75f, 2.75f, 2.0f}};
+    case K::HarbourCrane: return {{0.0f, 1.6f, 0.0f}, {0.62f, 1.6f, 0.62f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
     case K::MarketStall:

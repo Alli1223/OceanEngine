@@ -92,15 +92,16 @@ IslandLayout layoutIsland(const WorldGenerator& world, const Island& island) {
     const IslandType& type = world.type(island);
     if (island.village) {
         Rng rng(hashCombine(island.seed, 0x1a7u));
-        const int houses = rng.rangeInt(params.villageHouses.min, std::max(params.villageHouses.min, params.villageHouses.max));
         LayoutContext ctx{world, island, layout, rng};
-        buildVillage(ctx, type.village, houses);
+        buildVillage(ctx, type.village);
     }
     for (const IslandFeature& feature : type.features) {
-        Rng rng(hashCombine(island.seed, hashName(feature.name)));
-        if (!rng.chance(feature.chance * params.featureChance) || (feature.wild && island.village) || !feature.build) continue;
-        LayoutContext ctx{world, island, layout, rng};
-        feature.build(ctx);
+        for (uint32_t again = 0; again < (island.giant() ? 3u : 1u); ++again) { // there is room for more
+            Rng rng(hashCombine(island.seed, hashName(feature.name) + again));
+            if (!rng.chance(feature.chance * params.featureChance) || (feature.wild && island.village && !island.giant()) || !feature.build) continue;
+            LayoutContext ctx{world, island, layout, rng};
+            feature.build(ctx);
+        }
     }
     return layout;
 }

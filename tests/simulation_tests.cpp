@@ -2017,6 +2017,67 @@ void sharedFurniture() {
     check(clients[0].stats().corrections - corrections < 6, "it is as solid for the server as for them");
 }
 
+// Every kind of place is found somewhere, the houses that were planned get built, and nothing stands in the way.
+void settlements() {
+    std::map<std::string, std::array<int, 4>> found; // places, houses planned, houses built, fewest built
+    std::map<StreetPlan, int> plans;
+    int islands = 0, giants = 0, touching = 0, blocked = 0, sunk = 0, overlaps = 0, homeless = 0, neighbours = 0;
+    size_t least = 99, most = 0;
+    for (uint32_t seed = 1; seed <= 3; ++seed) {
+        WorldParams params;
+        params.seed = seed * 977;
+        const WorldGenerator world(params);
+        for (int x = -9; x <= 9; ++x)
+            for (int z = -9; z <= 9; ++z) {
+                const auto island = world.islandInCell(x, z);
+                if (!island) continue;
+                ++islands;
+                if (island->giant()) {
+                    ++giants;
+                    homeless += !island->village;
+                    for (int dx = -1; dx <= 1; ++dx)
+                        for (int dz = -1; dz <= 1; ++dz)
+                            if (const auto o = world.islandInCell(x + dx, z + dz); o && (dx || dz)) {
+                                ++neighbours;
+                                touching += o->giant() || glm::length(o->center - island->center) < 1.25f * (o->radius + island->radius);
+                            }
+                }
+                if (!island->village || (!island->giant() && (x + z) % 2)) continue;
+                const IslandLayout layout = layoutIsland(world, *island);
+                std::vector<std::pair<glm::vec2, const HouseType*>> houses;
+                for (const PlacedProp& p : layout.props) {
+                    const HouseType* h = houseType(p.kind);
+                    if (!h) continue;
+                    const glm::vec3 at{p.instance.positionScale};
+                    const Solid frame{at, {h->half.x, 1.0f, h->half.y}, 2.0f * std::atan2(p.instance.rotation.y, p.instance.rotation.w)};
+                    for (const float sx : {-1.0f, 1.0f})
+                        for (const float sz : {-1.0f, 1.0f}) {
+                            const glm::vec2 corner = glm::vec2(at.x, at.z) + frame.directionToWorld({sx * h->half.x, sz * h->half.y});
+                            blocked += island->streetDistance(corner) < 0.0f;
+                            sunk += world.height(*island, corner) > at.y + h->floor - 0.03f;
+                        }
+                    for (const auto& [q, o] : houses) overlaps += glm::length(q - glm::vec2(at.x, at.z)) < glm::length(o->half) + glm::length(h->half);
+                    houses.emplace_back(glm::vec2(at.x, at.z), h);
+                }
+                auto& f = found.try_emplace(island->town().name, std::array{0, 0, 0, 999}).first->second;
+                ++f[0], f[1] += island->houses, f[2] += static_cast<int>(houses.size()), f[3] = std::min(f[3], static_cast<int>(houses.size()));
+                ++plans[island->plan];
+                least = std::min(least, houses.size()), most = std::max(most, houses.size());
+                check(layout.berth.has_value(), "every place has a berth");
+                if (houses.size() * 10 < static_cast<size_t>(island->houses) * 8) std::printf("  %s with plan %d and radius %.0f: %zu of %d houses\n", island->town().name, static_cast<int>(island->plan), d(island->radius), houses.size(), island->houses);
+            }
+    }
+    for (const auto& [name, f] : found) std::printf("  %3d x %-13s %4.1f houses of %4.1f planned, at least %d\n", f[0], name.c_str(), 1.0 * f[2] / f[0], 1.0 * f[1] / f[0], f[3]);
+    std::printf("  %d islands, %d of them huge (%.1f %%); %zu to %zu houses\n", islands, giants, 100.0 * giants / islands, least, most);
+    check(found.size() == settlementTypes().size() && plans.size() == static_cast<size_t>(StreetPlan::Count), "there are all sorts of places");
+    check(least >= 3 && least <= 5 && most >= 45, "from a few houses to a big town");
+    check(giants >= 5 && giants * 20 < islands && homeless == 0, "huge islands are rare, and have a town");
+    check(neighbours > 10 && touching == 0, "and keep their distance");
+    for (const auto& [name, f] : found) check(f[2] * 100 >= f[1] * 88, "most of the houses find a place (" + name + ")");
+    check(blocked == 0, "no house stands in a street (" + std::to_string(blocked) + ")");
+    check(sunk == 0 && overlaps == 0, "nor in the ground or in another");
+}
+
 // Everybody's day in every village around: do they get where they are going without walking through things?
 void villagers() {
     SessionConfig c;
@@ -2024,7 +2085,11 @@ void villagers() {
     Tank t(c);
     const Island home = *t.sim.world->islandInCell(0, 0);
     std::vector<Island> villages = villagesAround(*t.sim.world, home.square);
-    if (villages.size() > 5) villages.resize(5);
+    if (villages.size() > 4) villages.resize(4);
+    const auto big = t.sim.world->nearestGiant(home.center);
+    if (!big) return check(false, "there is a huge island somewhere");
+    std::printf("  the nearest huge island is %.1f km away\n", d(glm::length(big->center - home.center) / 1000.0f));
+    villages.push_back(*big);
     int least = 99, seated = 0, asleep = 0, jumps = 0, inWalls = 0, strays = 0, looked = 0;
     std::map<Doing, int> doings;
     for (const Island& v : villages) {
@@ -2586,7 +2651,7 @@ void sharedTrade() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
