@@ -27,6 +27,10 @@ enum class PropKind : uint16_t {
     // Houses: each is followed by its inside (HouseType.hpp)
     Hut, HutInside, StiltHouse, StiltHouseInside, BeachBar, BeachBarInside, BoatShed, BoatShedInside,
     Cottage, CottageInside, StoneCottage, StoneCottageInside, House, HouseInside, Tavern, TavernInside, GeneralStore, GeneralStoreInside,
+    LogCabin, LogCabinInside, Farmhouse, FarmhouseInside, CaptainsHouse, CaptainsHouseInside, Longhouse, LonghouseInside,
+    WhiteHouse, WhiteHouseInside, BeachHouse, BeachHouseInside, TallHut, TallHutInside, Bookshop, BookshopInside,
+    Smithy, SmithyInside, Windmill, WindmillInside, WeaversHouse, WeaversHouseInside, NetLoft, NetLoftInside,
+    TradingPost, TradingPostInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,

@@ -65,7 +65,8 @@ float HouseType::hinge() const {
 }
 
 const std::vector<HouseType>& houseTypes() {
-    static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore()};
+    static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore(),
+                                              logCabin(), farmhouse(), captainsHouse(), longhouse(), whitewashedHouse(), beachHouse(), tallHut(), bookshop(), smithy(), windmill(), weaversHouse(), netLoft(), tradingPost()};
     return types;
 }
 

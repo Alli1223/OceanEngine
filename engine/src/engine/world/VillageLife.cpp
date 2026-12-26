@@ -75,7 +75,8 @@ struct Settling {
     void furnishings(int index) {
         const House& h = houses[static_cast<size_t>(index)];
         const K kind = h.type->outside;
-        const bool inn = kind == K::Tavern || kind == K::BeachBar, shop = kind == K::GeneralStore, business = inn || shop || kind == K::BoatShed;
+        const HouseUse use = h.type->use;
+        const bool inn = use == HouseUse::Inn, shop = use == HouseUse::Shop, business = inn || shop || use == HouseUse::Workshop;
         const int table = groups++;
         for (const Furnishing& f : h.type->furniture) {
             const float yaw = h.yaw + f.yaw;
@@ -116,9 +117,12 @@ struct Settling {
             case Furniture::Stove:
             case Furniture::Range:
             case Furniture::Counter:
-                if (!business) add(kind == K::StoneCottage && f.kind == Furniture::Stove ? D::Keep : D::Cook, by({0.0f, 0.0f, size.z + 0.42f}), yaw + kHalfTurn, 0.6f, {}, index, -1, kind);
-                else if (kind == K::BoatShed) add(D::Tend, by({0.0f, 0.0f, size.z + 0.42f}), yaw + kHalfTurn, 0.6f, {}, index);
+                if (!business) add(use == HouseUse::Bakery && f.kind == Furniture::Stove ? D::Keep : D::Cook, by({0.0f, 0.0f, size.z + 0.42f}), yaw + kHalfTurn, 0.6f, {}, index, -1, kind);
+                else if (use == HouseUse::Workshop && f.kind == Furniture::Counter) add(D::Tend, by({0.0f, 0.0f, size.z + 0.42f}), yaw + kHalfTurn, 0.6f, {}, index);
                 break;
+            case Furniture::Anvil:
+            case Furniture::Loom:
+            case Furniture::Millstone: add(D::Keep, by({0.0f, 0.0f, size.z + 0.42f}), yaw + kHalfTurn, 0.7f, {}, index, -1, kind); break;
             case Furniture::Bookshelf:
                 if (shop) add(D::Browse, by({0.0f, 0.0f, size.z + 0.45f}), yaw + kHalfTurn, 0.6f, {}, index, -1, kind);
                 break;
@@ -387,6 +391,11 @@ const std::vector<Calling>& callings() {
         {"the barkeeper", {{8.0f, D::Sweep}, {9.5f, D::Browse}, {11.0f, D::Keep}, {23.6f, D::Sleep}}, {K::VillagerCook, K::VillagerMatron}, 1.1f, 1.0f, K::BeachBar},
         {"the shopkeeper", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerElder, K::VillagerWeaver}, 1.05f, 1.0f, K::GeneralStore},
         {"the baker", {{4.5f, D::Keep}, {12.0f, D::Bench}, {14.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {20.5f, D::Sleep}}, {K::VillagerCook}, 1.1f, 1.0f, K::StoneCottage},
+        {"the trader", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerFisher, K::VillagerWeaver}, 1.05f, 1.0f, K::TradingPost},
+        {"the bookseller", {{8.0f, D::Sweep}, {9.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Rest}, {23.0f, D::Sleep}}, {K::VillagerGranny, K::VillagerElder}, 0.9f, 1.0f, K::Bookshop},
+        {"the smith", {{7.0f, D::Keep}, {12.0f, D::Bench}, {13.0f, D::Keep}, {17.5f, D::Drink}, {21.5f, D::Sleep}}, {K::VillagerFarmer, K::VillagerFisher}, 1.15f, 1.0f, K::Smithy},
+        {"the miller", {{6.0f, D::Keep}, {11.5f, D::Browse}, {13.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {21.0f, D::Sleep}}, {K::VillagerCook, K::VillagerFarmer}, 1.1f, 1.0f, K::Windmill},
+        {"the weaver", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {12.0f, D::Rest}, {13.5f, D::Keep}, {17.0f, D::Browse}, {18.5f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerWeaver}, 1.05f, 1.0f, K::WeaversHouse},
         {"who has the stall", {{8.0f, D::Keep}, {17.5f, D::Chat}, {19.0f, D::Drink}, {22.0f, D::Sleep}}, {K::VillagerMatron, K::VillagerFarmer}, 1.1f, 1.0f, K::MarketStall},
         {"the fishmonger", {{6.0f, D::Look}, {7.5f, D::Keep}, {16.5f, D::Tend}, {18.5f, D::Drink}, {21.5f, D::Sleep}}, {K::VillagerFisher}, 1.15f, 1.0f, K::FishStall},
         {"who fishes", {{5.5f, D::Fish}, {11.0f, D::Tend}, {12.5f, D::Rest}, {14.0f, D::Fish}, {18.5f, D::Drink}, {21.8f, D::Sleep}}, {K::VillagerFisher}, 1.1f, 1.3f},

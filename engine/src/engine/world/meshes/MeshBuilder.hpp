@@ -187,6 +187,9 @@ public:
             }
         }
     }
+    void setSway(uint32_t firstVertex, float sway) {
+        for (size_t i = firstVertex; i < m_mesh.vertices.size(); ++i) m_mesh.vertices[i].sway = sway;
+    }
     uint32_t indexCount() const { return static_cast<uint32_t>(m_mesh.indices.size()); }
 
     void finish() {

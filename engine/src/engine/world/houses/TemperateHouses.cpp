@@ -49,6 +49,7 @@ HouseType bakery() {
     HouseType h;
     h.id = "bakery";
     h.outside = K::StoneCottage;
+    h.use = HouseUse::Bakery;
     h.half = {3.4f, 2.7f};
     h.finish = WallFinish::Stone;
     h.wall = {0.36f, 0.33f, 0.285f};
@@ -134,6 +135,7 @@ HouseType tavern() {
     HouseType h;
     h.id = "tavern";
     h.outside = K::Tavern;
+    h.use = HouseUse::Inn;
     h.half = {5.0f, 3.6f};
     h.floor = 0.5f;
     h.storey = 2.6f;
@@ -182,6 +184,7 @@ HouseType generalStore() {
     HouseType h;
     h.id = "general store";
     h.outside = K::GeneralStore;
+    h.use = HouseUse::Shop;
     h.half = {3.6f, 2.9f};
     h.finish = WallFinish::Clapboard;
     h.wall = {0.135f, 0.205f, 0.215f};

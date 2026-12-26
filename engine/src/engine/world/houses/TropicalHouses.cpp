@@ -83,6 +83,7 @@ HouseType beachBar() {
     HouseType h;
     h.id = "beach bar";
     h.outside = K::BeachBar;
+    h.use = HouseUse::Inn;
     h.half = {4.0f, 2.9f};
     h.floor = 0.45f;
     h.finish = WallFinish::Bamboo;
@@ -124,6 +125,7 @@ HouseType boatShed() {
     HouseType h;
     h.id = "boat shed";
     h.outside = K::BoatShed;
+    h.use = HouseUse::Workshop;
     h.half = {2.9f, 3.0f};
     h.floor = 0.3f;
     h.finish = WallFinish::Planks;

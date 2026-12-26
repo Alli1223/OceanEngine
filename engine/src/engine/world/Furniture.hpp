@@ -22,6 +22,8 @@ enum class Furniture : uint8_t {
     Sofa, PotBellyStove, Gramophone, ChessTable, TallClock, Aquarium, FloorLamp, Piano,
     FourPoster, NightStand, DressingTable,
     TableLantern, FlowerVase, ShipModel, WallChart,
+    // Of a trade
+    Anvil, Loom, Millstone,
 };
 struct Furnishing {
     Furniture kind;
@@ -89,6 +91,9 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::TableLantern: return {0.09f, 0.28f, 0.09f};
     case F::FlowerVase: return {0.08f, 0.20f, 0.08f};
     case F::ShipModel: return {0.30f, 0.46f, 0.10f};
+    case F::Anvil: return {0.42f, 0.85f, 0.26f};
+    case F::Loom: return {0.80f, 1.60f, 0.52f};
+    case F::Millstone: return {0.62f, 0.90f, 0.62f};
     default: return {0.0f, 0.0f, 0.0f};
     }
 }

@@ -46,6 +46,16 @@ void main() {
 
     if (inMaterial == kMatWing && inParams.z > 0.0) albedo *= tintPalette(fract(inParams.z));
 
+    if (inMaterial == kMatHouseWall) { // lime with a little earth in it, a different one on every house
+        const vec3 kWash[7] = vec3[](vec3(1.0), vec3(1.10, 1.09, 1.10), vec3(1.05, 0.86, 0.62), vec3(1.0, 0.76, 0.66), vec3(0.78, 0.86, 0.72), vec3(0.72, 0.82, 0.90), vec3(0.86, 0.80, 0.74));
+        albedo *= kWash[int(fract(inParams.y) * 6.999)];
+    }
+    if (inMaterial == kMatHouseTrim) {
+        const vec3 kPaint[7] = vec3[](vec3(0.085, 0.13, 0.18), vec3(0.27, 0.085, 0.05), vec3(0.09, 0.17, 0.10), vec3(0.09, 0.20, 0.19), vec3(0.24, 0.15, 0.075), vec3(0.17, 0.10, 0.14), vec3(0.30, 0.29, 0.24));
+        float shade = dot(albedo, vec3(0.3, 0.55, 0.15));
+        vec3 paint = kPaint[int(fract(inParams.y * 7.0) * 6.999)];
+        albedo = paint * clamp(shade / 0.15, 0.6, 1.2);
+    }
     if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
     if (inMaterial == kMatCloth) {
         // Players: bright, so that crews can be told apart. Villagers (1 and up): what madder, woad, weld and walnut give.

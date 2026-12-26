@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u;
 
 layout(push_constant) uniform Push {
     FrameRef frame;
@@ -88,6 +88,10 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
     } else if (material == kMatSail) {
         p.y *= max(inst.params.y, 0.03);
         p.z = p.z * inst.params.z + 0.05 * sin(t * 5.0 + p.x * 1.7 + p.y * 1.3) * vtx.sway * inst.params.y;
+    } else if (material == kMatTurning) {
+        float a = t * 0.45 + phase, c = cos(a), s = sin(a);
+        p.xy = vec2(c * p.x - s * (p.y - vtx.sway), s * p.x + c * (p.y - vtx.sway) + vtx.sway);
+        n.xy = vec2(c * n.x - s * n.y, s * n.x + c * n.y);
     } else if (material == kMatFish) {
         p.x += sin(t * 11.0 + phase - p.z * 14.0) * vtx.sway * vtx.sway * 0.09;
     } else if (material == kMatFlame) {

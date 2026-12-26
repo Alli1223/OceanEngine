@@ -184,11 +184,18 @@ struct Village {
 
     void houses() {
         // Which house comes next: a tavern and a shop first, in a town more of them later on
-        size_t landmark = 0;
+        size_t landmark = 0, turn = 0;
+        std::array<PropKind, 3> lately{PropKind::Count, PropKind::Count, PropKind::Count};
         const auto wanted = static_cast<size_t>(is.houses);
         auto next = [&]() -> const HouseType* {
             const bool special = landmark < style.landmarks.size() ? landmark * 2 < wanted : !style.landmarks.empty() && plots.size() >= 8 * landmark;
-            return houseType(special ? style.landmarks[landmark++ % style.landmarks.size()] : pickVariant(rng, style.houses));
+            PropKind kind = PropKind::Count;
+            if (special) kind = style.landmarks[landmark++ % style.landmarks.size()];
+            else
+                for (int tries = 0; tries < 6; ++tries) // not the same again and again
+                    if (kind = pickVariant(rng, style.houses); std::ranges::find(lately, kind) == lately.end()) break;
+            lately[turn++ % lately.size()] = kind;
+            return houseType(kind);
         };
         if (is.streetCount == 0) { // in rings around the square, open towards the sea
             const HouseType* type = nullptr;
@@ -240,8 +247,8 @@ struct Village {
                 }
                 const glm::vec2 side{-fronts[i].out.y, fronts[i].out.x}; // clear of other streets at its corners
                 bool free = true;
-                for (const float x : {-1.0f, 0.0f, 1.0f})
-                    for (const float z : {-1.0f, 1.0f}) free &= is.streetDistance(p + side * (x * (type.half.x + 0.7f)) + fronts[i].out * (z * (type.half.y + 0.3f))) > 0.35f;
+                for (const float x : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f}) // close enough together for the end of a lane not to slip through
+                    for (const float z : {-1.0f, -0.4f, 0.3f, 1.0f}) free = free && is.streetDistance(p + side * (x * (type.half.x + 0.7f)) + fronts[i].out * (z * (type.half.y + 0.3f))) > 0.35f;
                 if (!free) continue;
                 found = build(type, p, yawFacing(-fronts[i].out) + rng.range(-0.06f, 0.06f));
                 gone[i] = 1;

@@ -59,6 +59,7 @@ void LayoutContext::campfire(glm::vec2 p) {
 glm::vec2 LayoutContext::house(const HouseType& type, glm::vec3 position, float yaw) {
     place(type.outside, position, yaw);
     place(type.inside(), position, yaw);
+    layout.props[layout.props.size() - 2].instance.params.y = 0.999f * rng.uniform(); // the colours it is painted in
     layout.props.back().instance.params = layout.props[layout.props.size() - 2].instance.params; // the same shade of paint
     const float c = std::cos(yaw), s = std::sin(yaw);
     auto toWorld = [&](glm::vec3 p) { return position + glm::vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); };
