@@ -53,6 +53,7 @@ struct LaunchOptions {
     float shipAngle = 132.0f;        // camera 9: degrees from the bow
     std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
+    bool noClip = false; // start out flying
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     bool moored = false;      // host: start alongside the village pier
     double startTime = 0.0; // seconds the sea clock starts at (tests)
@@ -119,6 +120,8 @@ private:
     ocean::SessionConfig m_config; // in force
     uint32_t m_configSeen = 0, m_worldSeen = 0;
     bool m_playing = true;  // as a person; otherwise the free camera
+    bool m_noClip = false;  // while playing: the view flies about and the body stays where it is
+    bool m_flying = false;  // no-clip has taken over the camera
     bool m_captured = false; // the mouse turns the head
     ViewMode m_viewMode = ViewMode::FirstPerson;
     double m_clock = 0.0;

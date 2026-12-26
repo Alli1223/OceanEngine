@@ -124,6 +124,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
     m_watch = options.watch;
     m_playing = !options.cameraPreset && options.watch.empty() && options.flySpeed == 0.0f;
     if (m_playing) m_showUI = false;
+    m_noClip = m_playing && options.noClip;
     if (options.thirdPerson) m_viewMode = ViewMode::ThirdPerson;
     applyCameraPreset(options.cameraPreset.value_or(0));
     if (options.join.empty()) host();
@@ -226,32 +227,40 @@ void OceanGame::captureMouse(bool captured) {
 void OceanGame::updatePlayer(float dt) {
     if (input().keyPressed(GLFW_KEY_F2)) {
         m_playing = !m_playing;
+        m_noClip = false;
         captureMouse(m_playing);
         m_showUI = !m_playing;
     }
     if (m_playing) {
         if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
         else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
-        if (input().keyPressed(GLFW_KEY_V)) m_viewMode = m_viewMode == ViewMode::FirstPerson ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
+        if (input().keyPressed(GLFW_KEY_C)) {
+            m_noClip = !m_noClip;
+            if (m_noClip) captureMouse(true);
+        }
+        if (!m_noClip && input().keyPressed(GLFW_KEY_V)) m_viewMode = m_viewMode == ViewMode::FirstPerson ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
         if (input().keyPressed(GLFW_KEY_F1)) {
             m_showUI = !m_showUI;
             if (m_showUI) captureMouse(false);
         }
     }
     if (m_client) {
-        ocean::PlayerControls controls = readControls(input(), m_playing && m_captured);
+        ocean::PlayerControls controls = readControls(input(), m_playing && m_captured && !m_noClip);
         controls.refloat = std::exchange(m_refloatRequest, false);
         m_client->update(dt, controls);
     }
     for (auto& mate : m_crew) mate->update(dt, {});
     if (!m_client || !m_client->playing()) m_clock += static_cast<double>(dt);
     followSession();
-    if (m_playing && m_client && m_client->playing()) followPlayer(m_camera, *m_client, *m_world, m_viewMode);
+    const bool started = m_client && m_client->playing();
+    if (m_playing && started && !(m_noClip && m_flying)) followPlayer(m_camera, *m_client, *m_world, m_viewMode); // also to take off from the eyes
+    if (m_noClip && m_flying && m_captured) m_camera.fly(input(), dt, true);
+    m_flying = m_noClip && (m_flying || started);
 
     std::vector<ocean::VisibleSailor> sailors;
     if (m_client && m_client->playing()) {
         for (const ocean::PlayerSnapshot& p : m_client->others()) sailors.push_back({p.id, p.state});
-        if (!m_playing || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
+        if (!m_playing || m_noClip || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
     }
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, sailors, m_clock, dt,
@@ -666,7 +675,10 @@ void OceanGame::onResize(VkExtent2D extent) { m_renderer->resize(extent); }
 // UI
 
 void OceanGame::onUI() {
-    if (m_playing && m_client && !m_options.hideUI) drawHud(*m_client, m_camera, m_captured);
+    if (m_playing && m_client && !m_options.hideUI) {
+        if (m_noClip) drawFlightHud(m_camera, m_captured);
+        else drawHud(*m_client, m_camera, m_captured);
+    }
     if (!m_showUI) return;
     drawStatsWindow();
     drawSettingsWindow();
@@ -747,7 +759,7 @@ void OceanGame::drawStatsWindow() {
     }
     ImGui::Text("%-18s %6.2f ms", "GPU total", static_cast<double>(total));
     ImGui::Separator();
-    ImGui::TextDisabled("F2 play / free camera, F1 hide windows");
+    ImGui::TextDisabled("F2 play / free camera, F1 hide windows, C no-clip (in play)");
     ImGui::TextDisabled("Free camera: RMB+WASD/QE, Shift, wheel");
     ImGui::TextDisabled("LMB splash, N next island, G new world, T +1 h");
     ImGui::TextDisabled("1-9 cameras, F5 shaders, F12 screenshot");
