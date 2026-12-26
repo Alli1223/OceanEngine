@@ -50,19 +50,20 @@ void main() {
     float shadow = shadowFactor(f, P, N, viewDepth);
     float wrap = foliage ? 0.35 : 0.0;
     float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    vec3 sun = mainLight(f) * NoL * shadow;
+    float direct = NoL * shadow;
     if (foliage) {
         // Light through thin leaves.
         float trans = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * 0.6 + 0.15;
-        sun += mainLight(f) * shadow * trans * max(-dot(N, L), 0.0) * 1.2;
+        direct += shadow * trans * max(-dot(N, L), 0.0) * 1.2;
     }
+    vec3 sun = mainLight(f) * celLight(direct, f);
     vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);
     float depth = waterDepth(P, f);
     if (depth > 0.0) {
         sun *= underwaterLight(P, depth, f);
         ambient *= underwaterAmbient(depth, f);
     }
-    vec3 lamps = pointLightsDiffuse(P, N, f, wrap);
+    vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, wrap), f);
     ambient += mainLight(f) * (depth > 0.0 ? 0.0 : 0.05 + 0.02 * N.y); // sunlight scattered back by the surroundings
     // Light bounces between leaves instead of leaving their undersides black.
     if (foliage) ambient = max(ambient, 0.55 * ambientLight(vec3(0.0, 1.0, 0.0), f) * (depth > 0.0 ? 0.0 : 1.0));
@@ -71,7 +72,11 @@ void main() {
     // Simple specular for non-foliage (wet rocks, glossy feathers).
     if (!foliage) {
         vec3 H = normalize(L + V);
-        color += mainLight(f) * shadow * pow(max(dot(N, H), 0.0), 40.0) * 0.08;
+        float spec = pow(max(dot(N, H), 0.0), 40.0);
+        color += mainLight(f) * shadow * mix(spec, 0.7 * smoothstep(0.5, 0.6, spec), f.style.x) * 0.08;
+        // A bright rim on the lit side lifts shapes off the background.
+        float rim = smoothstep(0.62, 0.70, (1.0 - max(dot(N, V), 0.0)) * (0.5 + 0.5 * dot(N, L)));
+        color += albedo * mainLight(f) * shadow * rim * 0.30 * f.style.x * (depth > 0.0 ? 0.0 : 1.0);
     }
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
     outColor = vec4(color, 1.0);

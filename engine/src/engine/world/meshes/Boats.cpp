@@ -217,20 +217,18 @@ void meshSail(MeshBuilder& b) {
         const float drop = kSailDrop * (1.0f - 0.10f * (1.0f - u * u) * v); // the foot arches up in the middle
         return vec3(u * (kYardHalf - 0.15f + 0.25f * v), -0.1f - v * drop, 0.14f + 1.25f * (1.0f - u * u * 0.8f) * std::sin(std::min(v * 1.15f, 1.0f) * kPi * 0.62f));
     };
-    std::vector<uint32_t> id;
-    for (int j = 0; j <= kY; ++j)
-        for (int i = 0; i <= kX; ++i) {
-            const vec3 dx = point(i + 1, j) - point(i - 1, j), dy = point(i, j + 1) - point(i, j - 1);
-            const bool seam = i % 4 == 0, stripe = (i / 4) % 2 == 1;
-            const vec3 color = (stripe ? vec3(0.50f, 0.10f, 0.07f) : kCanvas) * (seam ? 0.86f : 1.0f) * (j == kY ? 0.85f : 1.0f);
-            const float v = static_cast<float>(j) / kY;
-            id.push_back(b.vertex(point(i, j), glm::cross(dy, dx), color, MeshMaterial::Sail, v));
-        }
-    for (int j = 0; j < kY; ++j)
-        for (int i = 0; i < kX; ++i) {
-            const auto at = [&](int x, int y) { return id[static_cast<size_t>(y * (kX + 1) + x)]; };
-            b.quad(at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j));
-        }
+    // Every strip of cloth has its own vertices, so the colours meet in a crisp seam.
+    for (int i = 0; i < kX; ++i) {
+        const vec3 cloth = (i / 4) % 2 == 1 ? vec3(0.50f, 0.10f, 0.07f) : kCanvas;
+        std::vector<uint32_t> id;
+        for (int j = 0; j <= kY; ++j)
+            for (int x = i; x <= i + 1; ++x) {
+                const vec3 dx = point(x + 1, j) - point(x - 1, j), dy = point(x, j + 1) - point(x, j - 1);
+                const vec3 color = cloth * (x % 4 == 0 ? 0.90f : 1.0f) * (j == kY ? 0.85f : 1.0f);
+                id.push_back(b.vertex(point(x, j), glm::cross(dy, dx), color, MeshMaterial::Sail, static_cast<float>(j) / kY));
+            }
+        for (size_t j = 0; j < kY; ++j) b.quad(id[2 * j], id[2 * j + 2], id[2 * j + 3], id[2 * j + 1]);
+    }
     // Sheets from the lower corners run down out of sight below the rail.
     for (const float side : {1.0f, -1.0f}) {
         const vec3 corner = point(side > 0 ? kX : 0, kY);

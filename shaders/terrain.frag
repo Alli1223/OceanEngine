@@ -32,6 +32,8 @@ void main() {
     float n1 = valueNoise(P.xz * 0.35);
     float n2 = valueNoise(P.xz * 2.7);
     float n3 = valueNoise(P.xz * 0.05);
+    float edge = 1.0 - 0.75 * f.style.x; // width of the borders between materials
+    n2 = mix(n2, celNoise(valueNoise(P.xz * 0.9), f), f.style.x); // broad flat patches instead of grain
     float slope = 1.0 - N.y;
     float h = P.y - seaLevel + (n1 - 0.5) * 0.5;
 
@@ -48,18 +50,18 @@ void main() {
     vec3 albedo = seabed;
     float wetness = sandWetness(vec3(P.x, P.y - seaLevel, P.z), f);
     albedo = mix(albedo, mix(sand, wetSand, wetness), smoothstep(-0.6, -0.1, h));
-    float inland = smoothstep(0.95, 1.6, h + (n2 - 0.5) * 0.6);
+    float inland = smoothstep(1.275 - 0.325 * edge, 1.275 + 0.325 * edge, h + (n2 - 0.5) * 0.6);
     float cover = inCover + (n1 - 0.5) * 0.5 * step(0.02, inCover);
-    vec3 ground = mix(bare, grass, smoothstep(0.25, 0.7, cover) * smoothstep(0.55, 0.32, slope));
+    vec3 ground = mix(bare, grass, smoothstep(0.475 - 0.225 * edge, 0.475 + 0.225 * edge, cover) * smoothstep(0.435 + 0.115 * edge, 0.435 - 0.115 * edge, slope));
     ground = mix(ground, mix(litter, grass, 0.35 * n1), smoothstep(1.3, 1.8, cover));
     albedo = mix(albedo, ground, inland);
-    albedo = mix(albedo, rock, smoothstep(0.26, 0.45, slope + (n2 - 0.5) * 0.1) * smoothstep(-0.5, 0.5, h));
+    albedo = mix(albedo, rock, smoothstep(0.355 - 0.095 * edge, 0.355 + 0.095 * edge, slope + (n2 - 0.5) * 0.1) * smoothstep(-0.5, 0.5, h));
 
     float viewDepth = -(f.view * vec4(P, 1.0)).z;
     vec3 L = f.lightDir.xyz;
     float shadow = shadowFactor(f, P, N, viewDepth);
     float NoL = max(dot(N, L), 0.0);
-    vec3 sun = mainLight(f) * NoL * shadow;
+    vec3 sun = mainLight(f) * celLight(NoL * shadow, f);
     vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);
 
     float depth = seaLevel - P.y;
@@ -68,7 +70,7 @@ void main() {
         sun *= underwaterLight(P, depth, f);
         ambient *= underwaterAmbient(depth, f);
     }
-    vec3 lamps = pointLightsDiffuse(P, N, f, 0.0);
+    vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, 0.0), f);
     vec3 color = albedo * (sun + ambient + lamps);
     if (wetness > 0.0 && depth <= 0.0) { // sheen of the water film on freshly washed sand
         vec3 V = normalize(f.cameraPos.xyz - P);

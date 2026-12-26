@@ -61,13 +61,24 @@ void main() {
     foam = max(foam, surfFoam(ws.surf, inRestPos, footprint, f.surfParams.x));
     foam = max(foam, wakeFoam(inWorldPos, footprint, f));
 
+    // Cartoon foam: a solid shape inside a paler one, and thin lines drifting over open water.
+    if (f.style.x > 0.0) {
+        float solid = 0.45 * smoothstep(0.16, 0.22, foam) + 0.55 * smoothstep(0.46, 0.54, foam);
+        const float cell = 2.1;
+        vec2 along = vec2(dot(inRestPos, f.wind.xy) * 1.35, dot(inRestPos, vec2(-f.wind.y, f.wind.x)) * 0.8) / cell; // longer across the wind, like the waves
+        float open = smoothstep(0.8, 2.5, f.fogParams.z - regionTerrainHeight(inRestPos, f)) * (1.0 - smoothstep(0.1, 0.5, storm));
+        float patches = smoothstep(0.50, 0.62, valueNoise(inRestPos * 0.045 + f.cameraPos.w * 0.02) * 0.7 + valueNoise(inRestPos * 0.17) * 0.3);
+        float lines = cellLines(along, f.cameraPos.w, 0.045, footprint / cell) * mix(0.35, 1.0, patches) * open * (1.0 - smoothstep(0.10, 0.45, footprint)) * step(0.001, f.oceanParams.z);
+        foam = mix(foam, max(solid, 0.5 * lines), f.style.x);
+    }
+
     // Seen from behind (the hollow of a plunging lip): face the camera.
     vec3 N = dot(ws.normal, V) < 0.0 && ws.normal.y < 0.2 ? -ws.normal : ws.normal;
     if (foam > 0.02 && footprint < 0.25) { // foam is lumpy: shade its relief
         const float e = 0.06;
         float p0 = foamPattern(inRestPos);
         vec2 slope = vec2(foamPattern(inRestPos + vec2(e, 0)) - p0, foamPattern(inRestPos + vec2(0, e)) - p0) / e;
-        N = normalize(N - vec3(slope.x, 0.0, slope.y) * 0.35 * foam * (1.0 - smoothstep(0.08, 0.25, footprint)));
+        N = normalize(N - vec3(slope.x, 0.0, slope.y) * 0.35 * foam * (1.0 - 0.85 * f.style.x) * (1.0 - smoothstep(0.08, 0.25, footprint)));
     }
     outNormalFoam = vec4(N, foam);
     outLinearDepth = -(f.view * vec4(inWorldPos, 1.0)).z;

@@ -3,10 +3,40 @@
 #ifndef WATER_GLSL
 #define WATER_GLSL
 
+// Cartoon water: bands of colour by depth and by the slope of the waves, and hard glints.
+vec3 shadeWaterToon(vec3 N, vec3 V, vec3 P, vec3 refracted, float thickness, float shadow, FrameData f) {
+    vec3 L = f.lightDir.xyz;
+    float depth = celSteps(1.0 + thickness, 1.6) - 1.0;
+    vec3 sunIn = mainLight(f) * max(L.y, 0.0) * mix(0.35, 1.0, smoothstep(0.35, 0.65, shadow));
+    vec3 lighting = sunIn * 0.38 + ambientLight(vec3(0, 1, 0), f) * 0.62 + celLamps(pointLightsDiffuse(P, vec3(0, 1, 0), f, 1.0), f) * 0.4;
+
+    // Wave faces in three tones: turned to the light, level, turned away.
+    vec2 towards = normalize(L.xz + vec2(1e-3));
+    float slope = dot(N.xz, towards) + 0.35 * dot(N.xz, V.xz);
+    float tone = 0.80 + 0.20 * smoothstep(-0.11, -0.09, slope) + 0.28 * smoothstep(0.10, 0.12, slope);
+    vec3 body = f.waterScatter.rgb * vec3(0.9, 1.12, 1.18) * lighting * tone;
+    vec3 color = refracted * exp(-f.waterAbsorption.rgb * depth) + body * (1.0 - exp(-depth * 0.8));
+
+    // The sky on the water, in two steps, smooth again towards the horizon.
+    float grazing = 1.0 - clamp(dot(N, V), 0.0, 1.0), fresnel = pow(grazing, 5.0);
+    float mirrored = 0.03 + 0.13 * smoothstep(0.10, 0.13, fresnel) + 0.17 * smoothstep(0.30, 0.34, fresnel) + 0.35 * smoothstep(0.4, 1.0, fresnel);
+    vec3 R = reflect(-V, normalize(N + vec3(0.0, 1.0, 0.0)));
+    R.y = abs(R.y);
+    color = mix(color, skyRadiance(R, f), mirrored);
+
+    vec3 glint = reflect(-V, N);
+    color += mainLight(f) * shadow * (0.9 * smoothstep(0.988, 0.990, dot(glint, L)) + 0.16 * smoothstep(0.955, 0.958, dot(glint, L)));
+    vec3 lamps = pointLightsSpecular(P, N, V, f, 90.0) * f.moonDir.w;
+    float m = max(lamps.r, max(lamps.g, lamps.b));
+    if (m > 1e-4) color += lamps / m * (0.9 * smoothstep(0.5, 0.6, m) + 0.25 * smoothstep(0.10, 0.13, m));
+    return color;
+}
+
 // N, V: world-space normal and direction to the eye; P: surface position.
 // refracted: radiance seen through the surface; thickness: path length in water.
 // shadow: main-light visibility at the surface.
 vec3 shadeWater(vec3 N, vec3 V, vec3 P, vec3 refracted, float thickness, float shadow, FrameData f) {
+    if (f.style.x >= 1.0) return shadeWaterToon(N, V, P, refracted, thickness, shadow, f);
     vec3 L = f.lightDir.xyz;
     float NoV = clamp(dot(N, V), 0.0, 1.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
@@ -30,7 +60,8 @@ vec3 shadeWater(vec3 N, vec3 V, vec3 P, vec3 refracted, float thickness, float s
     inScatter += f.waterScatter.rgb * mainLight(f) * shadow * backLit * 0.6;
 
     vec3 transmitted = refracted * transmittance + inScatter;
-    return mix(transmitted, reflection, fresnel) + lampGlints;
+    vec3 color = mix(transmitted, reflection, fresnel) + lampGlints;
+    return f.style.x > 0.0 ? mix(color, shadeWaterToon(N, V, P, refracted, thickness, shadow, f), f.style.x) : color;
 }
 
 // Procedural capillary/short-wave ripples below the simulation's resolution:
@@ -57,6 +88,7 @@ vec3 shadeFoam(vec3 N, vec3 P, float shadow, FrameData f) {
     N = normalize(N + vec3(0.0, 0.6, 0.0)); // light scattered between the bubbles reaches overhangs too
     vec3 L = f.lightDir.xyz;
     float wrap = clamp((dot(N, L) + 0.4) / 1.4, 0.0, 1.0);
+    wrap = mix(wrap, 0.72 + 0.28 * smoothstep(0.55, 0.6, wrap), f.style.x);
     vec3 light = mainLight(f) * wrap * 0.8 * shadow + ambientLight(N, f) + pointLightsDiffuse(P, N, f, 0.5);
     return vec3(0.92, 0.95, 0.97) * light;
 }

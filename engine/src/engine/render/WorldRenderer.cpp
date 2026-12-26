@@ -60,11 +60,12 @@ struct FrameDataGPU {
         simRegionMin, simRegionMax, oceanParams, regionInfo, causticsInfo, surfParams;
     glm::vec4 splashes[4];
     glm::vec4 weatherEverywhere, weatherHere, weatherSea, lightning;
+    glm::vec4 style;
     glm::uvec4 counts;
     VkDeviceAddress lights, waves, ambient, hulls, weather;
     glm::vec2 rainDrift;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 32 * 16 + 16 + 48);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 48);
 
 struct FramePush {
     VkDeviceAddress frame;
@@ -444,6 +445,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     d.wind = {env.windDirection.x, env.windDirection.y, env.windStrength, m_gustPhase};
     d.waterAbsorption = glm::vec4(s.waterAbsorption, s.thicknessScale);
     d.waterScatter = glm::vec4(s.waterScatter, s.refraction);
+    d.style = {s.cartoon, s.outlines, s.cartoonSaturation, 0.0f};
     d.fluidParams = {m_particleRadius, s.foamIntensity, s.sprayDensity, static_cast<float>(s.debugView)};
 
     // The particle water is shown inside the domain minus a margin (its walls and
