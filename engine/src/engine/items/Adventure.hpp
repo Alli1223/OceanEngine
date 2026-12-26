@@ -2,6 +2,7 @@
 
 #include "engine/core/Hash.hpp"
 #include "engine/items/Fittings.hpp"
+#include "engine/items/Gossip.hpp"
 #include "engine/items/Item.hpp"
 #include "engine/items/Trade.hpp"
 #include "engine/player/Player.hpp"
@@ -45,7 +46,7 @@ struct Hole {
     uint8_t depth = 0; // strokes
 };
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
-                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, Count };
+                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -67,7 +68,8 @@ struct AdventureState {
     std::vector<Stored> store;          // in the order of the types
     std::vector<Delivery> deliveries;
     std::vector<Glut> gluts;
-    std::vector<uint32_t> taken; // offers that are gone, latest last
+    std::vector<uint32_t> taken; // offers that are gone and wishes that came true, latest last
+    std::vector<Chat> chats;
 };
 
 std::string townspersonName(const Townsperson& person);
@@ -82,13 +84,22 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
 };
-std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {});
+std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {});
 // The person an interaction is about
 std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim);
+// ... or the villager, who may be on the move
+struct MetVillager {
+    std::shared_ptr<const VillageLife> life;
+    Island island;
+    size_t who = 0;
+    VillagerPose pose;
+    const Villager& villager() const { return life->people[who]; }
+};
+std::optional<MetVillager> villagerFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim, std::span<const Chat> chats);
 // Is somebody with this job close enough to talk to?
 bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const BoatState> boats, const SimulationWorld& sim);
 // The village somebody is in, if it has been loaded.
@@ -142,6 +153,9 @@ private:
     void trade(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     ItemState* handOver(uint8_t id, PlayerState& player, uint8_t type, uint16_t worth, const Townsperson& from);
     void press(const Island& island, uint8_t type, int count);
+    void talk(const MetVillager& to, double now);
+    void grant(uint8_t id, PlayerState& player, const MetVillager& to, const WorldGenerator& world, double now);
+    void makeWay(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
     void lookAfterDeliveries(std::span<const Person> people);
     FittedBoat* shipOf(uint16_t boat);
     void changed(FittedBoat& ship);
@@ -170,7 +184,8 @@ private:
         glm::vec3 position;
     };
     std::vector<Toes> m_toes; // where everybody stood last
-    float m_sinceLook = 1e9f, m_sinceCalm = 0.0f;
+    std::map<std::pair<uint64_t, uint8_t>, uint8_t> m_lines; // how much villagers have said so far
+    float m_sinceLook = 1e9f, m_sinceCalm = 0.0f, m_sinceStep = 0.0f;
     uint16_t m_nextDelivery = 1;
 };
 

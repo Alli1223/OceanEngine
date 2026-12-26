@@ -47,7 +47,11 @@ void main() {
     if (inMaterial == kMatWing && inParams.z > 0.0) albedo *= tintPalette(fract(inParams.z));
 
     if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
-    if (inMaterial == kMatCloth) albedo *= 0.56 + 0.42 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
+    if (inMaterial == kMatCloth) {
+        // Players: bright, so that crews can be told apart. Villagers (1 and up): what madder, woad, weld and walnut give.
+        const vec3 kDyes[7] = vec3[](vec3(0.38, 0.13, 0.09), vec3(0.12, 0.20, 0.29), vec3(0.48, 0.34, 0.12), vec3(0.17, 0.23, 0.12), vec3(0.55, 0.47, 0.34), vec3(0.24, 0.15, 0.10), vec3(0.15, 0.27, 0.27));
+        albedo *= inParams.z >= 1.0 ? kDyes[int(fract(inParams.z) * 6.999)] : 0.56 + 0.42 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
+    }
 
     if (inMaterial == kMatBilge) { // like the sea outside: dark, with drifting lines of foam
         float t = f.cameraPos.w;

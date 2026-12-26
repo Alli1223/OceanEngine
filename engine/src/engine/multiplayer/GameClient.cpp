@@ -131,7 +131,7 @@ void GameClient::applyConfig(SessionConfig config) {
         m_haveSelf = false;
         ++m_worldGeneration;
     } else {
-        m_sim->sea->configure(m_config.sea);
+        m_sim->configure(m_config);
     }
 }
 
@@ -264,7 +264,7 @@ std::optional<Interaction> GameClient::interaction() const {
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
-    const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries);
+    const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken);
     const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
     const bool gear = !m_state.carrying && (mooring() || (boat && reachableStation(m_state, *boat) >= 0));
     return what && gear && what->aim < 0.9f ? std::nullopt : what;

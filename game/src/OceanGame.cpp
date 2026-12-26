@@ -325,14 +325,17 @@ void OceanGame::updatePlayer(float dt) {
         for (auto& h : m_holders) h.placing = h.id == m_client->id();
     }
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
+    m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held);
     if (const auto piece = m_furniture.shown()) m_itemView.show(*piece, eye, m_clock);
+    for (const auto& voice : m_speech.follow(*m_client, dt))
+        if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Mumble, voice.position, voice.gain, voice.pitch);
     for (const ocean::AdventureEvent& e : m_adventureHud.follow(*m_client)) {
         if (!m_audio && !m_recorder) continue;
         const glm::vec3 at = m_camera.position() + 1.5f * m_camera.forward();
         const bool mine = e.player == m_client->id();
         if (e.kind == ocean::EventKind::TreasureFound) m_soundscape.stage().play(ocean::Sound::Discovery, at);
-        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate) m_soundscape.stage().play(ocean::Sound::Coins, at);
+        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader || e.kind == ocean::EventKind::JobTaken)) m_soundscape.stage().play(ocean::Sound::Paper, at);
     }
 }
@@ -803,6 +806,7 @@ void OceanGame::onUI() {
     if (m_playing && m_client && !m_options.hideUI) {
         if (m_noClip) drawFlightHud(m_camera, m_captured);
         else {
+            m_speech.draw(*m_client, m_camera);
             m_adventureHud.draw(*m_client, m_camera, ImGui::GetIO().DeltaTime);
             drawHud(*m_client, m_camera, m_captured || m_panelOpen, m_panelOpen);
             if (m_client->playing())

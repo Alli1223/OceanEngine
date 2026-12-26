@@ -147,6 +147,31 @@ Clip cluck(Rng& rng, int variant) { // "bok, bok... b'gok"
     fadeOut(out, 0.1f);
     return {out, {}};
 }
+Clip mumble(Rng& rng, int variant) { // the tune of a sentence without its words
+    Samples out = silence(1.9f);
+    constexpr std::array<std::pair<float, float>, 6> kVowels{{{640.0f, 1150.0f}, {470.0f, 1750.0f}, {330.0f, 2050.0f}, {480.0f, 880.0f}, {350.0f, 780.0f}, {560.0f, 1450.0f}}}; // formants
+    const int syllables = 3 + variant % 5;
+    const bool question = variant % 3 == 2;
+    float at = 0.02f, phase = 0.0f;
+    White breath(rng.next());
+    for (int i = 0; i < syllables; ++i) {
+        const auto& [f1, f2] = kVowels[static_cast<size_t>(rng.rangeInt(0, 5))];
+        const float x0 = static_cast<float>(i) / static_cast<float>(syllables), last = i + 1 == syllables ? 1.0f : 0.0f;
+        const float length = rng.range(0.10f, 0.16f) + 0.08f * last, base = 168.0f * (1.10f - 0.20f * x0) * rng.range(0.94f, 1.08f), stress = rng.range(0.65f, 1.0f);
+        Filter mouth(f1, 3.2f), front(f2, 4.5f), chest(230.0f, 1.0f);
+        for (size_t k = 0; seconds(k) < length; ++k) {
+            const float x = seconds(k) / length, e = step(0.0f, 0.22f, x) * (1.0f - step(0.55f, 1.0f, x));
+            const float f = base * (1.0f + 0.06f * std::sin(x * kPi) + last * (question ? 0.35f * x : -0.12f * x));
+            phase = std::fmod(phase + f / kRate, 1.0f);
+            const float glottis = 1.0f - 2.0f * phase + 0.05f * breath(); // soft: the filters take the edge off
+            const size_t to = k + frames(at);
+            if (to < out.size()) out[to] += stress * e * (0.75f * mouth.band(glottis) + 0.30f * front.band(glottis) + 0.35f * chest.low(glottis));
+        }
+        at += length * rng.range(0.92f, 1.15f) + (rng.chance(0.18f) ? 0.09f : 0.0f);
+    }
+    fadeOut(out, 0.1f);
+    return {out, {}};
+}
 Clip coins(Rng& rng, int) {
     Samples out = silence(1.3f);
     for (int i = 0; i < 15; ++i) {

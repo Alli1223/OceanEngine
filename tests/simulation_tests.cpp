@@ -2017,6 +2017,153 @@ void sharedFurniture() {
     check(clients[0].stats().corrections - corrections < 6, "it is as solid for the server as for them");
 }
 
+// Everybody's day in every village around: do they get where they are going without walking through things?
+void villagers() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    std::vector<Island> villages = villagesAround(*t.sim.world, home.square);
+    if (villages.size() > 5) villages.resize(5);
+    int least = 99, seated = 0, asleep = 0, jumps = 0, inWalls = 0, strays = 0, looked = 0;
+    std::map<Doing, int> doings;
+    for (const Island& v : villages) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto life = t.sim.colliders->life(v, true);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::printf("  %-10s %2zu people in %d homes, %3zu places, loop of %3.0f m, %zu yards with hens, %.2f s\n", t.sim.world->type(v).id.c_str(), life->people.size(), life->homes, life->spots.size(), d(life->loop.empty() ? 0.0f : life->loopAlong.back()), life->hens.size(), took);
+        least = std::min(least, static_cast<int>(life->people.size()));
+        const DayClock clock = c.clock();
+        std::vector<Solid> solids;
+        const auto town = t.sim.colliders->layout(v);
+        for (size_t i = 0; i < life->people.size(); ++i) {
+            if (&v == &villages.front()) {
+                std::printf("    %s, %s:", life->people[i].name.c_str(), life->people[i].job().name);
+                for (const auto& stop : life->people[i].day) std::printf(" %.1f %s (%.0f m)", d(stop.from), doingInfo(life->spots[stop.spot].doing).saying, d(stop.along.back()));
+                std::printf("\n");
+            }
+            VillagerPose before = life->pose(i, 0.0, clock);
+            for (double time = 0.1; time < 24.0 * 60.0; time += 0.1) { // a whole day
+                const VillagerPose p = life->pose(i, time, clock);
+                const float step = glm::length(p.position - before.position);
+                if (step > 0.45f && jumps++ < 8) std::printf("    %s leaps %.2f m at %.1f h, %s after %s\n", life->people[i].name.c_str(), d(step), std::fmod(clock.hoursAt(time), 24.0), doingInfo(p.doing).saying, doingInfo(before.doing).saying);
+                before = p;
+                if (std::fmod(time, 1.0) > 0.1) continue;
+                ++looked;
+                ++doings[p.doing];
+                seated += p.seated();
+                asleep += p.lying;
+                if (!p.walking || p.position.y < 0.3f) { strays += p.position.y < -0.2f; continue; }
+                solids.clear();
+                t.sim.colliders->gather({p.position.x, p.position.z}, 0.5f, solids);
+                for (const Solid& s : solids) {
+                    const glm::vec2 q = glm::abs(s.toLocal({p.position.x, p.position.z}));
+                    if (s.top() < p.position.y + 0.50f || s.bottom() > p.position.y + 1.3f || q.x > s.half.x - 0.02f || q.y > s.half.z - 0.02f) continue;
+                    if (inWalls++ < 5) std::printf("    %s walks through something at %.1f h, %s\n", life->people[i].name.c_str(), std::fmod(clock.hoursAt(time), 24.0), doingInfo(p.doing).saying);
+                    break;
+                }
+            }
+        }
+    }
+    for (const auto& [doing, n] : doings) std::printf("  %4.1f %% %s\n", 100.0 * n / std::max(looked, 1), doingInfo(doing).saying);
+    check(least >= 4, "every village is lived in");
+    check(doings.size() >= 11, "there is all sorts to do");
+    check(jumps == 0, "nobody leaps about");
+    check(inWalls * 200 < looked && strays == 0, "nobody walks through walls or on the sea bed (" + std::to_string(inWalls) + " of " + std::to_string(looked) + ")");
+    check(seated > 0 && asleep * 6 > looked, "they sit down, and they sleep at night");
+
+    // --- Held up, and catching up
+    const Island& v = villages.front();
+    const auto life = t.sim.colliders->life(v, true);
+    const std::vector<Chat> chats{{static_cast<int16_t>(v.cellX), static_cast<int16_t>(v.cellZ), 1, 1, 100.0, 107.0}};
+    check(villagerTime(chats, v, 1, 103.0) == 100.0 && villagerTime(chats, v, 0, 103.0) == 103.0 && villagerTime(chats, v, 1, 110.0) < 110.0 && villagerTime(chats, v, 1, 120.0) == 120.0, "a chat holds them up and no longer than that");
+    int empty = 0, wishes = 0;
+    size_t longest = 0;
+    for (size_t i = 0; i < life->people.size(); ++i)
+        for (uint8_t line = 1; line < 12; ++line) {
+            const std::string text = gossip(t.sim, v, *life, i, line, 120.0 * line, {}, {});
+            empty += text.empty();
+            longest = std::max(longest, text.size());
+            if (i < 3 && line < 6) std::printf("    %s: %s\n", life->people[i].name.c_str(), text.c_str());
+        }
+    check(empty == 0 && longest < 170, "they always have something to say");
+    for (const Island& o : villages)
+        for (int k = 0; k < 6; ++k)
+            for (const Wish& w : wishesAt(*t.sim.world, o, *t.sim.colliders->life(o, true), 1200.0 * k, {})) {
+                ++wishes;
+                const Quote q = quote(*t.sim.world, o, w.type, 1200.0 * k, {});
+                check(q.buy == 0 && w.pays > q.sell, "they ask for what is not to be had, and pay for it");
+            }
+    check(wishes > 20, "somebody always wants something");
+}
+
+void sharedTalk() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (auto& cl : clients) cl.update(0.0102f, {});
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const Island home = *clients[0].world()->islandInCell(0, 0);
+    std::shared_ptr<const VillageLife> lives[2] = {clients[0].colliders()->life(home, true), clients[1].colliders()->life(home, true)};
+    bool same = lives[0]->people.size() == lives[1]->people.size();
+    for (size_t i = 0; same && i < lives[0]->people.size(); ++i) same = lives[0]->people[i].name == lives[1]->people[i].name && lives[0]->pose(i, 500.0, c.clock()).position == lives[1]->pose(i, 500.0, c.clock()).position;
+    check(same, "both see the same people in the same places");
+    uint32_t before = 0;
+    Wish wish;
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld& sim) {
+        const auto life = sim.colliders->life(home, true);
+        PlayerState there; // stands before somebody who is out and about
+        PlayerInput in;
+        in.buttons = buttons::Grab;
+        size_t who = 0;
+        while (who + 1 < life->people.size() && life->pose(who, sim.sea->time(), sim.clock).indoors) ++who;
+        const VillagerPose p = life->pose(who, sim.sea->time(), sim.clock);
+        there.position = p.position + 1.2f * glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw));
+        there.yaw = p.yaw + glm::pi<float>();
+        const auto what = findInteraction(77, there, a.state().items, {}, {}, sim, {}, a.state().chats, a.state().taken);
+        check(what && what->kind == Interaction::Kind::Talk, "whoever is looked at can be talked to");
+        in.target = static_cast<uint16_t>(kVillager | who);
+        a.act(77, there, in, {}, sim);
+        check(a.state().chats.size() == 1 && a.state().chats[0].line == 1, "they answer");
+
+        // What somebody would like to have
+        const std::vector<Wish> wishes = wishesAt(*sim.world, home, *life, sim.sea->time(), {});
+        if (wishes.empty()) return check(false, "somebody wants something");
+        wish = wishes.front();
+        const VillagerPose q = life->pose(wish.villager, villagerTime(a.state().chats, home, wish.villager, sim.sea->time()), sim.clock);
+        there.position = q.position + glm::vec3(0.0f, 0.0f, 0.9f);
+        there.yaw = glm::pi<float>();
+        there.carrying = static_cast<uint8_t>(wish.type + 1);
+        before = a.state().gold;
+        a.spawn(wish.type, there.position)->holder = 77;
+        in.target = static_cast<uint16_t>(kVillager | wish.villager);
+        a.act(77, there, in, {}, sim);
+        check(a.state().gold == before + wish.pays && there.carrying == 0, "and pays for it");
+        there.carrying = static_cast<uint8_t>(wish.type + 1);
+        a.spawn(wish.type, there.position)->holder = 77;
+        a.act(77, there, in, {}, sim);
+        check(a.state().gold == before + wish.pays, "but only once");
+    });
+    run(1.0);
+    const AdventureState &a = clients[0].adventure(), &b = clients[1].adventure();
+    check(a.chats.size() == 1 && b.chats.size() == 1 && a.chats[0].line == 1 && a.chats[0].held == b.chats[0].held, "both hear it");
+    const std::string one = gossip(*clients[0].simulation(), home, *lives[0], a.chats[0].villager, 1, a.chats[0].until - kSpeakSeconds, a.gluts, a.taken);
+    check(!one.empty() && one == gossip(*clients[1].simulation(), home, *lives[1], b.chats[0].villager, 1, b.chats[0].until - kSpeakSeconds, b.gluts, b.taken), "and hear the same");
+    run(13.0);
+    check(clients[1].adventure().chats.empty(), "then they go on with their day");
+}
+
 } // namespace
 
 // Holes: what makes them, what they do, and how the crew gets rid of the water again
@@ -2439,7 +2586,7 @@ void sharedTrade() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

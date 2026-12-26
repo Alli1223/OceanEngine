@@ -221,6 +221,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::TooManyJobs: text = me ? "The crew has enough to deliver already" : ""; break;
         case EventKind::PierFull: text = me ? "There is no more room here: take something aboard first" : ""; break;
         case EventKind::Knocked: text = std::format("Careful, the glass! {} % is still whole", e.value); break;
+        case EventKind::WishGranted: text = std::format("\"Oh, thank you!\"  {} gold", e.value); break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});

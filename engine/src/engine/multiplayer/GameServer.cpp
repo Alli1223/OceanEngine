@@ -321,7 +321,7 @@ void GameServer::step() {
             buildWorld();
         } else {
             m_encodedConfig = encodeConfig(m_config);
-            m_sim->sea->configure(m_config.sea);
+            m_sim->configure(m_config);
             const uint16_t ship = m_config.ship;
             if (relaunch && m_config.fleet == (m_boats.size() > 1) && boatTypes()[m_boats.front().type].family == boatTypes()[ship].family) m_boats.front().type = ship; // only the style changes: sail on
             else if (relaunch) launchBoats();

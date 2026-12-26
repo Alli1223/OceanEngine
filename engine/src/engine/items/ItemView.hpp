@@ -30,6 +30,8 @@ public:
     };
     void update(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     void clear();
+    // The people of the village, and their hens. After update().
+    void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;
@@ -58,7 +60,7 @@ private:
     std::map<uint8_t, bool> m_buckets; // were they full?
     std::map<uint8_t, float> m_swing;  // seconds since a bucket was filled or emptied
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
-    std::map<uint32_t, float> m_turned; // which way townspeople face
+    std::map<uint32_t, float> m_turned; // which way townspeople face, and by how much villagers have turned towards somebody
 };
 
 } // namespace ocean

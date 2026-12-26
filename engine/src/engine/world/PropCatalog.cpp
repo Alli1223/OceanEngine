@@ -131,6 +131,22 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::SailorBandana,  "deckhand",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 1); }},
     {K::SailorStraw,    "gardener",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 2); }},
     {K::SailorBeard,    "old salt",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 3); }},
+    {K::VillagerFarmer, "farmer", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Farmer); }},
+    {K::VillagerMatron, "villager in an apron", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Matron); }},
+    {K::VillagerElder, "old villager", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Elder); }},
+    {K::VillagerGranny, "villager in a shawl", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Granny); }},
+    {K::VillagerFisher, "villager in oilskins", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Fisher); }},
+    {K::VillagerCook, "cook", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Cook); }},
+    {K::VillagerWeaver, "weaver", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Weaver); }},
+    {K::VillagerBoy, "child in a cap", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Boy); }},
+    {K::VillagerGirl, "child in a pinafore", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Girl); }},
+    {K::Broom, "broom", 120, 30, 0, 0, [](B& b, int) { meshBroom(b); }},
+    {K::WateringCan, "watering can", 120, 30, 0, 0, [](B& b, int) { meshWateringCan(b); }},
+    {K::FishingRod, "fishing rod", 120, 30, 0, 0, [](B& b, int) { meshFishingRod(b); }},
+    {K::Basket, "basket", 120, 30, 0, 0, [](B& b, int) { meshBasket(b); }},
+    {K::Mug, "mug", 120, 30, 0, 0, [](B& b, int) { meshMug(b); }},
+    {K::HandLantern, "hand lantern", 120, 30, 0, 0, [](B& b, int) { meshHandLantern(b); }},
+    {K::Blanket, "blanket", 60, 0, 0, 0, [](B& b, int) { meshBlanket(b); }},
 
     {K::ChestSmall,     "castaway's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 0); }},
     {K::Chest,          "seafarer's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 1); }},
@@ -172,6 +188,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Rabbit,         "rabbit",         120,    30,     0,     0,     [](B& b, int) { meshRabbit(b); }},
     {K::Sheep,          "sheep",          350,    80,     0,     0,     [](B& b, int) { meshSheep(b); }},
     {K::Firefly,        "firefly",        120,    0,      0,     0,     [](B& b, int) { meshFirefly(b); }},
+    {K::Hen,            "hen in the yard", 120,  30,     0,     0,     [](B& b, int) { meshHen(b); }},
 }};
 // clang-format on
 

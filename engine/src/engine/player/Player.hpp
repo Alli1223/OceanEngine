@@ -43,6 +43,7 @@ struct PlayerInput {
 };
 
 inline constexpr uint16_t kTownsperson = 0x8000;
+inline constexpr uint16_t kVillager = 0xc000; // the same for those who go about their day
 
 enum class PlayerMode : uint8_t { Walk, Swim, Climb };
 

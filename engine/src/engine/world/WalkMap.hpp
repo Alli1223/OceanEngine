@@ -1,0 +1,61 @@
+#pragma once
+
+#include "engine/physics/Solids.hpp"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <optional>
+#include <span>
+#include <vector>
+
+namespace ocean {
+
+// Where somebody can walk in a small part of the world, made from the ground and the collision
+// boxes: over the terrain, up steps and stairs, along piers, through doors and on upper floors.
+// Every cell of a grid has a node for each level one can stand on.
+class WalkMap {
+public:
+    struct Site {
+        glm::vec2 min{0.0f}, max{0.0f};
+        std::function<float(glm::vec2)> ground;
+        std::span<const Solid> solids;
+        std::span<const glm::vec3> paths; // xz and radius: people like to walk here
+        std::span<const glm::vec3> avoid; // fires and flower beds
+        glm::vec3 centre{0.0f};           // only what can be reached from here counts
+    };
+    explicit WalkMap(const Site& site);
+
+    // The nearest place to stand within `reach`, on about the same level.
+    std::optional<glm::vec3> nearest(glm::vec3 p, float reach) const;
+    // From one place to another, a point every kStride metres; empty if there is no way.
+    std::vector<glm::vec3> route(glm::vec3 from, glm::vec3 to) const;
+    size_t size() const { return m_nodes.size(); }
+
+    static constexpr float kStride = 0.3f, kRadius = 0.24f;
+
+private:
+    static constexpr float kCell = 0.25f, kClimb = 0.36f;
+    static constexpr uint32_t kNone = ~uint32_t{0};
+    struct Node {
+        float height;
+        float cost;
+        int32_t cell;
+        bool reached;
+    };
+    int cellAt(glm::vec2 p) const; // -1 = outside
+    glm::vec3 position(const Node& n) const;
+    uint32_t nodeAt(glm::vec2 p, float height, float tolerance) const;
+    uint32_t nodeNear(glm::vec3 p, float reach) const;
+    template <class F> void neighbours(uint32_t node, F&& visit) const;
+    bool straight(glm::vec3 a, glm::vec3 b, float cost) const;
+
+    glm::vec2 m_min;
+    int m_nx = 0, m_nz = 0;
+    std::vector<uint32_t> m_first; // of each cell, and one more
+    std::vector<Node> m_nodes;
+};
+
+} // namespace ocean

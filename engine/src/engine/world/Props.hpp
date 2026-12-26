@@ -35,12 +35,14 @@ enum class PropKind : uint16_t {
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Sailor, SailorBandana, SailorStraw, SailorBeard,
+    VillagerFarmer, VillagerMatron, VillagerElder, VillagerGranny, VillagerFisher, VillagerCook, VillagerWeaver, VillagerBoy, VillagerGirl,
+    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket,
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer,
     RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate,
     // Animals
-    Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
+    Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly, Hen,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

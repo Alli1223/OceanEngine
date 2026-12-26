@@ -5,6 +5,7 @@
 #include "engine/items/Adventure.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
+#include "engine/world/VillageLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <cstdint>
@@ -28,7 +29,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f08; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f09; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -61,8 +62,9 @@ struct SessionConfig {
     double startTime = 0.0; // of the server's clock; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
-        return clockPaused || dayLengthMinutes <= 0.0f ? hoursAtBase : hoursAtBase + (time - clockBase) * 24.0 / (static_cast<double>(dayLengthMinutes) * 60.0);
+        return clock().hoursAt(time);
     }
+    DayClock clock() const { return {clockBase, hoursAtBase, dayLengthMinutes, clockPaused}; }
     void setHours(double time, double hours) {
         clockBase = time;
         hoursAtBase = hours;
@@ -223,6 +225,14 @@ template <class S> void serialize(S& s, Glut& m) {
     s.value(m.count);
 }
 template <class S> void serialize(S& s, uint32_t& m) { s.value(m); }
+template <class S> void serialize(S& s, Chat& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.villager);
+    s.value(m.line);
+    s.value(m.held);
+    s.value(m.until);
+}
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -234,6 +244,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.deliveries, kMaxDeliveries);
     serializeList(s, m.gluts, kMaxGluts);
     serializeList(s, m.taken, kMaxTaken);
+    serializeList(s, m.chats, kMaxChats);
 }
 template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
     s.value(m.id);
@@ -276,8 +287,11 @@ struct SimulationWorld {
     // Loads what is needed around p in the background, or right now.
     void prefetch(glm::vec3 p, bool wait = false);
 
+    void configure(const SessionConfig& config); // the same world, other weather or another time of day
+
     std::shared_ptr<const WorldGenerator> world;
     std::unique_ptr<SeaSurface> sea;
+    DayClock clock;
     std::unique_ptr<WorldColliders> colliders;
 };
 

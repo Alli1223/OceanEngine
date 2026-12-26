@@ -214,6 +214,16 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             break;
         }
         case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Talk:
+        case Interaction::Kind::Give:
+            if (const auto met = villagerFor(what->target, here, *client.simulation(), client.adventure().chats)) {
+                const Villager& v = met->villager();
+                lines = {std::format("{}, {}", v.name, v.job().name), "F  talk"};
+                if (what->kind == Interaction::Kind::Talk || held == client.adventure().items.end()) break;
+                for (const Wish& w : wishesAt(*client.world(), met->island, *met->life, client.adventure().time, client.adventure().taken))
+                    if (w.villager == met->who && w.type == held->type) lines.back() = std::format("F  give them {} for {} gold", held->spec().name, w.pays);
+            }
+            break;
         case Interaction::Kind::Deliver:
             if (held != client.adventure().items.end())
                 if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};

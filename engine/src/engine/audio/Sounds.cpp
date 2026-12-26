@@ -60,6 +60,7 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Dig, "digging", G::People, -23, 6, false, 2.5f, 60, 0.05f, sounds::dig},
     {S::Paper, "unrolling a map", G::People, -30, 4, false, 1.5f, 20, 0.05f, sounds::paper},
     {S::Cluck, "hen", G::People, -27, 5, false, 2, 35, 0.08f, sounds::cluck},
+    {S::Mumble, "somebody talking", G::People, -27, 9, false, 2, 32, 0.15f, sounds::mumble},
     {S::Coins, "coins", G::People, -25, 4, false, 2, 40, 0.15f, sounds::coins},
     {S::ChestThud, "chest set down", G::People, -20, 5, false, 3, 70, 0.3f, sounds::chestThud},
     {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},

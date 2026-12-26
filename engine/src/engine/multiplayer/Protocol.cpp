@@ -101,9 +101,14 @@ bool sameWorld(const SessionConfig& a, const SessionConfig& b) {
 
 SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
     : world(std::make_shared<const WorldGenerator>(config.world)),
-      sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)),
+      sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)), clock(config.clock()),
       colliders(std::make_unique<WorldColliders>(world, jobs)) {}
 SimulationWorld::~SimulationWorld() = default;
+
+void SimulationWorld::configure(const SessionConfig& config) {
+    sea->configure(config.sea);
+    clock = config.clock();
+}
 
 void SimulationWorld::prefetch(glm::vec3 p, bool wait) {
     sea->prefetch({p.x, p.z}, wait);
