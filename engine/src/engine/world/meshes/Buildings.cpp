@@ -283,10 +283,43 @@ void meshDock(MeshBuilder& b) {
               MeshMaterial::Standard);
     for (float s : {-1.0f, 1.0f}) {
         b.box({s * 0.95f, -0.19f, 0}, {0.08f, 0.1f, 2.0f}, pile, MeshMaterial::Standard);
-        b.tube({{s * 1.12f, -5.5f, 0}, {s * 1.12f, -2.0f, 0}, {s * 1.12f, 0.35f, 0}}, {0.14f, 0.13f, 0.12f}, 7,
+        b.tube({{s * 1.12f, -9.0f, 0}, {s * 1.12f, -2.0f, 0}, {s * 1.12f, 0.35f, 0}}, {0.14f, 0.13f, 0.12f}, 7,
                [&](int, int k) { return pile * (k % 2 ? 0.85f : 1.1f); }, MeshMaterial::Standard);
     }
     b.box({0, -0.75f, 0}, {1.12f, 0.07f, 0.06f}, pile, MeshMaterial::Standard, {1, 0.25f, 0});
+}
+
+void meshBollard(MeshBuilder& b) { // stands on the edge of a pier; ropes go round it 0.36 m up
+    const vec3 post{0.24f, 0.17f, 0.11f}, iron{0.075f, 0.075f, 0.085f};
+    b.tube({{0, -0.4f, 0}, {0, 0.44f, 0}}, {0.15f, 0.135f}, 10, [&](int, int k) { return post * (k % 2 ? 0.88f : 1.08f); }, MeshMaterial::Standard);
+    b.tube({{0, 0.44f, 0}, {0, 0.50f, 0}, {0, 0.56f, 0}}, {0.19f, 0.19f, 0.02f}, 10, [&](int, int) { return iron; }, MeshMaterial::Standard);
+    b.tube({{0, 0.05f, 0}, {0, 0.12f, 0}}, {0.16f, 0.158f}, 10, [&](int, int) { return iron; }, MeshMaterial::Standard);
+}
+
+void meshCleat(MeshBuilder& b) { // on a ship's rail, along her side
+    const vec3 iron{0.09f, 0.09f, 0.10f};
+    for (const float z : {-0.07f, 0.07f}) b.box({0, 0.05f, z}, {0.035f, 0.06f, 0.03f}, iron, MeshMaterial::Standard);
+    b.tube({{0, 0.15f, -0.24f}, {0, 0.115f, -0.12f}, {0, 0.115f, 0.12f}, {0, 0.15f, 0.24f}}, {0.022f, 0.036f, 0.036f, 0.022f}, 7, [&](int, int) { return iron; }, MeshMaterial::Standard);
+}
+
+namespace {
+constexpr vec3 kRopeColor{0.50f, 0.38f, 0.22f};
+vec3 strand(int i, int k) { return kRopeColor * ((i + k) % 3 == 0 ? 0.66f : 1.05f); } // laid rope: a spiral of darker grooves
+} // namespace
+
+void meshRope(MeshBuilder& b) { // 0.25 m along +Z
+    b.tube({{0, 0, 0}, {0, 0, 0.0625f}, {0, 0, 0.125f}, {0, 0, 0.1875f}, {0, 0, 0.25f}}, {0.042f, 0.042f, 0.042f, 0.042f, 0.042f}, 6, strand, MeshMaterial::Standard);
+}
+
+void meshRopeLoop(MeshBuilder& b) { // turns around a bollard, centred where the line ends
+    std::vector<vec3> path;
+    std::vector<float> radii;
+    for (int i = 0; i <= 42; ++i) {
+        const float t = static_cast<float>(i) / 42.0f, a = t * 6.0f * kPi;
+        path.push_back({0.175f * std::cos(a), -0.09f + 0.16f * t, 0.175f * std::sin(a)});
+        radii.push_back(0.04f);
+    }
+    b.tube(path, radii, 6, strand, MeshMaterial::Standard);
 }
 
 void meshSailboat(MeshBuilder& b) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/boats/RopeView.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/render/HullWater.hpp"
 #include "engine/world/Props.hpp"
@@ -55,6 +56,7 @@ private:
         size_t next = 0;
     };
     void addBoat(const BoatState& boat, glm::vec2 windDirection);
+    void addRopes(std::span<const BoatState> boats);
     void addWater(const BoatState& boat, double time);
     void disturb(const BoatState& boat, double time, const SeaSurface& sea, HullWater& hull);
     void addSailor(const VisibleSailor& sailor, std::span<const BoatState> boats, float dt);
@@ -63,6 +65,7 @@ private:
     std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
     std::vector<PointLight> m_lights;
     std::vector<HullWater> m_hulls;
+    RopeView m_ropes;
     std::map<uint16_t, Wake> m_wakes;
     std::map<uint16_t, Contact> m_contacts;
     std::map<uint8_t, float> m_gait; // phase of the walk cycle

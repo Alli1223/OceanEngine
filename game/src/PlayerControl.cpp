@@ -146,16 +146,25 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         }
     } else if (boat) {
         const int s = reachableStation(self, *boat);
-        if (s >= 0) {
+        const size_t tied = linesTied(*boat);
+        const bool pier = client.pierWithinReach();
+        if (const auto rope = client.mooring()) {
+            lines = {rope->castOff ? "F  cast off the line" : "F  throw a line to the pier"};
+        } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
             const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : "man the capstan (anchor)";
             lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
         }
         const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));
-        if (boat->holding && speed < 1.0f) centredText(draw, {centre.x, size.y - 34.0f}, soft, "At anchor");
+        std::string state;
+        if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
+        else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
+        else if (boat->holding && speed < 1.0f) state = "At anchor";
+        if (!state.empty()) centredText(draw, {centre.x, size.y - 34.0f}, soft, state);
     } else if (self.mode == PlayerMode::Swim) {
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
     } else {
+        if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
         centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
     }
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);

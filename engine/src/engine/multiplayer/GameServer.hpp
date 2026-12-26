@@ -33,6 +33,7 @@ public:
     size_t playerCount() const;
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
+    void moorAtPier(); // the first ship, at the home village
     float stepMilliseconds() const;
 
 private:

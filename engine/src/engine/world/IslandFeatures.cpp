@@ -4,6 +4,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace ocean {
@@ -11,7 +12,6 @@ namespace ocean {
 namespace {
 
 constexpr float kTwoPi = glm::two_pi<float>();
-constexpr float kFloats = 2.0f; // PropInstance::params.y: rides on the waves
 
 glm::vec2 facing(float yaw) { return {std::sin(yaw), std::cos(yaw)}; }
 
@@ -100,16 +100,19 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
     if (style.campfire) ctx.campfire(square + along * 5.5f);
     ctx.clear(square, 8.5f);
 
-    // --- Dock: from the top of the beach to water deep enough for the boats ------------
-    constexpr float kDeck = 1.15f, kSection = 4.0f;
+    // --- Dock: from the top of the beach to water deep enough for ships ----------------
+    constexpr float kDeck = 1.15f, kSection = 4.0f, kDeep = -4.8f; // a galleon draws 3.3 m
+    constexpr int kBerth = 8; // sections
     float start = 0.0f;
     while (start < 90.0f && ctx.height(square + sea * start) > 0.95f) start += 0.5f;
     const glm::vec2 root = square + sea * (start - 1.0f);
-    int sections = 0;
-    while (sections < 16) {
-        ++sections;
-        if (sections >= 6 && ctx.height(root + sea * (kSection * static_cast<float>(sections))) < -2.6f) break;
-    }
+    // Straight out until both sides are deep enough, then far enough for a galleon to lie there, bow to the sea.
+    auto deep = [&](float s) {
+        return std::ranges::all_of(std::array{-9.0f, -4.0f, 4.0f, 9.0f}, [&](float side) { return ctx.height(root + sea * s + along * side) < kDeep; });
+    };
+    int shore = 4;
+    while (shore < 20 && !deep(kSection * static_cast<float>(shore))) ++shore;
+    const int sections = shore + kBerth;
     const float dockYaw = yawFacing(sea);
     for (int i = 0; i < sections; ++i) {
         const glm::vec2 p = root + sea * (kSection * (static_cast<float>(i) + 0.5f));
@@ -121,26 +124,20 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
             ctx.lantern({post.x, kDeck, post.y}, std::atan2(-arm.y, arm.x));
         }
     }
-    const glm::vec2 end = root + sea * (kSection * static_cast<float>(sections) + 1.2f);
-    for (float s : {-1.0f, 0.0f, 1.0f}) { // T-shaped head
-        const glm::vec2 p = end + along * (s * kSection);
-        ctx.place(PropKind::Dock, {p.x, kDeck, p.y}, yawFacing(along));
-        if (s != 0.0f) {
-            const glm::vec2 post = p + sea * 1.1f + along * (s * 1.4f);
-            const glm::vec2 arm = -sea;
-            ctx.lantern({post.x, kDeck, post.y}, std::atan2(-arm.y, arm.x));
+    const glm::vec2 end = root + sea * (kSection * static_cast<float>(sections));
+    for (const float side : {-1.0f, 1.0f}) { // lights for ships coming in
+        const glm::vec2 post = end - sea * 0.25f + along * (side * 1.1f), arm = -along * side;
+        ctx.lantern({post.x, kDeck, post.y}, std::atan2(-arm.y, arm.x));
+    }
+    ctx.placeOnGround(PropKind::Barrels, root - sea * 1.5f + along * 2.7f, dockYaw, 0.9f);
+    // Bollards along both edges, for ships to moor at.
+    for (int i = shore - 2; i < sections; ++i)
+        for (const float side : {1.0f, -1.0f}) {
+            const glm::vec2 p = root + sea * (kSection * (static_cast<float>(i) + 0.88f)) + along * (side * 1.02f);
+            ctx.place(PropKind::Bollard, {p.x, kDeck, p.y}, dockYaw);
         }
-    }
-    ctx.place(PropKind::Barrels, {end.x + along.x * 4.6f, kDeck, end.y + along.y * 4.6f}, dockYaw, 0.8f);
-    for (size_t i = 0; i < style.boats.size(); ++i) {
-        const bool sail = style.boats[i] == PropKind::Sailboat;
-        // The first lies along the outer side of the head, the others on either side of the pier.
-        const float side = i % 2 == 0 ? 1.0f : -1.0f, back = 6.5f + 3.0f * static_cast<float>(i - (i > 0 ? 1 : 0));
-        const glm::vec2 p = i == 0 ? end + sea * (sail ? 2.7f : 2.2f) : end - sea * back + along * (side * (sail ? 2.7f : 2.2f));
-        if (ctx.height(p) > (sail ? -1.0f : -0.5f)) continue; // too shallow
-        const float yaw = (i == 0 ? yawFacing(along) : dockYaw) + rng.range(-0.05f, 0.05f) + (rng.chance(0.5f) ? glm::pi<float>() : 0.0f);
-        ctx.place(style.boats[i], {p.x, sail ? 0.0f : 0.02f, p.y}, yaw, 1.0f, kFloats);
-    }
+    const glm::vec2 berth = end - sea * (0.5f * kSection * kBerth) + along * 1.25f;
+    ctx.layout.berth = Berth{{berth.x, kDeck, berth.y}, along};
 
     // --- Houses in rings around the square, open towards the sea ------------------------
     std::vector<glm::vec2> homes;
@@ -188,7 +185,7 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses) {
         if (h < 0.9f || h > 1.6f) continue;
         ctx.lantern({p.x, h - 0.05f, p.y}, std::atan2(-sea.y, sea.x));
     }
-    if (!style.boats.empty()) // one boat pulled up on the sand
+    if (style.beachedBoat)
         for (float s : {13.0f, -13.0f}) {
             glm::vec2 p = square + along * s;
             for (int step = 0; step < 120 && ctx.height(p) > 1.0f; ++step) p += sea * 0.75f;

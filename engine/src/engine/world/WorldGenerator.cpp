@@ -238,6 +238,10 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
     float h = -wp.shelfDepth * shelf * (0.85f + 0.3f * m_noise(p * 0.03f));
     h -= 0.012f * u;
     h += 0.15f * m_detailNoise(p * 0.35f) * (1.0f - shelf); // sand ripples
+    if (is.village) { // a channel for ships, deep enough for a galleon, through the bay to the pier
+        const float aside = segmentDistance(p, is.bay - is.villageDir * is.bayRadius * 0.35f, is.bay + is.villageDir * R);
+        h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(17.0f, 30.0f, aside)) * smoothstep(0.0f, 11.0f, u);
+    }
     const float floorMix = smoothstep(wp.shelfWidth, wp.shelfWidth + wp.slopeWidth, u);
     return h + (seabed(p) - h) * floorMix;
 }

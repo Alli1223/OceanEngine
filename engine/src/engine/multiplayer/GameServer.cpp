@@ -2,6 +2,7 @@
 
 #include "engine/core/Log.hpp"
 #include "engine/core/Time.hpp"
+#include "engine/boats/Mooring.hpp"
 #include "engine/world/WorldColliders.hpp"
 
 #include <glm/common.hpp>
@@ -64,6 +65,15 @@ std::vector<BoatState> GameServer::boatsAt(double time) const {
 void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>& change) {
     std::scoped_lock lock(m_mutex);
     change(m_boats);
+}
+void GameServer::moorAtPier() {
+    std::scoped_lock lock(m_mutex);
+    const auto island = m_sim->world->islandInCell(0, 0);
+    if (!island || m_boats.empty()) return;
+    const auto berth = m_sim->colliders->layout(*island)->berth;
+    if (!berth) return;
+    m_sim->prefetch(berth->edge, true);
+    moorAlongside(m_boats.front(), *berth, *m_sim->colliders);
 }
 float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
@@ -253,7 +263,11 @@ void GameServer::stepClient(Client& c) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
                                     }};
+        const auto mooring = (in.buttons & buttons::Use) ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
         stepPlayer(c.state, in, env, kPlayerStep);
+        if (mooring)
+            for (BoatState& boat : m_boats)
+                if (boat.id == mooring->boat) applyMooring(boat, *mooring);
         // Hands on the ship's gear act on the ship as it is now.
         if (c.state.station >= 0)
             for (BoatState& boat : m_boats)

@@ -26,6 +26,8 @@ public:
     void prefetch(glm::vec2 p, bool wait = false);
     // Solids that could touch a circle; chunks still being built are skipped.
     void gather(glm::vec2 p, float radius, std::vector<Solid>& out) const;
+    // Where ropes can be tied: the necks of the bollards in a circle.
+    void gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const;
     std::shared_ptr<const IslandLayout> layout(const Island& island) const;
 
 private:

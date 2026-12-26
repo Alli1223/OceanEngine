@@ -27,6 +27,9 @@ BoatType sloop() {
     b.sails = {{.mast = {0.0f, 8.6f, 1.25f}}};
     b.hawse = {-0.75f, 1.0f, 6.2f};
 
+    for (const float z : {-3.9f, 2.4f})
+        for (const float side : {1.0f, -1.0f}) b.cleats.push_back({side * (b.hull.at(z).halfBeam - 0.04f), b.hull.at(z).rim + 0.03f, z});
+
     b.stations = {
         {StationKind::Helm, {0.0f, kQuarter, -5.4f}, 0.0f, 0},
         {StationKind::Sail, {1.4f, kDeck, 0.3f}, 0.0f, 0}, // ropes on both sides

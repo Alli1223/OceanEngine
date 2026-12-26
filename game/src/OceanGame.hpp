@@ -52,6 +52,7 @@ struct LaunchOptions {
     std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
+    bool moored = false;      // host: start alongside the village pier
     double startTime = 0.0; // seconds the sea clock starts at (tests)
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
     ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;

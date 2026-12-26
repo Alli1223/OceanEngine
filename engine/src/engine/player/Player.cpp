@@ -1,5 +1,6 @@
 #include "engine/player/Player.hpp"
 
+#include "engine/boats/Mooring.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -121,7 +122,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             }
             return;
         }
-        if (in.buttons & buttons::Use) {
+        if ((in.buttons & buttons::Use) && !reachableMooring(p, env.boats, env.colliders)) { // the server sees to the lines
             const int s = reachableStation(p, boat);
             if (s >= 0 && !(env.stationTaken && env.stationTaken(p.boat, s))) {
                 p.station = static_cast<int8_t>(s);
@@ -136,6 +137,21 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             p.position.x = l.foot.x;
             p.position.z = l.foot.z;
             p.position.y += (in.moveY < -0.1f ? -kClimb : kClimb) * dt; // climbs unless told to go down
+            if (in.moveY < -0.1f) { // down onto a pier?
+                const glm::vec3 feet = boat.toWorld(p.position);
+                std::vector<Solid> below;
+                env.colliders.gather({feet.x, feet.z}, 0.1f, below);
+                for (const Solid& s : below) {
+                    const glm::vec2 q = glm::abs(s.toLocal({feet.x, feet.z}));
+                    if (q.x > s.half.x || q.y > s.half.z || s.top() < feet.y || s.top() > feet.y + 0.4f) continue;
+                    p.mode = PlayerMode::Walk;
+                    changeFrame(p, 0, env.boats);
+                    p.position.y = s.top();
+                    p.velocity = glm::vec3(0.0f);
+                    p.grounded = true;
+                    return;
+                }
+            }
             if (p.position.y >= l.top + 0.05f) {
                 p.position += glm::vec3(l.inward.x, 0.0f, l.inward.y) * 0.95f;
                 p.mode = PlayerMode::Walk;
@@ -201,14 +217,16 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         if (depth > 0.0f) p.velocity.y *= std::exp(-2.0f * std::min(depth, 1.5f) * dt);
     }
 
-    // Ladders: swim up to one to climb it.
+    // Ladders: swim up to one to climb it, or walk into it on a pier.
+    const bool walking = p.mode == PlayerMode::Walk && p.grounded && depth < 0.0f;
     for (const BoatState& boat : env.boats) {
         const auto& ladders = boat.spec().ladders;
         const glm::vec3 local = boat.toLocal(p.position);
-        for (size_t i = 0; i < ladders.size() && p.mode == PlayerMode::Swim; ++i) {
+        for (size_t i = 0; i < ladders.size() && (p.mode == PlayerMode::Swim || walking); ++i) {
             const glm::vec3 d = local - ladders[i].foot;
             const glm::vec3 inward = boat.rotation * glm::vec3(ladders[i].inward.x, 0.0f, ladders[i].inward.y);
-            if (std::abs(d.x) > 0.9f || std::abs(d.z) > 1.1f || std::abs(d.y) > 1.8f || glm::dot(wish, inward) < 0.2f) continue;
+            if (std::abs(d.x) > 0.9f || std::abs(d.z) > 1.1f || glm::dot(wish, inward) < (walking ? 0.7f : 0.2f)) continue;
+            if (walking ? local.y < ladders[i].foot.y || local.y > ladders[i].top - 0.6f : std::abs(d.y) > 1.8f) continue;
             changeFrame(p, boat.id, env.boats);
             p.mode = PlayerMode::Climb;
             p.ladder = static_cast<uint8_t>(i);

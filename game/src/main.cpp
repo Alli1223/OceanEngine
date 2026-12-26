@@ -18,7 +18,7 @@ namespace {
 void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
-                     "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--autosail] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
@@ -92,6 +92,8 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             options.thirdPerson = true;
         } else if (arg == "--autosail") {
             options.autosail = true;
+        } else if (arg == "--moored") {
+            options.moored = true;
         } else if (arg == "--clock") {
             float seconds = 0.0f;
             if (!parseNumber(next(), seconds)) return false;

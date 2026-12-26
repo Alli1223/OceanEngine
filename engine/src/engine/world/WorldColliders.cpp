@@ -25,6 +25,7 @@ Solid propSolid(PropKind kind) {
     auto trunk = [](float r) { return Solid{{0.0f, 2.5f, 0.0f}, {r, 3.0f, r}}; };
     switch (kind) {
     case K::Dock: return {{0.0f, -2.75f, 0.0f}, {1.25f, 2.75f, 2.0f}};
+    case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
     case K::Hut: return {{0.0f, 1.6f, 0.0f}, {1.45f, 2.0f, 1.45f}};
     case K::StiltHouse: return {{0.0f, 2.0f, 0.5f}, {3.0f, 2.6f, 2.6f}};
     case K::Cottage:
@@ -67,7 +68,11 @@ Solid propSolid(PropKind kind) {
 struct WorldColliders::Shared {
     std::shared_ptr<const WorldGenerator> world;
     mutable std::mutex mutex;
-    std::map<std::pair<int, int>, std::shared_ptr<const std::vector<Solid>>> chunks; // null while building
+    struct Chunk {
+        std::vector<Solid> solids;
+        std::vector<glm::vec3> posts;
+    };
+    std::map<std::pair<int, int>, std::shared_ptr<const Chunk>> chunks; // null while building
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
 
     std::shared_ptr<const IslandLayout> layout(const Island& island) {
@@ -82,7 +87,7 @@ struct WorldColliders::Shared {
 
     void build(int cx, int cz) {
         const glm::vec2 origin = glm::vec2(cx, cz) * kChunk;
-        auto solids = std::make_shared<std::vector<Solid>>();
+        auto chunk = std::make_shared<Chunk>();
         std::vector<Island> islands;
         world->islandsInBox(origin, origin + kChunk, islands);
         if (!islands.empty()) {
@@ -106,12 +111,13 @@ struct WorldColliders::Shared {
                     if (shape.half.x * scale < 0.1f && static_cast<PropKind>(k) != PropKind::Lantern) continue; // saplings
                     const float yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
                     const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
-                    solids->push_back({glm::vec3(inst.positionScale) + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw});
+                    if (static_cast<PropKind>(k) == PropKind::Bollard) chunk->posts.push_back(glm::vec3(inst.positionScale) + glm::vec3(0.0f, 0.36f * scale, 0.0f));
+                    chunk->solids.push_back({glm::vec3(inst.positionScale) + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw});
                 }
             }
         }
         std::scoped_lock lock(mutex);
-        chunks[{cx, cz}] = std::move(solids);
+        chunks[{cx, cz}] = std::move(chunk);
     }
 };
 
@@ -154,12 +160,22 @@ void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) 
         for (int x = lo.x; x <= hi.x; ++x) {
             const auto it = m_shared->chunks.find({x, z});
             if (it == m_shared->chunks.end() || !it->second) continue;
-            for (const Solid& s : *it->second) {
+            for (const Solid& s : it->second->solids) {
                 const float r = radius + glm::length(glm::vec2(s.half.x, s.half.z));
                 const glm::vec2 d = p - glm::vec2(s.center.x, s.center.z);
                 if (glm::dot(d, d) < r * r) out.push_back(s);
             }
         }
+}
+
+void WorldColliders::gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const {
+    const glm::ivec2 lo = glm::ivec2(glm::floor((p - radius) / kChunk)), hi = glm::ivec2(glm::floor((p + radius) / kChunk));
+    std::scoped_lock lock(m_shared->mutex);
+    for (int z = lo.y; z <= hi.y; ++z)
+        for (int x = lo.x; x <= hi.x; ++x)
+            if (const auto it = m_shared->chunks.find({x, z}); it != m_shared->chunks.end() && it->second)
+                for (const glm::vec3& post : it->second->posts)
+                    if (glm::length(p - glm::vec2(post.x, post.z)) < radius) out.push_back(post);
 }
 
 } // namespace ocean
