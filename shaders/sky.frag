@@ -52,12 +52,24 @@ void main() {
     if (dir.y > -0.05) {
         vec2 deck = cloudDeckPoint(dir, f);
         vec4 weather = weatherOverhead(dir, f);
+        // Puffy fair-weather clouds in two tones.
+        float puffs = f.style.x * (1.0 - weather.w) * (1.0 - weather.y) * smoothstep(0.07, 0.15, dir.y);
+        if (puffs > 0.01) {
+            vec2 p = (deck - f.wind.xy * f.cameraPos.w * 10.0) * 0.0016;
+            float n = cloudNoise(p), cover = smoothstep(0.585, 0.605, n);
+            if (cover > 0.0) {
+                float lit = smoothstep(-0.01, 0.015, n - cloudNoise(p + normalize(f.lightDir.xz + 1e-3) * 0.10));
+                vec3 light = mainLight(f) * 0.55 + ambientLight(vec3(0, 1, 0), f);
+                c = mix(c, light * mix(vec3(0.60, 0.68, 0.82), vec3(0.95), lit), cover * puffs * 0.9);
+            }
+        }
         if (weather.w > 0.01) {
             vec2 drift = f.wind.xy * f.cameraPos.w;
             float n = cloudNoise((deck - drift * 14.0) * 0.0022 + 0.8 * valueNoise((deck - drift * 9.0) * 0.0011));
             float fine = cloudNoise((deck - drift * 22.0) * 0.0075);
             float shape = mix(n, fine, 0.3);
             float detail = smoothstep(-0.03, 0.12, dir.y);
+            shape = mix(shape, 0.36 + 0.10 * smoothstep(0.40, 0.43, shape) + 0.12 * smoothstep(0.50, 0.53, shape) + 0.10 * smoothstep(0.60, 0.63, shape), 0.8 * f.style.x);
             // Ragged dark bellies against brighter gaps, rougher in a storm.
             c *= mix(1.0, mix(1.0, 0.45 + 1.15 * smoothstep(0.25, 0.75, shape), detail), weather.w * mix(0.55, 1.0, weather.x) * (1.0 - 0.8 * weather.y));
         }

@@ -91,7 +91,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         } // makeSessionConfig()
         else if (name == "particles") {
         } // applied in createWorld()
-        else if (name == "fog" || name == "haze" || name == "bloom" || name == "exposure") {
+        else if (name == "fog" || name == "haze" || name == "bloom" || name == "exposure" || name == "cartoon" || name == "outlines") {
         } // render settings, applied below
         else if (name != "rate") ocean::log::warn("Unknown --sim setting '{}'", name);
     }
@@ -106,6 +106,8 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         if (name == "fog") rs.fogBankDensity = value;
         else if (name == "haze") rs.hazeDensity = value;
         else if (name == "bloom") rs.bloomStrength = value;
+        else if (name == "cartoon") rs.cartoon = std::clamp(value, 0.0f, 1.0f);
+        else if (name == "outlines") rs.outlines = std::clamp(value, 0.0f, 1.0f);
         else if (name == "exposure") m_dayNight.settings().exposureBias = value;
     }
     createWorld();
@@ -837,6 +839,9 @@ void OceanGame::drawSettingsWindow() {
         if (ImGui::Combo("View", &view, views, IM_ARRAYSIZE(views))) rs.debugView = static_cast<ocean::DebugView>(view);
         if (ImGui::Checkbox("VSync", &m_vsync))
             setPresentMode(m_vsync ? ocean::rhi::PresentMode::Fifo : ocean::rhi::PresentMode::Mailbox);
+        ImGui::SliderFloat("Cartoon look", &rs.cartoon, 0.0f, 1.0f);
+        ImGui::SliderFloat("Outlines", &rs.outlines, 0.0f, 1.0f);
+        ImGui::SliderFloat("Cartoon colour", &rs.cartoonSaturation, 0.8f, 1.6f);
         ImGui::SliderFloat("Sky intensity", &rs.skyIntensity, 0.0f, 3.0f);
         ImGui::SliderFloat("Shadow distance", &rs.shadowDistance, 50.0f, 800.0f);
         ImGui::Checkbox("Caustics", &rs.caustics);

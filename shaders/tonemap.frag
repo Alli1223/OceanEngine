@@ -28,6 +28,8 @@ void main() {
     }
     c += textureLod(bloom, inUV, 0.0).rgb * pc.bloomStrength;
     vec3 mapped = tonemapACES(c * f.projParams.w);
+    float grey = dot(mapped, vec3(0.2126, 0.7152, 0.0722));
+    mapped = max(mix(vec3(grey), mapped, mix(1.0, f.style.z, f.style.x * (1.0 - 0.85 * f.lightColor.w))), 0.0);
     vec2 q = inUV - 0.5;
     mapped *= 1.0 - pc.vignette * dot(q, q) * 1.6;
     // Dither in display (sRGB) space, where the 8-bit quantisation happens:

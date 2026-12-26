@@ -3,6 +3,8 @@
 #ifndef LIGHTING_GLSL
 #define LIGHTING_GLSL
 
+#include "toon.glsl"
+
 const float PI = 3.14159265359;
 
 // ---- Sky ---------------------------------------------------------------------------------

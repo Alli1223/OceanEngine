@@ -72,6 +72,11 @@ struct RenderSettings {
     float causticsIntensity = 1.0f;
     int maxPointLights = 256;
 
+    // Cartoon look: 0 = natural, 1 = full cel shading (see toon.glsl).
+    float cartoon = 1.0f;
+    float outlines = 0.8f;
+    float cartoonSaturation = 1.22f;
+
     // Post
     float bloomStrength = 0.06f;
     float bloomThreshold = 1.2f;

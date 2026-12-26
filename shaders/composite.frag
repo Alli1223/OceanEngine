@@ -36,6 +36,26 @@ vec3 refractedScene(vec2 uv, vec2 offset, float surfaceDepth, float near) {
     return textureLod(sceneColor, refrUV, 0.0).rgb;
 }
 
+// Ink lines on the near side of silhouettes, fainter along sharp ridges. Reverse-Z depth is an
+// affine function of the pixel on any plane, so its second difference shows only true edges.
+float inkLine(FrameData f) {
+    ivec2 px = ivec2(gl_FragCoord.xy), last = textureSize(sceneDepth, 0) - 1;
+    float centre = texelFetch(sceneDepth, px, 0).r;
+    if (centre <= 0.0) return 0.0;
+    float distance = f.projParams.x / centre;
+    int w = max(int(round(f.resolution.y / (distance < 30.0 ? 600.0 : 1080.0))), 1); // bolder close by
+    float bend = 0.0;
+    const ivec2 kAxes[4] = ivec2[](ivec2(1, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, -1));
+    for (int i = 0; i < 4; ++i) {
+        float a = texelFetch(sceneDepth, clamp(px + kAxes[i] * w, ivec2(0), last), 0).r, b = texelFetch(sceneDepth, clamp(px - kAxes[i] * w, ivec2(0), last), 0).r;
+        bend = max(bend, (2.0 * centre - a - b) / centre);
+    }
+    float pixel = 2.0 / (abs(f.projParams.z) * f.resolution.y) * float(w);
+    float outline = smoothstep(0.05, 0.14, bend) * (1.0 - smoothstep(60.0, 260.0, distance));
+    float ridge = 0.45 * smoothstep(1.5, 3.0, bend / pixel) * (1.0 - smoothstep(12.0, 40.0, distance));
+    return max(outline, ridge) * f.style.y * f.style.x;
+}
+
 // Depth-aware upsampling of the half-resolution fog: a 4x4 tent (which also
 // smooths the ray-march noise) with weights that reject other surfaces.
 vec4 sampleFog(float depth) {
@@ -69,6 +89,7 @@ void main() {
     bool simActive = f.simRegionMin.y > 0.5;
 
     vec3 color = textureLod(sceneColor, inUV, 0.0).rgb;
+    color *= mix(vec3(1.0), vec3(0.16, 0.14, 0.20), inkLine(f));
     float sceneLinear = linearizeDepth(textureLod(sceneDepth, inUV, 0.0).r, near);
     float surfaceDepth = sceneLinear;
 
@@ -98,6 +119,7 @@ void main() {
             float dist = od / rayToDepth;
             vec3 Np = normalize(nf.xyz);
             vec2 slope = rippleSlope(P.xz, time, dist * pixelFootprint / max(V.y, 0.05), 0.04 + 0.03 * f.weatherHere.z + 0.02 * f.weatherHere.x);
+            slope *= 1.0 - 0.6 * f.style.x;
             Np = normalize(Np + vec3(-slope.x, 0.0, -slope.y));
             float NoV = dot(Np, V);
             if (NoV < 0.1) Np = normalize(Np + V * (0.1 - NoV));
@@ -137,7 +159,9 @@ void main() {
             }
             surfaceShadow = shadow;
             vec3 water = shadeWater(Np, V, P, behind, pathLength, shadow, f);
-            water = mix(water, shadeFoam(Np, P, shadow, f), nf.w * 0.9);
+            // A line of foam where the water meets hulls, posts and rocks.
+            float touch = object * (1.0 - smoothstep(0.28, 0.34, film + 0.16 * sin(time * 1.7 + 2.0 * P.x + 1.3 * P.z))) * f.style.x * (1.0 - smoothstep(40.0, 90.0, dist));
+            water = mix(water, shadeFoam(Np, P, shadow, f), max(nf.w, touch) * 0.9);
             planeColor = water;
             // Thin films at the edge of the swash fade out instead of ending in a hard line.
             planeWeight = weight * smoothstep(0.0, 0.05, film);
@@ -159,6 +183,7 @@ void main() {
     // every grazing view through many particles white).
     float foamRatio = tf.g / (tf.r + tf.g * 0.5 + 0.08);
     float foam = 1.0 - exp(-foamRatio * f.fluidParams.y);
+    foam = mix(foam, 0.5 * smoothstep(0.15, 0.18, foam) + 0.45 * smoothstep(0.44, 0.48, foam), f.style.x);
     vec3 foamPos = camPos + rayDir * (surfaceDepth / rayToDepth);
 
     float depth = textureLod(fluidDepth, inUV, 0.0).r;
