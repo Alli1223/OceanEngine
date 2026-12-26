@@ -47,6 +47,8 @@ struct LaunchOptions {
     uint16_t port = ocean::kDefaultPort;
     std::string name;
     ocean::NetConditions net; // simulated bad connection
+    std::string house;               // free camera at a house of this kind (HouseType::id) ...
+    std::array<float, 5> houseEye{4.0f, 2.6f, 11.0f, 200.0f, -8.0f}; // ... x, y, z in its own space, turn and tilt in degrees
     std::optional<glm::vec4> aboard; // free camera at x, y, z on the ship, looking w degrees from the bow to port
     float shipAngle = 132.0f;        // camera 9: degrees from the bow
     std::string ship = "galleon"; // boat type to start on

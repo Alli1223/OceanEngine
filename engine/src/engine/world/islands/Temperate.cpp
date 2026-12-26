@@ -100,10 +100,13 @@ IslandType temperateIsland() {
          .groupSize = {3, 6}, .height = {-60.0f, -9.0f}, .range = 45.0f, .speed = 5.5f, .needsPlants = false, .viewDistance = 500.0f},
     };
 
-    t.village.houses = {{K::Cottage, 1.5f}, {K::StoneCottage, 1.2f}, {K::House, 0.8f}};
+    t.village.landmarks = {K::Tavern, K::GeneralStore, K::StoneCottage};
+    t.village.houses = {{K::Cottage, 1.6f}, {K::House, 1.3f}, {K::StoneCottage, 0.5f}, {K::BoatShed, 0.25f}};
+    t.village.market = {K::MarketStall, K::Cart, K::FishStall};
+    t.village.gardens = {K::FlowerBed, K::FlowerBed, K::Vegetables};
     t.village.centrepiece = K::Well;
     t.village.campfire = false;
-    t.village.clutter = {K::Barrels, K::Fence, K::Fence, K::FishRack};
+    t.village.clutter = {K::Barrels, K::WoodPile, K::Laundry, K::Fence, K::FishRack};
 
     t.features = {
         {.name = "lighthouse", .chance = 0.4f, .build = buildLighthouse},

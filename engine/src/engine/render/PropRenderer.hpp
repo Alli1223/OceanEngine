@@ -4,6 +4,7 @@
 #include "engine/render/SceneTextures.hpp"
 #include "engine/rhi/Buffer.hpp"
 #include "engine/rhi/Pipeline.hpp"
+#include "engine/world/HouseType.hpp"
 #include "engine/world/Props.hpp"
 #include "engine/world/WorldStreamer.hpp"
 
@@ -50,6 +51,9 @@ public:
     // The point lights of loaded chunks nearest to the camera.
     void gatherLights(glm::vec3 camera, size_t maxCount, std::vector<PointLight>& out) const;
 
+    // The rooms of the houses nearest to the camera.
+    void gatherRooms(glm::vec3 camera, size_t maxCount, std::vector<HouseRoom>& out) const;
+
     size_t chunkCount() const { return m_chunks.size(); }
     uint32_t drawCallsLastFrame() const { return m_drawCalls; }
     uint64_t instancesLastFrame() const { return m_instances; }
@@ -65,6 +69,9 @@ private:
         std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{}; // first, count
         glm::vec3 min{0.0f}, max{0.0f};
         std::vector<PointLight> lights;
+        std::vector<HouseRoom> rooms;
+        std::vector<glm::vec4> spheres; // of the kinds drawn one by one: position and radius, in the order of the instances
+        std::array<uint32_t, kPropKindCount> firstSphere{};
     };
     struct DynamicSlot {
         rhi::Buffer buffer;

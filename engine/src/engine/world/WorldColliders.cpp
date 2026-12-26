@@ -1,6 +1,7 @@
 #include "engine/world/WorldColliders.hpp"
 
 #include "engine/core/JobSystem.hpp"
+#include "engine/world/HouseType.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
@@ -26,11 +27,14 @@ Solid propSolid(PropKind kind) {
     switch (kind) {
     case K::Dock: return {{0.0f, -2.75f, 0.0f}, {1.25f, 2.75f, 2.0f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
-    case K::Hut: return {{0.0f, 1.6f, 0.0f}, {1.45f, 2.0f, 1.45f}};
-    case K::StiltHouse: return {{0.0f, 2.0f, 0.5f}, {3.0f, 2.6f, 2.6f}};
-    case K::Cottage:
-    case K::StoneCottage: return {{0.0f, 2.0f, 0.0f}, {2.9f, 3.0f, 2.2f}};
-    case K::House: return {{0.0f, 3.0f, 0.0f}, {3.7f, 4.0f, 2.6f}};
+    case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
+    case K::MarketStall:
+    case K::FishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
+    case K::TownBench: return {{0.0f, 0.2f, 0.0f}, {0.80f, 0.27f, 0.25f}};
+    case K::Vegetables: return {{1.25f, 0.6f, -1.0f}, {0.15f, 0.7f, 0.15f}}; // the scarecrow
+    case K::SignPost: return {{0.0f, 1.0f, 0.0f}, {0.1f, 1.2f, 0.1f}};
+    case K::WoodPile: return {{0.0f, 0.6f, 0.0f}, {1.05f, 0.75f, 0.30f}};
+    case K::Cart: return {{0.0f, 0.6f, 0.0f}, {0.92f, 0.6f, 0.95f}};
     case K::Well: return {{0.0f, 0.4f, 0.0f}, {0.95f, 0.5f, 0.95f}};
     case K::Barrels: return {{0.25f, 0.45f, -0.3f}, {0.7f, 0.5f, 0.85f}};
     case K::Fence: return {{0.0f, 0.4f, 0.0f}, {1.6f, 0.6f, 0.08f}};
@@ -71,6 +75,12 @@ struct WorldColliders::Shared {
     struct Chunk {
         std::vector<Solid> solids;
         std::vector<glm::vec3> posts;
+        struct House {
+            const HouseType* type;
+            glm::vec3 origin;
+            float yaw;
+        };
+        std::vector<House> houses;
     };
     std::map<std::pair<int, int>, std::shared_ptr<const Chunk>> chunks; // null while building
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
@@ -104,15 +114,20 @@ struct WorldColliders::Shared {
             ChunkScatter scatter;
             scatterChunk(*world, hf, origin, kChunk, islands, found, scatter);
             for (size_t k = 0; k < kPropKindCount; ++k) {
-                const Solid shape = propSolid(static_cast<PropKind>(k));
-                if (shape.half.x <= 0.0f) continue;
+                const auto kind = static_cast<PropKind>(k);
+                if (scatter.instances[k].empty()) continue;
+                const HouseType* house = houseType(kind);
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
-                    const float scale = inst.positionScale.w;
-                    if (shape.half.x * scale < 0.1f && static_cast<PropKind>(k) != PropKind::Lantern) continue; // saplings
-                    const float yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
-                    const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
-                    if (static_cast<PropKind>(k) == PropKind::Bollard) chunk->posts.push_back(glm::vec3(inst.positionScale) + glm::vec3(0.0f, 0.36f * scale, 0.0f));
-                    chunk->solids.push_back({glm::vec3(inst.positionScale) + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw});
+                    const glm::vec3 position{inst.positionScale};
+                    const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
+                    if (kind == PropKind::Bollard) chunk->posts.push_back(position + glm::vec3(0.0f, 0.36f * scale, 0.0f));
+                    if (house) chunk->houses.push_back({house, position, yaw});
+                    for (const Solid& shape : shapes) {
+                        if (shape.half.x <= 0.0f || (!house && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost)) continue; // saplings
+                        const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
+                        chunk->solids.push_back({position + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw + shape.yaw});
+                    }
                 }
             }
         }
@@ -152,7 +167,7 @@ void WorldColliders::prefetch(glm::vec2 p, bool wait) {
 }
 
 void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) const {
-    constexpr float kLargest = 4.6f; // boxes may stick out of the chunk they belong to
+    constexpr float kLargest = 9.0f; // boxes may stick out of the chunk they belong to
     const float reach = radius + kLargest;
     const glm::ivec2 lo = glm::ivec2(glm::floor((p - reach) / kChunk)), hi = glm::ivec2(glm::floor((p + reach) / kChunk));
     std::scoped_lock lock(m_shared->mutex);
@@ -166,6 +181,17 @@ void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) 
                 if (glm::dot(d, d) < r * r) out.push_back(s);
             }
         }
+}
+
+void WorldColliders::gatherRoofs(glm::vec2 p, float radius, const std::function<void(const HouseType&, glm::vec3, float)>& found) const {
+    const float reach = radius + 8.0f;
+    const glm::ivec2 lo = glm::ivec2(glm::floor((p - reach) / kChunk)), hi = glm::ivec2(glm::floor((p + reach) / kChunk));
+    std::scoped_lock lock(m_shared->mutex);
+    for (int z = lo.y; z <= hi.y; ++z)
+        for (int x = lo.x; x <= hi.x; ++x)
+            if (const auto it = m_shared->chunks.find({x, z}); it != m_shared->chunks.end() && it->second)
+                for (const Shared::Chunk::House& h : it->second->houses)
+                    if (glm::length(p - glm::vec2(h.origin.x, h.origin.z)) < radius + glm::length(h.type->half)) found(*h.type, h.origin, h.yaw);
 }
 
 void WorldColliders::gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const {

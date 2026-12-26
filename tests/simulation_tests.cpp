@@ -5,6 +5,7 @@
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
+#include <engine/world/HouseType.hpp>
 #include <engine/world/WorldColliders.hpp>
 
 #include <glm/geometric.hpp>
@@ -326,6 +327,180 @@ void piers() {
     std::printf("  %d villages: %d without a pier, %d too shallow (worst %.1f m), %d without two bollards, %d boats afloat\n", villages, blocked, shallow, d(shallowest), bare, boats);
     check(villages > 10 && blocked == 0 && shallow == 0 && bare == 0, "a galleon can moor at every village");
     check(boats == 0, "and nothing is in her way");
+}
+
+// Every house in the catalogue is furnished sensibly: nothing overlaps or covers a window, and
+// all of the floor can be reached from the front door.
+void houses() {
+    int faults = 0;
+    auto fault = [&](const HouseType& h, const std::string& what) {
+        ++faults;
+        std::printf("  %s: %s\n", h.id.c_str(), what.c_str());
+    };
+    for (const HouseType& h : houseTypes()) {
+        if (houseType(h.outside) != &h || std::string(propDef(h.inside()).name) != "inside of the " + h.id) fault(h, "its two props are not next to each other");
+        const std::vector<Solid> solids = houseSolids(h);
+        // --- Furniture
+        for (size_t i = 0; i < h.furniture.size(); ++i) {
+            const Furnishing& f = h.furniture[i];
+            const glm::vec3 size = furnitureSize(f.kind);
+            const glm::vec2 forward{std::sin(f.yaw), std::cos(f.yaw)};
+            const bool turned = std::abs(forward.x) > 0.7f;
+            const glm::vec2 half = size.y > 0.0f ? (turned ? glm::vec2(size.z, size.x) : glm::vec2(size.x, size.z)) : glm::vec2(0.0f), at{f.at.x, f.at.z};
+            const glm::vec2 inner = h.half - HouseType::kWall;
+            if (std::abs(at.x) + half.x > inner.x + 0.02f || std::abs(at.y) + half.y > inner.y + 0.02f) fault(h, "furniture " + std::to_string(i) + " sticks into a wall");
+            for (size_t k = 0; k < i && size.y > 0.0f; ++k) {
+                const Furnishing& g = h.furniture[k];
+                const glm::vec3 other = furnitureSize(g.kind);
+                if (other.y <= 0.0f || std::abs(g.at.y - f.at.y) > 1.0f) continue;
+                const bool across = std::abs(std::sin(g.yaw)) > 0.7f;
+                const glm::vec2 gap = glm::abs(at - glm::vec2(g.at.x, g.at.z)) - half - (across ? glm::vec2(other.z, other.x) : glm::vec2(other.x, other.z));
+                if (std::max(gap.x, gap.y) < -0.06f) fault(h, "furniture " + std::to_string(k) + " and " + std::to_string(i) + " overlap");
+            }
+            const float hung = f.kind == Furniture::WallShelf ? 0.62f : f.kind == Furniture::Painting ? 0.36f : f.kind == Furniture::WallNet ? 0.75f : 0.0f;
+            const float reach = hung > 0.0f ? hung : size.x, top = hung > 0.0f ? 2.0f : size.y;
+            for (const HouseOpening& o : h.openings) {
+                if (top < o.sill + 0.12f || std::abs(h.level(o.storey) - f.at.y) > 0.5f) continue;
+                const bool ends = o.side == Side::Front || o.side == Side::Back;
+                const float wall = (ends ? h.half.y : h.half.x) * (o.side == Side::Front || o.side == Side::Right ? 1.0f : -1.0f);
+                const float from = std::abs((ends ? at.y : at.x) - wall) - (ends ? half.y : half.x), along = std::abs((ends ? at.x : at.y) - o.at) - 0.5f * o.width - (turned != ends ? reach : size.z);
+                if (from < 0.45f && along < -0.02f) fault(h, "furniture " + std::to_string(i) + " is in front of a window or door");
+            }
+        }
+        // --- Room to walk: flood the ground floor from the doorway
+        constexpr float kCell = 0.1f;
+        const int nx = static_cast<int>(2.0f * h.half.x / kCell), nz = static_cast<int>(2.0f * h.half.y / kCell);
+        std::vector<char> state(static_cast<size_t>(nx * nz), 0); // 1 = free, 2 = reached
+        auto cell = [&](int x, int z) -> char& { return state[static_cast<size_t>(z * nx + x)]; };
+        int open = 0;
+        for (int z = 0; z < nz; ++z)
+            for (int x = 0; x < nx; ++x) {
+                const glm::vec2 p{(static_cast<float>(x) + 0.5f) * kCell - h.half.x, (static_cast<float>(z) + 0.5f) * kCell - h.half.y};
+                const bool blocked = std::ranges::any_of(solids, [&](const Solid& s) {
+                    if (s.top() <= h.floor + 0.48f || s.bottom() >= h.floor + 1.75f) return false;
+                    const glm::vec2 q = glm::max(glm::abs(s.toLocal(p)) - glm::vec2(s.half.x, s.half.z), 0.0f);
+                    return glm::length(q) < 0.3f;
+                });
+                cell(x, z) = !blocked;
+                open += !blocked;
+            }
+        std::vector<glm::ivec2> todo{{static_cast<int>((h.mainDoor().at + h.half.x) / kCell), nz - 1}};
+        int reached = 0;
+        while (!todo.empty()) {
+            const glm::ivec2 c = todo.back();
+            todo.pop_back();
+            if (c.x < 0 || c.y < 0 || c.x >= nx || c.y >= nz || cell(c.x, c.y) != 1) continue;
+            cell(c.x, c.y) = 2;
+            ++reached;
+            for (const glm::ivec2 n : {glm::ivec2(1, 0), {-1, 0}, {0, 1}, {0, -1}}) todo.push_back(c + n);
+        }
+        const float share = static_cast<float>(reached) / static_cast<float>(std::max(open, 1));
+        std::printf("  %-16s %2zu pieces, %3zu boxes, %4.1f m2 to walk on, %3.0f %% of it reached\n", h.id.c_str(), h.furniture.size(), solids.size(), d(static_cast<float>(open) * kCell * kCell), d(100.0f * share));
+        if (share < 0.93f) fault(h, "part of the floor is cut off");
+        if (houseLights(h).size() < 2) fault(h, "it is dark inside");
+    }
+    check(faults == 0, "every house is in order");
+}
+
+// Walks into houses that stand in villages: up the steps, through the door, about the room, up any stairs and out again.
+void visits() {
+    std::map<PropKind, int> seen, entered, left;
+    int climbed = 0, stairs = 0, escaped = 0, sunk = 0, crowded = 0;
+    for (uint32_t seed = 1; seed <= 3; ++seed) {
+        SessionConfig c;
+        c.world.seed = seed * 977;
+        c.world.villageHouses = {10, 12};
+        Tank t(c);
+        for (int cell = 0; cell < 25; ++cell) {
+            const auto island = t.sim.world->islandInCell(cell % 5 - 2, cell / 5 - 2);
+            if (!island || !island->village) continue;
+            const auto layout = t.sim.colliders->layout(*island);
+            std::vector<std::pair<glm::vec2, float>> plots;
+            for (const PlacedProp& prop : layout->props) {
+                const HouseType* h = houseType(prop.kind);
+                if (!h) continue;
+                const glm::vec3 origin{prop.instance.positionScale};
+                const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
+                const Solid frame{origin, {}, yaw};
+                for (const auto& [p, r] : plots) crowded += glm::length(p - glm::vec2(origin.x, origin.z)) < r + glm::length(h->half);
+                plots.emplace_back(glm::vec2(origin.x, origin.z), glm::length(h->half));
+                for (const float x : {-1.0f, 0.0f, 1.0f})
+                    for (const float z : {-1.0f, 0.0f, 1.0f}) {
+                        const glm::vec2 p = glm::vec2(origin.x, origin.z) + frame.directionToWorld({x * h->half.x, z * h->half.y});
+                        sunk += t.sim.world->height(p) > origin.y + h->floor - 0.05f;
+                    }
+                if (++seen[prop.kind] > 3) continue;
+                PlayerState p;
+                auto go = [&](glm::vec2 local, float seconds) {
+                    const glm::vec2 goal = glm::vec2(origin.x, origin.z) + frame.directionToWorld(local);
+                    for (float s = 0.0f; s < seconds; s += kPlayerStep) {
+                        const glm::vec2 to = goal - glm::vec2(p.position.x, p.position.z);
+                        if (glm::length(to) < 0.15f) return true;
+                        PlayerInput in;
+                        in.yaw = std::atan2(to.x, to.y);
+                        in.moveY = 1.0f;
+                        t.time += static_cast<double>(kPlayerStep);
+                        t.sim.prefetch(p.position, true);
+                        t.sim.sea->setTime(t.time);
+                        stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+                    }
+                    return false;
+                };
+                const float door = h->mainDoor().at, edge = h->half.y + h->porch, out = edge + 0.32f * (h->floor / 0.24f) + 1.1f;
+                const glm::vec2 start = glm::vec2(origin.x, origin.z) + frame.directionToWorld({door, out});
+                p.position = {start.x, t.sim.world->height(start) + 0.1f, start.y};
+                const bool in = go({door, h->half.y - 0.75f}, 8.0f) && std::abs(p.position.y - origin.y - h->floor) < 0.1f;
+                entered[prop.kind] += in;
+                if (!in) {
+                    const glm::vec2 l = frame.toLocal({p.position.x, p.position.z});
+                    std::printf("  %s: stuck at (%.2f, %.2f, %.2f)\n", h->id.c_str(), d(l.x), d(p.position.y - origin.y), d(l.y));
+                    continue;
+                }
+                if (h->stairs) {
+                    ++stairs;
+                    const HouseStairs& st = *h->stairs;
+                    const float end = st.foot + st.direction * (st.run * static_cast<float>(st.risers) + 0.5f);
+                    go({st.foot - st.direction * 0.45f, st.z + 0.9f}, 8.0f);
+                    go({st.foot - st.direction * 0.35f, st.z}, 5.0f);
+                    if (go({end, st.z}, 8.0f) && go({end, 0.3f}, 5.0f) && std::abs(p.position.y - origin.y - h->level(1)) < 0.1f) ++climbed;
+                    else std::printf("  stairs: got to %.2f m\n", d(p.position.y - origin.y));
+                    go({end, st.z}, 5.0f), go({st.foot - st.direction * 0.35f, st.z}, 8.0f), go({st.foot - st.direction * 0.45f, st.z + 0.9f}, 4.0f);
+                }
+                go({door, h->half.y - 0.75f}, 8.0f);
+                // Run into the walls in all directions: the only way out is the door
+                const PlayerState home = p;
+                for (int way = 0; way < 24; ++way) {
+                    p = home;
+                    bool outside = false;
+                    for (int i = 0; i < 150 && !outside; ++i) {
+                        PlayerInput run;
+                        run.yaw = yaw + 0.2618f * static_cast<float>(way) + (i > 75 ? 0.9f : 0.0f);
+                        run.moveY = 1.0f;
+                        run.buttons = static_cast<uint8_t>(buttons::Run | (i % 40 == 0 ? buttons::Jump : 0));
+                        stepPlayer(p, run, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+                        const glm::vec2 l = frame.toLocal({p.position.x, p.position.z});
+                        outside = std::abs(l.x) > h->half.x || std::abs(l.y) > h->half.y;
+                        if (outside && (l.y < h->half.y - 0.1f || std::abs(l.x - door) > 0.5f * h->mainDoor().width + 0.3f)) {
+                            ++escaped;
+                            std::printf("  %s: through the wall at (%.2f, %.2f), %.2f m above the floor\n", h->id.c_str(), d(l.x), d(l.y), d(p.position.y - origin.y - h->floor));
+                        }
+                    }
+                }
+                p = home;
+                left[prop.kind] += go({door, out}, 8.0f);
+            }
+        }
+    }
+    int visited = 0, in = 0, gone = 0;
+    for (const auto& [kind, n] : seen) {
+        std::printf("  %-16s %3d built, %d of %d entered\n", propDef(kind).name, n, entered[kind], std::min(n, 3));
+        visited += std::min(n, 3), in += entered[kind], gone += left[kind];
+    }
+    check(seen.size() == houseTypes().size(), "every kind of house is built somewhere");
+    check(in == visited && gone == visited, "one can walk into every house and out again");
+    check(stairs > 0 && climbed == stairs, "and up the stairs");
+    check(escaped == 0, "but not through the walls");
+    check(sunk == 0 && crowded == 0, "they stand clear of the ground and of each other");
 }
 
 void mooring(uint16_t type, float swell, WeatherMode weather) {
@@ -1060,7 +1235,7 @@ void badNetwork() { playTogether(4, {.latency = 0.05f, .jitter = 0.03f, .loss = 
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

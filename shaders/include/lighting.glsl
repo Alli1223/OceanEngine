@@ -3,6 +3,7 @@
 #ifndef LIGHTING_GLSL
 #define LIGHTING_GLSL
 
+#include "house.glsl"
 #include "toon.glsl"
 
 const float PI = 3.14159265359;
@@ -127,20 +128,25 @@ float lightAttenuation(float dist, float radius) {
 }
 
 // Diffuse (and optional wrap for foliage) lighting from all point lights.
-bool gIndoors = false; // whether the point being lit is in a ship's cabin
+int gRoom = 0; // where the point being lit is: 0 = outdoors, 1 = a ship's cabin, from 2 up = a room of a house
 
 vec3 pointLightsDiffuse(vec3 P, vec3 N, FrameData f, float wrap) {
     vec3 sum = vec3(0.0);
     uint count = f.counts.x;
+    float away = length(P - f.cameraPos.xyz);
     for (uint i = 0u; i < count; ++i) {
-        PointLight light = f.lights.l[i];
-        if (light.indoor > 0.5 && !gIndoors) continue;
-        vec3 d = light.position - P;
+        vec4 where = vec4(f.lights.l[i].position, f.lights.l[i].radius);
+        if (length(where.xyz - f.cameraPos.xyz) - where.w > away) break; // sorted by how near to the camera they shine
+        vec3 d = where.xyz - P;
         float dist = length(d);
-        if (dist >= light.radius) continue;
+        if (dist >= where.w) continue;
+        PointLight light = f.lights.l[i];
+        float reaches = lampReaches(light, P, gRoom, f);
+        if (reaches <= 0.0) continue;
         vec3 L = d / max(dist, 1e-4);
         float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
-        sum += light.color * (lightIntensity(light, f) * lightAttenuation(dist, light.radius) * NoL);
+        if (gRoom >= 2) NoL = mix(NoL, 1.0, 0.20); // light walls throw it back
+        sum += light.color * (lightIntensity(light, f) * lightAttenuation(dist, light.radius) * NoL * reaches);
     }
     return sum;
 }
@@ -151,17 +157,18 @@ vec3 pointLightsSpecular(vec3 P, vec3 N, vec3 V, FrameData f, float shininess) {
     uint count = f.counts.x;
     for (uint i = 0u; i < count; ++i) {
         PointLight light = f.lights.l[i];
-        if (light.indoor > 0.5 && !gIndoors) continue;
         vec3 d = light.position - P;
         float dist = length(d);
         float reach = light.radius * 3.0; // reflections are visible from further away than the lit area
         if (dist >= reach) continue;
+        float reaches = lampReaches(light, P, gRoom, f);
+        if (reaches <= 0.0) continue;
         vec3 L = d / max(dist, 1e-4);
         vec3 H = normalize(L + V);
         float spec = pow(clamp(dot(N, H), 0.0, 1.0), shininess) * (shininess + 8.0) / (8.0 * PI);
         float x = dist / reach;
         float window = clamp(1.0 - x * x, 0.0, 1.0);
-        sum += light.color * (lightIntensity(light, f) * spec * window * window / (dist * dist * 0.15 + 1.0));
+        sum += light.color * (lightIntensity(light, f) * spec * window * window * reaches / (dist * dist * 0.15 + 1.0));
     }
     return sum;
 }

@@ -41,6 +41,7 @@ constexpr uint32_t kCausticsResolution = 256;
 constexpr float kCausticsSize = 64.0f;
 constexpr uint32_t kBloomLevels = 6;
 constexpr uint32_t kMaxLights = 256;
+constexpr size_t kMaxRooms = 32;
 
 // Open-ocean polar grid: ring i at radius a * (g^i - 1); ~0.06 m spacing at the
 // centre growing to ~440 m at the horizon (~24 km).
@@ -64,8 +65,10 @@ struct FrameDataGPU {
     glm::uvec4 counts;
     VkDeviceAddress lights, waves, ambient, hulls, weather;
     glm::vec2 rainDrift;
+    VkDeviceAddress rooms;
+    uint32_t roomCount, roomPad;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 48);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 64);
 
 struct FramePush {
     VkDeviceAddress frame;
@@ -159,6 +162,22 @@ void beginRendering(VkCommandBuffer cmd, VkExtent2D extent, std::span<const VkRe
     vkCmdBeginRendering(cmd, &info);
 }
 
+// Lamps in houses are told which room they are in; those whose room is not among the nearest go out.
+void assignRooms(std::vector<PointLight>& lights, const std::vector<HouseRoom>& rooms) {
+    std::erase_if(lights, [&](PointLight& l) {
+        if (l.indoor < 1.5f) return false;
+        for (size_t i = 0; i < rooms.size(); ++i) {
+            const HouseRoom& r = rooms[i];
+            const glm::vec3 d = l.position - glm::vec3(r.origin);
+            const glm::vec2 q{r.frame.x * d.x - r.frame.y * d.z, r.frame.y * d.x + r.frame.x * d.z};
+            if (std::abs(q.x) > r.frame.z || std::abs(q.y) > r.frame.w || d.y < r.heights.x || d.y > r.heights.y + r.heights.z) continue;
+            l.indoor = static_cast<float>(i) + 2.0f;
+            return false;
+        }
+        return true;
+    });
+}
+
 uint32_t groups(uint32_t size, uint32_t local) { return (size + local - 1) / local; }
 
 } // namespace
@@ -176,6 +195,8 @@ WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& upload
                              rhi::MemoryUsage::CpuToGpu, "frameData");
     for (auto& buffer : m_weather)
         buffer = rhi::Buffer(device, kMaxWeatherSystems * sizeof(WeatherSystem), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "weather");
+    for (auto& buffer : m_rooms)
+        buffer = rhi::Buffer(device, kMaxRooms * sizeof(HouseRoom), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "rooms");
     for (auto& buffer : m_hulls)
         buffer = rhi::Buffer(device, kMaxHulls * sizeof(HullWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "hulls");
     for (auto& buffer : m_lights)
@@ -409,8 +430,12 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     // Point lights nearest to the camera.
     m_props->gatherLights(view.cameraPosition, std::min<size_t>(static_cast<size_t>(s.maxPointLights), kMaxLights),
                           m_lightScratch);
+    m_props->gatherRooms(view.cameraPosition, kMaxRooms, m_roomScratch);
+    if (!m_roomScratch.empty()) std::memcpy(m_rooms[frame.frameIndex].mapped(), m_roomScratch.data(), m_roomScratch.size() * sizeof(HouseRoom));
+    assignRooms(m_lightScratch, m_roomScratch);
     // Lamps switch off by day: don't make every lit pixel loop over dark lights.
     std::erase_if(m_lightScratch, [&](const PointLight& l) { return l.dayFactor + sky.lampFactor < 0.02f; });
+    std::ranges::sort(m_lightScratch, {}, [&](const PointLight& l) { return glm::length(l.position - view.cameraPosition) - l.radius; }); // lighting.glsl relies on it
     m_lightCount = static_cast<uint32_t>(m_lightScratch.size());
     if (m_lightCount > 0)
         std::memcpy(m_lights[frame.frameIndex].mapped(), m_lightScratch.data(), m_lightCount * sizeof(PointLight));
@@ -480,6 +505,8 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     d.rainDrift = m_rainDrift;
     const size_t hulls = std::min(water.hulls.size(), kMaxHulls);
     if (hulls > 0) std::memcpy(m_hulls[frame.frameIndex].mapped(), water.hulls.data(), hulls * sizeof(HullWater));
+    d.rooms = m_rooms[frame.frameIndex].address();
+    d.roomCount = static_cast<uint32_t>(m_roomScratch.size());
     d.hulls = m_hulls[frame.frameIndex].address();
     d.counts = {m_lightCount, m_frameNumber, static_cast<uint32_t>(hulls), static_cast<uint32_t>(systems)};
     d.lights = m_lights[frame.frameIndex].address();

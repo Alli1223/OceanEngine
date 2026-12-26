@@ -10,6 +10,8 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <cstring>
 
 namespace ocean {
@@ -88,12 +90,17 @@ void PropRenderer::setChunk(ChunkKey key, const ChunkScatter& scatter) {
         const auto& list = scatter.instances[k];
         gpu.ranges[k] = {static_cast<uint32_t>(all.size()), static_cast<uint32_t>(list.size())};
         const float r = m_meshes[k][0].radius;
+        const bool apart = propDef(static_cast<PropKind>(k)).apart;
+        gpu.firstSphere[k] = static_cast<uint32_t>(gpu.spheres.size());
         for (const PropInstance& inst : list) {
             const glm::vec3 p{inst.positionScale};
             const float rr = r * inst.positionScale.w;
             gpu.min = glm::min(gpu.min, p - rr);
             gpu.max = glm::max(gpu.max, p + rr);
             all.push_back(inst);
+            if (apart) gpu.spheres.emplace_back(p, rr);
+            if (const HouseType* house = houseType(static_cast<PropKind>(k)))
+                std::ranges::copy(houseRooms(*house, p, 2.0f * std::atan2(inst.rotation.y, inst.rotation.w)), std::back_inserter(gpu.rooms));
         }
     }
     if (!all.empty()) {
@@ -147,6 +154,19 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
                 pipeline.push(cmd, MeshPush{frame, m_vertices.address(), chunk.instances.address(), cascade, 0});
                 pushed = true;
             }
+            if (def.apart) {
+                for (uint32_t i = 0; i < count; ++i) {
+                    const glm::vec4 sphere = chunk.spheres[chunk.firstSphere[k] + i];
+                    const glm::vec3 at{sphere};
+                    const float away = glm::length(at - camera);
+                    if (away > limit || !frustum.intersectsBox(at - sphere.w, at + sphere.w)) continue;
+                    const MeshRange& m = m_meshes[k][shadow && def.openings ? 2 : def.lod1 > 0.0f && away > def.lod1 ? 1 : 0];
+                    vkCmdDrawIndexed(cmd, m.indexCount, 1, m.firstIndex, m.vertexOffset, first + i);
+                    ++m_drawCalls;
+                    ++m_instances;
+                }
+                continue;
+            }
             size_t lod = def.lod2 > 0.0f && dist > def.lod2 ? 2 : def.lod1 > 0.0f && dist > def.lod1 ? 1 : 0;
             if (shadow) lod = cascade >= 2 ? kPropLodCount - 1 : std::min<size_t>(lod + 1, kPropLodCount - 1);
             const MeshRange& m = m_meshes[k][lod];
@@ -188,6 +208,18 @@ void PropRenderer::drawShadow(VkCommandBuffer cmd, uint32_t frameIndex, VkDevice
                               glm::vec3 camera, const Frustum& frustum, float cascadeEnd) {
     m_shadowPipeline.bind(cmd);
     drawKinds(cmd, m_shadowPipeline, frameIndex, frame, cascade, camera, frustum, true, cascadeEnd);
+}
+
+void PropRenderer::gatherRooms(glm::vec3 camera, size_t maxCount, std::vector<HouseRoom>& out) const {
+    out.clear();
+    for (const auto& [key, chunk] : m_chunks)
+        for (const HouseRoom& r : chunk.rooms)
+            if (const float near = glm::length(glm::vec3(r.origin) - camera) - r.origin.w - r.heights.y - r.heights.z; near < 70.0f) {
+                out.push_back(r);
+                out.back().count.y = near;
+            }
+    std::ranges::sort(out, {}, [](const HouseRoom& r) { return r.count.y; });
+    if (out.size() > maxCount) out.resize(maxCount);
 }
 
 void PropRenderer::gatherLights(glm::vec3 camera, size_t maxCount, std::vector<PointLight>& out) const {

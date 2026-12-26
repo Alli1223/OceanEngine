@@ -6,6 +6,7 @@
 // 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
 namespace ocean {
 
+enum class PropKind : uint8_t;
 enum class ShipStyle : uint8_t; // engine/boats/BoatType.hpp
 class MeshBuilder;
 
@@ -42,9 +43,6 @@ void meshDriftwood(MeshBuilder&);
 void meshLantern(MeshBuilder&);
 void meshTorch(MeshBuilder&);
 void meshCampfire(MeshBuilder&);
-void meshHut(MeshBuilder&);
-void meshStiltHouse(MeshBuilder&);
-void meshCottage(MeshBuilder&, int variant);
 void meshWell(MeshBuilder&);
 void meshBarrels(MeshBuilder&);
 void meshFence(MeshBuilder&);
@@ -60,6 +58,25 @@ void meshSailboat(MeshBuilder&);
 void meshLighthouse(MeshBuilder&);
 void meshStandingStone(MeshBuilder&);
 void meshStatue(MeshBuilder&);
+
+// Houses.cpp (HouseType.hpp)
+void meshHouse(MeshBuilder&, PropKind outside, int lod); // lod 1 is shut and lit: from there nobody sees the inside; lod 2 casts the shadows
+void meshHouseInside(MeshBuilder&, PropKind inside);
+
+// Town.cpp
+void meshFestoonPole(MeshBuilder&);
+void meshStringLights(MeshBuilder&);
+void meshBuntingLine(MeshBuilder&);
+void meshMarketStall(MeshBuilder&, int variant);
+void meshTownBench(MeshBuilder&);
+void meshFlowerBed(MeshBuilder&);
+void meshVegetables(MeshBuilder&);
+void meshSignPost(MeshBuilder&);
+void meshPavingStones(MeshBuilder&);
+void meshLaundry(MeshBuilder&);
+void meshWoodPile(MeshBuilder&);
+void meshCart(MeshBuilder&);
+void meshSmoke(MeshBuilder&);
 
 // Boats.cpp (the bow points along local +Z)
 void meshSloopHull(MeshBuilder&);

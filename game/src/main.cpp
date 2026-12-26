@@ -19,7 +19,7 @@ void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
                      "             [--join HOST[:PORT] | --server] [--port N] [--name NAME] [--third-person] [--autosail] [--moored] [--crew N] [--lag MS] [--loss PERCENT]\n"
-                     "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
+                     "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
 
@@ -106,6 +106,12 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
                 if (!parseNumber(next(), at[k])) return false;
             options.aboard = at;
             options.cameraPreset = 9;
+        } else if (arg == "--house") {
+            options.house = next();
+            if (std::ranges::find(ocean::houseTypes(), options.house, &ocean::HouseType::id) == ocean::houseTypes().end()) return false;
+            for (float& value : options.houseEye)
+                if (!parseNumber(next(), value)) return false;
+            options.cameraPreset = 10;
         } else if (arg == "--ship") {
             options.ship = next();
             const auto& ships = ocean::boatTypes();

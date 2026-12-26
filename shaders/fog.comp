@@ -160,8 +160,10 @@ void main() {
     // Point lights: closed-form single scattering along the ray for each light,
     // using the fog density where the ray passes closest to it.
     vec3 lamps = vec3(0.0);
+    int here = houseRoom(cam, f);
     for (uint i = 0u; i < f.counts.x; ++i) {
         PointLight light = f.lights.l[i];
+        if (light.indoor > 1.5 && int(light.indoor + 0.5) != here) continue; // behind its walls
         vec3 toLight = light.position - cam;
         float tc = clamp(dot(toLight, dir), 0.0, marchEnd);
         float h = max(length(toLight - dir * tc), 0.05);

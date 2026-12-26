@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/BoatType.hpp"
+#include "engine/world/Furniture.hpp"
 
 #include <array>
 #include <vector>
@@ -94,51 +95,6 @@ inline constexpr std::array<Rail, 11> kRails{{
     {{3.02f, kUpper, kFore}, {3.7f, kUpper, kFore}},
     {{-3.7f, kUpper, kFore}, {-3.02f, kUpper, kFore}},
 }};
-
-// Furniture stands on `at`, its front towards local +Z, its back to the wall at -Z.
-enum class Furniture : uint8_t {
-    CaptainBed, Bunk, Hammock, SeaChest, Desk, Chair, Stool, ArmChair, TeaTable, Bookshelf, Globe, Rug, Plant, Cat, Stove, Counter, Dresser, MessTable, Bench,
-    Barrel, Apples, Crate, Sacks, Toilet, WashStand, Bathtub, TowelRack, Treasure,
-};
-struct Furnishing {
-    Furniture kind;
-    glm::vec3 at;
-    float yaw = 0.0f;
-    int variant = 0;
-};
-// Collision: half extents and height; height 0 = walk over or through it.
-inline glm::vec3 furnitureSize(Furniture kind) {
-    using F = Furniture;
-    switch (kind) {
-    case F::CaptainBed: return {0.80f, 0.62f, 1.10f};
-    case F::Bunk: return {0.98f, 1.75f, 0.42f};
-    case F::Hammock: return {0.36f, 1.0f, 1.05f};
-    case F::SeaChest: return {0.42f, 0.55f, 0.27f};
-    case F::Desk: return {0.90f, 0.80f, 0.42f};
-    case F::Chair: return {0.24f, 0.46f, 0.24f};
-    case F::Stool: return {0.19f, 0.46f, 0.19f};
-    case F::ArmChair: return {0.42f, 0.46f, 0.38f};
-    case F::TeaTable: return {0.40f, 0.62f, 0.40f};
-    case F::Bookshelf: return {0.65f, 1.9f, 0.18f};
-    case F::Globe: return {0.25f, 1.1f, 0.25f};
-    case F::Plant: return {0.20f, 0.9f, 0.20f};
-    case F::Stove: return {0.68f, 1.05f, 0.45f};
-    case F::Counter: return {0.90f, 0.90f, 0.31f};
-    case F::Dresser: return {0.62f, 1.8f, 0.24f};
-    case F::MessTable: return {1.20f, 0.78f, 0.42f};
-    case F::Bench: return {1.10f, 0.44f, 0.16f};
-    case F::Barrel:
-    case F::Apples: return {0.32f, 0.85f, 0.32f};
-    case F::Crate: return {0.36f, 0.72f, 0.36f};
-    case F::Sacks: return {0.40f, 0.55f, 0.30f};
-    case F::Toilet: return {0.42f, 0.50f, 0.32f};
-    case F::WashStand: return {0.36f, 0.85f, 0.22f};
-    case F::Bathtub: return {0.44f, 0.62f, 0.85f};
-    case F::TowelRack: return {0.35f, 1.0f, 0.10f};
-    case F::Treasure: return {0.95f, 0.60f, 0.65f};
-    default: return {0.0f, 0.0f, 0.0f};
-    }
-}
 
 inline const std::vector<Furnishing>& furnishings() {
     using F = Furniture;

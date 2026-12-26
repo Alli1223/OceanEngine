@@ -21,6 +21,7 @@ enum class MeshMaterial : uint8_t {
     Leg = 7,     // walks (sway = distance below the hip, sign = which diagonal pair)
     Sail = 8,    // hangs from local y = 0: params.y = how far it is lowered, params.z = how full of wind
     Cloth = 9,   // dyed with params.z
+    Smoke = 11,  // puffs climbing from a chimney (sway = where in the climb)
     Wood = 10,   // grain runs along one axis (sway = 0 x, 1 y, 2 z, plus a fraction that varies it)
 };
 

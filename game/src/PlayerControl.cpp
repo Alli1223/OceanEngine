@@ -1,5 +1,8 @@
 #include "PlayerControl.hpp"
 
+#include "engine/world/HouseType.hpp"
+#include "engine/world/WorldColliders.hpp"
+
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -32,21 +35,42 @@ void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& te
     draw.AddText(font, size, p, color, text.c_str());
 }
 // How far the camera can back off before it runs into a boat.
-float clearDistance(const std::vector<BoatState>& boats, glm::vec3 from, glm::vec3 dir, float wanted) {
+// How far back the camera can go before something solid is in the way.
+float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted) {
     constexpr float kMargin = 0.2f;
-    for (const BoatState& boat : boats) {
-        if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
-        const glm::vec3 a = boat.toLocal(from), d = glm::conjugate(boat.rotation) * dir;
+    auto walk = [&](std::span<const Solid> solids, glm::vec3 a, glm::vec3 d) {
         for (float t = 0.0f; t < wanted; t += 0.1f) {
             const glm::vec3 p = a + d * t;
-            for (const Solid& s : boat.spec().solids) {
+            for (const Solid& s : solids) {
                 const glm::vec2 q = glm::abs(s.toLocal({p.x, p.z}));
                 if (q.x < s.half.x + kMargin && q.y < s.half.z + kMargin && std::abs(p.y - s.center.y) < s.half.y + kMargin) {
                     wanted = std::max(t - 0.1f, 0.0f);
-                    break;
+                    return;
                 }
             }
         }
+    };
+    for (const BoatState& boat : client.boats()) {
+        if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
+        walk(boat.spec().solids, boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
+    }
+    if (const WorldColliders* colliders = client.colliders()) { // houses above all; thin things don't hide anybody
+        std::vector<Solid> solids;
+        colliders->gather({from.x, from.z}, wanted + 1.0f, solids);
+        std::erase_if(solids, [&](const Solid& s) { return std::min(s.half.x, s.half.z) < 0.079f || std::max({s.half.x, s.half.y, s.half.z}) < 0.7f; });
+        walk(solids, from, dir);
+        colliders->gatherRoofs({from.x, from.z}, wanted, [&](const HouseType& house, glm::vec3 origin, float yaw) { // under a roof, stay under it
+            const float c = std::cos(yaw), s = std::sin(yaw);
+            auto local = [&](glm::vec3 p) { const glm::vec3 d = p - origin; return glm::vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z); };
+            auto under = [&](glm::vec3 p) { return std::abs(p.x) < house.half.x && std::abs(p.z) < house.half.y && p.y < roofHeight(house, p.x, p.z) - 0.3f; };
+            const glm::vec3 a = local(from);
+            if (a.y < house.floor || !under(a)) return;
+            for (float t = 0.0f; t < wanted; t += 0.1f) {
+                const glm::vec3 p = local(from + dir * t);
+                if (std::abs(p.x) > house.half.x || std::abs(p.z) > house.half.y) return; // out of the door
+                if (!under(p)) wanted = std::max(t - 0.1f, 0.0f);
+            }
+        });
     }
     return wanted;
 }
@@ -81,7 +105,7 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         const float size = ship ? boatModel(ship->type).halfLength : 0.0f;
         float distance = ship ? 2.25f * size : 4.5f; // at a station: the whole ship
         const glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : 0.35f, 0.0f);
-        if (self.station < 0) distance = clearDistance(client.boats(), pivot, -forward, distance);
+        if (self.station < 0) distance = clearDistance(client, pivot, -forward, distance);
         eye = pivot - forward * distance;
         eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);
     }
