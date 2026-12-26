@@ -219,6 +219,14 @@ bool GameClient::stationTaken(uint16_t boat, int station) const {
     return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
 }
 
+std::optional<MooringAction> GameClient::mooring() const {
+    return m_sim ? reachableMooring(m_state, m_boats, *m_sim->colliders) : std::nullopt;
+}
+bool GameClient::pierWithinReach() const {
+    const BoatState* boat = m_sim && m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
+    return boat && ocean::pierWithinReach(*boat, *m_sim->colliders);
+}
+
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
     const std::vector<BoatState> boats = m_history.at(input.viewTime);
     m_sim->sea->setTime(input.viewTime);

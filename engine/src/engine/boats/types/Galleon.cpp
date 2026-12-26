@@ -85,6 +85,9 @@ BoatType galleon(ShipStyle style) {
     b.hawse = {-2.75f, 2.0f, 12.2f};
     b.raiseSpeed = 2.0f;
 
+    for (const float z : {-11.4f, 10.9f}) // quarterdeck and foredeck
+        for (const float side : {1.0f, -1.0f}) b.cleats.push_back({side * (b.hull.at(z).halfBeam - 0.05f), b.hull.at(z).rim + 0.03f, z});
+
     b.stations = {
         {StationKind::Helm, {0.0f, kUpper, kWheelZ - 0.75f}, 0.0f, 0},
         {StationKind::Sail, {1.35f, kMain, -0.4f}, 0.0f, 0},

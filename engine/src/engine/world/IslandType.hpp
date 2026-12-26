@@ -133,7 +133,7 @@ struct VillageStyle {
     bool campfire = true;
     PropKind streetLight = PropKind::Lantern;
     std::vector<PropKind> clutter;     // barrels, fences, ... beside the houses
-    std::vector<PropKind> boats;       // moored at the dock
+    bool beachedBoat = true;           // a rowing boat pulled up on the sand
 };
 
 struct LayoutContext;

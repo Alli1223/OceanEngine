@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/boats/Mooring.hpp"
+
 #include "engine/world/Heightfield.hpp"
 #include "engine/world/Props.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -8,6 +10,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ocean {
@@ -20,6 +23,7 @@ struct PlacedProp {
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
 struct IslandLayout {
+    std::optional<Berth> berth; // at the head of the village pier
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here

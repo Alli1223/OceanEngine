@@ -23,9 +23,9 @@ enum class PropKind : uint8_t {
     Rock0, Rock1, Boulder, Log, Stump, Driftwood, Kelp, Seagrass, Coral0, Coral1,
     // Man-made
     Lantern, Torch, Campfire, Hut, StiltHouse, Cottage, House, StoneCottage, Well, Barrels, Fence, FishRack, Tent,
-    Dock, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
+    Dock, Bollard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
-    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag,
+    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Sailor, SailorBandana, SailorStraw, SailorBeard,

@@ -148,6 +148,7 @@ void OceanGame::host() {
             boats.front().holding = false;
             boats.front().cable = 0.0f;
         });
+    if (m_options.moored) m_server->moorAtPier();
     if (m_options.autosail)
         m_server->modifyBoats([](std::vector<ocean::BoatState>& boats) {
             for (ocean::BoatState& b : boats) {

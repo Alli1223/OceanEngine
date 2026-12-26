@@ -1,12 +1,14 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
 #include <engine/boats/Boat.hpp>
+#include <engine/boats/Mooring.hpp>
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/world/WorldColliders.hpp>
 
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
@@ -284,6 +286,157 @@ void anchor() {
     check(!t.boat.holding && t.boat.cable == 0.0f && t.speed() > 4.0f, "weighs anchor and sails on");
 }
 
+// Every village pier: deep water at its head, room for a ship, bollards, and no boats in the way.
+void piers() {
+    int villages = 0, shallow = 0, blocked = 0, bare = 0, boats = 0;
+    float shallowest = -100.0f;
+    for (uint32_t seed = 1; seed <= 4; ++seed) {
+        SessionConfig c;
+        c.world.seed = seed * 977;
+        JobSystem jobs{2};
+        SimulationWorld sim(c, jobs);
+        for (int x = -2; x <= 2; ++x)
+            for (int z = -2; z <= 2; ++z) {
+                const auto island = sim.world->islandInCell(x, z);
+                if (!island || !island->village) continue;
+                ++villages;
+                const auto layout = sim.colliders->layout(*island);
+                if (!layout->berth) {
+                    ++blocked;
+                    continue;
+                }
+                const Berth berth = *layout->berth;
+                sim.prefetch(berth.edge, true);
+                BoatState ship = makeBoat(1, 1, {}, 0.0f);
+                moorAlongside(ship, berth, *sim.colliders);
+                if (linesTied(ship) != 2) ++bare;
+                float bed = -100.0f;
+                for (const glm::vec3& k : boatModel(1).keelPoints) {
+                    const glm::vec3 p = ship.toWorld(k);
+                    bed = std::max(bed, sim.world->height(glm::vec2(p.x, p.z)));
+                }
+                shallowest = std::max(shallowest, bed);
+                if (bed > -4.0f) ++shallow;
+                for (const PlacedProp& prop : layout->props) {
+                    const glm::vec3 p{prop.instance.positionScale};
+                    if ((prop.kind == PropKind::Rowboat || prop.kind == PropKind::Sailboat) && sim.world->height(glm::vec2(p.x, p.z)) < 0.2f) ++boats;
+                }
+            }
+    }
+    std::printf("  %d villages: %d without a pier, %d too shallow (worst %.1f m), %d without two bollards, %d boats afloat\n", villages, blocked, shallow, d(shallowest), bare, boats);
+    check(villages > 10 && blocked == 0 && shallow == 0 && bare == 0, "a galleon can moor at every village");
+    check(boats == 0, "and nothing is in her way");
+}
+
+void mooring(uint16_t type, float swell, WeatherMode weather) {
+    SessionConfig c;
+    c.sea.waves.amplitudeScale = swell;
+    c.sea.weather.mode = c.sea.weather.previous = weather;
+    Tank t(c);
+    const Berth berth = *t.sim.colliders->layout(*t.sim.world->islandInCell(0, 0))->berth;
+    const glm::vec3 out{berth.out.x, 0.0f, berth.out.y};
+    t.sim.prefetch(berth.edge, true);
+    t.boat.type = type;
+    moorAlongside(t.boat, berth, *t.sim.colliders);
+    const BoatType& spec = t.boat.spec();
+    const float beam = boatModel(type).halfBeam;
+    t.boat.lines = {};
+    t.boat.position += out * 5.0f; // lying five metres off, lines on deck
+    t.sim.prefetch(t.boat.position, true);
+    auto gap = [&] { return glm::dot(t.boat.position - berth.edge, out) - beam; };
+    auto askew = [&] { return glm::degrees(std::acos(std::min(std::abs(glm::dot(t.boat.rotation * glm::vec3(1, 0, 0), out)), 1.0f))); };
+
+    // From the rail: one line. From the pier: the other.
+    PlayerState p;
+    p.boat = 1;
+    p.position = spec.cleats[0] - glm::vec3(0.7f, 1.0f, 0.0f);
+    p.grounded = true;
+    auto action = reachableMooring(p, {&t.boat, 1}, *t.sim.colliders);
+    check(action && !action->castOff && action->line == 0, "a line can be thrown from the rail");
+    if (!action) return;
+    applyMooring(t.boat, *action);
+    action = reachableMooring(p, {&t.boat, 1}, *t.sim.colliders);
+    check(action && action->castOff, "and cast off again there");
+    std::vector<glm::vec3> posts;
+    const glm::vec3 bow = t.boat.toWorld(spec.cleats[2]);
+    t.sim.colliders->gatherPosts({bow.x, bow.z}, kThrow, posts);
+    p = {};
+    float nearest = 1e9f;
+    for (const glm::vec3& post : posts)
+        if (const float l = glm::length(post - bow); l < nearest) nearest = l, p.position = post - glm::vec3(0, 0.36f, 0) - out * 0.6f;
+    action = reachableMooring(p, {&t.boat, 1}, *t.sim.colliders);
+    check(action && !action->castOff, "a line can be made fast from the pier");
+    if (!action) return;
+    applyMooring(t.boat, *action);
+    check(linesTied(t.boat) == 2, "two lines out");
+
+    t.run(40.0f);
+    std::printf("  hauled in: %.2f m off the pier, %.1f deg askew, %.2f m/s\n", d(gap()), d(askew()), d(glm::length(t.boat.velocity)));
+    check(gap() > -0.7f && gap() < 1.5f && askew() < (weather == WeatherMode::Storm ? 15.0f : 8.0f), "she is hauled alongside");
+
+    float worstOff = 0, deepest = 0, tilt = 0, along = 0;
+    const glm::vec3 start = t.boat.position, side{-out.z, 0, out.x};
+    t.run(60.0f, [&] {
+        worstOff = std::max(worstOff, gap()), deepest = std::min(deepest, gap()), tilt = std::max(tilt, t.tilt());
+        along = std::max(along, std::abs(glm::dot(t.boat.position - start, side)));
+    });
+    std::printf("  a minute at the pier: %.2f .. %.2f m off, %.2f m along it, tilt up to %.1f deg\n", d(deepest), d(worstOff), d(along), d(tilt));
+    check(worstOff < 2.5f && deepest > -1.2f && along < 3.0f, "and stays there");
+    check(tilt < 40.0f, "without rolling her rail under");
+
+    // Between ship and pier on foot
+    glm::vec3 stand = spec.ladders[0].foot;
+    PlayerState w;
+    w.boat = 1;
+    w.position = {spec.cleats[0].x - 1.6f, spec.ladders[0].top, stand.z};
+    w.grounded = true;
+    auto walk = [&](glm::vec3 toward, float moveY = 1.0f) {
+        t.run(kPlayerStep);
+        PlayerInput in;
+        in.sequence = 1;
+        in.frame = w.boat;
+        in.yaw = std::atan2(toward.x, toward.z) - (w.boat ? t.boat.heading() : 0.0f);
+        in.moveY = moveY;
+        stepPlayer(w, in, {{&t.boat, 1}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+    };
+    int steps = 0;
+    for (; steps < 600 && !(w.boat == 0 && w.grounded); ++steps) walk(-out);
+    std::printf("  ashore after %.1f s at y %.2f\n", steps / 60.0, d(w.position.y));
+    check(w.boat == 0 && w.mode == PlayerMode::Walk && w.position.y > 1.0f, "one can step off onto the pier");
+    for (int i = 0; i < 15; ++i) walk(-out);
+    for (steps = 0; steps < 900 && !(w.boat == 1 && w.mode == PlayerMode::Walk && w.grounded); ++steps) {
+        glm::vec3 to = w.boat ? out : t.boat.toWorld({stand.x, 0, stand.z}) - w.position;
+        to.y = 0;
+        if (glm::length(to) < 0.5f) to = out;
+        walk(to);
+    }
+    std::printf("  aboard after %.1f s at y %.2f\n", steps / 60.0, d(w.position.y));
+    check(w.boat == 1 && w.mode == PlayerMode::Walk && w.grounded && std::abs(w.position.y - spec.ladders[0].top) < 0.4f, "and back aboard");
+
+    for (auto& sail : t.boat.sails) sail.lowered = 1.0f;
+    const glm::vec3 held = t.boat.position;
+    t.run(20.0f);
+    const float strained = glm::length(t.boat.position - held);
+    for (size_t i = 0; i < spec.cleats.size(); ++i) applyMooring(t.boat, {1, static_cast<uint8_t>(i), true, {}});
+    check(linesTied(t.boat) == 0, "all lines cast off");
+    t.run(30.0f, [&] { t.sim.prefetch(t.boat.position); });
+    const float gone = glm::length(t.boat.position - held);
+    std::printf("  under full sail: held within %.1f m, then sailed %.0f m\n", d(strained), d(gone));
+    check(strained < 6.0f && gone > 40.0f, "the lines hold her under sail, and let her go");
+}
+void mooringSloop() {
+    std::printf(" calm\n");
+    mooring(0, 0.5f, WeatherMode::Clear);
+    std::printf(" storm\n");
+    mooring(0, 1.0f, WeatherMode::Storm);
+}
+void mooringGalleon() {
+    std::printf(" calm\n");
+    mooring(1, 0.5f, WeatherMode::Clear);
+    std::printf(" storm\n");
+    mooring(1, 1.0f, WeatherMode::Storm);
+}
+
 void grounding() {
     SessionConfig c;
     Tank t(c);
@@ -403,7 +556,7 @@ void boarding() {
     p.position = dockEnd + glm::vec3(0, 1.0f, 0) + inland * 4.0f; // on the pier behind the head
     p.velocity = {};
     float lowest = 1e9f;
-    for (int i = 0; i < 60 * 25; ++i) {
+    for (int i = 0; i < 60 * 40; ++i) {
         PlayerInput in;
         in.yaw = std::atan2(inland.x, inland.z);
         in.moveY = i > 60 ? 1.0f : 0.0f;
@@ -673,6 +826,49 @@ void fleet() {
     check(client.playing() && client.boats().size() == 1 && client.boats()[0].type == 0 && client.predicted().boat == client.boats()[0].id, "the host can change ships; people are moved along");
 }
 
+// The same with a real client and server: walk to the cleat, press the key.
+void tieUp() {
+    SessionConfig c;
+    c.ship = 0;
+    c.sea.waves.amplitudeScale = 0.5f;
+    c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+    GameServer server(c);
+    if (!server.start(0)) return check(false, "server starts");
+    server.moorAtPier();
+    JobSystem jobs{2};
+    GameClient client(jobs), mate(jobs);
+    client.connect({0x7f000001, server.port()}, "Tester");
+    mate.connect({0x7f000001, server.port()}, "Mate");
+    auto run = [&](float seconds, PlayerControls controls = {}) {
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, controls);
+            mate.update(0.01f, {});
+            controls.use = false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(5.0f);
+    if (!client.playing() || !mate.playing()) return check(false, "both aboard");
+    check(linesTied(client.boats()[0]) == 2 && linesTied(mate.boats()[0]) == 2, "both see her moored with two lines");
+    const glm::vec3 cleat = boatTypes()[0].cleats[0];
+    for (int i = 0; i < 600 && !client.mooring(); ++i) {
+        const glm::vec3 to = cleat - client.predicted().position;
+        PlayerControls walk;
+        walk.look.x = std::remainder(std::atan2(to.x, to.z) - client.lookYaw(), glm::two_pi<float>());
+        walk.move.y = 1.0f;
+        run(0.02f, walk);
+    }
+    const auto action = client.mooring();
+    check(action && action->castOff, "at the cleat, the line can be cast off");
+    PlayerControls use;
+    use.use = true;
+    run(0.6f, use);
+    check(linesTied(client.boats()[0]) == 1 && linesTied(mate.boats()[0]) == 1 && client.predicted().station < 0, "one key press casts it off, for everybody");
+    run(0.6f, use);
+    check(linesTied(client.boats()[0]) == 2 && linesTied(mate.boats()[0]) == 2, "and the next throws it back to the pier");
+    std::printf("  %u corrections, server step %.2f ms\n", client.stats().corrections, d(server.stepMilliseconds()));
+}
+
 void config() {
     SessionConfig a;
     a.world.seed = 99;
@@ -864,8 +1060,8 @@ void badNetwork() { playTogether(4, {.latency = 0.05f, .jitter = 0.03f, .loss = 
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"grounding", grounding}, {"walking", walking},
-                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config},   {"session", session}, {"bad_network", badNetwork}};
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

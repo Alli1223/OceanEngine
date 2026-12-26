@@ -104,7 +104,6 @@ IslandType temperateIsland() {
     t.village.centrepiece = K::Well;
     t.village.campfire = false;
     t.village.clutter = {K::Barrels, K::Fence, K::Fence, K::FishRack};
-    t.village.boats = {K::Sailboat, K::Rowboat, K::Rowboat};
 
     t.features = {
         {.name = "lighthouse", .chance = 0.4f, .build = buildLighthouse},

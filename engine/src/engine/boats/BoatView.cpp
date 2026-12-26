@@ -33,6 +33,8 @@ void BoatView::update(std::span<const BoatState> boats, std::span<const VisibleS
         addWater(boat, time);
         if (sea) disturb(boat, time, *sea, m_hulls.back());
     }
+    m_ropes.update(boats, dt, wind, sea);
+    addRopes(boats);
     for (const VisibleSailor& s : sailors) addSailor(s, boats, dt);
 }
 
@@ -85,6 +87,31 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         m_lights.push_back({.position = boat.toWorld(lantern), .radius = 8.0f, .color = {1.0f, 0.60f, 0.28f}, .intensity = 1.5f, .flicker = 0.25f, .seed = lantern.z});
     for (const CabinLight& l : type.cabinLights) // brighter by day, when eyes are used to the sun
         m_lights.push_back({.position = boat.toWorld(l.position), .radius = l.radius, .color = {1.0f, 0.77f, 0.54f}, .intensity = 0.42f * l.intensity, .flicker = l.flicker, .seed = l.position.z, .dayFactor = 6.5f, .indoor = 1.0f});
+}
+
+void BoatView::addRopes(std::span<const BoatState> boats) {
+    const glm::vec4 still{0.5f, 0.0f, 1.0f, 0.0f};
+    for (const BoatState& boat : boats)
+        for (const glm::vec3& cleat : boat.spec().cleats) add(PropKind::Cleat, boat.toWorld(cleat), boat.rotation, still);
+    for (const auto& [key, rope] : m_ropes.ropes()) {
+        // A smooth curve through the points, in pieces that reach a little into the next
+        constexpr float kSpacing = 0.2f;
+        add(PropKind::Rope, rope.cleat, glm::rotation(kZ, glm::normalize(rope.from - rope.cleat)), still);
+        glm::vec3 last = rope.at.front();
+        for (size_t k = 0; k + 1 < RopeView::kPoints; ++k) {
+            const glm::vec3 b = rope.at[k], c = rope.at[k + 1], a = k > 0 ? rope.at[k - 1] : b, d = k + 2 < RopeView::kPoints ? rope.at[k + 2] : c;
+            const int steps = std::clamp(static_cast<int>(std::ceil(glm::length(c - b) / 0.05f)), 1, 40);
+            for (int i = 1; i <= steps; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                const glm::vec3 p = 0.5f * (2.0f * b + (c - a) * t + (2.0f * a - 5.0f * b + 4.0f * c - d) * (t * t) + (3.0f * b - a - 3.0f * c + d) * (t * t * t));
+                const float length = glm::length(p - last);
+                if (length < kSpacing && (length < 0.01f || k + 2 < RopeView::kPoints || i < steps)) continue;
+                add(PropKind::Rope, last, glm::rotation(kZ, (p - last) / length), still);
+                last = p;
+            }
+        }
+        if (rope.tied && rope.thrown >= 1.0f) add(PropKind::RopeLoop, rope.post, glm::quat(1, 0, 0, 0), still);
+    }
 }
 
 void BoatView::addWater(const BoatState& boat, double time) {

@@ -81,7 +81,6 @@ IslandType tropicalIsland() {
     t.village.centrepiece = K::Campfire;
     t.village.campfire = false; // it is the centrepiece
     t.village.clutter = {K::Barrels, K::FishRack, K::Torch};
-    t.village.boats = {K::Sailboat, K::Rowboat, K::Rowboat};
 
     t.features = {
         {.name = "stone heads", .chance = 0.3f, .build = buildStatues},

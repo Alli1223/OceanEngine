@@ -20,6 +20,12 @@ struct SailState {
     float angle = 0.0f;   // radians; positive = the sail faces to port
 };
 
+struct MooringLine {
+    bool tied = false;
+    glm::vec3 post{0.0f}; // top of the bollard
+    float length = 0.0f;  // of rope between it and the cleat; the crew takes up the slack
+};
+
 // Everything there is to know about a boat: the whole state is replicated.
 struct BoatState {
     uint16_t id = 0;
@@ -34,6 +40,8 @@ struct BoatState {
     bool dropping = false;    // cable running out
     bool holding = false;     // the anchor is on the sea floor
     glm::vec3 anchor{0.0f};   // where it lies
+
+    std::array<MooringLine, kMaxLines> lines{}; // one per cleat
 
     const BoatType& spec() const { return boatTypes()[type]; }
     glm::vec3 toWorld(glm::vec3 local) const { return position + rotation * local; }
@@ -68,7 +76,7 @@ struct BoatEnvironment {
     const WorldGenerator& world;
     std::span<const Solid> solids; // docks and the like nearby
 };
-// Advances the rigid body: buoyancy, drag, sails, rudder, anchor, grounding.
+// Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);
 inline constexpr float kBoatStep = 1.0f / 120.0f;
 

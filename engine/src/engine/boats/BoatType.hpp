@@ -22,6 +22,7 @@
 namespace ocean {
 
 inline constexpr size_t kMaxSails = 4;
+inline constexpr size_t kMaxLines = 4; // mooring lines
 
 struct HullSection {
     float z;
@@ -106,6 +107,8 @@ struct BoatType {
     std::vector<SailSpec> sails;
     glm::vec3 hawse{0.0f};      // where the anchor cable leaves the hull
     float cableSpeed = 7.0f, raiseSpeed = 2.4f, maxCable = 80.0f; // m/s, m/s per person, m
+
+    std::vector<glm::vec3> cleats; // on the rail, one mooring line each; at most kMaxLines
 
     std::vector<Solid> solids;  // decks, bulwarks, masts
     std::vector<LadderSpec> ladders;

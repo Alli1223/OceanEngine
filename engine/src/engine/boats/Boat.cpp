@@ -43,7 +43,10 @@ BoatModel buildModel(const BoatType& type) {
         if (i % 2 == 0)
             for (const float side : {1.0f, -1.0f}) {
                 m.keelPoints.emplace_back(side * hull.halfWidth(z, 0.6f * s.keel), 0.6f * s.keel, z);
-                m.sidePoints.emplace_back(side * hull.halfWidth(z, 0.6f), 0.6f, z);
+                // As wide as her rail, as if fenders hung there; the lower ones stay below the top of a pier.
+                if (s.rim > 0.6f)
+                    for (const float y : {0.6f, -0.8f})
+                        if (y > s.keel) m.sidePoints.emplace_back(side * s.halfBeam, y, z);
             }
     }
     m.sidePoints.emplace_back(0.0f, 1.0f, hull.zMax() - 0.1f);
@@ -219,6 +222,31 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         }
     }
 
+    // --- Mooring lines ---------------------------------------------------------------------------
+    for (size_t i = 0; i < type.cleats.size(); ++i) {
+        MooringLine& line = boat.lines[i];
+        if (!line.tied) continue;
+        const glm::vec3 cleat = boat.toWorld(type.cleats[i]);
+        const glm::vec2 across{line.post.x - cleat.x, line.post.z - cleat.z};
+        const float flat = glm::length(across), drop = type.cleats[i].y - line.post.y; // in calm water: the lines give with the swell
+        if (flat > 40.0f) { // she was taken elsewhere
+            line = {};
+            continue;
+        }
+        torque -= up * (model.inertia.y * 0.25f * turning);
+        torque -= bow * (model.inertia.z * 1.5f * glm::dot(boat.spin, bow)); // lying against the pier steadies her
+        const float stretch = std::sqrt(flat * flat + drop * drop) - line.length;
+        // Hands on deck haul her in until she lies alongside, as long as they are strong enough.
+        const float lead = std::clamp(glm::dot(across, glm::vec2(bow.x, bow.z)), -4.5f, 4.5f); // forward or aft
+        const float snug = std::sqrt(drop * drop + 1.2f * 1.2f + lead * lead);
+        if (line.length > snug && stretch < 0.12f) line.length = std::max(line.length - 0.7f * dt, snug);
+        if (stretch <= 0.0f || flat < 1e-3f) continue;
+        const glm::vec3 dir{across.x / flat, 0.0f, across.y / flat};
+        const float leaving = -glm::dot(pointVelocity(cleat), dir);
+        const float tension = std::min(3.0f * stretch + 0.8f * std::max(leaving, 0.0f), 4.0f);
+        push({cleat.x, com.y, cleat.z}, dir * (model.mass * tension));
+    }
+
     // --- Sea floor and docks: springs with friction ------------------------------------------------
     auto contact = [&](glm::vec3 at, glm::vec3 normal, float depth, float friction) {
         const glm::vec3 v = pointVelocity(at);
@@ -237,15 +265,17 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
     for (const Solid& solid : env.solids)
         for (const glm::vec3& k : model.sidePoints) {
             const glm::vec3 p = boat.toWorld(k);
-            if (p.y > solid.top() + 0.8f || p.y < solid.bottom()) continue;
+            // What stands out of the water also holds off a ship that a swell lifts above it.
+            if (p.y > solid.top() + (solid.top() > 0.5f ? 5.0f : 0.8f) || p.y < solid.bottom()) continue;
             const glm::vec2 q = solid.toLocal({p.x, p.z}), inside = glm::vec2(solid.half.x, solid.half.z) - glm::abs(q);
             if (inside.x <= 0.0f || inside.y <= 0.0f) continue;
-            // Out towards the middle of the boat, through that side of the box.
-            const glm::vec2 centre = solid.toLocal({com.x, com.z});
+            // Out towards the hull's centreline there, through that side of the box.
+            const glm::vec3 middle = boat.toWorld({0.0f, k.y, 0.85f * k.z});
+            const glm::vec2 centre = solid.toLocal({middle.x, middle.z});
             const bool alongX = std::abs(centre.x) - solid.half.x > std::abs(centre.y) - solid.half.z;
             const glm::vec2 n = solid.directionToWorld(alongX ? glm::vec2(centre.x < 0 ? -1 : 1, 0) : glm::vec2(0, centre.y < 0 ? -1 : 1));
             const float depth = alongX ? solid.half.x - (centre.x < 0 ? -q.x : q.x) : solid.half.z - (centre.y < 0 ? -q.y : q.y);
-            contact(p, {n.x, 0.0f, n.y}, depth, 0.2f);
+            contact({p.x, glm::mix(com.y, p.y, 0.2f), p.z}, {n.x, 0.0f, n.y}, depth, 0.2f); // low down: shoves her, but hardly tips her over
         }
 
     // --- Integrate (semi-implicit Euler about the centre of mass) -----------------------------------
