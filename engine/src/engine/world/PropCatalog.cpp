@@ -1,4 +1,5 @@
 #include "engine/world/Props.hpp"
+#include "engine/boats/BoatType.hpp"
 #include "engine/world/meshes/Meshes.hpp"
 
 namespace ocean {
@@ -80,7 +81,18 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::Anchor,         "anchor",         400,    80,     0,     0,     [](B& b, int) { meshAnchor(b); }},
     {K::AnchorCable,    "anchor cable",   300,    60,     0,     0,     [](B& b, int) { meshAnchorCable(b); }},
     {K::ShipFlag,       "flag",           1200,   250,    0,     0,     [](B& b, int) { meshShipFlag(b); }},
-    {K::Sailor,         "sailor",         600,    150,    0,     0,     [](B& b, int) { meshSailor(b); }},
+    {K::GalleonHull,    "galleon",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonHull(b, ShipStyle::Wooden); }},
+    {K::GalleonInterior, "cabins",        90,     0,      0,     0,     [](B& b, int) { meshGalleonInterior(b, ShipStyle::Wooden); }},
+    {K::GalleonSail,    "galleon's sail", 2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Wooden, true); }},
+    {K::GalleonTopsail, "topsail",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Wooden, false); }},
+    {K::GalleonHull80s, "galleon (80s)",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonHull(b, ShipStyle::Cute80s); }},
+    {K::GalleonInterior80s, "cabins (80s)",        90,     0,      0,     0,     [](B& b, int) { meshGalleonInterior(b, ShipStyle::Cute80s); }},
+    {K::GalleonSail80s, "galleon's sail (80s)", 2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Cute80s, true); }},
+    {K::GalleonTopsail80s, "topsail (80s)",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Cute80s, false); }},
+    {K::Sailor,         "captain",        600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 0); }},
+    {K::SailorBandana,  "deckhand",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 1); }},
+    {K::SailorStraw,    "gardener",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 2); }},
+    {K::SailorBeard,    "old salt",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 3); }},
 
     {K::Seagull,        "seagull",        600,    0,      0,     0,     [](B& b, int) { meshSeagull(b); }},
     {K::Parrot,         "parrot",         500,    0,      0,     0,     [](B& b, int) { meshParrot(b); }},

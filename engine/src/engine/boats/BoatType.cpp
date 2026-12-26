@@ -6,7 +6,7 @@
 namespace ocean {
 
 const std::vector<BoatType>& boatTypes() {
-    static const std::vector<BoatType> types{sloop()};
+    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s)};
     return types;
 }
 
@@ -40,21 +40,29 @@ void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const st
     for (int i = 0; i < slices; ++i) {
         const float z0 = hull.zMin() + dz * static_cast<float>(i), z1 = z0 + dz, z = 0.5f * (z0 + z1);
         const HullSection s = hull.at(z);
-        const DeckLevel* deck = nullptr;
+        std::vector<const DeckLevel*> levels;
         for (const DeckLevel& d : decks)
-            if (z >= d.zMin && z <= d.zMax) deck = &d;
-        if (deck) {
-            const float w = hull.halfWidth(z, deck->y);
-            if (w > 0.1f) type.solids.push_back({{0.0f, deck->y - 0.3f, z}, {w, 0.3f, 0.5f * dz + 0.01f}});
+            if (z >= d.zMin && z <= d.zMax) levels.push_back(&d);
+        for (const DeckLevel* deck : levels) {
+            const float w = hull.halfWidth(z, deck->y), h = 0.5f * deck->thickness;
+            if (w > 0.1f)
+                deckPieces(*deck, z0, z1, w, [&](float xa, float xb, float za, float zb) {
+                    type.solids.push_back({{0.5f * (xa + xb), deck->y - h, 0.5f * (za + zb)}, {0.5f * (xb - xa), h, 0.5f * (zb - za) + 0.01f}});
+                });
         }
         const bool gate = std::any_of(gates.begin(), gates.end(), [&](const HullGate& g) { return z > g.zMin && z < g.zMax; });
-        const float top = gate && deck ? deck->y : s.rim, bottom = s.keel;
-        const float level = deck ? deck->y + 0.45f : 0.5f * (s.keel + s.rim);
-        const float w0 = hull.halfWidth(z0 + 1e-3f, std::min(level, hull.at(z0).rim)), w1 = hull.halfWidth(z1 - 1e-3f, std::min(level, hull.at(z1).rim));
-        for (const float side : {1.0f, -1.0f})
-            type.solids.push_back({{side * 0.5f * (w0 + w1), 0.5f * (top + bottom), z},
-                                   {kSkin, 0.5f * (top - bottom), 0.5f * std::hypot(dz, w1 - w0) + 0.03f},
-                                   side * std::atan2(w1 - w0, dz)});
+        // The skin, one piece per deck: the hull is narrower further down.
+        for (size_t k = 0; k < std::max<size_t>(levels.size(), 1); ++k) {
+            const DeckLevel* deck = levels.empty() ? nullptr : levels[k];
+            const bool highest = k + 1 >= levels.size();
+            const float bottom = k == 0 ? s.keel : deck->y, top = !highest ? levels[k + 1]->y : gate && deck ? deck->y : s.rim;
+            const float level = deck ? deck->y + 0.45f : 0.5f * (s.keel + s.rim);
+            const float w0 = hull.halfWidth(z0 + 1e-3f, std::min(level, hull.at(z0).rim)), w1 = hull.halfWidth(z1 - 1e-3f, std::min(level, hull.at(z1).rim));
+            for (const float side : {1.0f, -1.0f})
+                type.solids.push_back({{side * 0.5f * (w0 + w1), 0.5f * (top + bottom), z},
+                                       {kSkin, 0.5f * (top - bottom), 0.5f * std::hypot(dz, w1 - w0) + 0.03f},
+                                       side * std::atan2(w1 - w0, dz)});
+        }
     }
     // Transom
     const HullSection stern = hull.at(hull.zMin());

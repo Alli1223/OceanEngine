@@ -17,7 +17,6 @@ namespace ocean {
 
 namespace {
 constexpr double kClientTimeout = 8.0;
-constexpr float kSeaRoom = 24.0f;   // clear deep water around the spawn point, metres
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 }
 
@@ -75,21 +74,37 @@ void GameServer::buildWorld() {
     m_encodedConfig = encodeConfig(m_config);
     m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
     m_history.clear();
-    m_boats = {spawnBoat(0)};
-    m_boats[0].id = 1;
-    m_sim->prefetch(m_boats[0].position, true);
+    launchBoats();
+}
+
+void GameServer::launchBoats() {
+    m_history.clear();
+    m_boats.clear();
+    std::vector<uint16_t> types{m_config.ship};
+    if (m_config.fleet)
+        for (uint16_t t = 0; t < boatTypes().size() && types.size() < kMaxBoats; ++t)
+            if (std::ranges::none_of(types, [&](uint16_t o) { return boatTypes()[o].family == boatTypes()[t].family; })) types.push_back(t);
+    for (const uint16_t type : types) {
+        BoatState boat = spawnBoat(type, m_boats.size());
+        boat.id = static_cast<uint16_t>(m_boats.size() + 1);
+        m_sim->prefetch(boat.position, true);
+        m_boats.push_back(boat);
+    }
     for (auto& [address, client] : m_clients) client.spawned = false;
 }
 
 // At anchor off the home island: out from the village dock, or off the sheltered shore.
-BoatState GameServer::spawnBoat(uint16_t type) const {
+// berth: 0 = right there, higher = further along the shore.
+BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
     BoatState boat;
     boat.type = type;
     const WorldGenerator& world = *m_sim->world;
     const Island island = world.islandInCell(0, 0).value_or(Island{});
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     const glm::vec2 out = island.village ? island.villageDir : glm::vec2(std::cos(wind), std::sin(wind));
-    const glm::vec2 from = island.village ? island.bay : island.center;
+    const auto place = static_cast<float>(berth);
+    const glm::vec2 from = (island.village ? island.bay : island.center) + glm::vec2(-out.y, out.x) * (42.0f * place);
+    const float room = boatModel(type).halfLength + 16.5f, deep = std::min(boatModel(type).lowest - 3.6f, -5.0f);
     glm::vec2 spot = from;
     std::vector<Solid> obstacles;
     for (float r = 0.0f; r < 900.0f; r += 4.0f) {
@@ -97,12 +112,12 @@ BoatState GameServer::spawnBoat(uint16_t type) const {
         float shallowest = -100.0f;
         for (int i = 0; i < 12; ++i) {
             const float a = static_cast<float>(i) / 12.0f * glm::two_pi<float>();
-            shallowest = std::max({shallowest, world.height(spot), world.height(spot + glm::vec2(std::cos(a), std::sin(a)) * kSeaRoom)});
+            shallowest = std::max({shallowest, world.height(spot), world.height(spot + glm::vec2(std::cos(a), std::sin(a)) * room)});
         }
-        if (shallowest > -5.0f) continue;
+        if (shallowest > deep) continue;
         m_sim->colliders->prefetch(spot, true); // docks and moored boats
         obstacles.clear();
-        m_sim->colliders->gather(spot, kSeaRoom, obstacles);
+        m_sim->colliders->gather(spot, room, obstacles);
         if (std::ranges::none_of(obstacles, [](const Solid& s) { return s.top() > -2.0f; })) break;
     }
     boat.position = {spot.x, 0.0f, spot.y};
@@ -246,9 +261,12 @@ void GameServer::stepClient(Client& c) {
                     operateStation(boat, boat.spec().stations[static_cast<size_t>(c.state.station)],
                                    glm::clamp(glm::vec2(in.moveX, in.moveY), -1.0f, 1.0f), kPlayerStep);
         if (in.buttons & buttons::Refloat) {
-            BoatState fresh = spawnBoat(m_boats.front().type);
-            fresh.id = m_boats.front().id;
-            m_boats.front() = fresh;
+            size_t which = 0; // the one they are on, or the flagship
+            for (size_t i = 0; i < m_boats.size(); ++i)
+                if (m_boats[i].id == c.state.boat) which = i;
+            BoatState fresh = spawnBoat(m_boats[which].type, which);
+            fresh.id = m_boats[which].id;
+            m_boats[which] = fresh;
         }
     }
     c.queue.erase(c.queue.begin(), c.queue.begin() + static_cast<std::ptrdiff_t>(done));
@@ -257,7 +275,7 @@ void GameServer::stepClient(Client& c) {
 
 void GameServer::step() {
     if (m_pendingConfig) {
-        const bool rebuild = !sameWorld(*m_pendingConfig, m_config);
+        const bool rebuild = !sameWorld(*m_pendingConfig, m_config), relaunch = m_pendingConfig->ship != m_config.ship || m_pendingConfig->fleet != m_config.fleet;
         m_config = std::move(*m_pendingConfig);
         m_pendingConfig.reset();
         ++m_revision;
@@ -266,6 +284,9 @@ void GameServer::step() {
         } else {
             m_encodedConfig = encodeConfig(m_config);
             m_sim->sea->configure(m_config.sea);
+            const uint16_t ship = m_config.ship;
+            if (relaunch && m_config.fleet == (m_boats.size() > 1) && boatTypes()[m_boats.front().type].family == boatTypes()[ship].family) m_boats.front().type = ship; // only the style changes: sail on
+            else if (relaunch) launchBoats();
         }
     }
     receivePackets();
@@ -277,7 +298,9 @@ void GameServer::step() {
         m_sim->prefetch(boat.position);
         solids.clear();
         m_sim->colliders->gather({boat.position.x, boat.position.z}, boatModel(boat.type).halfLength + 1.0f, solids);
-        std::erase_if(solids, [](const Solid& s) { return s.top() < -1.5f; });
+        std::erase_if(solids, [&](const Solid& s) { return s.top() < boatModel(boat.type).lowest - 0.1f; });
+        for (const BoatState& other : m_boats)
+            if (other.id != boat.id && glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
         for (int i = 0; i < substeps; ++i) {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
             stepBoat(boat, {*m_sim->sea, *m_sim->world, solids}, kBoatStep);

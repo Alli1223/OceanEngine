@@ -127,11 +127,14 @@ float lightAttenuation(float dist, float radius) {
 }
 
 // Diffuse (and optional wrap for foliage) lighting from all point lights.
+bool gIndoors = false; // whether the point being lit is in a ship's cabin
+
 vec3 pointLightsDiffuse(vec3 P, vec3 N, FrameData f, float wrap) {
     vec3 sum = vec3(0.0);
     uint count = f.counts.x;
     for (uint i = 0u; i < count; ++i) {
         PointLight light = f.lights.l[i];
+        if (light.indoor > 0.5 && !gIndoors) continue;
         vec3 d = light.position - P;
         float dist = length(d);
         if (dist >= light.radius) continue;
@@ -148,6 +151,7 @@ vec3 pointLightsSpecular(vec3 P, vec3 N, vec3 V, FrameData f, float shininess) {
     uint count = f.counts.x;
     for (uint i = 0u; i < count; ++i) {
         PointLight light = f.lights.l[i];
+        if (light.indoor > 0.5 && !gIndoors) continue;
         vec3 d = light.position - P;
         float dist = length(d);
         float reach = light.radius * 3.0; // reflections are visible from further away than the lit area

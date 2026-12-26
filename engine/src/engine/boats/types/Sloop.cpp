@@ -7,6 +7,7 @@ BoatType sloop() {
     using K = PropKind;
     using M = PartMotion;
     BoatType b;
+    b.family = "sloop";
     b.id = "sloop";
     b.name = "Sloop";
     b.hull.sections = {

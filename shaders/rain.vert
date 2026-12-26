@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #include "scene.glsl"
+#include "hull.glsl"
 
 // Rain without simulation state: every drop falls through a box that wraps around the camera.
 layout(push_constant) uniform Push { FrameRef frame; } pc;
@@ -19,6 +20,7 @@ void main() {
     // cameraPos.w wraps every hour; the jump is one frame of rain.
     vec3 p = rnd * kBox + vec3(f.rainDrift.x, velocity.y * f.cameraPos.w, f.rainDrift.y);
     p = f.cameraPos.xyz + (fract((p - f.cameraPos.xyz) / kBox) - 0.5) * kBox;
+    if (heavy <= 0.0 || indoors(p, f)) p.y = -1e4;
     vec3 a = (f.view * vec4(p, 1.0)).xyz, b = (f.view * vec4(p - velocity * 0.028, 1.0)).xyz;
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
     outAcross = outAlpha = outLinearDepth = 0.0;

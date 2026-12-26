@@ -63,6 +63,10 @@ ocean::SessionConfig makeSessionConfig(const LaunchOptions& options) {
         else if (name == "period") c.sea.surfPeriod = std::max(value, 2.0f);
     }
     c.sea.weather.mode = c.sea.weather.previous = options.weather;
+    const auto& ships = ocean::boatTypes();
+    for (size_t i = 0; i < ships.size(); ++i)
+        if (ships[i].id == options.ship) c.ship = static_cast<uint16_t>(i);
+    c.fleet = true;
     for (const auto& [name, value] : options.worldOverrides)
         if (!setWorldParam(c.world, name, value)) ocean::log::warn("Unknown --world setting '{}={}'", name, value);
     c.world.seed = options.seed.value_or(c.world.seed);
@@ -337,9 +341,15 @@ void OceanGame::applyCameraPreset(int preset) {
     case 9: { // the ship, seen from outside; follows her
         if (!m_client || m_client->boats().empty()) break;
         const ocean::BoatState& boat = m_client->boats().front();
-        const float yaw = boat.heading() + 2.3f;
-        const glm::vec3 target = boat.position + glm::vec3(0.0f, 3.6f, 0.0f);
-        m_camera.lookAt(target + glm::vec3(std::sin(yaw) * 17.0f, 1.5f, std::cos(yaw) * 17.0f), target);
+        if (m_options.aboard) { // a fixed spot on board
+            const glm::vec3 eye{*m_options.aboard}, ahead{std::sin(glm::radians(m_options.aboard->w)), -0.18f, std::cos(glm::radians(m_options.aboard->w))};
+            m_camera.lookAt(boat.toWorld(eye), boat.toWorld(eye + ahead));
+            break;
+        }
+        const float yaw = boat.heading() + glm::radians(m_options.shipAngle);
+        const float size = ocean::boatModel(boat.type).halfLength, away = 2.25f * size;
+        const glm::vec3 target = boat.position + glm::vec3(0.0f, 0.48f * size, 0.0f);
+        m_camera.lookAt(target + glm::vec3(std::sin(yaw) * away, 0.2f * size, std::cos(yaw) * away), target);
         break;
     }
     case 8: // in the village square
@@ -457,7 +467,7 @@ void OceanGame::onUpdate(float dt) {
     }
     if (!m_playing) m_camera.update(input(), dt);
     updatePlayer(dt);
-    if (m_options.cameraPreset == 9) applyCameraPreset(9);
+    if (m_options.cameraPreset == 9 || m_options.aboard) applyCameraPreset(9);
     if (m_options.flySpeed != 0.0f) {
         const glm::vec3 f = m_camera.forward();
         const glm::vec3 flat = glm::normalize(glm::vec3(f.x, 0.0f, f.z));
@@ -648,6 +658,18 @@ void OceanGame::drawMultiplayerSettings() {
         }
         ImGui::SameLine();
         if (ImGui::Button("Refloat the ship")) m_refloatRequest = true;
+    }
+    if (hosting()) {
+        const auto& ships = ocean::boatTypes();
+        if (ImGui::BeginCombo("Ship", ships[m_config.ship].name.c_str())) {
+            for (size_t i = 0; i < ships.size(); ++i)
+                if (ImGui::Selectable(ships[i].name.c_str(), i == m_config.ship) && i != m_config.ship) {
+                    m_config.ship = static_cast<uint16_t>(i);
+                    pushConfig();
+                }
+            ImGui::EndCombo();
+        }
+        if (ImGui::Checkbox("The other ships lie at anchor nearby", &m_config.fleet)) pushConfig();
     }
     ImGui::InputTextWithHint("##address", "address or address:port", m_joinText.data(), m_joinText.size());
     ImGui::SameLine();

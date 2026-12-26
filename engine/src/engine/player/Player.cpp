@@ -30,7 +30,7 @@ float outsideHull(const BoatType& type, glm::vec3 local) {
     return std::max(along, std::abs(local.x) - h.at(z).halfBeam);
 }
 bool insideDecks(const BoatType& type, glm::vec3 local) { // over the hull, above the waterline
-    return outsideHull(type, local) < 0.0f && local.y > 0.6f && local.y < 14.0f;
+    return outsideHull(type, local) < 0.0f && local.y > 0.6f && local.y < 24.0f;
 }
 
 void accelerate(PlayerState& p, glm::vec3 wish, float rate, float dt) {
@@ -172,7 +172,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         p.position = body.position;
         p.velocity = body.velocity;
         if (outsideHull(boat.spec(), p.position) > 0.15f && !p.grounded) changeFrame(p, 0, env.boats);
-        else if (p.position.y < -3.0f) changeFrame(p, 0, env.boats);
+        else if (p.position.y < std::min(-3.0f, boatModel(boat.type).lowest - 0.5f)) changeFrame(p, 0, env.boats);
         return;
     }
 

@@ -6,6 +6,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -69,7 +70,23 @@ struct PartSpec {
     float yaw = 0.0f, scale = 1.0f;
 };
 
+// Enclosed space the whole width of the hull: dry, dim, and out of the rain.
+struct Room {
+    float zMin, zMax, yMin, yMax;
+};
+struct CabinLight { // burns by day too
+    glm::vec3 position{0.0f};
+    float intensity = 1.0f, radius = 6.5f, flicker = 0.2f;
+};
+
+// How a ship is painted and furnished. Same ship underneath.
+enum class ShipStyle : uint8_t {
+    Wooden,  // weathered oak, linen, iron and brass
+    Cute80s, // bright paint, tiles and hearts
+};
+
 struct BoatType {
+    std::string family;    // types that are the same ship in another style share this
     std::string id, name;
     HullShape hull;
 
@@ -96,18 +113,48 @@ struct BoatType {
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
     std::vector<glm::vec3> lanterns;
+    std::vector<CabinLight> cabinLights;
+    std::vector<Room> rooms;    // at most kHullRooms
 };
 
+struct DeckHole { // for stairs
+    float xMin, xMax, zMin, zMax;
+};
 struct DeckLevel {
     float zMin, zMax, y;
+    float thickness = 0.6f; // of the collision slab; keep it thin where people walk below
+    std::vector<DeckHole> holes = {};
 };
+// The parts of a deck between z0 and z1, |x| < width, that are not holes: calls piece(xMin, xMax, zMin, zMax).
+template <class F> void deckPieces(const DeckLevel& deck, float z0, float z1, float width, F&& piece) {
+    std::vector<float> zs{z0, z1};
+    for (const DeckHole& h : deck.holes)
+        for (const float z : {h.zMin, h.zMax})
+            if (z > z0 + 1e-4f && z < z1 - 1e-4f) zs.push_back(z);
+    std::sort(zs.begin(), zs.end());
+    for (size_t i = 0; i + 1 < zs.size(); ++i) {
+        const float mid = 0.5f * (zs[i] + zs[i + 1]);
+        float x = -width;
+        std::vector<DeckHole> open;
+        for (const DeckHole& h : deck.holes)
+            if (mid > h.zMin && mid < h.zMax) open.push_back(h);
+        std::sort(open.begin(), open.end(), [](const DeckHole& a, const DeckHole& b) { return a.xMin < b.xMin; });
+        for (const DeckHole& h : open) {
+            if (h.xMin > x) piece(x, std::min(h.xMin, width), zs[i], zs[i + 1]);
+            x = std::max(x, h.xMax);
+        }
+        if (x < width) piece(x, width, zs[i], zs[i + 1]);
+    }
+}
 struct HullGate { // opening in the bulwark on both sides
     float zMin, zMax;
 };
-// Collision for a hull: decks filling it at the given levels, and its skin up to the rim.
+// Collision for a hull: decks filling it at the given levels (lowest first where they lie
+// above each other), and its skin up to the rim.
 void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates);
 
 BoatType sloop();
+BoatType galleon(ShipStyle style = ShipStyle::Wooden);
 // Every boat type in the game. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();
 

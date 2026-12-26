@@ -83,6 +83,8 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
     }
     for (const glm::vec3& lantern : type.lanterns)
         m_lights.push_back({.position = boat.toWorld(lantern), .radius = 8.0f, .color = {1.0f, 0.60f, 0.28f}, .intensity = 1.5f, .flicker = 0.25f, .seed = lantern.z});
+    for (const CabinLight& l : type.cabinLights) // brighter by day, when eyes are used to the sun
+        m_lights.push_back({.position = boat.toWorld(l.position), .radius = l.radius, .color = {1.0f, 0.77f, 0.54f}, .intensity = 0.42f * l.intensity, .flicker = l.flicker, .seed = l.position.z, .dayFactor = 6.5f, .indoor = 1.0f});
 }
 
 void BoatView::addWater(const BoatState& boat, double time) {
@@ -116,6 +118,8 @@ void BoatView::addWater(const BoatState& boat, double time) {
         lo = glm::min(lo, p.position - 14.0f);
         hi = glm::max(hi, p.position + 14.0f);
     }
+    const auto& rooms = boat.spec().rooms;
+    for (size_t i = 0; i < std::min(rooms.size(), kHullRooms); ++i) h.rooms[i] = {rooms[i].zMin, rooms[i].zMax, rooms[i].yMin, rooms[i].yMax};
     h.extent = {shape.zMin(), shape.zMax(), shape.fullness, static_cast<float>(wake.points.size())};
     h.bounds = {lo, hi};
     m_hulls.push_back(h);
@@ -184,14 +188,21 @@ void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState>
         stride = 0.4f;
         rate = 0.0f;
     }
+    float reach = 0.0f;
+    if (p.mode == PlayerMode::Climb) reach = 1.0f;
     if (boat && p.station >= 0) { // faces the work, not where they look
         const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
         rotation = boat->rotation * turn(s.facing, kY);
         stride = 0.0f;
+        rate = 2.5f;
+        reach = 1.0f;
     }
     float& phase = m_gait[sailor.id];
     phase = std::fmod(phase + rate * dt, glm::two_pi<float>());
-    add(PropKind::Sailor, position, rotation, {0.5f, stride, std::fmod(0.05f + 0.381966f * sailor.id, 1.0f), phase});
+    if (p.mode == PlayerMode::Walk && p.grounded) // a spring in the step, and breathing
+        position += rotation * glm::vec3(0.0f, 0.09f * stride * std::abs(std::cos(phase)) + (stride < 0.05f ? 0.006f * std::sin(phase) : 0.0f), 0.0f);
+    constexpr std::array kLooks{PropKind::Sailor, PropKind::SailorBandana, PropKind::SailorStraw, PropKind::SailorBeard};
+    add(kLooks[sailor.id % kLooks.size()], position, rotation, {0.5f + reach, stride, std::fmod(0.05f + 0.381966f * sailor.id, 1.0f), phase});
 }
 
 } // namespace ocean

@@ -9,7 +9,7 @@ namespace ocean {
 
 // What a boat does to the rendered water: the hole its hull makes, foam along the
 // waterline and the wake behind it. GPU layout: shaders/include/hull.glsl (Hull).
-inline constexpr size_t kHullSections = 16, kWakePoints = 40, kMaxHulls = 8, kHullSlams = 4;
+inline constexpr size_t kHullSections = 32, kHullRooms = 4, kWakePoints = 40, kMaxHulls = 8, kHullSlams = 4;
 struct HullWater {
     glm::vec4 position{0.0f}; // w = speed through the water, m/s
     glm::vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
@@ -19,7 +19,8 @@ struct HullWater {
     std::array<glm::vec4, kWakePoints> wake{};       // newest first: xy = position, z = age, w = strength
     // The bow crashing into waves: where (w = seconds ago, < 0 = unused), and xz = heading, y = strength, w = speed.
     std::array<glm::vec4, kHullSlams> slams{glm::vec4(-1.0f), glm::vec4(-1.0f), glm::vec4(-1.0f), glm::vec4(-1.0f)}, slamMotion{};
+    std::array<glm::vec4, kHullRooms> rooms{}; // z min, z max, y min, y max
 };
-static_assert(sizeof(HullWater) == 68 * 16);
+static_assert(sizeof(HullWater) == 88 * 16);
 
 } // namespace ocean

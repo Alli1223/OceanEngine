@@ -1,120 +1,22 @@
 #include "engine/boats/BoatType.hpp"
 #include "engine/world/meshes/MeshBuilder.hpp"
 #include "engine/world/meshes/Meshes.hpp"
+#include "engine/world/meshes/ShipParts.hpp"
 
 // Ships and their crew. Boat space as in BoatType.hpp: +Z bow, +X port, y = 0 waterline.
 namespace ocean {
 
-namespace {
-
-constexpr MeshMaterial kStd = MeshMaterial::Standard;
-const vec3 kOak{0.30f, 0.185f, 0.095f}, kDark{0.13f, 0.075f, 0.04f}, kPlank{0.44f, 0.31f, 0.18f}, kIron{0.045f, 0.047f, 0.05f},
-    kRope{0.42f, 0.33f, 0.20f}, kCanvas{0.76f, 0.70f, 0.58f}, kBrass{0.55f, 0.36f, 0.10f};
-
-void rod(MeshBuilder& b, vec3 from, vec3 to, float r0, float r1, vec3 color, int segments = 6) {
-    b.tube({from, 0.5f * (from + to), to}, {r0, 0.5f * (r0 + r1), r1}, segments, [&](int, int k) { return color * (k % 2 ? 0.9f : 1.05f); }, kStd);
-}
-
-// Planked skin from the hull's shape, bulwarks with a cap rail, and decks.
-void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates) {
-    constexpr int kRings = 44, kRows = 11;
-    constexpr float kThick = 0.12f;
-    const float length = hull.zMax() - hull.zMin();
-    auto ringZ = [&](int i) { return hull.zMin() + length * static_cast<float>(i) / kRings; };
-    auto deckAt = [&](float z) {
-        for (const DeckLevel& d : decks)
-            if (z >= d.zMin && z <= d.zMax) return d.y;
-        return decks.back().y;
-    };
-    auto isGate = [&](float z) { return std::any_of(gates.begin(), gates.end(), [&](const HullGate& g) { return z > g.zMin && z < g.zMax; }); };
-    auto skin = [&](const HullSection& s, float t, float side, float inset) {
-        return vec3(side * std::max(s.halfBeam * std::pow(t, hull.fullness) - inset, 0.0f), glm::mix(s.keel, s.rim, t), s.z);
-    };
-    // Rows of planking; the first kBelow end exactly at the painted waterline.
-    constexpr int kBelow = 5;
-    auto rowT = [](const HullSection& s, int k) {
-        const float water = std::clamp((0.15f - s.keel) / (s.rim - s.keel), 0.02f, 0.9f);
-        if (k <= kBelow) return water * std::pow(static_cast<float>(k) / kBelow, 1.5f);
-        return glm::mix(water, 1.0f, static_cast<float>(k - kBelow) / (kRows - kBelow));
-    };
-    std::vector<float> tints; // every plank its own shade
-    for (int i = 0; i < 7 * kRows; ++i) tints.push_back(b.rng().range(0.84f, 1.12f));
-    auto tint = [&](int plank) { return tints[static_cast<size_t>(plank) % tints.size()]; };
-
-    for (int i = 0; i < kRings; ++i) {
-        const HullSection s0 = hull.at(ringZ(i)), s1 = hull.at(ringZ(i + 1));
-        const float zc = 0.5f * (s0.z + s1.z), deck = deckAt(zc);
-        const bool gate = isGate(zc);
-        for (const float side : {1.0f, -1.0f}) {
-            auto quad = [&](vec3 p, vec3 q, vec3 r, vec3 s, vec3 c) { // wound to face outwards on either side
-                if (side > 0) b.flatQuad(p, q, r, s, c, kStd);
-                else b.flatQuad(p, s, r, q, c, kStd);
-            };
-            for (int k = 0; k < kRows; ++k) {
-                float a0 = rowT(s0, k), a1 = rowT(s0, k + 1), b0 = rowT(s1, k), b1 = rowT(s1, k + 1);
-                if (gate) { // open above the deck
-                    const float g0 = (deck - s0.keel) / (s0.rim - s0.keel), g1 = (deck - s1.keel) / (s1.rim - s1.keel);
-                    if (a0 >= g0 || b0 >= g1) continue;
-                    a1 = std::min(a1, g0);
-                    b1 = std::min(b1, g1);
-                }
-                const vec3 base = k < kBelow ? vec3(0.16f, 0.055f, 0.04f) : k == kRows - 2 ? vec3(0.055f, 0.13f, 0.17f) : kOak;
-                quad(skin(s0, a0, side, 0), skin(s0, a1, side, 0), skin(s1, b1, side, 0), skin(s1, b0, side, 0), base * tint(k + kRows * ((i + 3 * k) / 8)));
-            }
-            if (!gate) {
-                // Inner face of the bulwark and the rail on top.
-                const float d0 = std::clamp((deck - 0.05f - s0.keel) / (s0.rim - s0.keel), 0.0f, 1.0f), d1 = std::clamp((deck - 0.05f - s1.keel) / (s1.rim - s1.keel), 0.0f, 1.0f);
-                quad(skin(s0, d0, side, kThick), skin(s1, d1, side, kThick), skin(s1, 1, side, kThick), skin(s0, 1, side, kThick), kPlank * (i % 2 ? 0.80f : 0.72f));
-                const vec3 up{0, 0.07f, 0}, out{side * 0.06f, 0, 0};
-                const vec3 a = skin(s0, 1, side, 0) + out, c = skin(s1, 1, side, 0) + out, e = skin(s0, 1, side, kThick) - out, g = skin(s1, 1, side, kThick) - out;
-                quad(a + up, e + up, g + up, c + up, kDark * 1.5f);
-                quad(a, a + up, c + up, c, kDark * 1.3f);
-                quad(e, g, g + up, e + up, kDark * 1.3f);
-            }
-        }
-        // Deck planks run along the boat.
-        const float w0 = hull.halfWidth(s0.z, deck) - 0.05f, w1 = hull.halfWidth(s1.z, deck) - 0.05f;
-        if (w0 > 0.05f) {
-            const float widest = 2.6f, plank = 0.26f;
-            for (float x = -widest; x < widest; x += plank) {
-                const float a0 = std::clamp(x, -w0, w0), a1 = std::clamp(x + plank - 0.015f, -w0, w0), c0 = std::clamp(x, -w1, w1), c1 = std::clamp(x + plank - 0.015f, -w1, w1);
-                if (a1 - a0 < 1e-3f && c1 - c0 < 1e-3f) continue;
-                const int id = static_cast<int>((x + widest) / plank);
-                b.flatQuad({a0, deck, s0.z}, {c0, deck, s1.z}, {c1, deck, s1.z}, {a1, deck, s0.z}, kPlank * tint(id * 5 + (i + id * 3) / 9 * 11), kStd);
-            }
-            b.flatQuad({-w0, deck - 0.035f, s0.z}, {-w1, deck - 0.035f, s1.z}, {w1, deck - 0.035f, s1.z}, {w0, deck - 0.035f, s0.z}, kDark * 0.6f, kStd); // seams
-        }
-        // Frames against the bulwark
-        if (i % 4 == 2 && !gate && w0 > 0.4f)
-            for (const float side : {1.0f, -1.0f})
-{
-                const vec3 foot{side * (hull.halfWidth(s0.z, deck) - 0.2f), deck, s0.z}, head{side * (s0.halfBeam - 0.17f), s0.rim, s0.z};
-                b.box(0.5f * (foot + head), {0.05f, 0.5f * glm::length(head - foot), 0.07f}, kDark * 1.6f, kStd, glm::cross(head - foot, vec3(0, 0, 1)), head - foot);
-            }
-    }
-    // Transom
-    const HullSection s = hull.at(hull.zMin());
-    for (int k = 0; k < kRows; ++k)
-        b.flatQuad(skin(s, rowT(s, k), -1, 0), skin(s, rowT(s, k + 1), -1, 0), skin(s, rowT(s, k + 1), 1, 0), skin(s, rowT(s, k), 1, 0), (k < kBelow ? vec3(0.16f, 0.055f, 0.04f) : kOak) * tint(k), kStd);
-    b.flatQuad(skin(s, 0.6f, 1, kThick) + vec3(0, 0, kThick), skin(s, 1, 1, kThick) + vec3(0, 0, kThick), skin(s, 1, -1, kThick) + vec3(0, 0, kThick), skin(s, 0.6f, -1, kThick) + vec3(0, 0, kThick), kPlank * 0.75f, kStd);
-    b.box({0, s.rim + 0.04f, s.z + 0.05f}, {s.halfBeam + 0.08f, 0.05f, 0.13f}, kDark * 1.5f, kStd);
-    // Keel and stem
-    for (int i = 0; i < kRings; ++i) {
-        const HullSection p = hull.at(ringZ(i)), q = hull.at(ringZ(i + 1));
-        const vec3 from{0, p.keel, p.z}, to{0, q.keel, q.z}, axis = glm::normalize(to - from);
-        b.box(0.5f * (from + to), {0.07f, 0.12f, 0.5f * glm::length(to - from) + 0.02f}, kDark, kStd, {1, 0, 0}, glm::cross(axis, vec3(1, 0, 0)));
-    }
-    const HullSection stem = hull.at(hull.zMax());
-    b.box({0, 0.5f * (stem.keel + stem.rim) + 0.1f, stem.z + 0.03f}, {0.09f, 0.5f * (stem.rim - stem.keel) + 0.2f, 0.12f}, kDark, kStd);
-}
-
-} // namespace
+using namespace ship;
 
 void meshSloopHull(MeshBuilder& b) {
     static const BoatType type = sloop();
     const HullShape& hull = type.hull;
     constexpr float kDeck = 1.25f, kQuarter = 1.85f, kBreak = -3.2f;
-    hullShell(b, hull, {{-7.2f, kBreak, kQuarter}, {kBreak, 7.9f, kDeck}}, {{-2.0f, -0.9f}});
+    hullShell(b, hull, {{-7.2f, kBreak, kQuarter}, {kBreak, 7.9f, kDeck}}, {{-2.0f, -0.9f}}, {.seams = true});
+    b.grainWood(0, {1.0f, 1.0f, 3.0f}, true); // planks run fore and aft
+    const uint32_t rest = b.indexCount();
+    for (float y = 0.4f; y < hull.at(hull.zMin()).rim - 0.1f; y += 0.35f) // seams across the stern
+        b.box({0, y, hull.zMin()}, {hull.halfWidth(hull.zMin(), y) - 0.02f, 0.010f, 0.008f}, kDark * 0.35f, kStd);
     // Front of the quarterdeck, with a step
     const float w = hull.halfWidth(kBreak, kQuarter) - 0.05f;
     b.box({0, 0.5f * (kDeck + kQuarter), kBreak + 0.02f}, {w, 0.5f * (kQuarter - kDeck), 0.05f}, kOak * 0.9f, kStd);
@@ -172,6 +74,7 @@ void meshSloopHull(MeshBuilder& b) {
         b.box({x, 1.25f, -7.25f}, {0.23f, 0.19f, 0.02f}, {0.95f, 0.66f, 0.30f}, MeshMaterial::Lamp);
         b.box({x, 1.25f, -7.275f}, {0.02f, 0.2f, 0.01f}, kDark, kStd);
     }
+    b.grainWood(rest, vec3(1.0f), true);
 }
 
 void meshShipWheel(MeshBuilder& b) { // hub at the origin, turns about Z
@@ -189,12 +92,14 @@ void meshShipWheel(MeshBuilder& b) { // hub at the origin, turns about Z
         rod(b, d * 0.05f, d * (kRadius + 0.17f), 0.02f, i == 2 ? 0.032f : 0.022f, i == 2 ? kBrass : kOak * 1.3f, 5); // king spoke: up = rudder amidships
     }
     rod(b, {0, 0, -0.08f}, {0, 0, 0.08f}, 0.09f, 0.09f, kBrass, 8);
+    b.grainWood(0, vec3(1.0f), true);
 }
 
 void meshRudder(MeshBuilder& b) { // hinge at the origin
     b.box({0, -0.35f, -0.32f}, {0.05f, 0.85f, 0.3f}, kOak * 0.8f, kStd);
     b.box({0, 0.75f, -0.1f}, {0.06f, 0.6f, 0.1f}, kDark, kStd);
     for (const float y : {-0.8f, 0.2f}) b.box({0, y, -0.2f}, {0.065f, 0.04f, 0.25f}, kIron, kStd);
+    b.grainWood(0, vec3(1.0f), true);
 }
 
 namespace {
@@ -208,6 +113,7 @@ void meshYard(MeshBuilder& b) {
            [](int, int k) { return kCanvas * (k % 2 ? 0.85f : 0.95f); }, kStd);
     for (int i = -4; i <= 4; ++i) b.box({static_cast<float>(i) * 0.78f, -0.09f, 0.03f}, {0.02f, 0.17f, 0.14f}, kRope * 0.8f, kStd);
     for (const float side : {1.0f, -1.0f}) rod(b, {side * kYardHalf * 0.9f, 0, 0}, {0, 1.7f, -0.25f}, 0.016f, 0.016f, kRope * 0.7f, 4); // lifts
+    b.grainWood(0, vec3(1.0f), true);
 }
 
 void meshSail(MeshBuilder& b) {
@@ -243,6 +149,7 @@ void meshCapstan(MeshBuilder& b) {
         const float a = static_cast<float>(i) * kPi / 2.0f;
         rod(b, aroundY(a, 0.25f, 0.78f), aroundY(a, 0.95f, 0.8f), 0.03f, 0.026f, kPlank, 5);
     }
+    b.grainWood(0, vec3(1.0f), true);
 }
 
 void meshAnchor(MeshBuilder& b) { // ring at the origin
@@ -279,36 +186,6 @@ void meshShipFlag(MeshBuilder& b) { // streams along +Z
             id.push_back(b.vertex({0, side * half - 0.05f * t, z}, {1, 0, 0}, i % 6 < 3 ? vec3(0.55f, 0.06f, 0.05f) : vec3(0.78f, 0.72f, 0.6f), MeshMaterial::FishBody, 1.4f * t));
     }
     for (size_t i = 0; i < kSteps; ++i) b.quad(id[2 * i], id[2 * i + 1], id[2 * i + 3], id[2 * i + 2]);
-}
-
-void meshSailor(MeshBuilder& b) { // feet at the origin, facing +Z, 1.75 m tall
-    const vec3 skin{0.52f, 0.33f, 0.22f}, trousers{0.12f, 0.10f, 0.085f}, boots{0.05f, 0.032f, 0.02f}, shirt{0.85f, 0.85f, 0.85f}, hat{0.07f, 0.05f, 0.04f};
-    const MeshMaterial leg = MeshMaterial::Leg, cloth = MeshMaterial::Cloth;
-    for (const float side : {1.0f, -1.0f}) {
-        uint32_t first = b.vertexCount();
-        b.box({side * 0.1f, 0.62f, 0}, {0.082f, 0.27f, 0.09f}, trousers, leg);
-        b.box({side * 0.1f, 0.22f, 0}, {0.072f, 0.20f, 0.08f}, boots * 1.5f, leg);
-        b.box({side * 0.1f, 0.05f, 0.05f}, {0.075f, 0.05f, 0.14f}, boots, leg);
-        b.setSway(first, [&](vec3 p) { return side * std::max(0.88f - p.y, 0.0f); });
-        first = b.vertexCount();
-        const vec3 slope{side * 0.12f, 1, 0}; // the arms hang slightly outwards
-        b.box({side * 0.262f, 1.2f, 0}, {0.052f, 0.19f, 0.062f}, shirt * 0.92f, cloth, {1, side * -0.12f, 0}, slope);
-        b.box({side * 0.302f, 0.96f, 0.03f}, {0.042f, 0.15f, 0.048f}, skin, leg, {1, side * -0.12f, 0}, slope);
-        b.box({side * 0.315f, 0.79f, 0.05f}, {0.036f, 0.055f, 0.05f}, skin, leg);
-        b.setSway(first, [&](vec3 p) { return -side * 0.75f * std::max(1.38f - p.y, 0.0f); });
-    }
-    b.box({0, 0.90f, 0}, {0.175f, 0.08f, 0.105f}, trousers, kStd);
-    b.box({0, 0.985f, 0}, {0.182f, 0.03f, 0.112f}, boots * 1.2f, kStd);
-    b.box({0, 0.985f, 0.112f}, {0.035f, 0.028f, 0.01f}, kBrass, kStd);
-    b.box({0, 1.15f, 0}, {0.18f, 0.15f, 0.105f}, shirt, cloth);
-    b.box({0, 1.34f, 0}, {0.205f, 0.075f, 0.112f}, shirt, cloth);
-    b.box({0, 1.44f, 0.005f}, {0.055f, 0.05f, 0.055f}, skin * 0.9f, kStd);
-    b.box({0, 1.57f, 0.015f}, {0.078f, 0.105f, 0.092f}, skin, kStd);
-    b.box({0, 1.56f, 0.115f}, {0.015f, 0.025f, 0.018f}, skin * 0.95f, kStd);
-    for (const float side : {1.0f, -1.0f}) b.box({side * 0.034f, 1.592f, 0.107f}, {0.012f, 0.011f, 0.003f}, {0.02f, 0.015f, 0.01f}, kStd);
-    b.box({0, 1.585f, -0.02f}, {0.086f, 0.095f, 0.085f}, {0.06f, 0.035f, 0.018f}, kStd); // hair
-    b.tube({{0, 1.655f, 0}, {0, 1.675f, 0}}, {0.2f, 0.19f}, 12, [&](int, int) { return hat; }, kStd);
-    b.tube({{0, 1.67f, 0}, {0, 1.78f, 0}}, {0.108f, 0.09f}, 10, [&](int, int) { return hat * 1.4f; }, kStd);
 }
 
 } // namespace ocean

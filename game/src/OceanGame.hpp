@@ -47,6 +47,9 @@ struct LaunchOptions {
     uint16_t port = ocean::kDefaultPort;
     std::string name;
     ocean::NetConditions net; // simulated bad connection
+    std::optional<glm::vec4> aboard; // free camera at x, y, z on the ship, looking w degrees from the bow to port
+    float shipAngle = 132.0f;        // camera 9: degrees from the bow
+    std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     double startTime = 0.0; // seconds the sea clock starts at (tests)
