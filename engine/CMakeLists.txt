@@ -1,20 +1,36 @@
-# Ocean engine: platform, Vulkan RHI, rendering, physics and world generation.
-# Built as a static library so games link against it without knowing its internals.
-ocean_add_shaders(ocean_shaders ${CMAKE_SOURCE_DIR}/shaders)
-
-file(GLOB_RECURSE OCEAN_ENGINE_SOURCES CONFIGURE_DEPENDS
+# Two static libraries, so games link against them without knowing their internals:
+#   ocean_core    simulation, world generation and networking. No window, GPU or sound card.
+#   ocean_engine  platform, Vulkan RHI, rendering and the sound card on top of it.
+file(GLOB_RECURSE OCEAN_CORE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
+set(OCEAN_ENGINE_SOURCES ${OCEAN_CORE_SOURCES})
+set(OCEAN_DEVICE_FILES "/engine/(app|platform|render|rhi|ui)/|/audio/(AudioDevice|Miniaudio)|/boats/BoatView\\.|/physics/fluid/|/physics/ocean/OceanSimulation\\.")
+list(FILTER OCEAN_CORE_SOURCES EXCLUDE REGEX "${OCEAN_DEVICE_FILES}")
+list(FILTER OCEAN_ENGINE_SOURCES INCLUDE REGEX "${OCEAN_DEVICE_FILES}")
+
+find_package(Threads REQUIRED)
+add_library(ocean_core STATIC ${OCEAN_CORE_SOURCES})
+add_library(Ocean::Core ALIAS ocean_core)
+target_include_directories(ocean_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ocean_core PUBLIC glm::glm Threads::Threads)
+target_compile_definitions(ocean_core PUBLIC
+    GLM_FORCE_DEPTH_ZERO_TO_ONE
+    GLM_FORCE_RADIANS)
+ocean_set_warnings(ocean_core)
+
+if(NOT OCEAN_BUILD_CLIENT)
+    return()
+endif()
+
+ocean_add_shaders(ocean_shaders ${CMAKE_SOURCE_DIR}/shaders)
 
 add_library(ocean_engine STATIC ${OCEAN_ENGINE_SOURCES})
 add_library(Ocean::Engine ALIAS ocean_engine)
-target_include_directories(ocean_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ocean_engine PUBLIC
-    Vulkan::Vulkan glfw glm::glm GPUOpen::VulkanMemoryAllocator imgui
+    Ocean::Core Vulkan::Vulkan glfw GPUOpen::VulkanMemoryAllocator imgui
     PRIVATE miniaudio)
 target_compile_definitions(ocean_engine PUBLIC
-    GLM_FORCE_DEPTH_ZERO_TO_ONE
-    GLM_FORCE_RADIANS
     VMA_STATIC_VULKAN_FUNCTIONS=1
     VMA_DYNAMIC_VULKAN_FUNCTIONS=0)
 ocean_set_warnings(ocean_engine)

@@ -192,7 +192,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
     }
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
-    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings");
+    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings     Esc  menu");
     else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));
 }
 

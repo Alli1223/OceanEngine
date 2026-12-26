@@ -100,6 +100,7 @@ private:
     NetAddress m_server;
     std::string m_name;
     uint64_t m_session = 0;
+    uint64_t m_token = 0; // from the server's challenge
     Status m_status = Status::Connecting;
     double m_lastHello = -1.0, m_lastHeard = 0.0;
 

@@ -9,9 +9,9 @@
 #include <engine/rhi/Device.hpp>
 #include <engine/rhi/GpuProfiler.hpp>
 
-#include <algorithm>
-#include <cmath>
+#include <chrono>
 #include <format>
+#include <thread>
 
 #include <GLFW/glfw3.h>
 #include <glm/geometric.hpp>
@@ -54,34 +54,6 @@ glm::vec2 findShore(const ocean::WorldGenerator& world, const ocean::Island& isl
 }
 
 } // namespace
-
-ocean::SessionConfig makeSessionConfig(const LaunchOptions& options) {
-    ocean::SessionConfig c;
-    ocean::WaveSpectrumSettings& waves = c.sea.waves;
-    for (const auto& [name, value] : options.simOverrides) {
-        if (name == "wind") waves.windSpeed = value;
-        else if (name == "winddir") waves.windDirectionDeg = value;
-        else if (name == "swell") waves.swellHeight = value;
-        else if (name == "surf") c.sea.surfScale = value;
-        else if (name == "waves") waves.amplitudeScale = value;
-        else if (name == "chop") waves.choppiness = value;
-        else if (name == "stormwaves") waves.stormHeight = value;
-        else if (name == "period") c.sea.surfPeriod = std::max(value, 2.0f);
-    }
-    c.sea.weather.mode = c.sea.weather.previous = options.weather;
-    const auto& ships = ocean::boatTypes();
-    for (size_t i = 0; i < ships.size(); ++i)
-        if (ships[i].id == options.ship) c.ship = static_cast<uint16_t>(i);
-    c.fleet = true;
-    for (const auto& [name, value] : options.worldOverrides)
-        if (!setWorldParam(c.world, name, value)) ocean::log::warn("Unknown --world setting '{}={}'", name, value);
-    c.world.seed = options.seed.value_or(c.world.seed);
-    c.hoursAtBase = std::fmod(std::max(static_cast<double>(options.timeOfDay.value_or(9.5f)), 0.0), 24.0);
-    c.dayLengthMinutes = ocean::DayNightSettings{}.dayLengthMinutes;
-    c.clockPaused = options.freezeTime;
-    c.startTime = c.clockBase = options.startTime;
-    return c;
-}
 
 OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(options)), m_options(options) {
     if (options.particleSpacing) m_pendingSettings.particleSpacing = std::clamp(*options.particleSpacing, 0.15f, 0.6f);
@@ -133,8 +105,16 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
     } else if (!options.mute && !options.screenshotPath) {
         m_audio = std::make_unique<ocean::AudioDevice>(m_mixer);
     }
-    if (options.join.empty()) host();
-    else join(options.join);
+
+    m_interactive = m_playing && !options.screenshotPath && !options.hideUI;
+    if (m_interactive) {
+        if (options.name.empty()) m_options.name = m_menu.name();
+        else m_menu.setName(options.name);
+    }
+    const bool scripted = options.host || options.autosail || options.moored || options.shipAt || options.crew > 0;
+    if (!options.join.empty()) join(options.join);
+    else if (m_interactive && !scripted) openMenu(Menu::Page::Title);
+    else host();
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -144,6 +124,9 @@ void OceanGame::host() {
     m_client.reset();
     m_crew.clear();
     m_server.reset();
+    m_lookup = {};
+    m_networkMessage.clear();
+    m_ownConfig.reset();
     ocean::SessionConfig config = m_config;
     config.sea.weather.previous = config.sea.weather.mode;
     config.sea.weather.changedAt = -1e9;
@@ -170,7 +153,7 @@ void OceanGame::host() {
                 for (auto& sail : b.sails) sail.lowered = 1.0f;
             }
         });
-    join("127.0.0.1:" + std::to_string(m_server->port()));
+    connectTo({0x7f000001, m_server->port()});
     for (int i = 0; i < m_options.crew; ++i) {
         m_crew.push_back(std::make_unique<ocean::GameClient>(jobs()));
         m_crew.back()->connect({0x7f000001, m_server->port()}, "", m_options.net);
@@ -178,17 +161,107 @@ void OceanGame::host() {
 }
 
 void OceanGame::join(const std::string& address) {
-    const auto server = ocean::resolveAddress(address, ocean::kDefaultPort);
-    if (!server) {
-        m_networkMessage = "Unknown address: " + address;
-        ocean::log::error("{}", m_networkMessage);
-        return;
+    if (!m_ownConfig) {
+        m_ownConfig = m_config;
+        m_ownConfig->setHours(m_config.startTime, m_config.hoursAt(m_clock));
     }
+    m_client.reset();
+    m_crew.clear();
+    m_server.reset();
+    m_soundscape.reset();
     m_networkMessage.clear();
+    m_menu.setAddress(address);
+    // Looking up a name can take seconds. The thread owns all it uses, so nobody has to wait for it.
+    std::promise<std::optional<ocean::NetAddress>> found;
+    m_lookup = found.get_future();
+    std::thread([address, promise = std::move(found)]() mutable { promise.set_value(ocean::resolveAddress(address, ocean::kDefaultPort)); }).detach();
+    if (m_interactive) openMenu(Menu::Page::Connecting);
+}
+
+void OceanGame::connectTo(const ocean::NetAddress& server) {
     m_client = std::make_unique<ocean::GameClient>(jobs());
     m_configSeen = m_worldSeen = 0;
-    if (!m_client->connect(*server, m_options.name, m_options.net)) m_networkMessage = "No network";
-    ocean::log::info("Joining {}", server->toString());
+    if (!m_client->connect(server, m_options.name, m_options.net)) m_networkMessage = "This computer cannot open a network connection.";
+    ocean::log::info("Joining {}", server.toString());
+}
+
+void OceanGame::finishJoining() {
+    if (m_lookup.valid() && m_lookup.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        if (const auto server = m_lookup.get()) {
+            connectTo(*server);
+        } else {
+            m_networkMessage = "There is no such address.";
+            ocean::log::error("Cannot find the server");
+        }
+    }
+    if (m_menu.page() == Menu::Page::Connecting && m_client && m_client->playing() && m_client->status() == ocean::GameClient::Status::Playing) {
+        m_menu.preferences.remember(m_menu.address());
+        m_menu.preferences.save();
+        closeMenu();
+    }
+}
+
+void OceanGame::leave() {
+    m_client.reset();
+    m_crew.clear();
+    m_server.reset();
+    m_lookup = {};
+    m_networkMessage.clear();
+    m_configSeen = m_worldSeen = 0;
+    if (m_ownConfig) {
+        const bool rebuild = !ocean::sameWorld(m_config, *m_ownConfig);
+        m_config = *std::exchange(m_ownConfig, std::nullopt);
+        m_clock = m_config.startTime;
+        m_ocean->setWaveSettings(m_config.sea.waves);
+        if (rebuild) {
+            m_worldParams = m_config.world;
+            createWorld();
+        }
+    }
+    m_soundscape.reset(); // it only follows a running game
+    m_noClip = m_flying = false;
+    m_playing = true;
+    m_showUI = false;
+    applyCameraPreset(0);
+}
+
+void OceanGame::openMenu(Menu::Page page) {
+    captureMouse(false);
+    m_menu.open(page);
+}
+
+void OceanGame::closeMenu() {
+    m_menu.close();
+    captureMouse(m_playing);
+}
+
+void OceanGame::doMenuAction(Menu::Action action) {
+    switch (action) {
+    case Menu::Action::None: break;
+    case Menu::Action::Host:
+        host();
+        if (hosting()) closeMenu();
+        break;
+    case Menu::Action::Join:
+        m_options.name = m_menu.preferences.name = m_menu.name();
+        m_menu.preferences.save();
+        join(m_menu.address());
+        break;
+    case Menu::Action::Cancel:
+        leave();
+        openMenu(Menu::Page::Join);
+        break;
+    case Menu::Action::Resume: closeMenu(); break;
+    case Menu::Action::Settings:
+        m_menu.close();
+        m_showUI = true;
+        break;
+    case Menu::Action::Leave:
+        leave();
+        openMenu(Menu::Page::Title);
+        break;
+    case Menu::Action::Quit: requestQuit(); break;
+    }
 }
 
 void OceanGame::pushConfig() {
@@ -196,7 +269,11 @@ void OceanGame::pushConfig() {
 }
 
 void OceanGame::followSession() {
-    if (!m_client) return;
+    if (!m_client) { // behind the menu
+        m_ocean->setClock(m_clock);
+        m_dayNight.setHours(m_config.hoursAt(m_clock));
+        return;
+    }
     if (m_client->playing()) {
         m_clock = m_client->viewTime();
         m_ocean->setClock(m_clock);
@@ -231,13 +308,15 @@ void OceanGame::captureMouse(bool captured) {
 }
 
 void OceanGame::updatePlayer(float dt) {
-    if (input().keyPressed(GLFW_KEY_F2)) {
+    const bool menu = m_menu.isOpen();
+    if (!menu && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
+    else if (!menu && input().keyPressed(GLFW_KEY_F2)) {
         m_playing = !m_playing;
         m_noClip = false;
         captureMouse(m_playing);
         m_showUI = !m_playing;
     }
-    if (m_playing) {
+    if (m_playing && !m_menu.isOpen()) {
         if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
         else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
         if (input().keyPressed(GLFW_KEY_C)) {
@@ -532,13 +611,11 @@ void OceanGame::streamWorld() {
 
 void OceanGame::onUpdate(float dt) {
     ++m_frameNumber;
+    doMenuAction(std::exchange(m_menuAction, Menu::Action::None));
     if (std::exchange(m_hostRequest, false)) host();
-    if (!m_joinRequest.empty()) {
-        m_server.reset();
-        m_crew.clear();
-        join(std::exchange(m_joinRequest, {}));
-    }
-    if (!m_playing) m_camera.update(input(), dt);
+    if (!m_joinRequest.empty()) join(std::exchange(m_joinRequest, {}));
+    finishJoining();
+    if (!m_playing && !m_menu.isOpen()) m_camera.update(input(), dt);
     updatePlayer(dt);
     if (m_options.cameraPreset == 9 || m_options.aboard) applyCameraPreset(9);
     if (m_options.flySpeed != 0.0f) {
@@ -548,7 +625,7 @@ void OceanGame::onUpdate(float dt) {
         m_camera.lookAt(p, p + f);
     }
 
-    if (!m_playing) { // tools for looking at the world
+    if (!m_playing && !m_menu.isOpen()) { // tools for looking at the world
         if (input().keyPressed(GLFW_KEY_R)) m_ocean->resetParticles(m_pendingSettings);
         if (input().keyPressed(GLFW_KEY_G) && hosting()) {
             m_worldParams.seed = std::random_device{}();
@@ -719,6 +796,17 @@ void OceanGame::onResize(VkExtent2D extent) { m_renderer->resize(extent); }
 // UI
 
 void OceanGame::onUI() {
+    if (m_menu.isOpen()) {
+        Menu::Info info{.message = m_networkMessage};
+        if (m_client) {
+            info.full = m_client->status() == ocean::GameClient::Status::Full;
+            info.answered = m_client->configGeneration() > 0;
+            info.players = m_client->others().size() + 1;
+        }
+        if (m_server) info.hostPort = m_server->port();
+        m_menuAction = m_menu.draw(info);
+        return;
+    }
     if (m_playing && m_client && !m_options.hideUI) {
         if (m_noClip) drawFlightHud(m_camera, m_captured);
         else drawHud(*m_client, m_camera, m_captured);

@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Menu.hpp"
 #include "PlayerControl.hpp"
+#include "SessionOptions.hpp"
 
 #include <engine/app/Application.hpp>
 #include <engine/audio/AudioDevice.hpp>
@@ -20,6 +22,7 @@
 
 #include <array>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <string>
@@ -28,12 +31,9 @@
 
 namespace game {
 
-struct LaunchOptions {
+struct LaunchOptions : SessionOptions {
     bool validation = false;
-    std::optional<uint32_t> seed;
     std::optional<float> particleSpacing;
-    std::optional<float> timeOfDay; // hours
-    bool freezeTime = false;
     float flySpeed = 0.0f; // m/s: move the camera forward automatically (streaming tests)
     // Automated capture: save a screenshot after N frames, then quit.
     std::optional<std::filesystem::path> screenshotPath;
@@ -47,36 +47,28 @@ struct LaunchOptions {
     bool probe = false; // print simulation statistics periodically
     // Multiplayer
     bool dedicated = false;  // server only, no window
-    std::string join;        // address of a server; empty = host a game
-    uint16_t port = ocean::kDefaultPort;
+    std::string join;        // address of a server; empty = the menu, or host a game
+    bool host = false;       // at once, without the menu
     std::string name;
     ocean::NetConditions net; // simulated bad connection
     std::string house;               // free camera at a house of this kind (HouseType::id) ...
     std::array<float, 5> houseEye{4.0f, 2.6f, 11.0f, 200.0f, -8.0f}; // ... x, y, z in its own space, turn and tilt in degrees
     std::optional<glm::vec4> aboard; // free camera at x, y, z on the ship, looking w degrees from the bow to port
     float shipAngle = 132.0f;        // camera 9: degrees from the bow
-    std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
     bool noClip = false; // start out flying
     bool mute = false;   // no sound card at all
     std::optional<std::filesystem::path> recordAudio; // write the sound to a WAV file instead of playing it
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     bool moored = false;      // host: start alongside the village pier
-    double startTime = 0.0; // seconds the sea clock starts at (tests)
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
-    ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
     int crew = 0;             // extra clients that just stand there (tests)
-    std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
-    std::vector<std::pair<std::string, std::string>> worldOverrides; // --world name=value (WorldSettings.cpp)
 };
-
-// World, sea and clock as the command line asks for them.
-ocean::SessionConfig makeSessionConfig(const LaunchOptions& options);
 
 // Open-world island sandbox: an endless, seeded ocean of procedurally
 // generated islands with vegetation, villages, lanterns and wildlife, a day and
-// night cycle, and a ship. Everybody plays on a server: starting the game hosts
-// one on this machine (GameServer, on its own thread) that others can join.
+// night cycle, and a ship. Everybody plays on a server: either somebody else's, or
+// one hosted on this machine (GameServer, on its own thread) that others can join.
 class OceanGame final : public ocean::Application {
 public:
     explicit OceanGame(const LaunchOptions& options);
@@ -92,7 +84,13 @@ protected:
 
 private:
     void host();
-    void join(const std::string& address);
+    void join(const std::string& address); // as a guest; looks the address up in the background
+    void connectTo(const ocean::NetAddress& server);
+    void finishJoining();
+    void leave();                          // back to our own, empty world
+    void openMenu(Menu::Page page);
+    void closeMenu();
+    void doMenuAction(Menu::Action action);
     bool hosting() const { return m_server != nullptr; }
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -137,6 +135,11 @@ private:
     std::string m_joinRequest; // connect after this frame
     bool m_hostRequest = false, m_refloatRequest = false;
     std::string m_networkMessage;
+    Menu m_menu;
+    Menu::Action m_menuAction = Menu::Action::None; // for the next frame
+    bool m_interactive = false; // somebody sits in front of it: no screenshots or tests
+    std::future<std::optional<ocean::NetAddress>> m_lookup;
+    std::optional<ocean::SessionConfig> m_ownConfig; // while a guest: what we had before
 
     ocean::WorldParams m_worldParams; // being edited
     std::shared_ptr<ocean::WorldGenerator> m_world;

@@ -1,0 +1,64 @@
+#include "Preferences.hpp"
+
+#include <engine/multiplayer/Protocol.hpp>
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <system_error>
+
+namespace game {
+
+std::string trimmed(const std::string& text) {
+    constexpr const char* kSpace = " \t\r\n";
+    const auto begin = text.find_first_not_of(kSpace);
+    return begin == std::string::npos ? std::string{} : text.substr(begin, text.find_last_not_of(kSpace) - begin + 1);
+}
+
+void Preferences::remember(const std::string& server) {
+    if (server.empty()) return;
+    forget(server);
+    servers.insert(servers.begin(), server);
+    if (servers.size() > kMaxServers) servers.resize(kMaxServers);
+}
+
+void Preferences::forget(const std::string& server) { std::erase(servers, server); }
+
+std::filesystem::path Preferences::defaultPath() {
+    if (const char* config = std::getenv("XDG_CONFIG_HOME"); config && *config) return std::filesystem::path(config) / "ocean" / "menu.conf";
+    if (const char* home = std::getenv("HOME"); home && *home) return std::filesystem::path(home) / ".config" / "ocean" / "menu.conf";
+    return {};
+}
+
+Preferences Preferences::load(const std::filesystem::path& path) {
+    Preferences p;
+    std::ifstream file(path);
+    for (std::string line; std::getline(file, line);) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = trimmed(line.substr(0, eq)), value = trimmed(line.substr(eq + 1));
+        if (value.empty() || value.size() > 255) continue;
+        if (key == "name") p.name = value.substr(0, ocean::kMaxNameLength);
+        else if (key == "server" && p.servers.size() < kMaxServers && std::ranges::find(p.servers, value) == p.servers.end()) p.servers.push_back(value);
+    }
+    return p;
+}
+
+bool Preferences::save(const std::filesystem::path& path) const {
+    if (path.empty()) return false;
+    std::error_code error;
+    std::filesystem::create_directories(path.parent_path(), error);
+    // Written aside and moved into place, so that a crash cannot leave half a file.
+    std::filesystem::path fresh = path;
+    fresh += ".new";
+    {
+        std::ofstream file(fresh);
+        if (!name.empty()) file << "name = " << name << '\n';
+        for (const std::string& s : servers) file << "server = " << s << '\n';
+        if (!file.flush()) return false;
+    }
+    std::filesystem::rename(fresh, path, error);
+    return !error;
+}
+
+} // namespace game
