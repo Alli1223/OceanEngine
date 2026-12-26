@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Publishes the particle count after a shift and writes the indirect
+// dispatch / draw arguments every pass and the renderer use.
+layout(local_size_x = 1) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint count = min(pc.ctx.state.data[8], pc.ctx.p.grid.w);
+    pc.ctx.state.data[0] = count;
+    pc.ctx.state.data[1] = (count + SIM_WORKGROUP_SIZE - 1u) / SIM_WORKGROUP_SIZE;
+    pc.ctx.state.data[2] = 1u;
+    pc.ctx.state.data[3] = 1u;
+    pc.ctx.state.data[4] = 4u;     // vertices per sprite (triangle strip)
+    pc.ctx.state.data[5] = count;  // instances
+    pc.ctx.state.data[6] = 0u;
+    pc.ctx.state.data[7] = 0u;
+    pc.ctx.state.data[8] = count;
+}

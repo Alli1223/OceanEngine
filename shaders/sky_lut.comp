@@ -1,0 +1,145 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+
+// Sky-view LUT (after Hillaire 2020, single scattering): radiance of the sky in
+// every direction around the viewer, lit by the sun and the moon. Recomputed
+// every frame; sampled by the sky, reflections, fog and the ambient integration.
+// Parametrisation: u = world azimuth, v = elevation with extra resolution near the horizon.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D lut;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    vec4 sunIrradiance;  // rgb extraterrestrial sun (no extinction), w = sky intensity
+    vec4 moonIrradiance; // rgb extraterrestrial moon
+} pc;
+
+const float PI = 3.14159265359;
+const float kPlanet = 6360e3, kAtmosphere = 6460e3;
+const vec3 kRayleigh = vec3(5.802e-6, 13.558e-6, 33.1e-6);
+const float kMie = 3.996e-6, kMieExt = 4.44e-6;
+const vec3 kOzone = vec3(0.650e-6, 1.881e-6, 0.085e-6);
+const float kRayleighH = 8000.0, kMieH = 1200.0;
+
+vec2 raySphere(vec3 ro, vec3 rd, float radius) {
+    float b = dot(ro, rd);
+    float c = dot(ro, ro) - radius * radius;
+    float d = b * b - c;
+    if (d < 0.0) return vec2(-1.0);
+    d = sqrt(d);
+    return vec2(-b - d, -b + d);
+}
+
+vec3 extinctionAt(float h) {
+    float r = exp(-h / kRayleighH), m = exp(-h / kMieH);
+    float ozone = max(0.0, 1.0 - abs(h - 25000.0) / 15000.0);
+    return kRayleigh * r + vec3(kMieExt * m) + kOzone * ozone;
+}
+
+vec3 transmittanceToSpace(vec3 p, vec3 dir) {
+    vec2 hit = raySphere(p, dir, kAtmosphere);
+    if (raySphere(p, dir, kPlanet).x > 0.0) return vec3(0.0);
+    float len = hit.y;
+    vec3 od = vec3(0.0);
+    const int N = 8;
+    for (int i = 0; i < N; ++i) {
+        vec3 q = p + dir * (len * (float(i) + 0.5) / float(N));
+        od += extinctionAt(length(q) - kPlanet);
+    }
+    return exp(-od * len / float(N));
+}
+
+float rayleighPhase(float mu) { return 3.0 / (16.0 * PI) * (1.0 + mu * mu); }
+float miePhase(float mu) {
+    const float g = 0.76;
+    float g2 = g * g;
+    return 3.0 / (8.0 * PI) * ((1.0 - g2) * (1.0 + mu * mu)) / ((2.0 + g2) * pow(1.0 + g2 - 2.0 * g * mu, 1.5));
+}
+
+void main() {
+    ivec2 size = imageSize(lut);
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, size))) return;
+    FrameData f = pc.frame.f;
+    vec2 uv = (vec2(px) + 0.5) / vec2(size);
+
+    float az = (uv.x - 0.5) * 2.0 * PI;
+    float vv = uv.y * 2.0 - 1.0;
+    float el = sign(vv) * vv * vv * 0.5 * PI;
+    vec3 dir = vec3(cos(el) * cos(az), sin(el), cos(el) * sin(az));
+
+    vec3 ro = vec3(0.0, kPlanet + 60.0, 0.0);
+    vec2 atm = raySphere(ro, dir, kAtmosphere);
+    vec2 ground = raySphere(ro, dir, kPlanet);
+    float len = ground.x > 0.0 ? ground.x : atm.y;
+    len = min(len, 300e3);
+
+    vec3 lights[2] = vec3[](f.sunDir.xyz, f.moonDir.xyz);
+    vec3 irr[2] = vec3[](pc.sunIrradiance.rgb, pc.moonIrradiance.rgb);
+    vec3 radiance = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+    const int N = 24;
+    float prevT = 0.0;
+    for (int i = 0; i < N; ++i) {
+        // Quadratic step distribution: more samples close to the viewer.
+        float t = len * pow((float(i) + 0.5) / float(N), 2.0);
+        float dt = t - prevT;
+        prevT = t;
+        vec3 p = ro + dir * t;
+        float h = length(p) - kPlanet;
+        float rd = exp(-h / kRayleighH), md = exp(-h / kMieH);
+        vec3 ext = extinctionAt(h);
+        vec3 stepT = exp(-ext * dt);
+        vec3 up = p / length(p);
+        for (int l = 0; l < 2; ++l) {
+            if (dot(irr[l], irr[l]) <= 0.0) continue;
+            float mu = dot(dir, lights[l]);
+            vec3 sunT = transmittanceToSpace(p, lights[l]);
+            vec3 scatter = kRayleigh * rd * rayleighPhase(mu) + vec3(kMie * md * miePhase(mu));
+            // Cheap multiple-scattering stand-in: a little isotropic light that
+            // fades as the light source sets (keeps twilight from going black).
+            float ms = 0.15 * clamp(dot(up, lights[l]) * 3.0 + 0.6, 0.0, 1.0);
+            vec3 S = irr[l] * (sunT * scatter + ms * (kRayleigh * rd + kMie * md) / (4.0 * PI));
+            radiance += throughput * (S - S * stepT) / max(ext, vec3(1e-12));
+        }
+        throughput *= stepT;
+    }
+    // Faint airglow so the night sky is never pure black.
+    radiance += vec3(0.0006, 0.0009, 0.0018) * smoothstep(-0.1, 0.3, dir.y);
+    radiance *= pc.sunIrradiance.w;
+
+    // Overcast: an even grey, much darker under a storm. Seen from outside, a storm is a dark
+    // bank on the horizon. The structure of the clouds is added in sky.frag.
+    vec4 weather = weatherOverhead(dir, f);
+    float day = dot(pc.sunIrradiance.rgb, vec3(0.333)) * smoothstep(-0.16, 0.5, f.sunDir.y);
+    float moon = dot(pc.moonIrradiance.rgb, vec3(0.333)) * smoothstep(0.0, 0.5, f.moonDir.y);
+    vec3 overcast = (vec3(0.80, 0.90, 1.0) * day * 0.17 + vec3(0.6, 0.75, 1.0) * (moon * 0.45 + 0.011)) * (0.75 + 0.35 * max(dir.y, 0.0));
+    vec3 overcastBase = overcast;
+    // Low sun: some of its colour gets in under the edge of the clouds.
+    overcast += radiance * 0.10;
+    overcast *= mix(vec3(1.0), vec3(0.27, 0.31, 0.33), smoothstep(0.1, 0.9, weather.x));
+    overcast *= mix(1.0, 1.35, weather.y); // fog glows
+    radiance = mix(radiance, overcast, weather.w * smoothstep(-0.25, 0.0, dir.y + 0.1));
+
+    // Rain falling out of the clouds in the distance: a dark front standing on the sea.
+    float curtain = 0.0;
+    const int kCurtainSteps = 12;
+    for (int i = 0; i < kCurtainSteps; ++i) {
+        float t = 5200.0 * pow((float(i) + 0.5) / float(kCurtainSteps), 1.5), dt = 5200.0 * 1.5 * sqrt((float(i) + 0.5) / float(kCurtainSteps)) / float(kCurtainSteps);
+        if (t * dir.y > kCloudDeck) break;
+        vec2 p = f.cameraPos.xz + dir.xz * t;
+        vec4 w = weatherAt(p, f);
+        curtain += dt * (w.z * w.z * 0.0009 + w.x * w.x * 0.0005) * (0.4 + 1.2 * valueNoise(p * 0.004));
+    }
+    vec3 front = overcastBase * mix(vec3(0.75), vec3(0.20, 0.24, 0.26), smoothstep(0.2, 1.2, curtain));
+    radiance = mix(radiance, front, (1.0 - exp(-1.2 * curtain)) * smoothstep(-0.25, -0.05, dir.y));
+
+    // Lightning lights up the clouds around it.
+    if (f.lightning.z > 0.0) {
+        vec2 to = f.lightning.xy - f.cameraPos.xz;
+        float near = exp(-length(cloudDeckPoint(dir, f) - f.cameraPos.xz - to) / 1400.0);
+        radiance += vec3(0.62, 0.72, 1.0) * f.lightning.z * (0.18 + 1.1 * near) * (0.2 + weather.w);
+    }
+    imageStore(lut, px, vec4(radiance, 1.0));
+}

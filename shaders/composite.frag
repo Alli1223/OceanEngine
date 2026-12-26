@@ -1,0 +1,233 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+#include "water.glsl"
+
+// Water and fog over the opaque scene, in HDR:
+//  1. Open ocean (analytic wave surface) everywhere outside the particle domain.
+//  2. Particle water: the screen-space fluid surface, cross-faded with the
+//     ocean across the domain edge.
+//  3. Foam/spray, then volumetric fog (bilaterally upsampled from half res).
+layout(set = 0, binding = 4) uniform sampler2D sceneColor;
+layout(set = 0, binding = 5) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 6) uniform sampler2D oceanNormal;
+layout(set = 0, binding = 7) uniform sampler2D oceanDepth;
+layout(set = 0, binding = 8) uniform sampler2D fluidDepth;
+layout(set = 0, binding = 9) uniform sampler2D fluidThickness;
+layout(set = 0, binding = 10) uniform sampler2D fogTex;
+layout(set = 0, binding = 11) uniform sampler2D fogDepthTex;
+
+layout(push_constant) uniform Push { FrameRef frame; } pc;
+layout(location = 0) in vec2 inUV;
+layout(location = 0) out vec4 outColor;
+
+const int kViewFinal = 0, kViewParticles = 1, kViewNormals = 2, kViewThickness = 3, kViewFoam = 4;
+
+vec3 viewPosAt(vec2 uv, vec4 projParams) {
+    float d = textureLod(fluidDepth, uv, 0.0).r;
+    return d > 0.0 ? viewPositionFromDepth(uv, d, projParams) : vec3(0.0);
+}
+
+// Background seen through a water surface, offset along the surface normal.
+vec3 refractedScene(vec2 uv, vec2 offset, float surfaceDepth, float near) {
+    vec2 refrUV = clamp(uv + offset, vec2(0.0), vec2(1.0));
+    // Reject offsets that land on geometry in front of the water surface.
+    if (linearizeDepth(textureLod(sceneDepth, refrUV, 0.0).r, near) < surfaceDepth) refrUV = uv;
+    return textureLod(sceneColor, refrUV, 0.0).rgb;
+}
+
+// Depth-aware upsampling of the half-resolution fog: a 4x4 tent (which also
+// smooths the ray-march noise) with weights that reject other surfaces.
+vec4 sampleFog(float depth) {
+    vec2 halfSize = vec2(textureSize(fogTex, 0));
+    vec2 pos = inUV * halfSize - 0.5;
+    ivec2 base = ivec2(floor(pos));
+    vec2 fr = pos - vec2(base);
+    vec4 sum = vec4(0.0);
+    float wsum = 0.0;
+    for (int y = -1; y <= 2; ++y)
+        for (int x = -1; x <= 2; ++x) {
+            ivec2 q = clamp(base + ivec2(x, y), ivec2(0), ivec2(halfSize) - 1);
+            vec2 d = abs(vec2(x, y) - fr);
+            vec2 tent = max(1.5 - d, 0.0);
+            float bw = tent.x * tent.y;
+            float dq = texelFetch(fogDepthTex, q, 0).r;
+            float w = bw / (1e-3 + abs(dq - depth) / max(depth, 1e-3));
+            sum += texelFetch(fogTex, q, 0) * w;
+            wsum += w;
+        }
+    return sum / max(wsum, 1e-6);
+}
+
+void main() {
+    FrameData f = pc.frame.f;
+    vec2 texel = f.resolution.zw;
+    int debugView = int(f.fluidParams.w);
+    float near = f.projParams.x;
+    float time = f.cameraPos.w;
+    vec3 camPos = f.cameraPos.xyz;
+    bool simActive = f.simRegionMin.y > 0.5;
+
+    vec3 color = textureLod(sceneColor, inUV, 0.0).rgb;
+    float sceneLinear = linearizeDepth(textureLod(sceneDepth, inUV, 0.0).r, near);
+    float surfaceDepth = sceneLinear;
+
+    vec3 viewDirV = normalize(viewPositionFromDepth(inUV, 1.0, f.projParams));
+    vec3 rayDir = normalize((f.invView * vec4(viewDirV, 0.0)).xyz);
+    float rayToDepth = -viewDirV.z;
+    vec3 N = vec3(0.0, 1.0, 0.0);
+    float surfaceShadow = 1.0;
+    float pixelFootprint = 2.0 / (abs(f.projParams.z) * f.resolution.y);
+
+    // ---- 1. Open ocean ------------------------------------------------------------------------
+    float planeDepth = 1e9;
+    float planeWeight = 0.0;
+    vec3 planeColor = color;
+    float od = textureLod(oceanDepth, inUV, 0.0).r;
+    if (od > 0.0 && od < sceneLinear) {
+        vec3 P = (f.invView * vec4(viewPositionFromDepth(inUV, od, f.projParams), 1.0)).xyz;
+        float weight = 1.0;
+        if (simActive) {
+            vec2 toRegion = max(f.simRegionMin.xz - P.xz, P.xz - f.simRegionMax.xz); // > 0 outside
+            float outside = max(toRegion.x, toRegion.y);
+            weight = smoothstep(-f.simRegionMin.w, 0.5, outside);
+        }
+        if (weight > 0.0) {
+            vec4 nf = textureLod(oceanNormal, inUV, 0.0);
+            vec3 V = -rayDir;
+            float dist = od / rayToDepth;
+            vec3 Np = normalize(nf.xyz);
+            vec2 slope = rippleSlope(P.xz, time, dist * pixelFootprint / max(V.y, 0.05), 0.04 + 0.03 * f.weatherHere.z + 0.02 * f.weatherHere.x);
+            Np = normalize(Np + vec3(-slope.x, 0.0, -slope.y));
+            float NoV = dot(Np, V);
+            if (NoV < 0.1) Np = normalize(Np + V * (0.1 - NoV));
+            float pathLength = min((sceneLinear - od) / rayToDepth, 60.0);
+            float film = pathLength;
+            vec3 nView = (f.view * vec4(Np, 0.0)).xyz;
+            vec2 offset = nView.xy * vec2(1.0, -1.0) * f.waterScatter.w * clamp(pathLength, 0.0, 1.5) * 0.03;
+            vec3 behind = refractedScene(inUV, offset, od, near);
+            // Follow the refracted ray to the sea floor and look that point up on screen. The straight
+            // view ray would show the edge of the shelf as a hard silhouette in the water.
+            vec3 bent = refract(rayDir, normalize(vec3(Np.x, 1.0 + Np.y, Np.z)), 1.0 / 1.33);
+            float drop = max(P.y - regionTerrainHeight(P.xz, f), 0.0);
+            vec3 floorPos = P + bent * (drop / max(-bent.y, 0.3));
+            drop = clamp(P.y - regionTerrainHeight(floorPos.xz, f), 0.0, 2.0 * drop);
+            float bentLength = drop / max(-bent.y, 0.3);
+            floorPos = P + bent * bentLength;
+            float shadow = shadowFactor(f, P, vec3(0, 1, 0), od);
+            // Rocks, boats and fish standing clear of the sea floor keep the straight view ray.
+            vec3 hitPos = camPos + rayDir * min(sceneLinear / rayToDepth, 1e4);
+            float object = smoothstep(0.25, 0.5, hitPos.y - regionTerrainHeight(hitPos.xz, f)) * step(sceneLinear, 1e4);
+            float bend = (1.0 - object) * smoothstep(0.02, 0.4, film);
+            if (bend > 0.0) {
+                vec4 clip = f.viewProj * vec4(floorPos, 1.0);
+                vec2 uv = clip.xy / max(clip.w, near) * 0.5 + 0.5;
+                vec2 border = min(uv, 1.0 - uv);
+                float hit = linearizeDepth(textureLod(sceneDepth, clamp(uv, 0.0, 1.0), 0.0).r, near);
+                float onScreen = smoothstep(0.0, 0.08, min(border.x, border.y)) *
+                                 (1.0 - smoothstep(0.04, 0.12, abs(hit - clip.w) / max(clip.w, 0.1)));
+                // Sea floor hidden from the direct view: plain sand under the same light.
+                float sunPath = drop * (1.0 + 1.0 / max(f.lightDir.y, 0.2)) * 0.5;
+                vec3 seabed = vec3(0.42, 0.38, 0.28) *
+                              (mainLight(f) * max(f.lightDir.y, 0.0) * shadow * exp(-f.waterAbsorption.rgb * sunPath) +
+                               ambientLight(vec3(0, 1, 0), f) * exp(-f.waterAbsorption.rgb * drop * 1.5));
+                if (onScreen > 0.0) seabed = mix(seabed, textureLod(sceneColor, uv, 0.0).rgb, onScreen);
+                behind = mix(behind, seabed, bend);
+                pathLength = mix(pathLength, min(pathLength, bentLength), bend);
+            }
+            surfaceShadow = shadow;
+            vec3 water = shadeWater(Np, V, P, behind, pathLength, shadow, f);
+            water = mix(water, shadeFoam(Np, P, shadow, f), nf.w * 0.9);
+            planeColor = water;
+            // Thin films at the edge of the swash fade out instead of ending in a hard line.
+            planeWeight = weight * smoothstep(0.0, 0.05, film);
+            planeDepth = od;
+            N = Np;
+        }
+    }
+    color = mix(color, planeColor, planeWeight);
+    if (planeWeight > 0.5) surfaceDepth = planeDepth;
+
+    // ---- 2. Particle water ----------------------------------------------------------------------
+    vec2 tf = textureLod(fluidThickness, inUV, 0.0).rg * 0.4;
+    tf += textureLod(fluidThickness, inUV + vec2(1.5, 0.5) * texel, 0.0).rg * 0.15;
+    tf += textureLod(fluidThickness, inUV + vec2(-1.5, -0.5) * texel, 0.0).rg * 0.15;
+    tf += textureLod(fluidThickness, inUV + vec2(0.5, -1.5) * texel, 0.0).rg * 0.15;
+    tf += textureLod(fluidThickness, inUV + vec2(-0.5, 1.5) * texel, 0.0).rg * 0.15;
+    float thickness = tf.r * f.waterAbsorption.w;
+    // Foam by the fraction of whitewater along the view ray (a sum would turn
+    // every grazing view through many particles white).
+    float foamRatio = tf.g / (tf.r + tf.g * 0.5 + 0.08);
+    float foam = 1.0 - exp(-foamRatio * f.fluidParams.y);
+    vec3 foamPos = camPos + rayDir * (surfaceDepth / rayToDepth);
+
+    float depth = textureLod(fluidDepth, inUV, 0.0).r;
+    bool fluidVisible = depth > 0.0 && (depth < planeDepth || planeWeight < 1.0);
+    if (fluidVisible && debugView != kViewParticles) {
+        vec3 P = viewPositionFromDepth(inUV, depth, f.projParams);
+
+        // Normal from the smoothed depth, using the smaller one-sided difference
+        // on each axis so edges don't smear across depth discontinuities.
+        // Wider footprint with distance: neighbouring rows at grazing angles are
+        // far apart in depth and single-pixel differences turn into streaks.
+        vec2 step = texel * clamp(depth * 0.08, 1.0, 4.0);
+        vec3 pr = viewPosAt(inUV + vec2(step.x, 0.0), f.projParams);
+        vec3 pl = viewPosAt(inUV - vec2(step.x, 0.0), f.projParams);
+        vec3 pd = viewPosAt(inUV + vec2(0.0, step.y), f.projParams);
+        vec3 pu = viewPosAt(inUV - vec2(0.0, step.y), f.projParams);
+        vec3 ddx = pr - P, ddx2 = P - pl;
+        if (pr.z == 0.0 || (pl.z != 0.0 && abs(ddx2.z) < abs(ddx.z))) ddx = ddx2;
+        vec3 ddy = pd - P, ddy2 = P - pu;
+        if (pd.z == 0.0 || (pu.z != 0.0 && abs(ddy2.z) < abs(ddy.z))) ddy = ddy2;
+        vec3 nView = normalize(cross(ddy, ddx));
+        if (nView.z < 0.0) nView = -nView;
+
+        vec3 worldPos = (f.invView * vec4(P, 1.0)).xyz;
+        vec3 V = normalize(camPos - worldPos);
+        vec3 Nf = normalize((f.invView * vec4(nView, 0.0)).xyz);
+        // In the distance (and towards the domain edge) lean on the analytic wave
+        // normal: screen-space reconstruction degrades there, and the particle
+        // water has to match the open ocean it fades into.
+        vec2 toEdge = min(worldPos.xz - f.simRegionMin.xz, f.simRegionMax.xz - worldPos.xz);
+        float edge = 1.0 - smoothstep(0.0, f.simRegionMin.w * 2.0, min(toEdge.x, toEdge.y));
+        float far = smoothstep(12.0, 45.0, depth);
+        vec3 Nw = normalize(textureLod(oceanNormal, inUV, 0.0).xyz);
+        Nf = normalize(mix(Nf, Nw, max(far * 0.7, edge * 0.8)));
+        vec2 slope = rippleSlope(worldPos.xz, time, depth * pixelFootprint / max(V.y, 0.1), 0.04);
+        Nf = normalize(Nf + vec3(-slope.x, 0.0, -slope.y));
+        float NoV = dot(Nf, V);
+        if (NoV < 0.1) Nf = normalize(Nf + V * (0.1 - NoV));
+        nView = (f.view * vec4(Nf, 0.0)).xyz;
+
+        // Light can't travel through more water than lies between the surface
+        // and the ground behind it (keeps shallow shore water clear).
+        float behind = (sceneLinear - depth) / rayToDepth;
+        float pathLength = min(thickness, max(behind, 0.0) * 1.2);
+
+        vec2 offset = nView.xy * vec2(1.0, -1.0) * f.waterScatter.w * clamp(pathLength, 0.0, 1.5) * 0.03;
+        float shadow = shadowFactor(f, worldPos, vec3(0, 1, 0), depth);
+        surfaceShadow = mix(surfaceShadow, shadow, fluidVisible ? 1.0 : 0.0);
+        vec3 water = shadeWater(Nf, V, worldPos, refractedScene(inUV, offset, depth, near), pathLength, shadow, f);
+        float coverage = clamp(tf.r * 3.0, 0.0, 1.0);
+        float fluidWeight = depth < planeDepth ? 1.0 - planeWeight : 1.0 - planeWeight * planeWeight;
+        color = mix(color, mix(planeColor, water, fluidWeight), coverage);
+        if (coverage * fluidWeight > 0.5) surfaceDepth = min(surfaceDepth, depth);
+        N = mix(N, Nf, fluidWeight);
+        foamPos = worldPos;
+
+        if (debugView == kViewNormals) color = Nf * 0.5 + 0.5;
+    }
+    if (debugView == kViewThickness) color = vec3(thickness * 0.25);
+
+    // ---- 3. Foam, spray and fog -----------------------------------------------------------------
+    if (debugView != kViewParticles && foam > 0.003) {
+        color = mix(color, shadeFoam(N, foamPos, surfaceShadow, f), clamp(foam, 0.0, 1.0) * 0.95);
+    }
+    if (debugView == kViewFoam) color = vec3(foam);
+    bool rawView = debugView == kViewNormals || debugView == kViewThickness || debugView == kViewFoam;
+    if (!rawView) {
+        vec4 fog = sampleFog(min(surfaceDepth, 1e6));
+        color = color * fog.a + fog.rgb;
+    }
+    outColor = vec4(color, 1.0);
+}

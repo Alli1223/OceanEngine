@@ -1,0 +1,48 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Water surface height at arbitrary XZ points: the highest non-spray particle
+// within half a kernel radius horizontally. Results go to host-visible memory and
+// are read back asynchronously (gameplay: buoyancy, wading, camera, ...).
+layout(local_size_x = 64) in;
+layout(push_constant) uniform Push {
+    SimContext ctx;
+    Vec4Buffer queries;   // xy = position as a fraction of the domain's XZ extent (moves with the domain)
+    FloatBuffer results;  // surface height, or -1e9 if no water; results[count] = particle count
+    uint count;
+} pc;
+
+void main() {
+    uint q = gl_GlobalInvocationID.x;
+    if (q == 0u) pc.results.data[pc.count] = float(pc.ctx.state.data[0]);
+    if (q >= pc.count) return;
+    P = pc.ctx.p;
+    UintBuffer cellStart = pc.ctx.cellStart;
+    UintBuffer cellCount = pc.ctx.cellCount;
+    Vec4Buffer pos = pc.ctx.pos;
+
+    vec2 xz = mix(P.domainMin.xz, P.domainMax.xz, pc.queries.data[q].xy);
+    float radius = 0.5 * kernelH();
+    float best = -1e9;
+    ivec3 c = gridCell(vec3(xz.x, P.domainMin.y, xz.y));
+    ivec3 g = ivec3(P.grid.xyz);
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx) {
+            ivec2 col = ivec2(c.x + dx, c.z + dz);
+            if (col.x < 0 || col.y < 0 || col.x >= g.x || col.y >= g.z) continue;
+            for (int y = g.y - 1; y >= 0; --y) {
+                uint id = cellId(ivec3(col.x, y, col.y));
+                uint s = cellStart.data[id], e = s + cellCount.data[id];
+                for (uint j = s; j < e; ++j) {
+                    vec4 p = pos.data[j];
+                    vec2 d = p.xz - xz;
+                    if (dot(d, d) < radius * radius && p.w > 0.3) best = max(best, p.y);
+                }
+                if (best > -1e8) break; // highest occupied cell of this column found
+            }
+        }
+    pc.results.data[q] = best;
+    pc.results.data[pc.count + 1u + q] = xz.x; // where it was measured (for matching to the far field)
+    pc.results.data[2u * pc.count + 1u + q] = xz.y;
+}

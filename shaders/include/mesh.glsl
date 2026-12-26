@@ -1,0 +1,82 @@
+// Instanced procedural meshes (vegetation, props, animals). Must match
+// MeshVertex (world/ProceduralMeshes.hpp) and PropInstance (world/Props.hpp).
+#ifndef MESH_GLSL
+#define MESH_GLSL
+
+#include "frame.glsl"
+
+struct MeshVertex {
+    vec3 position;
+    float sway;
+    vec3 normal;
+    uint color; // sRGB rgb + material in alpha
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer VertexBuffer { MeshVertex v[]; };
+
+struct Instance {
+    vec4 positionScale;
+    vec4 rotation; // quaternion
+    vec4 params;   // x random, y colour / stride / wing beat strength (>= 2: floats), z lamp brightness / wing colour, w phase
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
+
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    VertexBuffer vertices;
+    InstanceBuffer instances;
+    uint cascade; // shadow passes
+    uint pad;
+} pc;
+
+vec3 quatRotate(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
+
+// Animated world-space vertex. Local-space animation (wings, fins, flames)
+// happens before the instance transform; wind is applied in world space.
+vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 worldNormal) {
+    uint material = vtx.color >> 24u;
+    float t = f.cameraPos.w;
+    float phase = inst.params.w;
+    vec3 p = vtx.position;
+    if (material == kMatWing) {
+        float flap = sin(phase) * inst.params.y + 0.15; // the CPU advances the phase
+        p.y += sin(flap) * abs(vtx.sway) * 1.1;
+        p.x *= 1.0 - 0.2 * abs(sin(flap));
+    } else if (material == kMatLeg) {
+        p.z += sin(phase) * vtx.sway * inst.params.y;
+    } else if (material == kMatSail) {
+        p.y *= max(inst.params.y, 0.03);
+        p.z = p.z * inst.params.z + 0.05 * sin(t * 5.0 + p.x * 1.7 + p.y * 1.3) * vtx.sway * inst.params.y;
+    } else if (material == kMatFish) {
+        p.x += sin(t * 11.0 + phase - p.z * 14.0) * vtx.sway * vtx.sway * 0.09;
+    } else if (material == kMatFlame) {
+        float flick = sin(t * 13.0 + phase + p.y * 6.0) * 0.5 + sin(t * 21.0 + phase * 1.7) * 0.5;
+        p.xz *= 1.0 + 0.18 * flick * vtx.sway;
+        p.y *= 1.0 + 0.15 * sin(t * 9.0 + phase) * vtx.sway;
+    }
+    float scale = inst.positionScale.w;
+    vec3 world = inst.positionScale.xyz + quatRotate(inst.rotation, p * scale);
+    worldNormal = quatRotate(inst.rotation, vtx.normal);
+    if (inst.params.y >= 2.0) { // moored boats ride the (sheltered) waves
+        WaveSample ws = sampleWaves(f.waves, uint(f.oceanParams.y), inst.positionScale.xz, f.oceanParams.x, 2.5, 3.0, vec2(0.3, 0.0), f.waves.w[0].b.z);
+        vec2 slope = clamp(-normalize(cross(ws.tz, ws.tx)).xz, -0.15, 0.15) + 0.02 * vec2(sin(t * 0.9 + phase), cos(t * 0.7 + phase));
+        vec3 local = world - inst.positionScale.xyz;
+        world.y += f.fogParams.z + ws.displacement.y + dot(local.xz, slope);
+        world.xz -= slope * local.y; // masts sway
+    }
+
+    if ((material == kMatFoliage || material == kMatStandard) && vtx.sway > 0.0) {
+        // Wind: slow sway plus gusts travelling across the island, and leaf flutter.
+        vec2 dir = f.wind.xy;
+        float strength = f.wind.z;
+        float gust = sin(dot(world.xz, dir) * 0.08 - t * 1.3 + f.wind.w) * 0.5 + 0.5;
+        float sway = sin(t * 1.6 + phase + world.x * 0.07) * 0.35 + gust * 0.8;
+        vec3 bend = vec3(dir.x, 0.0, dir.y) * (sway * strength * vtx.sway * 0.12 * scale);
+        float flutter = material == kMatFoliage ? sin(t * 9.0 + dot(world, vec3(3.1, 2.3, 1.7))) * 0.025 * strength * vtx.sway : 0.0;
+        world += bend + vec3(0.0, flutter - length(bend) * 0.15, 0.0);
+    }
+    return world;
+}
+
+#endif

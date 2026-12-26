@@ -1,0 +1,79 @@
+#pragma once
+
+#include "engine/boats/BoatType.hpp"
+
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace ocean {
+
+class SeaSurface;
+class WorldGenerator;
+
+struct SailState {
+    float lowered = 0.0f; // 0 = furled, 1 = full
+    float angle = 0.0f;   // radians; positive = the sail faces to port
+};
+
+// Everything there is to know about a boat: the whole state is replicated.
+struct BoatState {
+    uint16_t id = 0;
+    uint16_t type = 0;
+    glm::vec3 position{0.0f}; // of the boat-space origin
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 velocity{0.0f}; // of the centre of mass
+    glm::vec3 spin{0.0f};     // angular velocity, world space
+    float wheel = 0.0f;       // -1 = hard to port .. 1 = hard to starboard
+    std::array<SailState, kMaxSails> sails{};
+    float cable = 0.0f;       // metres of anchor cable out; 0 = anchor aweigh
+    bool dropping = false;    // cable running out
+    bool holding = false;     // the anchor is on the sea floor
+    glm::vec3 anchor{0.0f};   // where it lies
+
+    const BoatType& spec() const { return boatTypes()[type]; }
+    glm::vec3 toWorld(glm::vec3 local) const { return position + rotation * local; }
+    glm::vec3 toLocal(glm::vec3 world) const { return glm::conjugate(rotation) * (world - position); }
+    glm::vec3 velocityAt(glm::vec3 world) const;
+    float heading() const; // yaw of the bow: it points along (sin, cos)
+};
+
+// Physical properties derived from a type's hull shape: columns of displaced
+// water, the mass that makes it float at its waterline, inertia, contact points.
+struct BoatModel {
+    struct Column {
+        glm::vec3 bottom; // on the hull, boat space
+        float height, area;
+    };
+    std::vector<Column> columns;
+    std::vector<glm::vec3> keelPoints, sidePoints;
+    glm::vec3 centreOfMass{0.0f};
+    glm::vec3 inertia{1.0f};
+    float mass = 1.0f;
+    float waterplane = 1.0f; // m^2
+    float halfLength = 1.0f, halfBeam = 1.0f;
+};
+const BoatModel& boatModel(uint16_t type);
+
+struct BoatEnvironment {
+    const SeaSurface& sea; // at the time of the step
+    const WorldGenerator& world;
+    std::span<const Solid> solids; // docks and the like nearby
+};
+// Advances the rigid body: buoyancy, drag, sails, rudder, anchor, grounding.
+void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);
+inline constexpr float kBoatStep = 1.0f / 120.0f;
+
+// A person working a station. axes: x = right, y = forward, -1..1.
+// Helm: x turns the wheel. Sail: y raises (+) and lowers (-), x swings the yard.
+// Anchor: y heaves in (+) or, with the anchor up, lets it go (-).
+void operateStation(BoatState& boat, const StationSpec& station, glm::vec2 axes, float dt);
+
+BoatState interpolateBoats(const BoatState& a, const BoatState& b, float t, float dt);
+BoatState extrapolateBoat(const BoatState& a, float dt);
+
+} // namespace ocean

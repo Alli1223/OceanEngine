@@ -1,0 +1,47 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+#include "surf.glsl"
+
+// Water surface height map around the camera: the particle water where it is
+// simulated, the analytic wave field elsewhere (blended across the domain edge).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4, r32ui) uniform readonly uimage2D splat;
+layout(set = 0, binding = 5, r32f) uniform writeonly image2D surface;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    vec4 region;       // xy = origin, z = size
+    vec4 fluid;        // x = surface offset above particle centres, y = particle sim active
+} pc;
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(surface);
+    if (any(greaterThanEqual(px, size))) return;
+    FrameData f = pc.frame.f;
+    float texelSize = pc.region.z / float(size.x);
+    vec2 x = pc.region.xy + (vec2(px) + 0.5) * texelSize;
+    float seaLevel = f.fogParams.z;
+    WaterSurface ws = sampleWater(x, texelSize, f);
+    float analytic = seaLevel + ws.displacement.y;
+
+    float h = analytic;
+    if (pc.fluid.y > 0.5) {
+        vec2 lo = f.simRegionMin.xz, hi = f.simRegionMax.xz;
+        vec2 toEdge = min(x - lo, hi - x);
+        float inside = smoothstep(0.0, f.simRegionMin.w, min(toEdge.x, toEdge.y));
+        if (inside > 0.0) {
+            // Gap-filling max over a 3x3 neighbourhood (particles are about one texel apart).
+            float top = 0.0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    ivec2 q = clamp(px + ivec2(dx, dy), ivec2(0), size - 1);
+                    top = max(top, uintBitsToFloat(imageLoad(splat, q).r));
+                }
+            if (top > 0.0) h = mix(analytic, top - 100.0 + pc.fluid.x, inside);
+            else h = mix(analytic, regionTerrainHeight(x, f), inside); // dry land inside the domain
+        }
+    }
+    imageStore(surface, px, vec4(h));
+}

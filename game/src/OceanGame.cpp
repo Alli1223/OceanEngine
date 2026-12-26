@@ -1,0 +1,866 @@
+#include "OceanGame.hpp"
+
+#include "WorldSettings.hpp"
+
+#include <engine/core/Log.hpp>
+#include <engine/world/Noise.hpp>
+#include <engine/rhi/Device.hpp>
+#include <engine/rhi/GpuProfiler.hpp>
+
+#include <GLFW/glfw3.h>
+#include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+#include <string>
+
+namespace game {
+
+namespace {
+
+ocean::ApplicationDesc makeAppDesc(const LaunchOptions& options) {
+    ocean::ApplicationDesc desc;
+    desc.window.title = "Ocean";
+    desc.window.width = 1600;
+    desc.window.height = 900;
+#ifndef NDEBUG
+    desc.enableValidation = true;
+#else
+    desc.enableValidation = options.validation;
+#endif
+    desc.fixedTimestep = 1.0 / 100.0;
+    for (const auto& [name, value] : options.simOverrides)
+        if (name == "rate") desc.fixedTimestep = 1.0 / static_cast<double>(value);
+    desc.maxFixedStepsPerFrame = 3;
+    return desc;
+}
+
+// First point below the water walking outward from an island's centre.
+glm::vec2 findShore(const ocean::WorldGenerator& world, const ocean::Island& island, glm::vec2 dir) {
+    for (float r = island.radius * 0.3f; r < island.influenceRadius(world.params()); r += 0.5f) {
+        const glm::vec2 p = island.center + dir * r;
+        if (world.height(p) < -0.2f) return p;
+    }
+    return island.center + dir * island.radius;
+}
+
+} // namespace
+
+ocean::SessionConfig makeSessionConfig(const LaunchOptions& options) {
+    ocean::SessionConfig c;
+    ocean::WaveSpectrumSettings& waves = c.sea.waves;
+    for (const auto& [name, value] : options.simOverrides) {
+        if (name == "wind") waves.windSpeed = value;
+        else if (name == "winddir") waves.windDirectionDeg = value;
+        else if (name == "swell") waves.swellHeight = value;
+        else if (name == "surf") c.sea.surfScale = value;
+        else if (name == "waves") waves.amplitudeScale = value;
+        else if (name == "chop") waves.choppiness = value;
+        else if (name == "stormwaves") waves.stormHeight = value;
+        else if (name == "period") c.sea.surfPeriod = std::max(value, 2.0f);
+    }
+    c.sea.weather.mode = c.sea.weather.previous = options.weather;
+    for (const auto& [name, value] : options.worldOverrides)
+        if (!setWorldParam(c.world, name, value)) ocean::log::warn("Unknown --world setting '{}={}'", name, value);
+    c.world.seed = options.seed.value_or(c.world.seed);
+    c.hoursAtBase = std::fmod(std::max(static_cast<double>(options.timeOfDay.value_or(9.5f)), 0.0), 24.0);
+    c.dayLengthMinutes = ocean::DayNightSettings{}.dayLengthMinutes;
+    c.clockPaused = options.freezeTime;
+    c.startTime = c.clockBase = options.startTime;
+    return c;
+}
+
+OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(options)), m_options(options) {
+    if (options.particleSpacing) m_pendingSettings.particleSpacing = std::clamp(*options.particleSpacing, 0.15f, 0.6f);
+    m_showUI = !options.hideUI;
+    for (const auto& [name, value] : options.simOverrides) {
+        ocean::PbfSettings& ps = m_pendingSettings;
+        if (name == "iterations") ps.solverIterations = static_cast<int>(value);
+        else if (name == "xsph") ps.xsphViscosity = value;
+        else if (name == "omega") ps.overRelaxation = value;
+        else if (name == "vorticity") ps.vorticity = value;
+        else if (name == "relaxation") ps.relaxation = value;
+        else if (name == "scorr") ps.artificialPressure = value;
+        else if (name == "friction") ps.terrainFriction = value;
+        else if (name == "spacing") ps.particleSpacing = value;
+        else if (name == "kernel") ps.kernelRatio = value;
+        else if (name == "wind" || name == "winddir" || name == "swell" || name == "surf" || name == "period" || name == "waves" || name == "chop" || name == "stormwaves") {
+        } // makeSessionConfig()
+        else if (name == "particles") {
+        } // applied in createWorld()
+        else if (name == "fog" || name == "haze" || name == "bloom" || name == "exposure") {
+        } // render settings, applied below
+        else if (name != "rate") ocean::log::warn("Unknown --sim setting '{}'", name);
+    }
+    m_config = makeSessionConfig(options);
+    m_worldParams = m_config.world;
+
+    m_renderer = std::make_unique<ocean::WorldRenderer>(device(), uploadQueue(), deletionQueue(), jobs(),
+                                                        swapchain().format());
+    m_renderer->settings().debugView = static_cast<ocean::DebugView>(std::clamp(options.debugView, 0, 4));
+    for (const auto& [name, value] : options.simOverrides) {
+        ocean::RenderSettings& rs = m_renderer->settings();
+        if (name == "fog") rs.fogBankDensity = value;
+        else if (name == "haze") rs.hazeDensity = value;
+        else if (name == "bloom") rs.bloomStrength = value;
+        else if (name == "exposure") m_dayNight.settings().exposureBias = value;
+    }
+    createWorld();
+    m_watch = options.watch;
+    m_playing = !options.cameraPreset && options.watch.empty() && options.flySpeed == 0.0f;
+    if (m_playing) m_showUI = false;
+    if (options.thirdPerson) m_viewMode = ViewMode::ThirdPerson;
+    applyCameraPreset(options.cameraPreset.value_or(0));
+    if (options.join.empty()) host();
+    else join(options.join);
+}
+
+// -------------------------------------------------------------------------------------------------
+// Multiplayer
+
+void OceanGame::host() {
+    m_client.reset();
+    m_crew.clear();
+    m_server.reset();
+    ocean::SessionConfig config = m_config;
+    config.sea.weather.previous = config.sea.weather.mode;
+    config.sea.weather.changedAt = -1e9;
+    config.setHours(config.startTime, m_config.hoursAt(m_clock)); // the new server's clock starts at zero
+    auto server = std::make_unique<ocean::GameServer>(config);
+    if (!server->start(m_options.port, true)) {
+        m_networkMessage = "No free network port";
+        return;
+    }
+    m_server = std::move(server);
+    m_config = config;
+    if (m_options.shipAt)
+        m_server->modifyBoats([at = *m_options.shipAt](std::vector<ocean::BoatState>& boats) {
+            boats.front().position = {at.x, 0.0f, at.y};
+            boats.front().holding = false;
+            boats.front().cable = 0.0f;
+        });
+    if (m_options.autosail)
+        m_server->modifyBoats([](std::vector<ocean::BoatState>& boats) {
+            for (ocean::BoatState& b : boats) {
+                b.holding = false;
+                b.cable = 0.0f;
+                for (auto& sail : b.sails) sail.lowered = 1.0f;
+            }
+        });
+    join("127.0.0.1:" + std::to_string(m_server->port()));
+    for (int i = 0; i < m_options.crew; ++i) {
+        m_crew.push_back(std::make_unique<ocean::GameClient>(jobs()));
+        m_crew.back()->connect({0x7f000001, m_server->port()}, "", m_options.net);
+    }
+}
+
+void OceanGame::join(const std::string& address) {
+    const auto server = ocean::resolveAddress(address, ocean::kDefaultPort);
+    if (!server) {
+        m_networkMessage = "Unknown address: " + address;
+        ocean::log::error("{}", m_networkMessage);
+        return;
+    }
+    m_networkMessage.clear();
+    m_client = std::make_unique<ocean::GameClient>(jobs());
+    m_configSeen = m_worldSeen = 0;
+    if (!m_client->connect(*server, m_options.name, m_options.net)) m_networkMessage = "No network";
+    ocean::log::info("Joining {}", server->toString());
+}
+
+void OceanGame::pushConfig() {
+    if (m_server) m_server->setConfig(m_config);
+}
+
+void OceanGame::followSession() {
+    if (!m_client) return;
+    if (m_client->playing()) {
+        m_clock = m_client->viewTime();
+        m_ocean->setClock(m_clock);
+    }
+    if (m_client->configGeneration() != m_configSeen) {
+        m_configSeen = m_client->configGeneration();
+        const bool rebuild = !ocean::sameWorld(m_config, m_client->config()) || m_world == nullptr || !m_client->world() ||
+                             (m_worldSeen != 0 && m_client->worldGeneration() != m_worldSeen);
+        m_worldSeen = m_client->worldGeneration();
+        // The host's own settings are newer than what comes back from the server.
+        if (!hosting()) m_config = m_client->config();
+        m_ocean->setWaveSettings(m_config.sea.waves);
+        if (rebuild) {
+            if (!hosting()) m_worldParams = m_config.world;
+            createWorld();
+        }
+    }
+    m_dayNight.setHours(m_config.hoursAt(m_clock));
+}
+
+void OceanGame::captureMouse(bool captured) {
+    m_captured = captured;
+    input().setCursorCaptured(captured);
+    ImGuiIO& io = ImGui::GetIO();
+    constexpr int kIgnore = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
+    if (captured) {
+        ImGui::SetWindowFocus(nullptr);
+        io.ConfigFlags |= kIgnore;
+    } else {
+        io.ConfigFlags &= ~kIgnore;
+    }
+}
+
+void OceanGame::updatePlayer(float dt) {
+    if (input().keyPressed(GLFW_KEY_F2)) {
+        m_playing = !m_playing;
+        captureMouse(m_playing);
+        m_showUI = !m_playing;
+    }
+    if (m_playing) {
+        if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
+        else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
+        if (input().keyPressed(GLFW_KEY_V)) m_viewMode = m_viewMode == ViewMode::FirstPerson ? ViewMode::ThirdPerson : ViewMode::FirstPerson;
+        if (input().keyPressed(GLFW_KEY_F1)) {
+            m_showUI = !m_showUI;
+            if (m_showUI) captureMouse(false);
+        }
+    }
+    if (m_client) {
+        ocean::PlayerControls controls = readControls(input(), m_playing && m_captured);
+        controls.refloat = std::exchange(m_refloatRequest, false);
+        m_client->update(dt, controls);
+    }
+    for (auto& mate : m_crew) mate->update(dt, {});
+    if (!m_client || !m_client->playing()) m_clock += static_cast<double>(dt);
+    followSession();
+    if (m_playing && m_client && m_client->playing()) followPlayer(m_camera, *m_client, *m_world, m_viewMode);
+
+    std::vector<ocean::VisibleSailor> sailors;
+    if (m_client && m_client->playing()) {
+        for (const ocean::PlayerSnapshot& p : m_client->others()) sailors.push_back({p.id, p.state});
+        if (!m_playing || m_viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
+    }
+    const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
+    m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, sailors, m_clock, dt,
+                      {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
+}
+
+OceanGame::~OceanGame() {
+    // GPU work may still reference resources owned by members destroyed below.
+    device().waitIdle();
+}
+
+void OceanGame::createWorld() {
+    device().waitIdle();
+    const uint32_t seed = m_config.world.seed;
+    m_world = std::make_shared<ocean::WorldGenerator>(m_config.world);
+    if (!m_streamer) m_streamer = std::make_unique<ocean::WorldStreamer>(m_world, jobs());
+    else m_streamer->reset(m_world);
+    if (!m_ocean) {
+        m_ocean = std::make_unique<ocean::OceanSimulation>(device(), deletionQueue(), jobs(), m_world, seed);
+        for (const auto& [name, value] : m_options.simOverrides)
+            if (name == "particles") m_ocean->settings().particles = value != 0.0f;
+        m_ocean->setWaveSettings(m_config.sea.waves);
+        m_ocean->resetParticles(m_pendingSettings);
+    } else {
+        m_ocean->setWorld(m_world, seed);
+    }
+    if (!m_fauna) m_fauna = std::make_unique<ocean::Fauna>(m_world);
+    else m_fauna->setWorld(m_world);
+    m_renderer->terrain().clear();
+    m_renderer->terrain().setPalettes(m_world->params().types);
+    m_renderer->props().clear();
+    m_renderer->setWorld(m_world);
+    // Stay at the same island when only its settings changed.
+    auto island = m_world->islandInCell(m_homeIsland.cellX, m_homeIsland.cellZ);
+    if (!island) island = m_world->islandInCell(0, 0);
+    m_homeIsland = island.value_or(ocean::Island{});
+    ocean::log::info("World seed {}: {} at ({:.0f}, {:.0f})", seed, describeIsland(*m_world, m_homeIsland),
+                     static_cast<double>(m_homeIsland.center.x), static_cast<double>(m_homeIsland.center.y));
+}
+
+// Camera presets around an island, relative to its windward shore (where the
+// waves come in).
+void OceanGame::applyCameraPreset(int preset) {
+    const ocean::Island& island = m_homeIsland;
+    const float waveAngle = glm::radians(m_config.sea.waves.windDirectionDeg);
+    const glm::vec2 out = -glm::vec2(std::cos(waveAngle), std::sin(waveAngle)); // from the island towards the waves
+    const glm::vec2 shore = findShore(*m_world, island, out);
+    const glm::vec2 side{-out.y, out.x};
+    auto at = [&](glm::vec2 xz, float y) { return glm::vec3(xz.x, y, xz.y); };
+    switch (preset) {
+    case 1: // on the beach looking at the surf
+        m_camera.lookAt(at(shore - out * 7.0f + side * 3.0f, 2.6f), at(shore + out * 14.0f, 0.3f));
+        break;
+    case 2: // high overview of the island
+        m_camera.lookAt(at(island.center + out * (island.radius * 1.5f + 110.0f) + side * 40.0f, island.radius * 0.6f + 45.0f), at(island.center, 0.0f));
+        break;
+    case 3: // low over the water, along the incoming waves
+        m_camera.lookAt(at(shore + out * 12.0f + side * 14.0f, 2.6f), at(shore - side * 6.0f, 0.5f));
+        break;
+    case 4: { // on the beach further along the shore, looking back at the surf
+        const glm::vec2 a = glm::normalize(out + side * 1.1f);
+        const glm::vec2 p = findShore(*m_world, island, a) - a * 5.0f;
+        m_camera.lookAt(at(p, std::max(m_world->height(p), 0.0f) + 1.8f), at(shore + out * 6.0f - side * 6.0f, 0.8f));
+        break;
+    }
+    case 5: // out at sea, a few metres above the swell
+        m_camera.lookAt(at(shore + out * 140.0f - side * 60.0f, 5.0f), at(shore + out * 200.0f - side * 110.0f, 0.5f));
+        break;
+    case 6: { // the village from beside its dock, or the nearest beach if there is none
+        if (!island.village) return applyCameraPreset(1);
+        const glm::vec2 sea = island.villageDir, along{-sea.y, sea.x};
+        m_camera.lookAt(at(island.bay + along * 17.0f + sea * 8.0f, 6.5f), at(island.square + sea * 4.0f, 2.5f));
+        break;
+    }
+    case 7: { // among the trees
+        glm::vec2 best = island.center;
+        float bestForest = -1.0f;
+        for (int i = 0; i < 400; ++i) {
+            const float r = island.radius * 0.7f * std::sqrt(static_cast<float>(i) / 400.0f), a = 2.4f * static_cast<float>(i);
+            const glm::vec2 p = island.center + glm::vec2(std::cos(a), std::sin(a)) * r;
+            const float h = m_world->height(island, p);
+            if (h < 2.5f || h > 14.0f || m_world->normal(island, p).y < 0.93f) continue;
+            const float forest = m_world->forest(island, p);
+            if (forest > bestForest) {
+                bestForest = forest;
+                best = p;
+            }
+        }
+        const float eye = m_world->height(island, best) + 2.2f;
+        const glm::vec2 ahead = best + side * 20.0f;
+        m_camera.lookAt(at(best, eye), at(ahead, m_world->height(island, ahead) + 3.5f));
+        break;
+    }
+    case 9: { // the ship, seen from outside; follows her
+        if (!m_client || m_client->boats().empty()) break;
+        const ocean::BoatState& boat = m_client->boats().front();
+        const float yaw = boat.heading() + 2.3f;
+        const glm::vec3 target = boat.position + glm::vec3(0.0f, 3.6f, 0.0f);
+        m_camera.lookAt(target + glm::vec3(std::sin(yaw) * 17.0f, 1.5f, std::cos(yaw) * 17.0f), target);
+        break;
+    }
+    case 8: // in the village square
+        if (!island.village) return applyCameraPreset(7);
+        m_camera.lookAt(at(island.square + island.villageDir * 13.0f, m_world->height(island, island.square) + 2.4f),
+                        at(island.square - island.villageDir * 10.0f, m_world->height(island, island.square) + 2.6f));
+        break;
+    default: // from the open sea towards the island
+        m_camera.lookAt(at(shore + out * 34.0f + side * 10.0f, 7.0f), at(shore - out * 12.0f, 1.0f));
+        break;
+    }
+}
+
+void OceanGame::teleportToIsland(const ocean::Island& island) {
+    m_homeIsland = island;
+    applyCameraPreset(0);
+}
+
+void OceanGame::teleportToNextIsland() {
+    std::vector<ocean::Island> islands;
+    const glm::vec3 p = m_camera.position();
+    const glm::vec2 c{p.x, p.z};
+    const glm::vec2 reach(3.0f * m_worldParams.cellSize);
+    m_world->islandsInBox(c - reach, c + reach, islands);
+    std::erase_if(islands, [&](const ocean::Island& i) { return i.id() == m_homeIsland.id(); });
+    if (islands.empty()) return;
+    // The nearest island in the direction the camera faces, else the nearest overall.
+    const glm::vec3 f = m_camera.forward();
+    const glm::vec2 fwd = glm::length(glm::vec2(f.x, f.z)) > 1e-3f ? glm::normalize(glm::vec2(f.x, f.z)) : glm::vec2(1, 0);
+    auto score = [&](const ocean::Island& i) {
+        const glm::vec2 d = i.center - c;
+        const float dist = glm::length(d);
+        return dist * (glm::dot(d / std::max(dist, 1.0f), fwd) > 0.3f ? 1.0f : 3.0f);
+    };
+    teleportToIsland(*std::min_element(islands.begin(), islands.end(),
+                                       [&](const auto& a, const auto& b) { return score(a) < score(b); }));
+}
+
+void OceanGame::watchWildlife() {
+    if (m_watch.empty()) return;
+    const ocean::IslandType& type = m_world->type(m_homeIsland);
+    const auto spec = std::find_if(type.wildlife.begin(), type.wildlife.end(), [&](const auto& w) { return w.name == m_watch; });
+    const auto place = spec != type.wildlife.end() ? m_fauna->locate(m_homeIsland, *spec) : std::nullopt;
+    if (!place) {
+        ocean::log::warn("No {} on this island", m_watch);
+        m_watch.clear();
+        return;
+    }
+    // The animal nearest to where the group lives; the group itself until it has been spawned.
+    const ocean::PropInstance* target = nullptr;
+    float nearest = 60.0f;
+    for (const ocean::PropInstance& i : m_fauna->instances(spec->kind)) {
+        const float d = glm::length(glm::vec3(i.positionScale) - *place);
+        if (d < nearest) {
+            nearest = d;
+            target = &i;
+        }
+    }
+    const glm::vec3 p = target ? glm::vec3(target->positionScale) : *place;
+    const float distance = std::clamp(spec->range * 0.35f, 0.9f, 7.0f);
+    glm::vec3 eye = p + glm::vec3(0.75f, spec->behaviour == ocean::Behaviour::Walk ? 0.65f : 0.35f, 0.65f) * distance;
+    eye.y = std::max(eye.y, m_world->height(m_homeIsland, {eye.x, eye.z}) + 0.4f);
+    m_camera.lookAt(eye, p + glm::vec3(0.0f, 0.08f * distance, 0.0f));
+}
+
+void OceanGame::reloadShaders() {
+    device().waitIdle();
+    try {
+        m_ocean->solver().createPipelines();
+        m_renderer->createPipelines();
+        ocean::log::info("Shaders reloaded");
+    } catch (const std::exception& e) {
+        ocean::log::error("Shader reload failed: {}", e.what());
+    }
+}
+
+float OceanGame::surfaceOffset() const { return 0.6f * m_renderer->particleRenderRadius(); }
+
+void OceanGame::splashAtCursor() {
+    const VkExtent2D extent = swapchain().extent();
+    const ocean::Ray ray = m_camera.screenRay(input().mousePosition(),
+                                              {static_cast<float>(extent.width), static_cast<float>(extent.height)});
+    const float seaLevel = m_world->seaLevel() + m_ocean->seaLevelOffset();
+    if (std::abs(ray.direction.y) < 1e-4f) return;
+    const float t = (seaLevel - ray.origin.y) / ray.direction.y;
+    if (t <= 0.0f) return;
+    const glm::vec3 hit = ray.origin + ray.direction * t;
+    m_splashes[m_nextSplash] = {{hit.x, hit.z}, m_ocean->time(), m_splashStrength / 7.0f};
+    m_nextSplash = (m_nextSplash + 1) % m_splashes.size();
+    if (!m_ocean->particlesActive()) return;
+    // Impulse centred just below the surface: pushes water down and outward,
+    // like a rock dropped into the sea.
+    m_ocean->solver().addImpulse(hit + glm::vec3(0.0f, 0.6f, 0.0f), m_splashRadius, m_splashStrength);
+}
+
+void OceanGame::streamWorld() {
+    m_streamer->update(m_camera.position());
+    for (const ocean::ChunkKey& key : m_streamer->takeRemoved()) {
+        m_renderer->terrain().removeChunk(key);
+        m_renderer->props().removeChunk(key);
+    }
+    for (const ocean::ChunkData& chunk : m_streamer->takeCompleted(24)) {
+        m_renderer->terrain().setChunk(chunk);
+        if (chunk.scatter) m_renderer->props().setChunk(chunk.key, *chunk.scatter);
+    }
+}
+
+void OceanGame::onUpdate(float dt) {
+    ++m_frameNumber;
+    if (std::exchange(m_hostRequest, false)) host();
+    if (!m_joinRequest.empty()) {
+        m_server.reset();
+        m_crew.clear();
+        join(std::exchange(m_joinRequest, {}));
+    }
+    if (!m_playing) m_camera.update(input(), dt);
+    updatePlayer(dt);
+    if (m_options.cameraPreset == 9) applyCameraPreset(9);
+    if (m_options.flySpeed != 0.0f) {
+        const glm::vec3 f = m_camera.forward();
+        const glm::vec3 flat = glm::normalize(glm::vec3(f.x, 0.0f, f.z));
+        const glm::vec3 p = m_camera.position() + flat * (m_options.flySpeed * dt);
+        m_camera.lookAt(p, p + f);
+    }
+
+    if (!m_playing) { // tools for looking at the world
+        if (input().keyPressed(GLFW_KEY_R)) m_ocean->resetParticles(m_pendingSettings);
+        if (input().keyPressed(GLFW_KEY_G) && hosting()) {
+            m_worldParams.seed = std::random_device{}();
+            m_rebuildWorld = true;
+        }
+        if (input().keyPressed(GLFW_KEY_N)) teleportToNextIsland();
+        if (input().keyPressed(GLFW_KEY_T) && hosting()) {
+            m_config.setHours(m_clock, m_config.hoursAt(m_clock) + 1.0);
+            pushConfig();
+        }
+        if (input().keyPressed(GLFW_KEY_F1)) m_showUI = !m_showUI;
+        for (int i = 0; i < 9; ++i)
+            if (input().keyPressed(GLFW_KEY_1 + i)) {
+                m_watch.clear();
+                applyCameraPreset(i);
+            }
+        if (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) && !ImGui::GetIO().WantCaptureMouse) splashAtCursor();
+    }
+    if (input().keyPressed(GLFW_KEY_F5)) reloadShaders();
+    if (input().keyPressed(GLFW_KEY_F12)) requestScreenshot("ocean_screenshot.png");
+
+    if (m_rebuildWorld) {
+        m_rebuildWorld = false;
+        m_config.world = m_worldParams;
+        createWorld();
+        m_worldSeen = 0; // our own copy is already the new one
+        pushConfig();
+        // Don't leave the camera inside a new hill.
+        const glm::vec3 p = m_camera.position(), f = m_camera.forward();
+        const float ground = m_world->height(glm::vec2(p.x, p.z)) + 2.0f;
+        if (p.y < ground) m_camera.lookAt({p.x, ground, p.z}, glm::vec3(p.x, ground, p.z) + f);
+    }
+
+    m_ocean->update(m_camera.position(), m_camera.forward(), dt);
+    streamWorld();
+    m_fauna->update(m_camera.position(), m_clock, dt, m_dayNight.state(),
+                    m_world->seaLevel() + m_ocean->seaLevelOffset());
+    watchWildlife();
+
+    if (m_options.probe && m_frameNumber % 120 == 0) printProbe();
+    if (m_options.screenshotPath) {
+        const int64_t since = static_cast<int64_t>(m_frameNumber) - m_options.screenshotFrame;
+        const int64_t interval = m_options.screenshotInterval, count = m_options.screenshotCount;
+        if (since >= 0 && since % interval == 0 && since / interval < count) {
+            std::filesystem::path path = *m_options.screenshotPath;
+            if (count > 1)
+                path.replace_filename(path.stem().string() + "_" + std::to_string(since / interval) + path.extension().string());
+            requestScreenshot(path);
+        }
+        if (since == (count - 1) * interval + 3) requestQuit();
+    }
+}
+
+void OceanGame::printProbe() {
+    const glm::vec3 f = m_ocean->focusPoint();
+    ocean::log::info("t={:.1f}s particles={} seaOffset={:+.3f} focus=({:.0f},{:.0f}) chunks={} props={} lights={} "
+                     "fauna={} time={:.2f}h Hs={:.2f}m fps={:.0f}",
+                     m_ocean->time(), m_ocean->solver().particleCount(), static_cast<double>(m_ocean->seaLevelOffset()),
+                     static_cast<double>(f.x), static_cast<double>(f.z), m_renderer->terrain().chunkCount(),
+                     m_renderer->props().chunkCount(), m_renderer->pointLightCount(), m_fauna->count(),
+                     static_cast<double>(m_dayNight.settings().timeOfDay),
+                     static_cast<double>(m_ocean->waves().significantHeight()), static_cast<double>(fps()));
+}
+
+void OceanGame::onFrameStart(const ocean::FrameContext& frame) {
+    m_ocean->beginFrame(frame.frameIndex, surfaceOffset(), frame.deltaTime);
+}
+
+void OceanGame::onFixedUpdate(const ocean::FrameContext& frame, float dt) {
+    m_ocean->step(frame.cmd, profiler(), dt);
+}
+
+ocean::Environment OceanGame::environment() const {
+    ocean::Environment env;
+    env.sky = m_dayNight.state();
+    const ocean::DayNightSettings& dn = m_dayNight.settings();
+    env.sunIrradiance = dn.sunIntensity * glm::vec3(1.0f, 0.97f, 0.93f);
+    env.moonIrradiance = dn.moonIntensity * (0.15f + 0.85f * env.sky.moonPhase) * glm::vec3(0.78f, 0.85f, 1.0f);
+    const float a = glm::radians(m_config.sea.waves.windDirectionDeg);
+    env.windDirection = {std::cos(a), std::sin(a)};
+
+    const glm::vec3 eye = m_camera.position();
+    const glm::vec2 here{eye.x, eye.z};
+    const ocean::WeatherSettings& ws = m_config.sea.weather;
+    env.weather = ocean::weatherAround(m_config.world.seed, ws, env.windDirection, ocean::weatherCell(here, m_clock, env.windDirection), m_clock);
+    env.lightning = ocean::lightningAt(m_config.world.seed, env.weather, here, m_clock);
+    const ocean::WeatherAmounts w = env.weather.at(here);
+    env.windSpeed = ocean::windSpeedAt(w, ws, m_config.sea.waves.windSpeed);
+    env.windStrength = std::min(env.windSpeed / 6.0f, 2.6f);
+    env.fogBanks = 1.0f - 0.9f * w.x;
+    // Clouds take the sun; the eye adapts to most of it.
+    const float shade = 1.0f - 0.94f * ocean::smoothstep(0.1f, 0.95f, w.w);
+    env.sky.lightRadiance *= shade;
+    env.sky.sunRadiance *= shade;
+    env.sky.moonRadiance *= shade;
+    env.sky.starVisibility *= 1.0f - w.w;
+    env.sky.lampFactor = std::max({env.sky.lampFactor, 0.55f * ocean::smoothstep(0.3f, 0.6f, w.x), 0.6f * ocean::smoothstep(0.4f, 0.8f, w.y)}); // lanterns are lit when it gets dark
+    env.sky.exposure *= std::lerp(1.0f, 1.35f, w.w * (1.0f - w.y)) * std::lerp(1.0f, 1.1f, w.x);
+    return env;
+}
+
+void OceanGame::onRender(const ocean::FrameContext& frame) {
+    const float aspect = static_cast<float>(frame.extent.width) / static_cast<float>(frame.extent.height);
+    ocean::WorldView view;
+    view.view = m_camera.view();
+    view.projection = m_camera.projection(aspect);
+    view.cameraPosition = m_camera.position();
+    view.nearPlane = m_camera.nearPlane();
+    view.fovY = m_camera.fovY();
+    view.aspect = aspect;
+    view.time = static_cast<float>(std::fmod(m_clock, 3600.0));
+    view.deltaTime = frame.deltaTime;
+
+    m_ocean->endFrame(frame.cmd, frame.frameIndex);
+
+    for (size_t k = 0; k < ocean::kPropKindCount; ++k) {
+        const auto kind = static_cast<ocean::PropKind>(k);
+        const auto animals = m_fauna->instances(kind);
+        const auto ships = m_boatView.instances(kind);
+        m_instances.assign(animals.begin(), animals.end());
+        m_instances.insert(m_instances.end(), ships.begin(), ships.end());
+        m_renderer->props().setDynamic(frame.frameIndex, kind, m_instances);
+    }
+    m_renderer->props().setDynamicLights(m_boatView.lights());
+
+    ocean::WaterState water;
+    water.waves = m_ocean->waveBuffer(frame.frameIndex);
+    water.waveCount = static_cast<uint32_t>(m_ocean->waves().gpuData().size());
+    water.waveTimeOffset = m_ocean->renderTimeOffset();
+    water.fluidActive = m_ocean->particlesActive();
+    if (water.fluidActive) water.fluid = m_ocean->solver().particles();
+    water.time = m_ocean->time();
+    water.surfPeriod = m_config.sea.surfPeriod;
+    // Surf grows with the sea state offshore.
+    water.surfHeight = ocean::surfHeight(m_config.sea, m_ocean->waves().significantHeight());
+    water.compression = m_ocean->waves().compression();
+    water.choppiness = std::clamp(m_config.sea.waves.choppiness, 0.0f, 1.0f);
+    water.hulls = m_boatView.hulls();
+    for (size_t i = 0; i < m_splashes.size(); ++i) {
+        const Splash& s = m_splashes[i];
+        const double age = water.time - s.time;
+        water.splashes[i] = {s.position, age < 8.0 ? static_cast<float>(age) : -1.0f, s.strength};
+    }
+    water.seaLevel = m_world->seaLevel() + (water.fluidActive ? m_ocean->seaLevelOffset() : 0.0f);
+    water.domainMin = m_ocean->solver().domain().min;
+    water.domainMax = m_ocean->solver().domain().max;
+    water.surfaceOffset = surfaceOffset();
+    m_renderer->render(frame, profiler(), view, environment(), water);
+}
+
+void OceanGame::onResize(VkExtent2D extent) { m_renderer->resize(extent); }
+
+// -------------------------------------------------------------------------------------------------
+// UI
+
+void OceanGame::onUI() {
+    if (m_playing && m_client && !m_options.hideUI) drawHud(*m_client, m_camera, m_captured);
+    if (!m_showUI) return;
+    drawStatsWindow();
+    drawSettingsWindow();
+}
+
+void OceanGame::drawMultiplayerSettings() {
+    if (!ImGui::CollapsingHeader("Multiplayer", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (m_server) {
+        ImGui::Text("Hosting on port %u, %zu aboard", m_server->port(), m_server->playerCount());
+        ImGui::TextDisabled("Others: ocean --join <this computer's address>:%u", m_server->port());
+        ImGui::Text("Server step %.2f ms", static_cast<double>(m_server->stepMilliseconds()));
+    } else if (m_client) {
+        const char* states[] = {"Connecting to", "Sailing with", "Lost", "Full:"};
+        ImGui::Text("%s %s", states[static_cast<size_t>(m_client->status())], m_client->server().toString().c_str());
+    }
+    if (m_client && m_client->playing()) {
+        const auto& s = m_client->stats();
+        ImGui::Text("Round trip %.0f ms, shown %.0f ms behind, %u corrections", static_cast<double>(s.roundTrip * 1000.0f), static_cast<double>(s.delay * 1000.0f), s.corrections);
+        if (ImGui::Button("Back to the ship (H)")) {
+            ocean::PlayerControls c;
+            c.returnAboard = true;
+            m_client->update(0.0f, c);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Refloat the ship")) m_refloatRequest = true;
+    }
+    ImGui::InputTextWithHint("##address", "address or address:port", m_joinText.data(), m_joinText.size());
+    ImGui::SameLine();
+    if (ImGui::Button("Join") && m_joinText[0] != 0) m_joinRequest = m_joinText.data();
+    if (!m_server && ImGui::Button("Host a game")) m_hostRequest = true;
+    if (!m_networkMessage.empty()) ImGui::TextWrapped("%s", m_networkMessage.c_str());
+}
+
+void OceanGame::drawStatsWindow() {
+    ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowBgAlpha(0.6f);
+    ImGui::Begin("Stats", nullptr,
+                 ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
+    ImGui::Text("%s", device().properties().deviceName);
+    ImGui::Text("%.0f FPS  (CPU %.2f ms)", static_cast<double>(fps()), static_cast<double>(cpuFrameMs()));
+    const glm::vec3 p = m_camera.position();
+    const float hours = m_dayNight.settings().timeOfDay;
+    ImGui::Text("Position (%.0f, %.1f, %.0f)   %02d:%02d", static_cast<double>(p.x), static_cast<double>(p.y),
+                static_cast<double>(p.z), static_cast<int>(hours), static_cast<int>(std::fmod(hours, 1.0f) * 60.0f));
+    ImGui::Text("Island: %s", describeIsland(*m_world, m_homeIsland).c_str());
+    if (m_ocean->settings().particles)
+        ImGui::Text("Particles: %u   sea offset %+.2f m%s", m_ocean->solver().particleCount(),
+                    static_cast<double>(m_ocean->seaLevelOffset()), m_ocean->particlesActive() ? "" : "  (filling)");
+    ImGui::Text("Waves %.1f m, surf every %.0f s", static_cast<double>(m_ocean->waves().significantHeight()),
+                static_cast<double>(m_config.sea.surfPeriod));
+    const ocean::Environment env = environment();
+    const ocean::WeatherAmounts w = env.weather.at({p.x, p.z});
+    ImGui::Text("Weather: wind %.0f m/s, storm %.0f %%, rain %.0f %%, fog %.0f %%", static_cast<double>(env.windSpeed), static_cast<double>(w.x * 100.0f),
+                static_cast<double>(w.z * 100.0f), static_cast<double>(w.y * 100.0f));
+    ImGui::Text("Sim time: %.1f s  (%d steps/frame)", m_ocean->time(), fixedStepsLastFrame());
+    ImGui::Text("Chunks %zu  props %zu (%u draws, %llu inst)", m_renderer->terrain().chunkCount(),
+                m_renderer->props().chunkCount(), m_renderer->props().drawCallsLastFrame(),
+                static_cast<unsigned long long>(m_renderer->props().instancesLastFrame()));
+    ImGui::Text("Lights %u  animals %zu  jobs %d", m_renderer->pointLightCount(), m_fauna->count(),
+                m_streamer->jobsInFlight());
+    ImGui::Separator();
+    float total = 0.0f;
+    for (const auto& entry : profiler().results()) {
+        ImGui::Text("%-18s %6.2f ms", entry.name.c_str(), static_cast<double>(entry.milliseconds));
+        total += entry.milliseconds;
+    }
+    ImGui::Text("%-18s %6.2f ms", "GPU total", static_cast<double>(total));
+    ImGui::Separator();
+    ImGui::TextDisabled("F2 play / free camera, F1 hide windows");
+    ImGui::TextDisabled("Free camera: RMB+WASD/QE, Shift, wheel");
+    ImGui::TextDisabled("LMB splash, N next island, G new world, T +1 h");
+    ImGui::TextDisabled("1-9 cameras, F5 shaders, F12 screenshot");
+    ImGui::End();
+}
+
+void OceanGame::drawSettingsWindow() {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({vp->Size.x - 370.0f, 10.0f}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({360.0f, vp->Size.y - 20.0f}, ImGuiCond_FirstUseEver);
+    ImGui::Begin("Settings");
+
+    ocean::PbfSettings& sim = m_ocean->solver().settings();
+    ocean::RenderSettings& rs = m_renderer->settings();
+    ocean::DayNightSettings& dn = m_dayNight.settings();
+
+    drawMultiplayerSettings();
+    // World, sea and time are the same for everybody: only the host can change them.
+    const bool guest = !hosting();
+
+    if (ImGui::CollapsingHeader("Time of day", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::BeginDisabled(guest);
+        const double total = m_config.hoursAt(m_clock);
+        float hours = dn.timeOfDay;
+        ocean::SessionConfig changed = m_config;
+        changed.setHours(m_clock, total); // speed changes count from now
+        bool edited = false;
+        if (ImGui::SliderFloat("Time (h)", &hours, 0.0f, 24.0f, "%.2f")) {
+            changed.setHours(m_clock, std::floor(total / 24.0) * 24.0 + static_cast<double>(hours));
+            edited = true;
+        }
+        edited |= ImGui::Checkbox("Pause clock", &changed.clockPaused);
+        edited |= ImGui::SliderFloat("Day length (min)", &changed.dayLengthMinutes, 1.0f, 60.0f);
+        if (edited) {
+            m_config = changed;
+            pushConfig();
+        }
+        ImGui::EndDisabled();
+        ImGui::SliderFloat("Latitude", &dn.latitudeDeg, -60.0f, 60.0f);
+        ImGui::SliderFloat("Sun intensity", &dn.sunIntensity, 0.5f, 8.0f);
+        ImGui::SliderFloat("Moon intensity", &dn.moonIntensity, 0.0f, 0.5f);
+        ImGui::SliderFloat("Exposure bias", &dn.exposureBias, 0.25f, 4.0f);
+    }
+
+    if (ImGui::CollapsingHeader("Sea and weather", ImGuiTreeNodeFlags_DefaultOpen)) {
+        bool changed = false;
+        ImGui::BeginDisabled(guest);
+        ocean::WeatherSettings& weather = m_config.sea.weather;
+        const char* modes[] = {"Changing", "Clear", "Rain", "Gale", "Storm", "Thick fog"};
+        int mode = static_cast<int>(weather.mode);
+        if (ImGui::Combo("Weather", &mode, modes, static_cast<int>(std::size(modes)))) {
+            weather.change(static_cast<ocean::WeatherMode>(mode), m_clock);
+            changed = true;
+        }
+        changed |= ImGui::SliderFloat("Storms", &weather.storms, 0.0f, 2.0f);
+        changed |= ImGui::SliderFloat("Fog areas", &weather.fog, 0.0f, 2.0f);
+        changed |= ImGui::SliderFloat("Storm waves (m)", &m_config.sea.waves.stormHeight, 2.0f, 16.0f);
+        changed |= ImGui::SliderFloat("Storm wind (m/s)", &weather.stormWind, 12.0f, 40.0f);
+        ImGui::SeparatorText("Fair weather");
+        changed |= ImGui::SliderFloat("Wind speed (m/s)", &m_config.sea.waves.windSpeed, 1.0f, 20.0f);
+        changed |= ImGui::SliderFloat("Wind direction", &m_config.sea.waves.windDirectionDeg, 0.0f, 360.0f);
+        changed |= ImGui::SliderFloat("Choppiness", &m_config.sea.waves.choppiness, 0.0f, 1.0f);
+        changed |= ImGui::SliderFloat("Wave height", &m_config.sea.waves.amplitudeScale, 0.0f, 3.0f);
+        changed |= ImGui::SliderFloat("Swell height (m)", &m_config.sea.waves.swellHeight, 0.0f, 3.0f);
+        changed |= ImGui::SliderFloat("Swell length (m)", &m_config.sea.waves.swellWavelength, 20.0f, 150.0f);
+        changed |= ImGui::SliderFloat("Surf height", &m_config.sea.surfScale, 0.0f, 2.0f);
+        changed |= ImGui::SliderFloat("Surf period (s)", &m_config.sea.surfPeriod, 4.0f, 12.0f);
+        ImGui::EndDisabled();
+        ImGui::SliderFloat("Spray", &rs.spray, 0.0f, 2.0f);
+        if (changed) {
+            m_ocean->setWaveSettings(m_config.sea.waves);
+            pushConfig();
+        }
+        ImGui::Text("Hs %.2f m, peak wavelength %.0f m", static_cast<double>(m_ocean->waves().significantHeight()),
+                    static_cast<double>(m_ocean->waves().peakWavelength()));
+        ImGui::SliderFloat("Whitecaps", &rs.whitecaps, 0.0f, 1.0f);
+        ImGui::SeparatorText("Fog");
+        ImGui::SliderFloat("Haze", &rs.hazeDensity, 0.0f, 0.01f, "%.4f");
+        ImGui::SliderFloat("Fog banks", &rs.fogBankDensity, 0.0f, 0.1f, "%.3f");
+        ImGui::SliderFloat("Fog height", &rs.fogBankHeight, 2.0f, 60.0f);
+        ImGui::SliderFloat("Fog scale", &rs.fogBankScale, 0.002f, 0.05f, "%.3f");
+        ImGui::SliderFloat("Fog speed", &rs.fogSpeed, 0.0f, 5.0f);
+    }
+
+    if (ImGui::CollapsingHeader("World")) {
+        // The world is rebuilt between frames, not while this one is being recorded.
+        ImGui::BeginDisabled(guest);
+        if (drawWorldSettings(m_worldParams)) m_rebuildWorld = true;
+        if (ImGui::Button("Generate")) m_rebuildWorld = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Random (G)")) {
+            m_worldParams.seed = std::random_device{}();
+            m_rebuildWorld = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Button("Next island (N)")) teleportToNextIsland();
+        if (ImGui::Button("Home island")) teleportToIsland(m_world->islandInCell(0, 0).value_or(m_homeIsland));
+        ImGui::SliderFloat("Fly speed", &m_camera.speed(), 1.0f, 400.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
+        ocean::FaunaSettings& fauna = m_fauna->settings();
+        ImGui::Checkbox("Wildlife", &fauna.enabled);
+        ImGui::SliderFloat("Wildlife density", &fauna.density, 0.0f, 3.0f);
+        if (ImGui::BeginCombo("Watch", m_watch.empty() ? "nothing" : m_watch.c_str())) {
+            if (ImGui::Selectable("nothing", m_watch.empty())) m_watch.clear();
+            for (const ocean::WildlifeSpec& w : m_world->type(m_homeIsland).wildlife)
+                if (ImGui::Selectable(w.name.c_str(), m_watch == w.name)) m_watch = w.name;
+            ImGui::EndCombo();
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Simulation")) {
+        ImGui::Checkbox("Particle water (experimental, ignores boats)", &m_ocean->settings().particles);
+        ImGui::Checkbox("Follow camera", &m_ocean->settings().followCamera);
+        ImGui::SliderInt("Solver iterations", &sim.solverIterations, 1, 10);
+        ImGui::SliderFloat("Over-relaxation", &sim.overRelaxation, 0.5f, 1.9f);
+        ImGui::SliderFloat("XSPH viscosity", &sim.xsphViscosity, 0.0f, 0.3f);
+        ImGui::SliderFloat("Vorticity", &sim.vorticity, 0.0f, 3.0f);
+        ImGui::SliderFloat("Ground friction", &sim.terrainFriction, 0.0f, 20.0f);
+        ImGui::SliderFloat("Edge coupling width", &sim.boundaryWidth, 1.0f, 12.0f);
+        ImGui::SliderFloat("Edge coupling rate", &sim.boundaryStrength, 0.0f, 20.0f);
+        if (ImGui::TreeNode("Foam")) {
+            ImGui::SliderFloat("Rate", &sim.foamRate, 0.0f, 30.0f);
+            ImGui::SliderFloat("Decay", &sim.foamDecay, 0.05f, 3.0f);
+            ImGui::SliderFloat("Trapped air min", &sim.foamTrappedAirMin, 0.0f, 20.0f);
+            ImGui::SliderFloat("Trapped air max", &sim.foamTrappedAirMax, 1.0f, 60.0f);
+            ImGui::SliderFloat("Energy min", &sim.foamEnergyMin, 0.0f, 5.0f);
+            ImGui::SliderFloat("Energy max", &sim.foamEnergyMax, 0.5f, 20.0f);
+            ImGui::TreePop();
+        }
+        ImGui::SliderFloat("Splash radius", &m_splashRadius, 0.5f, 6.0f);
+        ImGui::SliderFloat("Splash strength", &m_splashStrength, 1.0f, 20.0f);
+        ImGui::SeparatorText("Resolution (applies on reset)");
+        ImGui::SliderFloat("Particle spacing (m)", &m_pendingSettings.particleSpacing, 0.2f, 0.5f, "%.3f");
+        if (ImGui::Button("Reset water (R)")) {
+            const float spacing = m_pendingSettings.particleSpacing;
+            m_pendingSettings = sim; // keep tuned values
+            m_pendingSettings.particleSpacing = spacing;
+            m_ocean->resetParticles(m_pendingSettings);
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Rendering")) {
+        const char* views[] = {"Final", "Particles", "Normals", "Thickness", "Foam"};
+        int view = static_cast<int>(rs.debugView);
+        if (ImGui::Combo("View", &view, views, IM_ARRAYSIZE(views))) rs.debugView = static_cast<ocean::DebugView>(view);
+        if (ImGui::Checkbox("VSync", &m_vsync))
+            setPresentMode(m_vsync ? ocean::rhi::PresentMode::Fifo : ocean::rhi::PresentMode::Mailbox);
+        ImGui::SliderFloat("Sky intensity", &rs.skyIntensity, 0.0f, 3.0f);
+        ImGui::SliderFloat("Shadow distance", &rs.shadowDistance, 50.0f, 800.0f);
+        ImGui::Checkbox("Caustics", &rs.caustics);
+        ImGui::SliderFloat("Caustics intensity", &rs.causticsIntensity, 0.0f, 3.0f);
+        ImGui::SliderInt("Max point lights", &rs.maxPointLights, 0, 256);
+        ImGui::SliderFloat("Bloom", &rs.bloomStrength, 0.0f, 0.3f);
+        ImGui::SliderFloat("Bloom threshold", &rs.bloomThreshold, 0.2f, 5.0f);
+        ImGui::SliderFloat("Vignette", &rs.vignette, 0.0f, 1.0f);
+        ImGui::SeparatorText("Water");
+        ImGui::ColorEdit3("Absorption /m", &rs.waterAbsorption.x, ImGuiColorEditFlags_Float);
+        ImGui::ColorEdit3("Scattering", &rs.waterScatter.x, ImGuiColorEditFlags_Float);
+        ImGui::SliderFloat("Thickness scale", &rs.thicknessScale, 0.05f, 2.0f);
+        ImGui::SliderFloat("Refraction", &rs.refraction, 0.0f, 4.0f);
+        ImGui::SliderFloat("Foam intensity", &rs.foamIntensity, 0.0f, 10.0f);
+        ImGui::SliderFloat("Sim blend band", &rs.simBlendBand, 0.5f, 12.0f);
+        ImGui::SeparatorText("Surface reconstruction");
+        ImGui::SliderFloat("Particle radius", &rs.particleRadiusScale, 0.4f, 2.0f);
+        ImGui::SliderInt("Smoothing passes", &rs.smoothingIterations, 0, 8);
+        ImGui::SliderFloat("Smoothing radius", &rs.smoothingRadius, 0.5f, 6.0f);
+        ImGui::SliderFloat("Depth falloff", &rs.depthFalloff, 0.5f, 8.0f);
+        ImGui::SliderInt("Max filter pixels", &rs.maxSmoothingPixels, 4, 48);
+        ImGui::SliderFloat("Spray density", &rs.sprayDensity, 0.0f, 0.9f);
+    }
+    ImGui::End();
+}
+
+} // namespace game

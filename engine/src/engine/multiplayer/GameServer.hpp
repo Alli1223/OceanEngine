@@ -1,0 +1,80 @@
+#pragma once
+
+#include "engine/core/JobSystem.hpp"
+#include "engine/multiplayer/Protocol.hpp"
+#include "engine/net/UdpSocket.hpp"
+
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace ocean {
+
+// The one true simulation. Runs on its own thread, with or without a window:
+// boats and people are stepped here from the clients' inputs and sent to all.
+class GameServer : NonMovable {
+public:
+    explicit GameServer(const SessionConfig& config);
+    ~GameServer();
+
+    // Tries this port and, if anyFree, the ones after it. 0 = any.
+    bool start(uint16_t port, bool anyFree = false);
+    uint16_t port() const { return m_socket.port(); }
+    void setConditions(const NetConditions& c) { m_socket.setConditions(c); } // before start()
+
+    // Thread-safe.
+    double time() const;
+    void setConfig(const SessionConfig& config); // takes effect for everybody at the next step
+    SessionConfig config() const;
+    size_t playerCount() const;
+    std::vector<BoatState> boatsAt(double time) const; // recent past
+    void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
+    float stepMilliseconds() const;
+
+private:
+    struct Client {
+        NetAddress address;
+        uint64_t session = 0;
+        uint8_t id = 0;
+        std::string name;
+        PlayerState state;
+        std::vector<PlayerInput> queue; // in order, not yet applied
+        uint32_t lastSequence = 0;      // applied
+        double lastViewTime = 0.0;
+        double lastHeard = 0.0;
+        float budget = 0.0f; // steps this client may still take: nobody runs faster than time
+        bool spawned = false;
+    };
+
+    void run(std::stop_token stop);
+    void buildWorld();
+    BoatState spawnBoat(uint16_t type) const;
+    void receivePackets();
+    void step();
+    void stepClient(Client& client);
+    void sendConfig(const Client& client);
+    void sendSnapshots();
+
+    mutable std::mutex m_mutex; // guards everything below except the socket and the thread
+    JobSystem m_jobs{2};
+    SessionConfig m_config;
+    std::optional<SessionConfig> m_pendingConfig;
+    std::vector<uint8_t> m_encodedConfig;
+    uint32_t m_revision = 1;
+    std::unique_ptr<SimulationWorld> m_sim;
+    std::vector<BoatState> m_boats;
+    BoatHistory m_history;
+    std::map<NetAddress, Client> m_clients;
+    double m_time = 0.0;
+    uint64_t m_tick = 0;
+    float m_stepMs = 0.0f;
+
+    UdpSocket m_socket;
+    std::jthread m_thread;
+};
+
+} // namespace ocean

@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+
+// Top-down height of the particle water: highest non-spray particle per texel.
+layout(local_size_x = 128) in;
+layout(set = 0, binding = 0, r32ui) uniform uimage2D splat;
+
+layout(push_constant) uniform Push {
+    Vec4Buffer positions;
+    UintBuffer state; // [0] = particle count
+    vec4 region;      // xy = origin, z = size
+} pc;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.state.data[0]) return;
+    vec4 p = pc.positions.data[i];
+    if (p.w < 0.3) return; // spray
+    ivec2 size = imageSize(splat);
+    ivec2 texel = ivec2(floor((p.xz - pc.region.xy) / pc.region.z * vec2(size)));
+    if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size))) return;
+    imageAtomicMax(splat, texel, floatBitsToUint(p.y + 100.0)); // positive floats sort as uints
+}

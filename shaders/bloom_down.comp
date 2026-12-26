@@ -1,0 +1,43 @@
+#version 460
+// Bloom downsample (13-tap, Jimenez 2014). The first pass applies a soft
+// threshold and a Karis average so single bright pixels don't flicker.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D src;
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D dst;
+layout(push_constant) uniform Push {
+    vec2 srcTexel;
+    float threshold; // < 0: not the first pass
+    float knee;
+} pc;
+
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 karis(vec3 c) { return c / (1.0 + luma(c)); }
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(px, imageSize(dst)))) return;
+    vec2 uv = (vec2(px) + 0.5) / vec2(imageSize(dst));
+    vec2 t = pc.srcTexel;
+    vec3 a = textureLod(src, uv + t * vec2(-2, -2), 0).rgb, b = textureLod(src, uv + t * vec2(0, -2), 0).rgb;
+    vec3 c = textureLod(src, uv + t * vec2(2, -2), 0).rgb, d = textureLod(src, uv + t * vec2(-2, 0), 0).rgb;
+    vec3 e = textureLod(src, uv, 0).rgb, ff = textureLod(src, uv + t * vec2(2, 0), 0).rgb;
+    vec3 g = textureLod(src, uv + t * vec2(-2, 2), 0).rgb, h = textureLod(src, uv + t * vec2(0, 2), 0).rgb;
+    vec3 i = textureLod(src, uv + t * vec2(2, 2), 0).rgb;
+    vec3 j = textureLod(src, uv + t * vec2(-1, -1), 0).rgb, k = textureLod(src, uv + t * vec2(1, -1), 0).rgb;
+    vec3 l = textureLod(src, uv + t * vec2(-1, 1), 0).rgb, m = textureLod(src, uv + t * vec2(1, 1), 0).rgb;
+    vec3 result;
+    if (pc.threshold >= 0.0) {
+        vec3 g0 = karis((a + b + d + e) * 0.25), g1 = karis((b + c + e + ff) * 0.25);
+        vec3 g2 = karis((d + e + g + h) * 0.25), g3 = karis((e + ff + h + i) * 0.25);
+        vec3 g4 = karis((j + k + l + m) * 0.25);
+        result = g4 * 0.5 + (g0 + g1 + g2 + g3) * 0.125;
+        result = result / max(1.0 - luma(result), 1e-3); // undo the Karis weighting
+        float br = luma(result);
+        float soft = clamp(br - pc.threshold + pc.knee, 0.0, 2.0 * pc.knee);
+        soft = soft * soft / (4.0 * pc.knee + 1e-4);
+        result *= max(soft, br - pc.threshold) / max(br, 1e-4);
+    } else {
+        result = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + ff + h) * 0.0625 + (j + k + l + m) * 0.125;
+    }
+    imageStore(dst, px, vec4(max(result, vec3(0.0)), 1.0));
+}

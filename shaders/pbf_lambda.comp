@@ -1,0 +1,44 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Density constraint C_i = rho_i / rho_0 - 1 (rho_0 normalised to 1) and its
+// Lagrange multiplier lambda_i = -C_i / (sum_k |grad_k C_i|^2 + eps).
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    P = pc.ctx.p;
+    UintBuffer cellStart = pc.ctx.cellStart;
+    UintBuffer cellCount = pc.ctx.cellCount;
+    Vec4Buffer pred = pc.predIn;
+    float mass = P.kernel.z;
+    float h2 = kernelH() * kernelH();
+
+    vec3 pi = pred.data[i].xyz;
+    float rho = 0.0;
+    vec3 gradI = vec3(0.0);
+    float sumGrad2 = 0.0;
+
+    NEIGHBOR_LOOP_BEGIN(pi, j)
+        vec3 r = pi - pred.data[j].xyz;
+        float r2 = dot(r, r);
+        if (r2 < h2) {
+            rho += poly6(r2);
+            if (j != i) {
+                vec3 g = mass * spikyGrad(r, sqrt(r2));
+                gradI += g;
+                sumGrad2 += dot(g, g);
+            }
+        }
+    NEIGHBOR_LOOP_END
+
+    rho *= mass;
+    // Unilateral constraint: only resist compression. Surface particles with
+    // missing neighbours are not pulled together, which avoids clumping.
+    float C = max(rho - 1.0, 0.0);
+    pc.ctx.lambda.data[i] = -C / (sumGrad2 + dot(gradI, gradI) + P.solver.x);
+    pc.ctx.density.data[i] = rho;
+}

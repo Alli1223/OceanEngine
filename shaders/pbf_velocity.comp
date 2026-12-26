@@ -1,0 +1,17 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// v = (x* - x) / dt
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    P = pc.ctx.p;
+    vec3 v = (pc.predIn.data[i].xyz - pc.ctx.sortedPos.data[i].xyz) / P.gravity.w;
+    float speed = length(v);
+    if (speed > P.solver.w) v *= P.solver.w / speed;
+    pc.ctx.sortedVel.data[i] = vec4(v, pc.ctx.sortedVel.data[i].w);
+}

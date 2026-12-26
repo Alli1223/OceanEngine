@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Domain shift, step 1: flag the particles that stay inside the new domain.
+// Dispatched over the full capacity (flags past the live count are 0).
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) return;
+    P = pc.ctx.p;
+    uint keep = 0u;
+    if (i < SIM_COUNT) {
+        vec3 p = pc.ctx.pos.data[i].xyz;
+        float r = P.domainMax.w;
+        keep = all(greaterThan(p.xz, P.domainMin.xz + r)) && all(lessThan(p.xz, P.domainMax.xz - r)) ? 1u : 0u;
+    }
+    pc.ctx.particleCell.data[i] = keep;
+}

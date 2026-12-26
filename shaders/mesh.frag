@@ -1,0 +1,78 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "mesh.glsl"
+#include "scene.glsl"
+#include "underwater.glsl"
+#include "hull.glsl"
+
+layout(location = 0) in vec3 inWorldPos;
+layout(location = 1) in vec3 inNormal;
+layout(location = 2) in vec3 inColor;
+layout(location = 3) flat in uint inMaterial;
+layout(location = 4) flat in vec4 inParams;
+layout(location = 0) out vec4 outColor;
+
+vec3 tintPalette(float t) {
+    // Reef fish colours.
+    vec3 a = vec3(0.9, 0.55, 0.15), b = vec3(0.25, 0.55, 0.9), c = vec3(0.95, 0.85, 0.3), d = vec3(0.8, 0.3, 0.5);
+    return t < 0.25 ? a : t < 0.5 ? b : t < 0.75 ? c : d;
+}
+
+void main() {
+    FrameData f = pc.frame.f;
+    vec3 P = inWorldPos;
+    vec3 N = normalize(inNormal);
+    vec3 V = normalize(f.cameraPos.xyz - P);
+    vec3 albedo = inColor * (0.85 + 0.3 * inParams.x);
+    if (inMaterial == kMatFish && inParams.y > 0.0) albedo = mix(albedo, albedo * tintPalette(fract(inParams.y)) * 2.0, 0.6);
+
+    if (inMaterial == kMatWing && inParams.z > 0.0) albedo *= tintPalette(fract(inParams.z));
+
+    if (inMaterial == kMatCloth) albedo *= 0.35 + 0.65 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
+
+    if (inMaterial == kMatFlame) {
+        float flick = 0.85 + 0.15 * sin(f.cameraPos.w * 17.0 + inParams.w + P.y * 9.0);
+        outColor = vec4(inColor * 14.0 * flick, 1.0);
+        return;
+    }
+    if (inMaterial == kMatGlow) {
+        float pulse = 0.5 + 0.5 * sin(f.cameraPos.w * 3.0 + inParams.w * 6.0);
+        outColor = vec4(inColor * 60.0 * pulse * pulse * inParams.z, 1.0);
+        return;
+    }
+
+    bool foliage = inMaterial == kMatFoliage || inMaterial == kMatSail; // thin: light shines through
+    if (foliage && dot(N, V) < 0.0) N = -N; // two-sided leaves
+    if (!gl_FrontFacing && !foliage) N = -N;
+
+    float viewDepth = -(f.view * vec4(P, 1.0)).z;
+    vec3 L = f.lightDir.xyz;
+    float shadow = shadowFactor(f, P, N, viewDepth);
+    float wrap = foliage ? 0.35 : 0.0;
+    float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
+    vec3 sun = mainLight(f) * NoL * shadow;
+    if (foliage) {
+        // Light through thin leaves.
+        float trans = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * 0.6 + 0.15;
+        sun += mainLight(f) * shadow * trans * max(-dot(N, L), 0.0) * 1.2;
+    }
+    vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);
+    float depth = waterDepth(P, f);
+    if (depth > 0.0) {
+        sun *= underwaterLight(P, depth, f);
+        ambient *= underwaterAmbient(depth, f);
+    }
+    vec3 lamps = pointLightsDiffuse(P, N, f, wrap);
+    ambient += mainLight(f) * (depth > 0.0 ? 0.0 : 0.05 + 0.02 * N.y); // sunlight scattered back by the surroundings
+    // Light bounces between leaves instead of leaving their undersides black.
+    if (foliage) ambient = max(ambient, 0.55 * ambientLight(vec3(0.0, 1.0, 0.0), f) * (depth > 0.0 ? 0.0 : 1.0));
+    vec3 color = albedo * (sun + ambient + lamps);
+
+    // Simple specular for non-foliage (wet rocks, glossy feathers).
+    if (!foliage) {
+        vec3 H = normalize(L + V);
+        color += mainLight(f) * shadow * pow(max(dot(N, H), 0.0), 40.0) * 0.08;
+    }
+    if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
+    outColor = vec4(color, 1.0);
+}

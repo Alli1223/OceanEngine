@@ -1,0 +1,111 @@
+#include "engine/world/Props.hpp"
+#include "engine/world/meshes/Meshes.hpp"
+
+namespace ocean {
+
+namespace {
+
+using K = PropKind;
+using B = MeshBuilder;
+
+// clang-format off
+constexpr std::array<PropDef, kPropKindCount> kCatalog{{
+    // kind             name              draw    shadow  lod1   lod2   mesh
+    {K::Palm0,          "palm A",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 0); }},
+    {K::Palm1,          "palm B",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 1); }},
+    {K::Palm2,          "palm C",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 2); }},
+    {K::Kapok,          "kapok",          1700,   450,    60,    260,   [](B& b, int l) { meshJungleTree(b, l, 0); }},
+    {K::JungleTree,     "jungle tree",    1700,   450,    55,    220,   [](B& b, int l) { meshJungleTree(b, l, 1); }},
+    {K::Mangrove,       "mangrove",       1200,   250,    50,    180,   [](B& b, int l) { meshMangrove(b, l); }},
+    {K::Banana,         "banana plant",   500,    130,    45,    0,     [](B& b, int l) { meshBanana(b, l); }},
+    {K::Bamboo,         "bamboo",         900,    200,    45,    0,     [](B& b, int l) { meshBamboo(b, l); }},
+    {K::Oak,            "oak",            1700,   450,    60,    240,   [](B& b, int l) { meshOak(b, l, 0); }},
+    {K::Beech,          "beech",          1700,   450,    60,    240,   [](B& b, int l) { meshOak(b, l, 1); }},
+    {K::Birch,          "birch",          1700,   450,    55,    220,   [](B& b, int l) { meshBirch(b, l); }},
+    {K::Maple,          "maple",          1700,   450,    55,    220,   [](B& b, int l) { meshMaple(b, l); }},
+    {K::Pine,           "pine",           1700,   450,    60,    240,   [](B& b, int l) { meshPine(b, l); }},
+    {K::Spruce,         "spruce",         1700,   450,    60,    220,   [](B& b, int l) { meshSpruce(b, l, 0); }},
+    {K::Fir,            "fir",            1700,   450,    50,    180,   [](B& b, int l) { meshSpruce(b, l, 1); }},
+    {K::DeadTree,       "dead tree",      800,    200,    50,    180,   [](B& b, int l) { meshDeadTree(b, l); }},
+
+    {K::Bush0,          "bush A",         350,    70,     40,    0,     [](B& b, int l) { meshBush(b, l, 0); }},
+    {K::Bush1,          "bush B",         350,    70,     40,    0,     [](B& b, int l) { meshBush(b, l, 1); }},
+    {K::FlowerBush,     "flowering bush", 250,    70,     40,    0,     [](B& b, int l) { meshFlowerBush(b, l); }},
+    {K::Heather,        "heather",        140,    0,      0,     0,     [](B& b, int) { meshHeather(b); }},
+    {K::Fern,           "fern",           110,    0,      0,     0,     [](B& b, int) { meshFern(b); }},
+    {K::Grass,          "grass",          95,     0,      0,     0,     [](B& b, int) { meshGrass(b, false); }},
+    {K::TallGrass,      "tall grass",     120,    0,      0,     0,     [](B& b, int) { meshTallGrass(b); }},
+    {K::Reeds,          "reeds",          160,    0,      0,     0,     [](B& b, int) { meshReeds(b); }},
+    {K::Flowers,        "flowers",        100,    0,      0,     0,     [](B& b, int) { meshGrass(b, true); }},
+    {K::Agave,          "agave",          200,    50,     0,     0,     [](B& b, int) { meshAgave(b); }},
+    {K::Mushrooms,      "mushrooms",      50,     0,      0,     0,     [](B& b, int) { meshMushrooms(b); }},
+
+    {K::Rock0,          "rock A",         700,    150,    0,     0,     [](B& b, int) { meshRock(b, 0); }},
+    {K::Rock1,          "rock B",         700,    150,    0,     0,     [](B& b, int) { meshRock(b, 1); }},
+    {K::Boulder,        "boulder",        1200,   250,    0,     0,     [](B& b, int) { meshRock(b, 2); }},
+    {K::Log,            "fallen log",     180,    50,     0,     0,     [](B& b, int) { meshLog(b); }},
+    {K::Stump,          "stump",          150,    40,     0,     0,     [](B& b, int) { meshStump(b); }},
+    {K::Driftwood,      "driftwood",      180,    50,     0,     0,     [](B& b, int) { meshDriftwood(b); }},
+    {K::Kelp,           "kelp",           110,    0,      0,     0,     [](B& b, int) { meshKelp(b); }},
+    {K::Seagrass,       "sea grass",      70,     0,      0,     0,     [](B& b, int) { meshSeagrass(b); }},
+    {K::Coral0,         "staghorn coral", 110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 0); }},
+    {K::Coral1,         "brain coral",    110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 1); }},
+
+    {K::Lantern,        "lantern",        700,    100,    0,     0,     [](B& b, int) { meshLantern(b); }},
+    {K::Torch,          "torch",          500,    80,     0,     0,     [](B& b, int) { meshTorch(b); }},
+    {K::Campfire,       "campfire",       500,    60,     0,     0,     [](B& b, int) { meshCampfire(b); }},
+    {K::Hut,            "hut",            1700,   400,    0,     0,     [](B& b, int) { meshHut(b); }},
+    {K::StiltHouse,     "stilt house",    1700,   400,    0,     0,     [](B& b, int) { meshStiltHouse(b); }},
+    {K::Cottage,        "cottage",        1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 0); }},
+    {K::House,          "house",          1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 1); }},
+    {K::StoneCottage,   "stone cottage",  1700,   400,    0,     0,     [](B& b, int) { meshCottage(b, 2); }},
+    {K::Well,           "well",           500,    120,    0,     0,     [](B& b, int) { meshWell(b); }},
+    {K::Barrels,        "barrels",        250,    60,     0,     0,     [](B& b, int) { meshBarrels(b); }},
+    {K::Fence,          "fence",          350,    60,     0,     0,     [](B& b, int) { meshFence(b); }},
+    {K::FishRack,       "fish rack",      300,    60,     0,     0,     [](B& b, int) { meshFishRack(b); }},
+    {K::Tent,           "tent",           700,    120,    0,     0,     [](B& b, int) { meshTent(b); }},
+    {K::Dock,           "dock",           1200,   200,    0,     0,     [](B& b, int) { meshDock(b); }},
+    {K::Rowboat,        "rowing boat",    700,    120,    0,     0,     [](B& b, int) { meshRowboat(b); }},
+    {K::Sailboat,       "sailing boat",   1400,   250,    0,     0,     [](B& b, int) { meshSailboat(b); }},
+    {K::Lighthouse,     "lighthouse",     1900,   500,    0,     0,     [](B& b, int) { meshLighthouse(b); }},
+    {K::StandingStone,  "standing stone", 1000,   250,    0,     0,     [](B& b, int) { meshStandingStone(b); }},
+    {K::Statue,         "statue",         900,    200,    0,     0,     [](B& b, int) { meshStatue(b); }},
+
+    {K::SloopHull,      "sloop",          2000,   500,    0,     0,     [](B& b, int) { meshSloopHull(b); }},
+    {K::ShipWheel,      "ship's wheel",   300,    60,     0,     0,     [](B& b, int) { meshShipWheel(b); }},
+    {K::Rudder,         "rudder",         500,    100,    0,     0,     [](B& b, int) { meshRudder(b); }},
+    {K::Yard,           "yard",           2000,   500,    0,     0,     [](B& b, int) { meshYard(b); }},
+    {K::SailCloth,      "sail",           2000,   500,    0,     0,     [](B& b, int) { meshSail(b); }},
+    {K::Capstan,        "capstan",        300,    60,     0,     0,     [](B& b, int) { meshCapstan(b); }},
+    {K::Anchor,         "anchor",         400,    80,     0,     0,     [](B& b, int) { meshAnchor(b); }},
+    {K::AnchorCable,    "anchor cable",   300,    60,     0,     0,     [](B& b, int) { meshAnchorCable(b); }},
+    {K::ShipFlag,       "flag",           1200,   250,    0,     0,     [](B& b, int) { meshShipFlag(b); }},
+    {K::Sailor,         "sailor",         600,    150,    0,     0,     [](B& b, int) { meshSailor(b); }},
+
+    {K::Seagull,        "seagull",        600,    0,      0,     0,     [](B& b, int) { meshSeagull(b); }},
+    {K::Parrot,         "parrot",         500,    0,      0,     0,     [](B& b, int) { meshParrot(b); }},
+    {K::Songbird,       "songbird",       300,    0,      0,     0,     [](B& b, int) { meshSongbird(b); }},
+    {K::Butterfly,      "butterfly",      80,     0,      0,     0,     [](B& b, int) { meshButterfly(b); }},
+    {K::Fish,           "fish",           120,    0,      0,     0,     [](B& b, int) { meshFish(b); }},
+    {K::Turtle,         "sea turtle",     120,    0,      0,     0,     [](B& b, int) { meshTurtle(b); }},
+    {K::Dolphin,        "dolphin",        600,    0,      0,     0,     [](B& b, int) { meshDolphin(b); }},
+    {K::Crab,           "crab",           70,     0,      0,     0,     [](B& b, int) { meshCrab(b); }},
+    {K::Deer,           "deer",           350,    80,     0,     0,     [](B& b, int) { meshDeer(b); }},
+    {K::Rabbit,         "rabbit",         120,    30,     0,     0,     [](B& b, int) { meshRabbit(b); }},
+    {K::Sheep,          "sheep",          350,    80,     0,     0,     [](B& b, int) { meshSheep(b); }},
+    {K::Firefly,        "firefly",        120,    0,      0,     0,     [](B& b, int) { meshFirefly(b); }},
+}};
+// clang-format on
+
+constexpr bool inEnumOrder() {
+    for (size_t i = 0; i < kCatalog.size(); ++i)
+        if (static_cast<size_t>(kCatalog[i].kind) != i || kCatalog[i].build == nullptr) return false;
+    return true;
+}
+static_assert(inEnumOrder(), "PropCatalog: one row per PropKind, in the order of the enum");
+
+} // namespace
+
+const PropDef& propDef(PropKind kind) { return kCatalog[static_cast<size_t>(kind)]; }
+
+} // namespace ocean

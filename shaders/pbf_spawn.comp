@@ -1,0 +1,46 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Domain shift, step 3 (also used to fill the domain on reset): fill the newly
+// covered region with water up to the open-ocean surface, moving with the
+// wave field's orbital velocities, so it joins seamlessly with the far field.
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+float hash11(uint n) {
+    n = (n << 13u) ^ n;
+    n = n * (n * n * 15731u + 789221u) + 1376312589u;
+    return float(n & 0x7fffffffu) / float(0x7fffffff);
+}
+
+void main() {
+    uint id = gl_GlobalInvocationID.x;
+    if (id >= pc.count) return;
+    P = pc.ctx.p;
+    uvec3 dims = uvec3(P.spawn.yzw);
+    uvec3 c = uvec3(id % dims.x, (id / dims.x) % dims.y, id / (dims.x * dims.y));
+    float d = P.spawn.x;
+    float r = P.domainMax.w;
+    vec3 p = P.domainMin.xyz + (vec3(c) + 0.5) * d;
+    p.xz += (vec2(hash11(id * 2u), hash11(id * 2u + 1u)) - 0.5) * 0.1 * d;
+    if (any(greaterThan(p.xz, P.domainMax.xz - r))) return;
+
+    // Keep the water that is already simulated. Its particles pile up against the
+    // old walls (at old bounds -+ r), so new ones start a particle spacing away
+    // from them: overlapping particles would explode under the pressure solve.
+    float gap = r - 0.75 * d;
+    if (P.oldDomainMin.w > 0.5 && all(greaterThan(p.xz, P.oldDomainMin.xz + gap)) &&
+        all(lessThan(p.xz, P.oldDomainMax.xz - gap)))
+        return;
+
+    uint waveCount = uint(P.coupling.w);
+    float eta = waveElevation(pc.ctx.waves, waveCount, p.xz, P.coupling.z);
+    if (p.y > eta) return;
+    if (p.y < terrainHeight(pc.ctx.heights, p.xz) + r) return;
+
+    uint idx = atomicAdd(pc.ctx.state.data[8], 1u);
+    if (idx >= P.grid.w) return;
+    pc.ctx.sortedPos.data[idx] = vec4(p, 1.0);
+    pc.ctx.sortedVel.data[idx] = vec4(waveVelocity(pc.ctx.waves, waveCount, p, P.coupling.z), 0.0);
+}

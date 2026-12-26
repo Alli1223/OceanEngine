@@ -1,0 +1,133 @@
+// Boats in the water. Hull must match HullWater in engine/render/HullWater.hpp.
+#ifndef HULL_GLSL
+#define HULL_GLSL
+
+#include "surf.glsl"
+
+vec2 hullLocalXZ(Hull h, vec3 P, out float y) {
+    vec3 v = P - h.position.xyz, q = -h.rotation.xyz;
+    vec3 l = v + 2.0 * cross(q, cross(q, v) + h.rotation.w * v);
+    y = l.y;
+    return l.xz;
+}
+
+// Half width of the hull at a point along it; negative where there is no hull.
+float hullHalfWidth(Hull h, float z, float y) {
+    float t = (z - h.extent.x) / (h.extent.y - h.extent.x) * 15.0;
+    if (t < 0.0 || t > 15.0) return -1.0;
+    int i = min(int(t), 14);
+    vec3 s = mix(h.sections[i].xyz, h.sections[i + 1].xyz, t - float(i));
+    if (y < s.y || y > s.z) return -1.0;
+    return s.x * pow((y - s.y) / (s.z - s.y), h.extent.z);
+}
+
+// How far below the water a point on a solid object is. The sea level will do for the sea floor,
+// but a ship in the trough of a storm wave is far below it and still dry.
+float waterDepth(vec3 P, FrameData f) {
+    float depth = f.fogParams.z - P.y;
+    if (depth <= 0.0) return depth;
+    for (uint i = 0u; i < f.counts.z; ++i) {
+        vec4 extent = f.hulls.h[i].extent;
+        vec3 d = P - f.hulls.h[i].position.xyz;
+        if (dot(d, d) > 400.0) continue;
+        float y;
+        vec2 l = hullLocalXZ(f.hulls.h[i], P, y);
+        if (abs(l.x) < 6.0 && l.y > extent.x - 2.0 && l.y < extent.y + 4.0) return min(depth, -y);
+    }
+    return depth;
+}
+
+vec4 hullSection(Hull h, float z) {
+    float t = clamp((z - h.extent.x) / (h.extent.y - h.extent.x), 0.0, 1.0) * 15.0;
+    int i = min(int(t), 14);
+    return mix(h.sections[i], h.sections[i + 1], t - float(i));
+}
+
+// Water makes way for hulls: it piles up against them where they push into it, and
+// parts instead of running over the rail. Returns the new height of surface point P.
+float hullDisplacedHeight(vec3 P, FrameData f) {
+    for (uint i = 0u; i < f.counts.z; ++i) {
+        vec3 centre = f.hulls.h[i].position.xyz;
+        vec4 extent = f.hulls.h[i].extent;
+        float reach = max(extent.y, -extent.x) + 8.0;
+        vec2 d = P.xz - centre.xz;
+        if (dot(d, d) > reach * reach) continue;
+        Hull h = f.hulls.h[i];
+        float y;
+        vec2 l = hullLocalXZ(h, P, y);
+        float z = clamp(l.y, extent.x, extent.y);
+        vec4 s = hullSection(h, z);
+        float width = s.x * pow(clamp((y - s.y) / (s.z - s.y), 0.05, 1.0), extent.z);
+        float away = length(vec2(max(abs(l.x) - width, 0.0), l.y - z));
+        // A ridge against the hull, with the trough it was taken from further out.
+        float a = 0.7 + 0.8 * s.w, q = (away - 2.6 * a) / (1.1 * a);
+        float rise = s.w * (exp(-away * away / (a * a)) - 0.3 * exp(-q * q));
+        P.y += rise;
+        y += rise;
+        // Never higher than just below the rail, rising away from it.
+        float limit = s.z - 0.3 + 0.6 * away, k = 0.35;
+        float m = clamp(0.5 + 0.5 * (limit - y) / k, 0.0, 1.0);
+        P.y += mix(limit, y, m) - k * m * (1.0 - m) - y;
+    }
+    return P.y;
+}
+
+// No sea inside a boat.
+bool insideHull(vec3 P, FrameData f) {
+    for (uint i = 0u; i < f.counts.z; ++i) {
+        Hull h = f.hulls.h[i];
+        vec3 d = P - h.position.xyz;
+        if (dot(d, d) > h.extent.y * h.extent.y * 1.6) continue;
+        float y;
+        vec2 l = hullLocalXZ(h, P, y);
+        if (abs(l.x) < hullHalfWidth(h, l.y, y) - 0.03) return true;
+    }
+    return false;
+}
+
+float wakeFoam(vec3 P, float footprint, FrameData f) {
+    float cover = 0.0;
+    for (uint i = 0u; i < f.counts.z; ++i) {
+        if (any(lessThan(P.xz, f.hulls.h[i].bounds.xy)) || any(greaterThan(P.xz, f.hulls.h[i].bounds.zw))) continue;
+        Hull h = f.hulls.h[i];
+        float power = clamp(h.position.w / 7.0, 0.0, 1.0);
+
+        // Along the waterline, strongest where the bow cuts the water.
+        float y;
+        vec2 l = hullLocalXZ(h, P, y);
+        float z = clamp(l.y, h.extent.x + 0.05, h.extent.y - 0.05);
+        float side = length(vec2(max(abs(l.x) - max(hullHalfWidth(h, z, clamp(y, -0.3, 1.0)), 0.0), 0.0), l.y - z));
+        float bow = smoothstep(h.extent.x, h.extent.y, l.y);
+        cover = max(cover, (0.25 + 0.75 * power) * exp(-side / (0.18 + power * (0.35 + 0.8 * (1.0 - bow)))) * (0.4 + 0.6 * bow));
+
+        float piled = hullSection(h, z).w;
+        cover = max(cover, smoothstep(0.25, 0.9, piled) * exp(-side / (0.5 + 1.2 * piled)));
+
+        // Churned water behind the stern, with the bow wave spreading to both sides.
+        int count = int(h.extent.w);
+        float best = 1e9, age = 0.0, strength = 0.0;
+        for (int k = 0; k + 1 < count; ++k) {
+            vec4 a = h.wake[k], b = h.wake[k + 1];
+            vec2 ab = b.xy - a.xy;
+            float t = clamp(dot(P.xz - a.xy, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+            float dist = length(P.xz - a.xy - ab * t);
+            if (dist < best) {
+                best = dist;
+                age = mix(a.z, b.z, t);
+                strength = mix(a.w, b.w, t);
+            }
+        }
+        if (best < 14.0) {
+            float core = 1.1 + 0.12 * age;
+            cover = max(cover, strength * exp(-age / 7.0) * (1.0 - smoothstep(core * 0.5, core * 1.5, best)));
+            float arm = best - (2.0 + 1.15 * age);
+            cover = max(cover, 0.55 * strength * exp(-age / 3.0) * exp(-arm * arm / (0.12 + 0.12 * age)));
+        }
+    }
+    if (cover < 0.01) return 0.0;
+    float pattern = mix(foamPattern(P.xz), 0.55, smoothstep(0.15, 0.8, footprint));
+    float edge = 1.0 - cover;
+    return smoothstep(edge, edge + 0.35, pattern + 0.12 * cover) * smoothstep(0.02, 0.15, cover) * mix(0.55, 1.0, smoothstep(0.3, 0.75, pattern));
+}
+
+#endif

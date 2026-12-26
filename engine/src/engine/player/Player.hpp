@@ -1,0 +1,79 @@
+#pragma once
+
+#include "engine/boats/Boat.hpp"
+
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <functional>
+#include <span>
+
+namespace ocean {
+
+class SeaSurface;
+class WorldColliders;
+class WorldGenerator;
+
+namespace buttons {
+inline constexpr uint8_t Jump = 1, Run = 2;
+// One-shot: set in a single input when the key goes down.
+inline constexpr uint8_t Use = 4;     // take or leave the nearest station
+inline constexpr uint8_t Return = 8;  // back aboard the boat
+inline constexpr uint8_t Refloat = 16; // put a stranded boat back where it started
+} // namespace buttons
+
+inline constexpr float kPlayerStep = 1.0f / 60.0f;
+
+// What a person does during one step. The same input produces the same movement
+// on the client (prediction) and on the server (truth).
+struct PlayerInput {
+    uint32_t sequence = 0;
+    double viewTime = 0.0; // sea time the player saw while pressing the keys
+    uint16_t frame = 0;    // boat that yaw is relative to, 0 = the world
+    float yaw = 0.0f, pitch = 0.0f; // yaw 0 looks along +Z (or the bow)
+    float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
+    uint8_t buttons = 0;
+};
+
+enum class PlayerMode : uint8_t { Walk, Swim, Climb };
+
+// Aboard, position and velocity are in the boat's space: people move with the
+// boat exactly, whatever the sea does to it.
+struct PlayerState {
+    uint16_t boat = 0; // 0 = in the world
+    glm::vec3 position{0.0f}; // of the feet
+    glm::vec3 velocity{0.0f};
+    float yaw = 0.0f, pitch = 0.0f;
+    PlayerMode mode = PlayerMode::Walk;
+    bool grounded = false;
+    int8_t station = -1; // index into BoatType::stations
+    uint8_t ladder = 0;
+};
+
+struct PlayerEnvironment {
+    std::span<const BoatState> boats; // at the input's view time
+    SeaSurface& sea;                  // set to the input's view time
+    const WorldGenerator& world;
+    const WorldColliders& colliders;
+    std::function<bool(uint16_t boat, int station)> stationTaken; // by somebody else
+};
+
+void stepPlayer(PlayerState& player, const PlayerInput& input, const PlayerEnvironment& env, float dt);
+void placeOnBoat(PlayerState& player, const BoatState& boat, size_t spawn);
+
+const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);
+// Station within reach, or -1.
+int reachableStation(const PlayerState& player, const BoatState& boat);
+
+// Feet position and heading in world space.
+struct PlayerPose {
+    glm::vec3 position{0.0f};
+    float yaw = 0.0f;
+};
+PlayerPose worldPose(const PlayerState& player, std::span<const BoatState> boats);
+// The same person expressed relative to another boat (0 = the world).
+void changeFrame(PlayerState& player, uint16_t boat, std::span<const BoatState> boats);
+
+inline constexpr float kEyeHeight = 1.6f;
+
+} // namespace ocean

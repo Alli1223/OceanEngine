@@ -1,0 +1,136 @@
+#pragma once
+
+#include "engine/multiplayer/Protocol.hpp"
+#include "engine/net/UdpSocket.hpp"
+
+#include <deque>
+#include <map>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace ocean {
+
+class JobSystem;
+
+// Keys and mouse of the local player for one frame.
+struct PlayerControls {
+    glm::vec2 look{0.0f}; // change of yaw and pitch, radians
+    glm::vec2 move{0.0f}; // right, forward
+    bool jump = false, run = false;
+    bool use = false, returnAboard = false, refloat = false; // pressed this frame
+};
+
+// One player's connection. Shows the world a few hundredths of a second in the
+// past, where snapshots exist on both sides: boats, the sea under them and other
+// people are then all taken from the same instant of the server's simulation.
+// The local player reacts at once: their movement is predicted with the server's
+// own code and corrected if it disagrees.
+class GameClient : NonMovable {
+public:
+    enum class Status : uint8_t { Connecting, Playing, Lost, Full };
+
+    explicit GameClient(JobSystem& jobs);
+    ~GameClient();
+
+    bool connect(const NetAddress& server, const std::string& name, const NetConditions& conditions = {});
+    void update(float dt, const PlayerControls& controls);
+
+    Status status() const { return m_status; }
+    bool playing() const { return m_sim != nullptr && m_haveSelf; } // there is something to show
+    const NetAddress& server() const { return m_server; }
+
+    // Goes up when the configuration (or the world in it) has changed.
+    uint32_t configGeneration() const { return m_configGeneration; }
+    uint32_t worldGeneration() const { return m_worldGeneration; }
+    const SessionConfig& config() const { return m_config; }
+    std::shared_ptr<const WorldGenerator> world() const { return m_sim ? m_sim->world : nullptr; }
+
+    // The moment being shown, on the server's sea clock.
+    double viewTime() const { return m_viewTime; }
+    const std::vector<BoatState>& boats() const { return m_boats; }
+    const std::vector<PlayerSnapshot>& others() const { return m_others; }
+    uint8_t id() const { return m_id; }
+    const PlayerState& self() const { return m_shown; } // smoothed between steps
+    const PlayerState& predicted() const { return m_state; }
+    float lookYaw() const { return m_yaw; }
+    float lookPitch() const { return m_pitch; }
+    bool stationTaken(uint16_t boat, int station) const;
+    const SeaSurface* sea() const { return m_sim ? m_sim->sea.get() : nullptr; } // at the time of the last step
+
+    struct Stats {
+        float delay = 0.0f;      // how far in the past the world is shown, seconds
+        float roundTrip = 0.0f;  // seconds
+        float correction = 0.0f; // size of the last prediction error, metres
+        uint32_t corrections = 0;
+        uint32_t snapshots = 0;
+    };
+    const Stats& stats() const { return m_stats; }
+
+private:
+    struct Received {
+        double time;
+        std::vector<PlayerSnapshot> players;
+    };
+    struct Pending {
+        PlayerInput input;
+        PlayerState result; // predicted
+        double sentAt;
+    };
+    void receivePackets(double now);
+    void applyConfig(SessionConfig config);
+    void onSnapshot(Snapshot& snapshot, double now);
+    void reconcile(const PlayerState& truth, uint32_t acknowledged);
+    void advanceClock(double now, float dt);
+    void stepInput(const PlayerControls& controls, double when);
+    void predict(PlayerState& state, const PlayerInput& input);
+    void interpolateOthers(float dt);
+    void sendHello();
+    void sendInputs();
+    double now() const;
+
+    JobSystem& m_jobs;
+    UdpSocket m_socket;
+    NetAddress m_server;
+    std::string m_name;
+    uint64_t m_session = 0;
+    Status m_status = Status::Connecting;
+    double m_lastHello = -1.0, m_lastHeard = 0.0;
+
+    SessionConfig m_config;
+    uint32_t m_revision = 0, m_wantedRevision = 0;
+    uint32_t m_configGeneration = 0, m_worldGeneration = 0;
+    std::vector<std::vector<uint8_t>> m_configParts;
+    uint32_t m_partsRevision = 0;
+    std::unique_ptr<SimulationWorld> m_sim;
+
+    // Server clock: offsets (server time - local time) of recent snapshots.
+    std::deque<std::pair<double, double>> m_offsets;
+    float m_jitter = 0.0f;
+    double m_viewTime = 0.0;
+    bool m_clockSet = false;
+
+    BoatHistory m_history;
+    std::deque<Received> m_received;
+    std::vector<BoatState> m_boats;
+    std::vector<PlayerSnapshot> m_others;
+    // Where each of them was last frame, and what is left of a jump being smoothed out.
+    struct Glide {
+        uint16_t boat = 0;
+        glm::vec3 position{0.0f}, velocity{0.0f}, offset{0.0f};
+    };
+    std::map<uint8_t, Glide> m_glides;
+
+    uint8_t m_id = 0;
+    bool m_haveSelf = false;
+    PlayerState m_state, m_previous, m_shown;
+    std::deque<Pending> m_pending;
+    uint32_t m_sequence = 0;
+    float m_accumulator = 0.0f;
+    float m_yaw = 0.0f, m_pitch = 0.0f;
+    uint8_t m_oneShot = 0; // buttons waiting for the next step
+    glm::vec3 m_error{0.0f}; // of the shown position, fading out after a correction
+    Stats m_stats;
+};
+
+} // namespace ocean

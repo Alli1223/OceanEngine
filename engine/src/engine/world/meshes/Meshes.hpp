@@ -1,0 +1,82 @@
+#pragma once
+
+// Builders referenced by PropCatalog.cpp. Trees take a level of detail:
+// 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
+namespace ocean {
+class MeshBuilder;
+
+// Vegetation.cpp
+void meshPalm(MeshBuilder&, int lod, int variant);
+void meshJungleTree(MeshBuilder&, int lod, int variant);
+void meshMangrove(MeshBuilder&, int lod);
+void meshBanana(MeshBuilder&, int lod);
+void meshBamboo(MeshBuilder&, int lod);
+void meshOak(MeshBuilder&, int lod, int variant);
+void meshBirch(MeshBuilder&, int lod);
+void meshMaple(MeshBuilder&, int lod);
+void meshPine(MeshBuilder&, int lod);
+void meshSpruce(MeshBuilder&, int lod, int variant);
+void meshDeadTree(MeshBuilder&, int lod);
+void meshBush(MeshBuilder&, int lod, int variant);
+void meshFlowerBush(MeshBuilder&, int lod);
+void meshHeather(MeshBuilder&);
+void meshFern(MeshBuilder&);
+void meshGrass(MeshBuilder&, bool flowers);
+void meshTallGrass(MeshBuilder&);
+void meshReeds(MeshBuilder&);
+void meshAgave(MeshBuilder&);
+void meshMushrooms(MeshBuilder&);
+void meshKelp(MeshBuilder&);
+void meshSeagrass(MeshBuilder&);
+void meshCoral(MeshBuilder&, int variant);
+void meshRock(MeshBuilder&, int variant);
+void meshLog(MeshBuilder&);
+void meshStump(MeshBuilder&);
+void meshDriftwood(MeshBuilder&);
+
+// Buildings.cpp
+void meshLantern(MeshBuilder&);
+void meshTorch(MeshBuilder&);
+void meshCampfire(MeshBuilder&);
+void meshHut(MeshBuilder&);
+void meshStiltHouse(MeshBuilder&);
+void meshCottage(MeshBuilder&, int variant);
+void meshWell(MeshBuilder&);
+void meshBarrels(MeshBuilder&);
+void meshFence(MeshBuilder&);
+void meshFishRack(MeshBuilder&);
+void meshTent(MeshBuilder&);
+void meshDock(MeshBuilder&);
+void meshRowboat(MeshBuilder&);
+void meshSailboat(MeshBuilder&);
+void meshLighthouse(MeshBuilder&);
+void meshStandingStone(MeshBuilder&);
+void meshStatue(MeshBuilder&);
+
+// Boats.cpp (the bow points along local +Z)
+void meshSloopHull(MeshBuilder&);
+void meshShipWheel(MeshBuilder&);
+void meshRudder(MeshBuilder&);
+void meshYard(MeshBuilder&);
+void meshSail(MeshBuilder&);
+void meshCapstan(MeshBuilder&);
+void meshAnchor(MeshBuilder&);
+void meshAnchorCable(MeshBuilder&);
+void meshShipFlag(MeshBuilder&);
+void meshSailor(MeshBuilder&);
+
+// Animals.cpp (all face local +Z)
+void meshSeagull(MeshBuilder&);
+void meshParrot(MeshBuilder&);
+void meshSongbird(MeshBuilder&);
+void meshButterfly(MeshBuilder&);
+void meshFish(MeshBuilder&);
+void meshTurtle(MeshBuilder&);
+void meshDolphin(MeshBuilder&);
+void meshCrab(MeshBuilder&);
+void meshDeer(MeshBuilder&);
+void meshRabbit(MeshBuilder&);
+void meshSheep(MeshBuilder&);
+void meshFirefly(MeshBuilder&);
+
+} // namespace ocean

@@ -1,0 +1,37 @@
+#pragma once
+
+#include "engine/core/NonCopyable.hpp"
+#include "engine/physics/Solids.hpp"
+#include "engine/world/Scatter.hpp"
+
+#include <glm/vec2.hpp>
+
+#include <memory>
+#include <vector>
+
+namespace ocean {
+
+class JobSystem;
+class WorldGenerator;
+
+// Collision boxes of everything placed on the islands (docks, houses, trees,
+// rocks) around a point. Built per 64 m chunk in the background from the same
+// deterministic placement the renderer uses, so all machines agree.
+class WorldColliders : NonMovable {
+public:
+    WorldColliders(std::shared_ptr<const WorldGenerator> world, JobSystem& jobs);
+    ~WorldColliders();
+
+    // Requests the chunks around p. wait = true blocks until they are there.
+    void prefetch(glm::vec2 p, bool wait = false);
+    // Solids that could touch a circle; chunks still being built are skipped.
+    void gather(glm::vec2 p, float radius, std::vector<Solid>& out) const;
+    std::shared_ptr<const IslandLayout> layout(const Island& island) const;
+
+private:
+    struct Shared;
+    std::shared_ptr<Shared> m_shared; // outlives this object while jobs are running
+    JobSystem& m_jobs;
+};
+
+} // namespace ocean

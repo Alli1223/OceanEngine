@@ -1,0 +1,164 @@
+#include "PlayerControl.hpp"
+
+#include <GLFW/glfw3.h>
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
+#include <imgui.h>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <string>
+#include <vector>
+
+namespace game {
+
+using namespace ocean;
+
+namespace {
+glm::vec3 direction(float yaw, float pitch) {
+    return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
+}
+
+constexpr float kTextScale = 1.45f;
+
+void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) {
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * kTextScale * scale;
+    const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+    const ImVec2 p{at.x - extent.x * 0.5f, at.y - extent.y * 0.5f};
+    draw.AddText(font, size, {p.x + 1.5f, p.y + 1.5f}, IM_COL32(0, 0, 0, (color >> IM_COL32_A_SHIFT) * 3 / 4), text.c_str());
+    draw.AddText(font, size, p, color, text.c_str());
+}
+// How far the camera can back off before it runs into a boat.
+float clearDistance(const std::vector<BoatState>& boats, glm::vec3 from, glm::vec3 dir, float wanted) {
+    constexpr float kMargin = 0.2f;
+    for (const BoatState& boat : boats) {
+        if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
+        const glm::vec3 a = boat.toLocal(from), d = glm::conjugate(boat.rotation) * dir;
+        for (float t = 0.0f; t < wanted; t += 0.1f) {
+            const glm::vec3 p = a + d * t;
+            for (const Solid& s : boat.spec().solids) {
+                const glm::vec2 q = glm::abs(s.toLocal({p.x, p.z}));
+                if (q.x < s.half.x + kMargin && q.y < s.half.z + kMargin && std::abs(p.y - s.center.y) < s.half.y + kMargin) {
+                    wanted = std::max(t - 0.1f, 0.0f);
+                    break;
+                }
+            }
+        }
+    }
+    return wanted;
+}
+} // namespace
+
+PlayerControls readControls(const Input& input, bool captured) {
+    PlayerControls c;
+    if (!captured) return c;
+    constexpr float kSensitivity = 0.0023f;
+    c.look = -input.mouseDelta() * kSensitivity;
+    c.move.x = (input.keyDown(GLFW_KEY_D) ? 1.0f : 0.0f) - (input.keyDown(GLFW_KEY_A) ? 1.0f : 0.0f);
+    c.move.y = (input.keyDown(GLFW_KEY_W) ? 1.0f : 0.0f) - (input.keyDown(GLFW_KEY_S) ? 1.0f : 0.0f);
+    c.jump = input.keyDown(GLFW_KEY_SPACE);
+    c.run = input.keyDown(GLFW_KEY_LEFT_SHIFT);
+    c.use = input.keyPressed(GLFW_KEY_F) || input.keyPressed(GLFW_KEY_E);
+    c.returnAboard = input.keyPressed(GLFW_KEY_H);
+    return c;
+}
+
+void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenerator& world, ViewMode mode) {
+    const PlayerState& self = client.self();
+    const PlayerPose pose = worldPose(self, client.boats());
+    const glm::vec3 forward = direction(pose.yaw, self.pitch);
+    glm::vec3 up{0.0f, 1.0f, 0.0f}, eye = pose.position + up * kEyeHeight;
+    if (const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr) {
+        const glm::vec3 mast = boat->rotation * up;
+        eye = boat->toWorld(self.position + up * kEyeHeight);
+        up = glm::normalize(glm::mix(up, mast, 0.5f)); // part of the roll: enough to feel, not to get seasick
+    }
+    if (mode == ViewMode::ThirdPerson) {
+        float distance = self.station >= 0 ? 17.0f : 4.5f; // at a station: the whole ship
+        const glm::vec3 pivot = eye + glm::vec3(0.0f, self.station >= 0 ? 2.5f : 0.35f, 0.0f);
+        if (self.station < 0) distance = clearDistance(client.boats(), pivot, -forward, distance);
+        eye = pivot - forward * distance;
+        eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);
+    }
+    // The sea is not rendered from below. On deck the hull keeps it out, however high the waves around her.
+    if (client.sea() && (!self.boat || mode == ViewMode::ThirdPerson)) eye.y = std::max(eye.y, client.sea()->height({eye.x, eye.z}) + (self.boat ? 0.7f : 0.12f));
+    camera.lookAt(eye, eye + forward, up);
+}
+
+void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
+    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
+    const ImVec2 size = ImGui::GetIO().DisplaySize;
+    const ImU32 white = IM_COL32(255, 250, 235, 235), soft = IM_COL32(255, 250, 235, 170);
+    const ImVec2 centre{size.x * 0.5f, size.y * 0.5f};
+    const float line = ImGui::GetFontSize() * kTextScale * 1.5f;
+
+    if (client.status() != GameClient::Status::Playing || !client.playing()) {
+        const char* text = client.status() == GameClient::Status::Full   ? "This ship has a full crew"
+                           : client.status() == GameClient::Status::Lost ? "Connection lost, trying again..."
+                                                                         : "Going aboard...";
+        centredText(draw, centre, white, text, 1.8f);
+        return;
+    }
+
+    // Name tags
+    const glm::mat4 viewProj = camera.projection(size.x / size.y) * camera.view();
+    for (const PlayerSnapshot& p : client.others()) {
+        const PlayerPose pose = worldPose(p.state, client.boats());
+        const float distance = glm::length(pose.position - camera.position());
+        const glm::vec4 clip = viewProj * glm::vec4(pose.position + glm::vec3(0.0f, 1.98f, 0.0f), 1.0f);
+        if (clip.w < 0.3f || distance > 120.0f) continue;
+        const ImVec2 at{(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y};
+        centredText(draw, at, IM_COL32(255, 250, 235, static_cast<int>(230.0f * glm::clamp(1.2f - distance / 120.0f, 0.2f, 1.0f))), p.name);
+    }
+
+    const PlayerState& self = client.predicted();
+    const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
+    std::vector<std::string> lines;
+    if (boat && self.station >= 0) {
+        const StationSpec& station = boat->spec().stations[static_cast<size_t>(self.station)];
+        const float bar = 150.0f, y = size.y - 150.0f;
+        auto gauge = [&](float from, float to) { // -1..1 or 0..1 along a bar
+            draw.AddRectFilled({centre.x - bar, y - 4}, {centre.x + bar, y + 4}, IM_COL32(0, 0, 0, 110), 4.0f);
+            draw.AddRectFilled({centre.x + bar * std::min(from, to), y - 4}, {centre.x + bar * std::max(from, to), y + 4}, IM_COL32(235, 190, 95, 230), 4.0f);
+        };
+        switch (station.kind) {
+        case StationKind::Helm:
+            gauge(0.0f, boat->wheel);
+            draw.AddLine({centre.x, y - 8}, {centre.x, y + 8}, white, 2.0f);
+            lines = {std::abs(boat->wheel) < 0.04f ? "Rudder amidships" : boat->wheel > 0.0f ? "Turning to starboard" : "Turning to port", "A / D  turn the wheel     F  let go"};
+            break;
+        case StationKind::Sail: {
+            const SailState& sail = boat->sails[station.index];
+            gauge(-1.0f, sail.lowered * 2.0f - 1.0f);
+            lines = {std::format("Sail {:.0f} %, turned {:.0f} deg to {}", static_cast<double>(sail.lowered * 100.0f), static_cast<double>(std::abs(glm::degrees(sail.angle))), sail.angle > 0.0f ? "port" : "starboard"),
+                     "S  lower   W  raise     A / D  turn into the wind     F  let go"};
+            break;
+        }
+        case StationKind::Anchor:
+            lines = {boat->cable <= 0.0f ? "Anchor up" : boat->dropping ? "Anchor away!" : std::format("{}, {:.0f} m of cable out", boat->holding ? "At anchor" : "Anchor hanging", static_cast<double>(boat->cable)),
+                     boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
+            break;
+        }
+    } else if (boat) {
+        const int s = reachableStation(self, *boat);
+        if (s >= 0) {
+            const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
+            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : "man the capstan (anchor)";
+            lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
+        }
+        const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));
+        if (boat->holding && speed < 1.0f) centredText(draw, {centre.x, size.y - 34.0f}, soft, "At anchor");
+    } else if (self.mode == PlayerMode::Swim) {
+        lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
+    } else {
+        centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
+    }
+    for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
+    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     F1  settings");
+    else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));
+}
+
+} // namespace game

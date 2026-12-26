@@ -1,0 +1,19 @@
+#pragma once
+
+#include <engine/multiplayer/GameClient.hpp>
+#include <engine/platform/Input.hpp>
+#include <engine/render/Camera.hpp>
+#include <engine/world/WorldGenerator.hpp>
+
+namespace game {
+
+enum class ViewMode { FirstPerson, ThirdPerson };
+
+// Keyboard and mouse -> what the player does.
+ocean::PlayerControls readControls(const ocean::Input& input, bool captured);
+// Puts the camera behind the player's eyes, or behind their back.
+void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode);
+// Prompts, station help and name tags, drawn over the scene.
+void drawHud(const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured);
+
+} // namespace game

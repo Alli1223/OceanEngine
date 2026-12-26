@@ -1,0 +1,7 @@
+# Headless: no window or GPU needed. Run with: ctest --test-dir build/release --output-on-failure
+add_executable(ocean_tests simulation_tests.cpp)
+target_link_libraries(ocean_tests PRIVATE Ocean::Engine)
+ocean_set_warnings(ocean_tests)
+foreach(name floating sailing slamming weather anchor grounding walking boarding ashore restart config session bad_network)
+    add_test(NAME ${name} COMMAND ocean_tests ${name})
+endforeach()

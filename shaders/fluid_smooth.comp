@@ -1,0 +1,51 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+
+// Separable bilateral filter over linear fluid depth. The kernel width follows
+// the projected particle size, so near and far water are smoothed alike, and the
+// depth term preserves silhouettes between overlapping surfaces.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 0, r32f) uniform readonly image2D srcDepth;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D dstDepth;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    ivec2 direction;
+    float worldRadius;  // filter radius in metres
+    float depthFalloff; // metres
+    int maxRadius;      // pixels
+} pc;
+
+void main() {
+    ivec2 size = imageSize(srcDepth);
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x >= size.x || p.y >= size.y) return;
+
+    float d = imageLoad(srcDepth, p).r;
+    if (d <= 0.0) {
+        imageStore(dstDepth, p, vec4(0.0));
+        return;
+    }
+
+    FrameData f = pc.frame.f;
+    float pixelsPerMetre = abs(f.projParams.z) * f.resolution.y * 0.5 / d;
+    int radius = clamp(int(pc.worldRadius * pixelsPerMetre), 1, pc.maxRadius);
+    float sigma = max(float(radius) * 0.5, 0.5);
+    float invTwoSigma2 = 1.0 / (2.0 * sigma * sigma);
+    float invFalloff = 1.0 / pc.depthFalloff;
+
+    // Wide kernels are sampled sparsely (at most ~25 taps).
+    int stride = max(1, radius / 12);
+    float sum = 0.0, weightSum = 0.0;
+    for (int k = -radius; k <= radius; k += stride) {
+        ivec2 q = clamp(p + pc.direction * k, ivec2(0), size - 1);
+        float s = imageLoad(srcDepth, q).r;
+        if (s <= 0.0) continue;
+        float dz = (s - d) * invFalloff;
+        float w = exp(-float(k * k) * invTwoSigma2 - dz * dz);
+        sum += s * w;
+        weightSum += w;
+    }
+    imageStore(dstDepth, p, vec4(sum / max(weightSum, 1e-6)));
+}

@@ -1,0 +1,690 @@
+// Tests of the shared simulation: boats on the waves, people on boats, and
+// several clients seeing the same thing over a bad network.
+#include <engine/boats/Boat.hpp>
+#include <engine/core/JobSystem.hpp>
+#include <engine/multiplayer/GameClient.hpp>
+#include <engine/multiplayer/GameServer.hpp>
+#include <engine/world/WorldColliders.hpp>
+
+#include <glm/geometric.hpp>
+#include <glm/trigonometric.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+
+using namespace ocean;
+
+namespace {
+
+int failures = 0;
+void check(bool ok, const std::string& what) {
+    std::printf("  %s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    if (!ok) ++failures;
+}
+double d(float v) { return static_cast<double>(v); }
+
+// One boat in the open sea (no islands) unless a config says otherwise.
+struct Tank {
+    explicit Tank(const SessionConfig& c, glm::vec3 position = {4000.0f, 0.0f, 4000.0f}) : config(c), sim(c, jobs) {
+        boat.id = 1;
+        boat.position = position;
+        sim.prefetch(position, true);
+    }
+    void run(float seconds, const std::function<void()>& each = {}) {
+        for (int i = 0; i < static_cast<int>(seconds / kBoatStep); ++i) {
+            time += static_cast<double>(kBoatStep);
+            sim.sea->setTime(time);
+            solids.clear();
+            sim.colliders->gather({boat.position.x, boat.position.z}, 10.0f, solids);
+            stepBoat(boat, {*sim.sea, *sim.world, solids}, kBoatStep);
+            if (each) each();
+        }
+    }
+    float speed() const { return glm::dot(boat.velocity, boat.rotation * glm::vec3(0, 0, 1)); }
+    float tilt() const { return glm::degrees(std::acos(std::clamp((boat.rotation * glm::vec3(0, 1, 0)).y, -1.0f, 1.0f))); }
+
+    JobSystem jobs{2};
+    SessionConfig config;
+    SimulationWorld sim;
+    BoatState boat;
+    std::vector<Solid> solids;
+    double time = 0.0;
+};
+SessionConfig openSea(float waves) {
+    SessionConfig c;
+    c.world.islandChance = 0.0f;
+    c.sea.waves.amplitudeScale = waves;
+    c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+    return c;
+}
+
+void floating() {
+    Tank calm(openSea(0.0f));
+    calm.boat.position.y = 1.0f;
+    calm.run(20.0f);
+    std::printf("  calm: y %.3f, tilt %.2f deg, mass %.0f kg\n", d(calm.boat.position.y), d(calm.tilt()), d(boatModel(0).mass));
+    check(std::abs(calm.boat.position.y) < 0.08f, "rests at its waterline");
+    check(calm.tilt() < 1.0f, "floats level");
+    check(glm::length(calm.boat.velocity) < 0.05f, "comes to rest");
+    calm.boat.rotation = glm::angleAxis(glm::radians(50.0f), glm::vec3(0, 0, 1));
+    calm.run(20.0f);
+    std::printf("  20 s after a knock-down: %.1f deg\n", d(calm.tilt()));
+    check(calm.tilt() < 2.0f, "rights itself after a 50 degree heel");
+
+    for (const float waves : {1.0f, 2.0f}) {
+        Tank sea(openSea(waves));
+        float maxTilt = 0, low = 1e9f, high = -1e9f, worst = 0, deckWet = 0, jerk = 0;
+        glm::vec3 last = sea.boat.velocity;
+        double error = 0;
+        int n = 0;
+        sea.run(10.0f);
+        last = sea.boat.velocity;
+        sea.run(120.0f, [&] {
+            const float surface = sea.sim.sea->height({sea.boat.position.x, sea.boat.position.z});
+            const float off = sea.boat.position.y - surface;
+            maxTilt = std::max(maxTilt, sea.tilt());
+            low = std::min(low, sea.boat.position.y), high = std::max(high, sea.boat.position.y);
+            worst = std::max(worst, std::abs(off));
+            const glm::vec3 bow = sea.boat.toWorld({0, 1.25f, 5.0f});
+            deckWet = std::max(deckWet, sea.sim.sea->height({bow.x, bow.z}) - bow.y);
+            jerk = std::max(jerk, glm::length(sea.boat.velocity - last) / kBoatStep);
+            last = sea.boat.velocity;
+            error += static_cast<double>(off * off);
+            ++n;
+        });
+        std::printf("  waves x%.0f: heave %.2f..%.2f m, tilt up to %.1f deg, off the surface rms %.2f max %.2f m, bow under %.2f m, accel max %.1f\n", d(waves), d(low),
+                    d(high), d(maxTilt), std::sqrt(error / n), d(worst), d(deckWet), d(jerk));
+        check(high - low > 0.6f * waves, "rides up and down the waves");
+        check(jerk < 15.0f * waves, "without jolts");
+        check(maxTilt > 2.0f && maxTilt < 24.0f * waves, "rolls and pitches, but stays upright");
+        check(std::sqrt(error / n) < 0.45 * d(waves), "follows the surface");
+    }
+}
+
+// Sailing hard into and across big waves: how far does the sea climb up the hull?
+void slamming() {
+    struct Result {
+        float waves, degrees;
+        SessionConfig config;
+        const char* name = "waves";
+        float over = -10.0f, jolt = 0.0f, pitch = 0.0f, tilt = 0.0f, highest = 0.0f, lowest = 0.0f, speed = 0.0f, wet = 0.0f;
+    };
+    std::vector<Result> results;
+    for (const float waves : {1.0f, 1.6f, 2.2f})
+        for (const float degrees : {-110.0f, 70.0f, 160.0f}) results.push_back({waves, degrees, openSea(waves)});
+    // Everything as wild as the sliders go, and storms, up to the wildest.
+    SessionConfig steep = openSea(2.0f), storm = openSea(1.0f), hurricane;
+    steep.sea.waves.windSpeed = 14.0f;
+    steep.sea.waves.choppiness = 1.0f;
+    steep.sea.waves.swellHeight = 3.0f;
+    storm.sea.weather.mode = storm.sea.weather.previous = WeatherMode::Storm;
+    hurricane = storm;
+    hurricane.sea.waves.stormHeight = 14.0f;
+    hurricane.sea.waves.choppiness = 1.0f;
+    hurricane.sea.weather.stormWind = 35.0f;
+    for (const float degrees : {-110.0f, 70.0f, 160.0f}) {
+        results.push_back({2.0f, degrees, steep, "steep"});
+        results.push_back({3.0f, degrees, storm, "storm"});
+        results.push_back({4.0f, degrees, hurricane, "hurricane"});
+    }
+    auto sail = [](Result& r) {
+        Tank t(r.config);
+        t.boat.rotation = glm::angleAxis(glm::radians(r.degrees), glm::vec3(0, 1, 0));
+        t.boat.sails[0].lowered = 1.0f;
+        t.run(15.0f);
+        const HullShape& hull = t.boat.spec().hull;
+        glm::vec3 last = t.boat.velocity;
+        int wet = 0, n = 0;
+        t.run(90.0f, [&] {
+            float highest = -10.0f;
+            for (const float z : {-7.0f, -3.0f, 0.0f, 3.0f, 5.5f, 7.5f}) {
+                const glm::vec3 rim = t.boat.toWorld({0.0f, hull.at(z).rim, z});
+                highest = std::max(highest, t.sim.sea->height({rim.x, rim.z}) - rim.y);
+            }
+            r.over = std::max(r.over, highest);
+            wet += highest > 0.0f;
+            ++n;
+            r.pitch = std::max(r.pitch, std::abs(glm::degrees(std::asin((t.boat.rotation * glm::vec3(0, 0, 1)).y))));
+            r.tilt = std::max(r.tilt, t.tilt());
+            r.highest = std::max(r.highest, t.boat.position.y);
+            r.lowest = std::min(r.lowest, t.boat.position.y);
+            r.jolt = std::max(r.jolt, glm::length(t.boat.velocity - last) / kBoatStep);
+            last = t.boat.velocity;
+        });
+        r.wet = 100.0f * static_cast<float>(wet) / static_cast<float>(n);
+        r.speed = t.speed();
+    };
+    for (size_t i = 0; i < results.size(); i += 6) { // six at a time
+        std::vector<std::jthread> threads;
+        for (size_t k = i; k < i + 6; ++k) threads.emplace_back(sail, std::ref(results[k]));
+    }
+    for (const Result& r : results) {
+        std::printf("  %-9s x%.1f, course %4.0f: rides %+.1f..%+.1f m, sea at most %+.2f m relative to the rail, over it %.1f %% of the time, pitch %.0f, tilt %.0f deg, %.1f m/s, accel %.1f\n", r.name, d(r.waves), d(r.degrees), d(r.lowest), d(r.highest), d(r.over), d(r.wet), d(r.pitch), d(r.tilt), d(r.speed), d(r.jolt));
+        if (r.waves < 2.0f) check(r.over < 0.0f, "the bow does not dive under");
+        check(r.jolt < 40.0f, "without jolts");
+    }
+}
+
+void sailing() {
+    Tank t(openSea(0.4f));
+    t.boat.rotation = glm::angleAxis(glm::radians(70.0f), glm::vec3(0, 1, 0)); // downwind
+    t.boat.sails[0].lowered = 1.0f;
+    float at10 = 0;
+    t.run(10.0f);
+    at10 = t.speed();
+    t.run(50.0f);
+    std::printf("  speed after 10 s %.1f, 60 s %.1f m/s\n", d(at10), d(t.speed()));
+    check(at10 > 3.0f, "gathers way");
+    check(t.speed() > 7.0f && t.speed() < 11.5f, "reaches about its top speed");
+    const float before = t.boat.heading();
+    t.boat.wheel = 1.0f;
+    t.run(5.0f);
+    const float turned = std::remainder(t.boat.heading() - before, 6.2831853f);
+    std::printf("  wheel to starboard for 5 s: %.0f deg, speed %.1f\n", d(glm::degrees(-turned)), d(t.speed()));
+    check(turned < -0.6f, "turns to starboard");
+    t.boat.wheel = 0.0f;
+    t.boat.sails[0].lowered = 0.0f;
+    t.run(40.0f);
+    std::printf("  40 s after furling: %.1f m/s\n", d(t.speed()));
+    check(std::abs(t.speed()) < 2.0f, "slows down with the sails up");
+    Tank up(openSea(0.4f));
+    up.boat.rotation = glm::angleAxis(glm::radians(-110.0f), glm::vec3(0, 1, 0)); // into the wind
+    up.boat.sails[0].lowered = 1.0f;
+    up.run(60.0f);
+    std::printf("  into the wind: %.1f m/s\n", d(up.speed()));
+    check(up.speed() > 2.0f && up.speed() < t.config.sea.waves.windSpeed * 0.8f, "is slow into the wind, but gets there");
+}
+
+void anchor() {
+    Tank t(openSea(1.0f));
+    t.boat.sails[0].lowered = 1.0f;
+    t.boat.rotation = glm::angleAxis(glm::radians(70.0f), glm::vec3(0, 1, 0));
+    t.run(30.0f);
+    const float speed = t.speed();
+    t.boat.dropping = true;
+    float when = 0;
+    t.run(12.0f, [&] { when += t.boat.holding ? 0.0f : kBoatStep; });
+    std::printf("  dropped at %.1f m/s, bites after %.1f s, cable %.1f m, speed 12 s later %.1f\n", d(speed), d(when), d(t.boat.cable), d(glm::length(t.boat.velocity)));
+    check(t.boat.holding, "reaches the bottom");
+    t.run(20.0f);
+    const glm::vec3 there = t.boat.position;
+    float drift = 0;
+    t.run(60.0f, [&] { drift = std::max(drift, glm::length(glm::vec2(t.boat.position.x - there.x, t.boat.position.z - there.z))); });
+    std::printf("  held for 60 s under full sail: moved at most %.1f m\n", d(drift));
+    check(drift < 9.0f, "holds the boat");
+    const StationSpec capstan{StationKind::Anchor, {}, 0, 0};
+    float raising = 0;
+    t.run(60.0f, [&] {
+        if (t.boat.cable <= 0.0f) return;
+        operateStation(t.boat, capstan, {0, 1}, kBoatStep);
+        raising += kBoatStep;
+    });
+    std::printf("  raised in %.1f s\n", d(raising));
+    check(!t.boat.holding && t.boat.cable == 0.0f && t.speed() > 4.0f, "weighs anchor and sails on");
+}
+
+void grounding() {
+    SessionConfig c;
+    Tank t(c);
+    const Island island = *t.sim.world->islandInCell(0, 0);
+    const glm::vec2 side{-island.villageDir.y, island.villageDir.x};
+    glm::vec2 p = island.center + side * (island.radius + 170.0f);
+    t.boat.position = {p.x, 0.0f, p.y};
+    t.sim.prefetch(t.boat.position, true);
+    t.sim.prefetch({island.center.x, 0, island.center.y}, true);
+    t.boat.rotation = glm::angleAxis(std::atan2(-side.x, -side.y), glm::vec3(0, 1, 0));
+    t.boat.sails[0].lowered = 1.0f;
+    float maxTilt = 0, fastest = 0;
+    t.run(90.0f, [&] {
+        maxTilt = std::max(maxTilt, t.tilt());
+        fastest = std::max(fastest, glm::length(t.boat.velocity));
+        t.sim.prefetch(t.boat.position, true);
+    });
+    const float bed = t.sim.world->height(glm::vec2(t.boat.position.x, t.boat.position.z));
+    std::printf("  ran aground on a bed of %.2f m, tilt up to %.0f deg, speed %.2f, fastest %.1f, y %.2f\n", d(bed), d(maxTilt), d(glm::length(t.boat.velocity)), d(fastest), d(t.boat.position.y));
+    check(bed > -4.0f && bed < 1.0f, "stops at the beach, not on top of the island");
+    check(maxTilt < 45.0f && fastest < 15.0f, "without being thrown about");
+}
+
+struct Walker {
+    Walker(Tank& tank) : t(tank) { placeOnBoat(p, t.boat, 0); }
+    void step(float moveX, float moveY, float yaw, uint8_t pressed = 0) {
+        t.run(kPlayerStep);
+        PlayerInput in;
+        in.sequence = 1;
+        in.frame = p.boat;
+        in.yaw = yaw;
+        in.moveX = moveX;
+        in.moveY = moveY;
+        in.buttons = pressed;
+        const std::array<BoatState, 1> boats{t.boat};
+        stepPlayer(p, in, {boats, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+    }
+    Tank& t;
+    PlayerState p;
+};
+
+void walking() {
+    Tank t(openSea(1.5f));
+    t.boat.sails[0].lowered = 1.0f;
+    Walker w(t);
+    float moved = 0;
+    const glm::vec3 start = w.p.position;
+    for (int i = 0; i < 1200; ++i) {
+        w.step(0, 0, 0);
+        moved = std::max(moved, glm::length(w.p.position - start));
+    }
+    check(moved < 0.02f && w.p.boat == 1, "stands still on a rolling deck");
+    // Wander about: nobody walks through the bulwarks, except at the gates.
+    bool left = false;
+    for (int i = 0; i < 6000; ++i) {
+        const float yaw = 0.7f * static_cast<float>(i / 100);
+        w.step(0, 1, yaw, buttons::Run);
+        if (w.p.boat == 0) {
+            const glm::vec3 local = t.boat.toLocal(w.p.position);
+            if (local.z < -2.3f || local.z > -0.6f) left = true;
+            placeOnBoat(w.p, t.boat, 0);
+        }
+    }
+    check(!left, "is kept aboard by the bulwarks");
+    placeOnBoat(w.p, t.boat, 0);
+    for (int i = 0; i < 240; ++i) w.step(0, 1, std::atan2(0.0f - w.p.position.x, -5.4f - w.p.position.z) + (w.p.position.z > -3.4f ? 0.0f : 0.0f));
+    std::printf("  went aft to (%.2f, %.2f, %.2f)\n", d(w.p.position.x), d(w.p.position.y), d(w.p.position.z));
+    check(w.p.position.y > 1.8f, "climbs the step to the quarterdeck");
+    w.p.position = t.boat.spec().stations[0].stand + glm::vec3(0.4f, 0, 0);
+    w.step(0, 0, 0, buttons::Use);
+    check(w.p.station == 0, "takes the helm");
+    w.step(0, 0, 0, buttons::Use);
+    check(w.p.station == -1, "leaves the helm");
+}
+
+void boarding() {
+    Tank t(openSea(0.7f));
+    Walker w(t);
+    // Off through the port gate (+X) and into the sea.
+    w.p.position = {1.2f, 1.25f, -1.45f};
+    for (int i = 0; i < 90; ++i) w.step(0, 1, w.p.boat ? glm::radians(90.0f) : t.boat.heading() + glm::radians(90.0f));
+    const float depth = t.sim.sea->height({w.p.position.x, w.p.position.z}) - w.p.position.y;
+    std::printf("  overboard: frame %d, mode %d, feet %.2f m under\n", w.p.boat, static_cast<int>(w.p.mode), d(depth));
+    check(w.p.boat == 0 && w.p.mode == PlayerMode::Swim, "walks off the gate and swims");
+    check(depth > 0.9f && depth < 1.7f, "with the head above water");
+    // Back up the ladder.
+    int steps = 0;
+    for (; steps < 1200 && !(w.p.boat == 1 && w.p.mode == PlayerMode::Walk); ++steps) {
+        const glm::vec3 to = t.boat.toWorld({2.8f, -1.6f, -1.45f}) - w.p.position;
+        const bool near = glm::length(glm::vec2(to.x, to.z)) < 0.6f;
+        const glm::vec3 inward = t.boat.rotation * glm::vec3(-1, 0, 0);
+        w.step(0, 1, w.p.boat ? glm::radians(-90.0f) : near ? std::atan2(inward.x, inward.z) : std::atan2(to.x, to.z));
+    }
+    std::printf("  back aboard after %.1f s at (%.2f, %.2f, %.2f)\n", steps / 60.0, d(w.p.position.x), d(w.p.position.y), d(w.p.position.z));
+    check(w.p.boat == 1, "swims back and climbs the ladder");
+    for (int i = 0; i < 60; ++i) w.step(0, 0, 0);
+    check(w.p.boat == 1 && std::abs(w.p.position.y - 1.25f) < 0.05f, "stands on the deck again");
+
+    // The dock of the home village: boat alongside, walk across and ashore.
+    SessionConfig c;
+    c.sea.waves.amplitudeScale = 0.5f;
+    Tank v(c);
+    const Island island = *v.sim.world->islandInCell(0, 0);
+    const auto layout = v.sim.colliders->layout(island);
+    glm::vec3 dockEnd{0.0f};
+    float far = -1e9f;
+    for (const PlacedProp& prop : layout->props)
+        if (prop.kind == PropKind::Dock) {
+            const glm::vec3 p{prop.instance.positionScale};
+            const float along = glm::dot(glm::vec2(p.x, p.z) - island.square, island.villageDir);
+            const glm::vec2 aside = glm::vec2(p.x, p.z) - island.square - island.villageDir * along;
+            if (glm::length(aside) < 1.0f && along > far) far = along, dockEnd = p;
+        }
+    v.sim.prefetch(dockEnd, true);
+    PlayerState p;
+    const glm::vec3 inland = glm::vec3(-island.villageDir.x, 0, -island.villageDir.y);
+    p.position = dockEnd + glm::vec3(0, 1.0f, 0) + inland * 4.0f; // on the pier behind the head
+    p.velocity = {};
+    float lowest = 1e9f;
+    for (int i = 0; i < 60 * 25; ++i) {
+        PlayerInput in;
+        in.yaw = std::atan2(inland.x, inland.z);
+        in.moveY = i > 60 ? 1.0f : 0.0f;
+        v.time += static_cast<double>(kPlayerStep);
+        v.sim.sea->setTime(v.time);
+        v.sim.prefetch(p.position, true);
+        stepPlayer(p, in, {{}, *v.sim.sea, *v.sim.world, *v.sim.colliders, {}}, kPlayerStep);
+        if (i == 60) std::printf("  on the dock at y %.2f (deck %.2f)\n", d(p.position.y), d(dockEnd.y));
+        lowest = std::min(lowest, p.position.y);
+    }
+    const float ground = v.sim.world->height(glm::vec2(p.position.x, p.position.z));
+    std::printf("  walked %.0f m, lowest %.2f, now y %.2f on ground %.2f\n", d(glm::length(p.position - dockEnd)), d(lowest), d(p.position.y), d(ground));
+    check(lowest > 0.5f, "the dock carries people");
+    check(glm::length(p.position - dockEnd) > 20.0f && ground > 0.3f && std::abs(p.position.y - ground) < 0.6f, "and leads ashore");
+}
+
+// Weather that comes and goes, the same for everybody.
+void weather() {
+    SessionConfig c;
+    const glm::vec2 wind{0.94f, 0.34f};
+    int storm = 0, fog = 0, rain = 0, clear = 0, n = 0, strikes = 0;
+    float step = 0.0f, disagreement = 0.0f;
+    for (int time = 300; time < 7500; time += 600)
+        for (int x = -10; x <= 10; ++x)
+            for (int z = -10; z <= 10; ++z) {
+                const glm::vec2 p{static_cast<float>(x) * 700.0f, static_cast<float>(z) * 700.0f};
+                const double when = time;
+                const WeatherField field = weatherAround(c.world.seed, c.sea.weather, wind, weatherCell(p, when, wind), when);
+                const WeatherAmounts w = field.at(p);
+                storm += w.x > 0.5f;
+                fog += w.y > 0.5f;
+                rain += w.z > 0.3f;
+                clear += std::max({w.x, w.y, w.z}) < 0.05f;
+                ++n;
+                step = std::max(step, glm::length(field.at(p + glm::vec2(1, 0)) - w)); // per metre
+                // Somebody further off sees the same weather here.
+                const glm::vec2 other = p + glm::vec2(1900.0f, -1500.0f);
+                disagreement = std::max(disagreement, glm::length(weatherAround(c.world.seed, c.sea.weather, wind, weatherCell(other, when, wind), when).at(p) - w));
+                strikes += lightningAt(c.world.seed, field, p, when).age >= 0.0f;
+                if (time == 300 && std::abs(x) < 5 && std::abs(z) < 5 && (w.x > 0.7f || w.y > 0.7f)) std::printf("  at 300 s: storm %.2f fog %.2f at (%.0f, %.0f)\n", d(w.x), d(w.y), d(p.x), d(p.y));
+            }
+    const double all = n;
+    std::printf("  storm %.0f %%, fog %.0f %%, rain %.0f %%, fair %.0f %% of the sea; changes by %.4f per metre, observers differ by %.4f, %d strikes\n", 100 * storm / all, 100 * fog / all, 100 * rain / all, 100 * clear / all, d(step),
+                d(disagreement), strikes);
+    check(storm > n / 50 && storm < n / 5 && fog > n / 50 && fog < n / 5 && clear > n / 3, "there is some of everything, and mostly fair weather");
+    check(step < 0.02f, "without edges");
+    check(disagreement < 0.01f, "observers agree");
+
+    for (const float height : {9.0f, 12.0f, 16.0f}) {
+        SessionConfig s = openSea(1.0f);
+        s.sea.waves.stormHeight = height;
+        s.sea.weather.mode = s.sea.weather.previous = WeatherMode::Storm;
+        Tank t(s);
+        double sum = 0;
+        float low = 0, high = 0;
+        int count = 0;
+        for (int i = 0; i < 400; ++i) {
+            t.sim.sea->setTime(i * 1.7);
+            for (int k = 0; k < 40; ++k) {
+                const float h = t.sim.sea->height({4000.0f + static_cast<float>(k) * 53.0f, 4000.0f + static_cast<float>(k * k % 40) * 31.0f});
+                sum += d(h) * d(h);
+                low = std::min(low, h);
+                high = std::max(high, h);
+                ++count;
+            }
+        }
+        std::printf("  storm waves %.0f m: significant height %.1f m, crests to %+.1f, troughs to %+.1f m\n", d(height), 4.0 * std::sqrt(sum / count), d(high), d(low));
+        if (height == 12.0f) check(4.0 * std::sqrt(sum / count) > 9.0 && high - low > 16.0f, "storm seas are enormous");
+    }
+
+    SessionConfig change;
+    change.sea.weather.change(WeatherMode::Storm, 100.0);
+    const auto stormAt = [&](double when) { return weatherAround(1, change.sea.weather, wind, {0, 0}, when).everywhere.x; };
+    check(stormAt(100.0) < 0.01f && stormAt(112.5) > 0.4f && stormAt(112.5) < 0.6f && stormAt(126.0) > 0.99f, "weather changes gradually");
+}
+
+// Swim from the ship to the beach through the surf, and walk up it.
+void ashore() {
+    SessionConfig c;
+    Tank t(c);
+    const Island island = *t.sim.world->islandInCell(0, 0);
+    int landed = 0;
+    float slowest = 0;
+    for (int k = 0; k < 6; ++k) {
+        const float a = static_cast<float>(k) * 1.047f;
+        const glm::vec2 out{std::cos(a), std::sin(a)};
+        float r = island.radius * 1.5f; // outermost deep water
+        while (r > 20.0f && t.sim.world->height(island.center + out * r) < -2.5f) r -= 1.0f;
+        const glm::vec2 from = island.center + out * (r + 25.0f);
+        PlayerState p;
+        p.position = {from.x, -1.4f, from.y};
+        float seconds = 0;
+        for (; seconds < 60.0f; seconds += kPlayerStep) {
+            PlayerInput in;
+            in.yaw = std::atan2(-out.x, -out.y);
+            in.moveY = 1.0f;
+            in.buttons = buttons::Run;
+            t.time += static_cast<double>(kPlayerStep);
+            t.sim.prefetch(p.position, true);
+            t.sim.sea->setTime(t.time);
+            stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+            if (p.mode == PlayerMode::Walk && p.grounded && p.position.y > 1.0f) break;
+        }
+        if (seconds < 60.0f) ++landed;
+        else std::printf("  direction %d: got to (%.0f, %.1f, %.0f), ground %.1f\n", k, d(p.position.x), d(p.position.y), d(p.position.z), d(t.sim.world->height(glm::vec2(p.position.x, p.position.z))));
+        slowest = std::max(slowest, seconds);
+    }
+    std::printf("  %d of 6 straight lines reach dry land, in up to %.0f s\n", landed, d(slowest));
+    check(landed >= 4, "swimmers get ashore on most of the coast");
+}
+
+// The server goes away and comes back: clients find their way aboard again.
+void restart() {
+    JobSystem jobs{2};
+    auto server = std::make_unique<GameServer>(SessionConfig{});
+    if (!server->start(0)) return check(false, "server starts");
+    const uint16_t port = server->port();
+    GameClient client(jobs);
+    client.connect({0x7f000001, port}, "Tester");
+    auto run = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(9.0f);
+    check(client.status() == GameClient::Status::Playing, "plays");
+    server.reset();
+    run(0.5f);
+    check(client.status() == GameClient::Status::Lost, "notices that the server is gone");
+    SessionConfig other;
+    other.world.seed = 7;
+    server = std::make_unique<GameServer>(other);
+    if (!server->start(port)) return check(false, "server starts again");
+    run(5.0f);
+    check(client.status() == GameClient::Status::Playing && client.predicted().boat == 1, "is aboard again");
+    check(client.config().world.seed == 7 && client.viewTime() < server->time(), "in the new world, at its time");
+}
+
+void config() {
+    SessionConfig a;
+    a.world.seed = 99;
+    a.world.homeType = 1;
+    a.world.types[1].flora[0].density = 0.123f;
+    a.sea.waves.windSpeed = 11.0f;
+    a.setHours(12.5, 21.25);
+    const auto bytes = encodeConfig(a);
+    SessionConfig b;
+    check(decodeConfig(bytes, b), "decodes");
+    check(encodeConfig(b) == bytes, "round trip is exact");
+    check(sameWorld(a, b) && !sameWorld(a, SessionConfig{}), "worlds compare");
+    std::printf("  %zu bytes\n", bytes.size());
+    bool survived = true;
+    for (size_t n = 0; n < bytes.size(); n += 7) survived &= !decodeConfig(std::span(bytes).first(n), b);
+    check(survived, "truncated data is refused");
+    const WorldGenerator wa(a.world), wb(b.world);
+    bool same = true;
+    for (int i = 0; i < 2000; ++i) {
+        const glm::vec2 p{static_cast<float>(i % 50) * 14.0f - 350.0f, static_cast<float>(i / 50) * 17.0f - 340.0f};
+        same &= wa.height(p) == wb.height(p);
+    }
+    check(same, "both sides generate the same terrain");
+}
+
+// A server and several clients in one process, over real sockets.
+void playTogether(int count, const NetConditions& net, float allowedCorrection, float allowedLead) {
+    SessionConfig c;
+    GameServer server(c);
+    server.setConditions(net);
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::vector<std::unique_ptr<GameClient>> clients;
+    for (int i = 0; i < count; ++i) {
+        clients.push_back(std::make_unique<GameClient>(jobs));
+        clients.back()->connect({0x7f000001, server.port()}, "Tester " + std::to_string(i), net);
+    }
+    std::vector<PlayerControls> controls(clients.size());
+    // Compare what every client shows with the server's own past.
+    struct Track {
+        float boatError = 0, correction = 0, jump = 0, sea = 0;
+        std::map<uint8_t, glm::vec3> last;
+        glm::vec3 lastSelf{0.0f};
+        double lastView = 0;
+        uint32_t backwards = 0;
+    };
+    std::vector<Track> tracks(clients.size());
+    auto run = [&](double seconds, const std::function<void(double)>& script = {}) {
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        auto previous = start;
+        while (std::chrono::duration<double>(Clock::now() - start).count() < seconds) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(7));
+            const auto t = Clock::now();
+            const float dt = std::chrono::duration<float>(t - previous).count();
+            previous = t;
+            if (script) script(std::chrono::duration<double>(t - start).count());
+            for (size_t i = 0; i < clients.size(); ++i) {
+                GameClient& cl = *clients[i];
+                cl.update(dt, controls[i]);
+                controls[i].use = controls[i].returnAboard = false;
+                if (!cl.playing() || cl.boats().empty()) continue;
+                Track& track = tracks[i];
+                if (cl.viewTime() < track.lastView) ++track.backwards;
+                track.lastView = cl.viewTime();
+                const auto truth = server.boatsAt(cl.viewTime());
+                if (!truth.empty() && cl.viewTime() < server.time())
+                    track.boatError = std::max(track.boatError, glm::length(truth[0].toWorld({0, 1.25f, 5}) - cl.boats()[0].toWorld({0, 1.25f, 5})));
+                for (const PlayerSnapshot& o : cl.others()) {
+                    if (const auto l = track.last.find(o.id); l != track.last.end() && o.state.boat)
+                        track.jump = std::max(track.jump, glm::length(o.state.position - l->second) - 6.0f * dt);
+                    track.last[o.id] = o.state.position;
+                }
+            }
+        }
+    };
+    run(6.0);
+    bool all = true, aboard = true, see = true;
+    for (const auto& cl : clients) {
+        all &= cl->playing();
+        aboard &= cl->playing() && cl->predicted().boat == 1;
+        see &= cl->others().size() == clients.size() - 1;
+    }
+    check(all, "everybody gets in");
+    check(aboard, "everybody starts aboard the boat");
+    check(see, "everybody sees everybody");
+    if (!all) return;
+    for (auto& t : tracks) t = {};
+    std::vector<uint32_t> before;
+    for (const auto& cl : clients) before.push_back(cl->stats().corrections);
+
+    // Client 0 walks to the capstan, 1 to the helm, 2 to the sail; the rest run about.
+    const auto& stations = boatTypes()[0].stations;
+    const size_t post[3] = {2, 0, 1};
+    auto walkTo = [&](size_t i, glm::vec3 target) {
+        const glm::vec3 to = target - clients[i]->predicted().position;
+        const float dist = glm::length(glm::vec2(to.x, to.z));
+        controls[i].look.x = std::remainder(std::atan2(to.x, to.z) - clients[i]->lookYaw(), 6.2831853f) * 0.3f;
+        controls[i].move = {0.0f, dist > 0.35f ? 1.0f : 0.0f};
+        return dist < 1.2f;
+    };
+    std::vector<double> lastUse(clients.size(), 0.0);
+    std::vector<size_t> leg(clients.size(), 0);
+    const std::array<glm::vec3, 3> route[3] = {{{{0.8f, 0, -0.5f}, {0.9f, 0, 2.6f}, {0, 0, 3.4f}}}, {{{0.9f, 0, -2.4f}, {0.9f, 0, -4.2f}, {0, 0, -5.4f}}}, {{{0.8f, 0, 0.2f}, {0.5f, 0, 0.3f}, {0, 0, 0.35f}}}};
+    run(14.0, [&](double t) {
+        for (size_t i = 0; i < clients.size(); ++i) {
+            if (i < 3) {
+                if (clients[i]->predicted().station >= 0) {
+                    controls[i].move = {0, 0};
+                    controls[i].look = {0, 0};
+                    if (i == 0) controls[i].move.y = 1.0f;
+                    if (i == 2) controls[i].move.y = -1.0f;
+                    continue;
+                }
+                if (walkTo(i, route[i][leg[i]])) {
+                    if (leg[i] < 2) ++leg[i];
+                    else if (t - lastUse[i] > 0.6) controls[i].use = true, lastUse[i] = t;
+                }
+            } else {
+                walkTo(i, stations[1].stand + glm::vec3(std::sin(t * 1.3 + static_cast<double>(i)) * 1.5, 0, 0.6));
+            }
+        }
+    });
+    bool posted = true;
+    for (size_t i = 0; i < 3 && i < clients.size(); ++i) {
+        const int s = clients[i]->predicted().station;
+        const bool right = s >= 0 && stations[static_cast<size_t>(s)].kind == stations[post[i]].kind;
+        if (!right) std::printf("  client %zu: station %d at (%.2f, %.2f, %.2f) leg %zu\n", i, s, d(clients[i]->predicted().position.x), d(clients[i]->predicted().position.y), d(clients[i]->predicted().position.z), leg[i]);
+        posted &= right;
+    }
+    check(posted, "three people take capstan, helm and sail");
+    const BoatState startBoat = clients[0]->boats()[0];
+    run(10.0, [&](double) {
+        if (controls.size() > 1) controls[1].move.x = 1.0f;
+    });
+    const BoatState nowBoat = clients[0]->boats()[0];
+    std::printf("  boat: cable %.1f m, sail %.2f, wheel %.2f, speed %.1f m/s, moved %.0f m\n", d(nowBoat.cable), d(nowBoat.sails[0].lowered), d(nowBoat.wheel), d(glm::length(nowBoat.velocity)), d(glm::length(nowBoat.position - startBoat.position)));
+    check(nowBoat.cable < 1.0f && nowBoat.sails[0].lowered > 0.9f && nowBoat.wheel > 0.9f, "together they get her under way");
+    check(glm::length(nowBoat.position - startBoat.position) > 10.0f, "she sails");
+
+    // Client 0 lets the anchor go again.
+    run(5.0, [&](double) { controls[0].move.y = -1.0f; });
+    check(clients[0]->boats()[0].cable > 3.0f && server.boatsAt(server.time())[0].cable > 3.0f, "the anchor goes down");
+
+    float boatError = 0, jump = 0, correction = 0, lead = 0;
+    uint32_t backwards = 0;
+    for (size_t i = 0; i < clients.size(); ++i) {
+        const auto& s = clients[i]->stats();
+        std::printf("  client %zu: boat within %.4f m of the server's, others jump %.3f m, corrections %u (last %.3f m), delay %.0f ms, round trip %.0f ms\n", i, d(tracks[i].boatError), d(tracks[i].jump),
+                    s.corrections - before[i], d(s.correction), d(s.delay * 1000), d(s.roundTrip * 1000));
+        boatError = std::max(boatError, tracks[i].boatError);
+        jump = std::max(jump, tracks[i].jump);
+        correction = std::max(correction, s.correction);
+        lead = std::max(lead, s.delay);
+        backwards += tracks[i].backwards;
+    }
+    std::printf("  server step %.2f ms\n", d(server.stepMilliseconds()));
+    check(boatError < allowedLead, "all clients show the same boat as the server");
+    check(jump < 0.12f, "other people move smoothly");
+    check(correction < allowedCorrection, "predictions agree with the server");
+    check(backwards == 0, "time never runs backwards");
+
+    // Somebody leaves; somebody new comes aboard while under way.
+    clients.pop_back();
+    controls.pop_back();
+    tracks.pop_back();
+    clients.push_back(std::make_unique<GameClient>(jobs));
+    clients.back()->connect({0x7f000001, server.port()}, "Latecomer", net);
+    controls.push_back({});
+    tracks.push_back({});
+    // The host changes the weather and the time of day for everybody.
+    SessionConfig stormy = server.config();
+    stormy.sea.waves.windSpeed = 12.0f;
+    stormy.setHours(server.time(), 22.0);
+    server.setConfig(stormy);
+    run(4.0);
+    check(clients.back()->playing() && clients.back()->predicted().boat == 1, "a latecomer spawns on the moving boat");
+    check(clients[0]->others().size() == clients.size() - 1, "whoever left is gone");
+    bool weather = true;
+    for (const auto& cl : clients) weather &= cl->config().sea.waves.windSpeed == 12.0f && std::abs(cl->config().hoursAt(cl->viewTime()) - 22.0) < 0.5;
+    check(weather, "the new weather and time of day reach everybody");
+}
+
+void session() { playTogether(4, {}, 0.02f, 0.02f); }
+void badNetwork() { playTogether(4, {.latency = 0.05f, .jitter = 0.03f, .loss = 0.08f}, 0.35f, 0.15f); }
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"anchor", anchor}, {"grounding", grounding}, {"walking", walking},
+                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config},   {"session", session}, {"bad_network", badNetwork}};
+    for (const auto& [name, test] : tests)
+        if (argc < 2 || std::string(argv[1]) == name) {
+            std::printf("%s\n", name);
+            test();
+        }
+    std::printf("%s\n", failures ? "FAILED" : "passed");
+    return failures ? 1 : 0;
+}

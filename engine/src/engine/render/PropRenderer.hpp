@@ -1,0 +1,90 @@
+#pragma once
+
+#include "engine/core/NonCopyable.hpp"
+#include "engine/render/SceneTextures.hpp"
+#include "engine/rhi/Buffer.hpp"
+#include "engine/rhi/Pipeline.hpp"
+#include "engine/world/Props.hpp"
+#include "engine/world/WorldStreamer.hpp"
+
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+namespace ocean {
+
+struct Frustum;
+namespace rhi {
+class Device;
+class UploadQueue;
+class DeletionQueue;
+} // namespace rhi
+
+// Instanced rendering of everything placed in the world: vegetation and props
+// (static, per streamed chunk) and animals (dynamic, rewritten every frame).
+// All meshes live in one vertex/index buffer; each (chunk, kind) pair is one
+// instanced draw, culled by frustum and per-kind draw distance, with coarser
+// meshes for distant chunks (PropCatalog.cpp).
+class PropRenderer : NonMovable {
+public:
+    PropRenderer(const rhi::Device& device, rhi::UploadQueue& uploads, rhi::DeletionQueue& deletions);
+
+    void createPipelines(VkFormat colorFormat, VkFormat depthFormat, VkFormat shadowFormat);
+    void setChunk(ChunkKey key, const ChunkScatter& scatter);
+    void removeChunk(ChunkKey key);
+    void clear();
+
+    // Animals etc. for this frame (frame slot buffers, no upload latency).
+    void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances);
+
+    void setDynamicLights(std::vector<PointLight> lights) { m_dynamicLights = std::move(lights); } // moving lamps
+
+    void draw(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, glm::vec3 camera, const Frustum& frustum,
+              const SceneTextures& textures);
+    void drawShadow(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, uint32_t cascade, glm::vec3 camera,
+                    const Frustum& frustum, float cascadeEnd);
+
+    // The point lights of loaded chunks nearest to the camera.
+    void gatherLights(glm::vec3 camera, size_t maxCount, std::vector<PointLight>& out) const;
+
+    size_t chunkCount() const { return m_chunks.size(); }
+    uint32_t drawCallsLastFrame() const { return m_drawCalls; }
+    uint64_t instancesLastFrame() const { return m_instances; }
+
+private:
+    struct MeshRange {
+        uint32_t firstIndex = 0, indexCount = 0;
+        int32_t vertexOffset = 0;
+        float radius = 1.0f;
+    };
+    struct GpuChunk {
+        rhi::Buffer instances;
+        std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{}; // first, count
+        glm::vec3 min{0.0f}, max{0.0f};
+        std::vector<PointLight> lights;
+    };
+    struct DynamicSlot {
+        rhi::Buffer buffer;
+        std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{};
+        uint32_t used = 0;
+    };
+    void drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline, uint32_t frameIndex, VkDeviceAddress frame,
+                   uint32_t cascade, glm::vec3 camera, const Frustum& frustum, bool shadow, float cascadeEnd);
+
+    const rhi::Device& m_device;
+    rhi::UploadQueue& m_uploads;
+    rhi::DeletionQueue& m_deletions;
+    rhi::Buffer m_vertices, m_indices;
+    std::array<std::array<MeshRange, kPropLodCount>, kPropKindCount> m_meshes{};
+    std::unordered_map<ChunkKey, GpuChunk, ChunkKeyHash> m_chunks;
+    std::array<DynamicSlot, rhi::kFramesInFlight> m_dynamic;
+    std::vector<PointLight> m_dynamicLights;
+    rhi::Pipeline m_pipeline, m_shadowPipeline;
+    uint32_t m_drawCalls = 0;
+    uint64_t m_instances = 0;
+};
+
+} // namespace ocean

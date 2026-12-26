@@ -1,0 +1,150 @@
+#pragma once
+
+#include "PlayerControl.hpp"
+
+#include <engine/app/Application.hpp>
+#include <engine/boats/BoatView.hpp>
+#include <engine/multiplayer/GameClient.hpp>
+#include <engine/multiplayer/GameServer.hpp>
+#include <engine/physics/ocean/OceanSimulation.hpp>
+#include <engine/render/Camera.hpp>
+#include <engine/render/WorldRenderer.hpp>
+#include <engine/world/DayNightCycle.hpp>
+#include <engine/world/Fauna.hpp>
+#include <engine/world/WorldGenerator.hpp>
+#include <engine/world/WorldStreamer.hpp>
+
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace game {
+
+struct LaunchOptions {
+    bool validation = false;
+    std::optional<uint32_t> seed;
+    std::optional<float> particleSpacing;
+    std::optional<float> timeOfDay; // hours
+    bool freezeTime = false;
+    float flySpeed = 0.0f; // m/s: move the camera forward automatically (streaming tests)
+    // Automated capture: save a screenshot after N frames, then quit.
+    std::optional<std::filesystem::path> screenshotPath;
+    int screenshotFrame = 600;
+    int screenshotCount = 1;     // > 1: a sequence FILE_0.png, FILE_1.png, ...
+    int screenshotInterval = 45; // frames between shots of a sequence
+    bool hideUI = false;
+    std::optional<int> cameraPreset; // start with the free camera; none = play
+    std::string watch; // follow an animal of this species
+    int debugView = 0;
+    bool probe = false; // print simulation statistics periodically
+    // Multiplayer
+    bool dedicated = false;  // server only, no window
+    std::string join;        // address of a server; empty = host a game
+    uint16_t port = ocean::kDefaultPort;
+    std::string name;
+    ocean::NetConditions net; // simulated bad connection
+    bool thirdPerson = false;
+    bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
+    double startTime = 0.0; // seconds the sea clock starts at (tests)
+    std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
+    ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
+    int crew = 0;             // extra clients that just stand there (tests)
+    std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
+    std::vector<std::pair<std::string, std::string>> worldOverrides; // --world name=value (WorldSettings.cpp)
+};
+
+// World, sea and clock as the command line asks for them.
+ocean::SessionConfig makeSessionConfig(const LaunchOptions& options);
+
+// Open-world island sandbox: an endless, seeded ocean of procedurally
+// generated islands with vegetation, villages, lanterns and wildlife, a day and
+// night cycle, and a ship. Everybody plays on a server: starting the game hosts
+// one on this machine (GameServer, on its own thread) that others can join.
+class OceanGame final : public ocean::Application {
+public:
+    explicit OceanGame(const LaunchOptions& options);
+    ~OceanGame() override;
+
+protected:
+    void onUpdate(float dt) override;
+    void onUI() override;
+    void onFrameStart(const ocean::FrameContext& frame) override;
+    void onFixedUpdate(const ocean::FrameContext& frame, float dt) override;
+    void onRender(const ocean::FrameContext& frame) override;
+    void onResize(VkExtent2D extent) override;
+
+private:
+    void host();
+    void join(const std::string& address);
+    bool hosting() const { return m_server != nullptr; }
+    void pushConfig();     // host: changed settings, for everybody
+    void followSession();  // takes over what the server says
+    void updatePlayer(float dt);
+    void captureMouse(bool captured);
+    double clock() const { return m_clock; } // the moment being shown, on the sea clock
+
+    void createWorld();
+    void streamWorld();
+    void reloadShaders();
+    void applyCameraPreset(int preset);
+    void teleportToIsland(const ocean::Island& island);
+    void teleportToNextIsland();
+    void watchWildlife(); // keeps the camera on an animal of the species m_watch
+    void splashAtCursor();
+    void printProbe();
+    float surfaceOffset() const;
+    ocean::Environment environment() const;
+
+    void drawMultiplayerSettings();
+    void drawStatsWindow();
+    void drawSettingsWindow();
+
+    LaunchOptions m_options;
+    ocean::FlyCamera m_camera;
+    std::unique_ptr<ocean::GameServer> m_server; // when hosting
+    std::unique_ptr<ocean::GameClient> m_client;
+    std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
+    ocean::BoatView m_boatView;
+    std::vector<ocean::PropInstance> m_instances; // scratch
+    ocean::SessionConfig m_config; // in force
+    uint32_t m_configSeen = 0, m_worldSeen = 0;
+    bool m_playing = true;  // as a person; otherwise the free camera
+    bool m_captured = false; // the mouse turns the head
+    ViewMode m_viewMode = ViewMode::FirstPerson;
+    double m_clock = 0.0;
+    std::array<char, 64> m_joinText{};
+    std::string m_joinRequest; // connect after this frame
+    bool m_hostRequest = false, m_refloatRequest = false;
+    std::string m_networkMessage;
+
+    ocean::WorldParams m_worldParams; // being edited
+    std::shared_ptr<ocean::WorldGenerator> m_world;
+    std::unique_ptr<ocean::WorldStreamer> m_streamer;
+    std::unique_ptr<ocean::OceanSimulation> m_ocean;
+    std::unique_ptr<ocean::WorldRenderer> m_renderer;
+    std::unique_ptr<ocean::Fauna> m_fauna;
+    ocean::DayNightCycle m_dayNight;
+    ocean::PbfSettings m_pendingSettings; // resolution changes apply on reset
+    ocean::Island m_homeIsland;
+
+    std::string m_watch;         // species the camera follows; empty = none
+    bool m_rebuildWorld = false; // world settings changed
+    bool m_showUI = true;
+    bool m_vsync = true;
+    struct Splash {
+        glm::vec2 position{0.0f};
+        double time = -1e9; // sea clock
+        float strength = 0.0f;
+    };
+    std::array<Splash, 4> m_splashes; // ring buffer
+    size_t m_nextSplash = 0;
+    float m_splashRadius = 2.5f;
+    float m_splashStrength = 7.0f;
+    uint64_t m_frameNumber = 0;
+};
+
+} // namespace game

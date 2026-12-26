@@ -1,0 +1,40 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Integrate external forces, predict positions, and bin particles into grid cells.
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    P = pc.ctx.p;
+    float dt = P.gravity.w;
+
+    vec3 x = pc.ctx.pos.data[i].xyz;
+    vec3 v = pc.ctx.vel.data[i].xyz + P.gravity.xyz * dt;
+
+    // User interaction: radial impulse (e.g. dropping a rock into the water).
+    if (P.impulse.w != 0.0) {
+        vec3 d = x - P.impulse.xyz;
+        float len = length(d);
+        float radius = P.impulse2.x;
+        if (len < radius) {
+            float f = 1.0 - len / radius;
+            vec3 dir = len > 1e-4 ? d / len : vec3(0.0, 1.0, 0.0);
+            v += dir * P.impulse.w * f * f;
+        }
+    }
+
+    float speed = length(v);
+    if (speed > P.solver.w) v *= P.solver.w / speed;
+
+    vec3 p = x + v * dt;
+    collide(pc.ctx.heights, p);
+    pc.ctx.predUnsorted.data[i] = vec4(p, 0.0);
+
+    uint c = cellId(gridCell(p));
+    pc.ctx.particleCell.data[i] = c;
+    pc.ctx.particleLocal.data[i] = atomicAdd(pc.ctx.cellCount.data[c], 1u);
+}

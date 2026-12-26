@@ -1,0 +1,56 @@
+#include "engine/boats/BoatType.hpp"
+
+namespace ocean {
+
+// A small single-masted ship that one person can handle and a few can share.
+BoatType sloop() {
+    using K = PropKind;
+    using M = PartMotion;
+    BoatType b;
+    b.id = "sloop";
+    b.name = "Sloop";
+    b.hull.sections = {
+        {-7.2f, 1.70f, -0.45f, 2.80f}, {-5.0f, 2.20f, -1.10f, 2.75f}, {-2.5f, 2.45f, -1.35f, 2.40f}, {0.0f, 2.50f, -1.40f, 2.20f},
+        {2.5f, 2.30f, -1.35f, 2.25f},  {5.0f, 1.55f, -1.05f, 2.50f},  {6.8f, 0.65f, -0.45f, 2.85f},  {7.9f, 0.06f, 0.60f, 3.10f},
+    };
+    b.hull.fullness = 0.42f;
+
+    constexpr float kDeck = 1.25f, kQuarter = 1.85f, kBreak = -3.2f;
+    addHullSolids(b, {{-7.2f, kBreak, kQuarter}, {kBreak, 7.4f, kDeck}}, {{-2.0f, -0.9f}});
+    b.solids.push_back({{0.0f, kDeck + 0.15f, kBreak + 0.2f}, {0.95f, 0.15f, 0.22f}}); // step up to the quarterdeck
+    b.solids.push_back({{0.0f, 4.0f, 1.0f}, {0.17f, 3.0f, 0.17f}});                   // mast
+    b.solids.push_back({{0.0f, kQuarter + 0.5f, -4.75f}, {0.3f, 0.5f, 0.12f}});       // wheel
+    b.solids.push_back({{0.0f, kDeck + 0.45f, 4.1f}, {0.32f, 0.45f, 0.32f}});         // capstan
+    b.solids.push_back({{-1.35f, kDeck + 0.45f, 2.75f}, {0.5f, 0.45f, 0.5f}});        // barrels
+
+    b.sails = {{.mast = {0.0f, 8.6f, 1.25f}}};
+    b.hawse = {-0.75f, 1.0f, 6.2f};
+
+    b.stations = {
+        {StationKind::Helm, {0.0f, kQuarter, -5.4f}, 0.0f, 0},
+        {StationKind::Sail, {1.4f, kDeck, 0.3f}, 0.0f, 0}, // ropes on both sides
+        {StationKind::Anchor, {0.0f, kDeck, 3.4f}, 0.0f, 0}, // two people can push the capstan
+        {StationKind::Anchor, {0.0f, kDeck, 4.8f}, 3.14159f, 0},
+        {StationKind::Sail, {-1.4f, kDeck, 0.3f}, 0.0f, 0},
+    };
+    for (const float side : {1.0f, -1.0f})
+        b.ladders.push_back({{side * (b.hull.halfWidth(-1.45f, kDeck) + 0.42f), -1.6f, -1.45f}, kDeck, {-side, 0.0f}});
+    b.spawns = {{0.9f, kDeck, -1.4f}, {-0.9f, kDeck, -1.4f}, {1.1f, kDeck, -0.2f}, {-1.1f, kDeck, -0.2f},
+                {1.2f, kDeck, 1.6f}, {-1.2f, kDeck, 1.6f}, {1.1f, kQuarter, -4.2f}, {-1.1f, kQuarter, -4.2f}};
+
+    b.parts = {
+        {K::SloopHull, M::Fixed},
+        {K::ShipWheel, M::Wheel, {0.0f, kQuarter + 0.95f, -4.75f}},
+        {K::Rudder, M::Rudder, {0.0f, 0.0f, -7.25f}},
+        {K::Yard, M::Yard, b.sails[0].mast, 0},
+        {K::SailCloth, M::SailCloth, b.sails[0].mast, 0},
+        {K::Capstan, M::Capstan, {0.0f, kDeck, 4.1f}},
+        {K::Anchor, M::Anchor, b.hawse},
+        {K::ShipFlag, M::Flag, {0.0f, 10.4f, 1.0f}},
+        {K::Barrels, M::Fixed, {-1.65f, kDeck, 2.95f}, 0, 0.0f, 0.75f},
+    };
+    b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};
+    return b;
+}
+
+} // namespace ocean

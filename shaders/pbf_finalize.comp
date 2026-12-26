@@ -1,0 +1,93 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Velocity post-processing and write-back of the persistent state:
+//  - vorticity confinement (re-injects rotational energy lost to damping)
+//  - XSPH viscosity (coherent motion)
+//  - terrain friction
+//  - relaxation zones at the domain edges: velocities are blended towards the
+//    open-ocean wave field, which both feeds incoming waves into the domain and
+//    absorbs outgoing ones (a numerical wave tank coupled to the far field)
+//  - whitewater/foam from trapped air and kinetic energy (Ihmsen et al. 2012)
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    P = pc.ctx.p;
+    UintBuffer cellStart = pc.ctx.cellStart;
+    UintBuffer cellCount = pc.ctx.cellCount;
+    Vec4Buffer pred = pc.predIn;
+    Vec4Buffer vel = pc.ctx.sortedVel;
+    Vec4Buffer vort = pc.ctx.vorticity;
+    float h = kernelH();
+    float h2 = h * h;
+    float mass = P.kernel.z;
+    float dt = P.gravity.w;
+
+    vec3 pi = pred.data[i].xyz;
+    vec4 vi4 = vel.data[i];
+    vec3 vi = vi4.xyz;
+    float foam = vi4.w;
+    vec3 wi = vort.data[i].xyz;
+    float wiLen = length(wi);
+
+    vec3 xsph = vec3(0.0);
+    vec3 eta = vec3(0.0);
+    float trappedAir = 0.0;
+
+    NEIGHBOR_LOOP_BEGIN(pi, j)
+        if (j != i) {
+            vec3 r = pi - pred.data[j].xyz;
+            float r2 = dot(r, r);
+            if (r2 < h2) {
+                float len = sqrt(r2);
+                vec3 vj = vel.data[j].xyz;
+                xsph += (vj - vi) * poly6(r2);
+                eta += (length(vort.data[j].xyz) - wiLen) * spikyGrad(r, len);
+                vec3 vrel = vi - vj;
+                float vl = length(vrel);
+                if (vl > 1e-4 && len > 1e-6)
+                    trappedAir += vl * (1.0 - dot(vrel / vl, r / len)) * (1.0 - len / h);
+            }
+        }
+    NEIGHBOR_LOOP_END
+
+    vec3 v = vi + P.viscosity.x * mass * xsph;
+    float etaLen = length(eta);
+    if (etaLen > 1e-6) v += dt * P.viscosity.y * cross(eta / etaLen, wi);
+
+    // Friction against the terrain (tangential damping only).
+    float r = P.domainMax.w;
+    float ground = terrainHeight(pc.ctx.heights, pi.xz);
+    if (pi.y - ground < 1.5 * r) {
+        vec3 n = terrainNormal(pc.ctx.heights, pi.xz);
+        vec3 vn = dot(v, n) * n;
+        v = vn + (v - vn) * max(0.0, 1.0 - P.viscosity.z * dt);
+    }
+
+    // Relaxation zone: weight 1 at the walls, 0 at zoneWidth inside.
+    vec2 toEdge = min(pi.xz - P.domainMin.xz, P.domainMax.xz - pi.xz);
+    float zone = clamp(1.0 - min(toEdge.x, toEdge.y) / P.coupling.x, 0.0, 1.0);
+    if (zone > 0.0) {
+        vec3 target = waveVelocity(pc.ctx.waves, uint(P.coupling.w), pi, P.coupling.z);
+        float blend = 1.0 - exp(-P.coupling.y * zone * zone * dt);
+        v = mix(v, target, blend);
+        foam *= 1.0 - blend; // whitewater fades out into the far field
+    }
+
+    float speed = length(v);
+    if (speed > P.solver.w) v *= P.solver.w / speed;
+
+    // Foam: generated where air gets trapped in fast-moving water, then decays.
+    float ke = 0.5 * dot(v, v);
+    float ita = clamp((trappedAir - P.foam.z) / (P.foam.w - P.foam.z), 0.0, 1.0);
+    float ik = clamp((ke - P.foam2.x) / (P.foam2.y - P.foam2.x), 0.0, 1.0);
+    // (none in the relaxation zones: forcing towards the wave field is not breaking water)
+    foam = clamp(foam * exp(-P.foam.y * dt) + dt * P.foam.x * ita * ik * (1.0 - zone), 0.0, 1.0);
+
+    pc.ctx.pos.data[i] = vec4(pi, pc.ctx.density.data[i]);
+    pc.ctx.vel.data[i] = vec4(v, foam);
+}

@@ -1,0 +1,54 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "buffers.glsl"
+
+// Work-efficient (Blelloch) exclusive prefix sum of 512 elements per workgroup.
+// Writes each block's total to blockSums so a second level can scan them.
+layout(local_size_x = 256) in;
+layout(push_constant) uniform ScanPush {
+    UintBuffer inputData;
+    UintBuffer outputData;
+    UintBuffer blockSums;
+    uint count;
+} pc;
+
+shared uint temp[512];
+
+void main() {
+    uint tid = gl_LocalInvocationID.x;
+    uint base = gl_WorkGroupID.x * 512u;
+    uint a = base + tid;
+    uint b = base + tid + 256u;
+    temp[tid] = a < pc.count ? pc.inputData.data[a] : 0u;
+    temp[tid + 256u] = b < pc.count ? pc.inputData.data[b] : 0u;
+
+    uint offset = 1u;
+    for (uint d = 256u; d > 0u; d >>= 1u) {
+        barrier();
+        if (tid < d) {
+            uint ai = offset * (2u * tid + 1u) - 1u;
+            uint bi = offset * (2u * tid + 2u) - 1u;
+            temp[bi] += temp[ai];
+        }
+        offset <<= 1u;
+    }
+    barrier();
+    if (tid == 0u) {
+        pc.blockSums.data[gl_WorkGroupID.x] = temp[511];
+        temp[511] = 0u;
+    }
+    for (uint d = 1u; d < 512u; d <<= 1u) {
+        offset >>= 1u;
+        barrier();
+        if (tid < d) {
+            uint ai = offset * (2u * tid + 1u) - 1u;
+            uint bi = offset * (2u * tid + 2u) - 1u;
+            uint t = temp[ai];
+            temp[ai] = temp[bi];
+            temp[bi] += t;
+        }
+    }
+    barrier();
+    if (a < pc.count) pc.outputData.data[a] = temp[tid];
+    if (b < pc.count) pc.outputData.data[b] = temp[tid + 256u];
+}

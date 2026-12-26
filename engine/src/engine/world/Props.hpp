@@ -1,0 +1,69 @@
+#pragma once
+
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
+
+#include <array>
+#include <cstdint>
+
+namespace ocean {
+
+class MeshBuilder;
+
+// Everything placed on top of the terrain: vegetation, man-made props and
+// animals. Each kind has a procedural mesh drawn with instancing. To add one:
+// name it here and describe it in PropCatalog.cpp, in the same order.
+enum class PropKind : uint8_t {
+    // Trees
+    Palm0, Palm1, Palm2, Kapok, JungleTree, Mangrove, Banana, Bamboo,
+    Oak, Beech, Birch, Maple, Pine, Spruce, Fir, DeadTree,
+    // Undergrowth
+    Bush0, Bush1, FlowerBush, Heather, Fern, Grass, TallGrass, Reeds, Flowers, Agave, Mushrooms,
+    // Ground and sea floor
+    Rock0, Rock1, Boulder, Log, Stump, Driftwood, Kelp, Seagrass, Coral0, Coral1,
+    // Man-made
+    Lantern, Torch, Campfire, Hut, StiltHouse, Cottage, House, StoneCottage, Well, Barrels, Fence, FishRack, Tent,
+    Dock, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
+    // Ships and people (always drawn as moving instances)
+    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Sailor,
+    // Animals
+    Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
+    Count
+};
+inline constexpr size_t kPropKindCount = static_cast<size_t>(PropKind::Count);
+
+// GPU layout: shaders/include/mesh.glsl (Instance). 48 bytes.
+struct PropInstance {
+    glm::vec4 positionScale{0.0f, 0.0f, 0.0f, 1.0f}; // xyz world position, w uniform scale
+    glm::vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};      // unit quaternion (xyzw)
+    glm::vec4 params{0.0f};                          // x random [0,1), y tint / gait / flap strength (>= 2: floats on water), z emissive scale or wing tint, w animation phase
+};
+static_assert(sizeof(PropInstance) == 48);
+
+// GPU layout: shaders/include/lights.glsl (PointLight). 48 bytes.
+struct PointLight {
+    glm::vec3 position{0.0f};
+    float radius = 10.0f;     // influence radius (smooth falloff to zero)
+    glm::vec3 color{1.0f};
+    float intensity = 1.0f;
+    float flicker = 0.0f;     // 0 = steady lamp, 1 = open flame
+    float seed = 0.0f;
+    float dayFactor = 0.0f;   // brightness multiplier during the day (0 = only at night)
+    float pad = 0.0f;
+};
+static_assert(sizeof(PointLight) == 48);
+
+inline constexpr int kPropLodCount = 3;
+
+struct PropDef {
+    PropKind kind;
+    const char* name;
+    float drawDistance;   // metres
+    float shadowDistance; // 0 = never casts shadows
+    // Distances at which the coarser meshes take over; 0 = there is only one mesh.
+    float lod1, lod2;
+    void (*build)(MeshBuilder&, int lod);
+};
+const PropDef& propDef(PropKind kind);
+
+} // namespace ocean

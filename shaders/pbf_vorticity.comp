@@ -1,0 +1,32 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// SPH curl of the velocity field: w_i = m * sum_j (v_i - v_j) x grad W_ij
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    P = pc.ctx.p;
+    UintBuffer cellStart = pc.ctx.cellStart;
+    UintBuffer cellCount = pc.ctx.cellCount;
+    Vec4Buffer pred = pc.predIn;
+    Vec4Buffer vel = pc.ctx.sortedVel;
+    float h2 = kernelH() * kernelH();
+
+    vec3 pi = pred.data[i].xyz;
+    vec3 vi = vel.data[i].xyz;
+    vec3 w = vec3(0.0);
+
+    NEIGHBOR_LOOP_BEGIN(pi, j)
+        if (j != i) {
+            vec3 r = pi - pred.data[j].xyz;
+            float r2 = dot(r, r);
+            if (r2 < h2) w += cross(vi - vel.data[j].xyz, spikyGrad(r, sqrt(r2)));
+        }
+    NEIGHBOR_LOOP_END
+
+    pc.ctx.vorticity.data[i] = vec4(P.kernel.z * w, 0.0);
+}

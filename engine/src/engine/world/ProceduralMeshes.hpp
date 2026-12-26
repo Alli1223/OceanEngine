@@ -1,0 +1,45 @@
+#pragma once
+
+#include "engine/world/Props.hpp"
+
+#include <glm/vec3.hpp>
+
+#include <cstdint>
+#include <vector>
+
+namespace ocean {
+
+// Per-vertex material, packed into the colour's alpha. Must match mesh.glsl.
+enum class MeshMaterial : uint8_t {
+    Standard = 0,
+    Foliage = 1, // two-sided, translucent, bends in the wind
+    Lamp = 2,    // emissive at night (glass, windows)
+    Flame = 3,   // always emissive, flickers
+    Wing = 4,    // flaps (sway = signed span position)
+    FishBody = 5, // swims (sway = distance from the head)
+    Glow = 6,    // fireflies
+    Leg = 7,     // walks (sway = distance below the hip, sign = which diagonal pair)
+    Sail = 8,    // hangs from local y = 0: params.y = how far it is lowered, params.z = how full of wind
+    Cloth = 9,   // dyed with params.z
+};
+
+// GPU layout: shaders/include/mesh.glsl (MeshVertex). 32 bytes.
+struct MeshVertex {
+    glm::vec3 position;
+    float sway; // animation weight (wind bend, wing span, ...)
+    glm::vec3 normal;
+    uint32_t color; // sRGB rgb + material in alpha
+};
+static_assert(sizeof(MeshVertex) == 32);
+
+struct MeshData {
+    std::vector<MeshVertex> vertices;
+    std::vector<uint32_t> indices;
+    float boundingRadius = 1.0f; // around the local origin, at scale 1
+};
+
+// Builds the low-poly procedural mesh for a prop kind (deterministic).
+// lod: 0 .. kPropLodCount - 1, most detailed first.
+MeshData buildPropMesh(PropKind kind, int lod);
+
+} // namespace ocean

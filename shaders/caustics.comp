@@ -1,0 +1,48 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+
+// Caustics by light-ray area ratios: every surface texel refracts the main
+// light; where neighbouring refracted rays converge on the seabed the light is
+// focused (bright), where they diverge it is spread out (dark).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4) uniform sampler2D surface; // water height
+layout(set = 0, binding = 5, r32f) uniform writeonly image2D caustics;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    vec4 region; // xy = origin, z = size
+} pc;
+
+float heightAt(ivec2 p, ivec2 size) { return texelFetch(surface, clamp(p, ivec2(0), size - 1), 0).r; }
+
+// Where the refracted ray from surface texel p meets the ground (XZ).
+vec2 projected(ivec2 p, ivec2 size, float texelSize, vec3 L, FrameData f) {
+    float hl = heightAt(p - ivec2(1, 0), size), hr = heightAt(p + ivec2(1, 0), size);
+    float hd = heightAt(p - ivec2(0, 1), size), hu = heightAt(p + ivec2(0, 1), size);
+    vec3 n = normalize(vec3(hl - hr, 2.0 * texelSize, hd - hu));
+    vec2 x = pc.region.xy + (vec2(p) + 0.5) * texelSize;
+    float surfaceH = heightAt(p, size);
+    float ground = regionTerrainHeight(x, f);
+    float depth = max(surfaceH - ground, 0.0);
+    vec3 r = refract(-L, n, 1.0 / 1.33);
+    return x + r.xz * (depth / max(-r.y, 0.2));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = textureSize(surface, 0);
+    if (any(greaterThanEqual(px, size))) return;
+    FrameData f = pc.frame.f;
+    float texelSize = pc.region.z / float(size.x);
+    vec3 L = f.lightDir.xyz;
+    vec2 pxL = projected(px - ivec2(1, 0), size, texelSize, L, f);
+    vec2 pxR = projected(px + ivec2(1, 0), size, texelSize, L, f);
+    vec2 pzD = projected(px - ivec2(0, 1), size, texelSize, L, f);
+    vec2 pzU = projected(px + ivec2(0, 1), size, texelSize, L, f);
+    vec2 dx = pxR - pxL, dz = pzU - pzD;
+    float area = abs(dx.x * dz.y - dx.y * dz.x);
+    float original = 4.0 * texelSize * texelSize;
+    float intensity = clamp(original / max(area, 1e-6), 0.0, 3.5);
+    imageStore(caustics, px, vec4(intensity));
+}

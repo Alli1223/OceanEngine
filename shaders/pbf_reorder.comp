@@ -1,0 +1,17 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "sim_common.glsl"
+
+// Counting-sort scatter: move every particle to its slot in cell order so that
+// neighbours are contiguous in memory (coherent access in all later passes).
+layout(local_size_x = SIM_WORKGROUP_SIZE) in;
+SIM_PUSH_CONSTANTS
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= SIM_COUNT) return;
+    uint dst = pc.ctx.cellStart.data[pc.ctx.particleCell.data[i]] + pc.ctx.particleLocal.data[i];
+    pc.ctx.sortedPos.data[dst] = pc.ctx.pos.data[i];
+    pc.ctx.sortedVel.data[dst] = pc.ctx.vel.data[i];
+    pc.predOut.data[dst] = pc.ctx.predUnsorted.data[i];
+}

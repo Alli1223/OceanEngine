@@ -1,0 +1,348 @@
+#include "engine/multiplayer/GameClient.hpp"
+
+#include "engine/core/JobSystem.hpp"
+#include "engine/core/Log.hpp"
+#include "engine/world/WorldColliders.hpp"
+
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <random>
+
+namespace ocean {
+
+namespace {
+constexpr double kSnapshotInterval = kServerStep * kStepsPerSnapshot;
+constexpr double kLostAfter = 4.0;
+
+float wrapAngle(float a) { return std::remainder(a, glm::two_pi<float>()); }
+} // namespace
+
+GameClient::GameClient(JobSystem& jobs) : m_jobs(jobs) {}
+GameClient::~GameClient() {
+    if (m_session == 0) return;
+    m_socket.setConditions({});
+    for (int i = 0; i < 3; ++i) { // may get lost; the server also notices by itself
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Bye, .session = m_session};
+        serialize(w, h);
+        m_socket.send(m_server, w.data());
+    }
+}
+
+double GameClient::now() const { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
+bool GameClient::connect(const NetAddress& server, const std::string& name, const NetConditions& conditions) {
+    if (!m_socket.bind(0)) {
+        log::error("Client: cannot open a network socket");
+        return false;
+    }
+    m_socket.setConditions(conditions);
+    m_server = server;
+    m_name = name;
+    std::random_device random;
+    m_session = (static_cast<uint64_t>(random()) << 32 | random()) | 1u;
+    m_lastHeard = now();
+    return true;
+}
+
+void GameClient::sendHello() {
+    ByteWriter w;
+    MessageHeader h{.type = MessageType::Hello, .session = m_session};
+    serialize(w, h);
+    w.value(m_revision);
+    w.text(m_name, kMaxNameLength);
+    m_socket.send(m_server, w.data());
+}
+
+void GameClient::receivePackets(double now) {
+    while (const auto packet = m_socket.receive()) {
+        const auto& [from, data] = *packet;
+        ByteReader r(data);
+        MessageHeader h;
+        serialize(r, h);
+        if (from != m_server || !r.ok() || h.magic != kProtocolMagic || h.session != m_session) continue;
+        m_lastHeard = now;
+        if (h.type == MessageType::Config) {
+            uint32_t revision = 0;
+            uint8_t part = 0, parts = 0;
+            r.value(revision);
+            r.value(part);
+            r.value(parts);
+            if (!r.ok() || part >= parts || revision == m_revision) continue;
+            if (revision != m_partsRevision || m_configParts.size() != parts) m_configParts.assign(parts, {});
+            m_partsRevision = revision;
+            m_configParts[part].assign(r.rest().begin(), r.rest().end());
+            if (std::ranges::any_of(m_configParts, [](const auto& p) { return p.empty(); })) continue;
+            std::vector<uint8_t> all;
+            for (const auto& p : m_configParts) all.insert(all.end(), p.begin(), p.end());
+            m_configParts.clear();
+            SessionConfig config;
+            if (!decodeConfig(all, config)) {
+                log::error("Client: the server runs a different version of the game");
+                continue;
+            }
+            m_revision = m_wantedRevision = revision;
+            applyConfig(std::move(config));
+        } else if (h.type == MessageType::Snapshot) {
+            Snapshot s;
+            serialize(r, s);
+            if (r.ok()) onSnapshot(s, now);
+        } else if (h.type == MessageType::Bye) {
+            m_status = Status::Lost;
+        } else if (h.type == MessageType::Full) {
+            m_status = Status::Full;
+        }
+    }
+}
+
+void GameClient::applyConfig(SessionConfig config) {
+    const bool rebuild = !m_sim || !sameWorld(config, m_config);
+    m_config = std::move(config);
+    ++m_configGeneration;
+    if (rebuild) {
+        m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
+        m_history.clear();
+        m_received.clear();
+        m_pending.clear();
+        m_haveSelf = false;
+        ++m_worldGeneration;
+    } else {
+        m_sim->sea->configure(m_config.sea);
+    }
+}
+
+void GameClient::onSnapshot(Snapshot& s, double now) {
+    if (!m_received.empty() && s.time < m_received.back().time - 5.0) { // the server was restarted
+        m_received.clear();
+        m_history.clear();
+        m_offsets.clear();
+        m_pending.clear();
+        m_haveSelf = m_clockSet = false;
+        m_revision = 0;
+    }
+    m_wantedRevision = s.configRevision;
+    if (!m_sim || s.configRevision != m_revision) return; // the configuration comes first
+    if (!m_received.empty() && s.time <= m_received.back().time) return; // late or out of order
+    if (m_status == Status::Lost || m_status == Status::Connecting) m_status = Status::Playing;
+    ++m_stats.snapshots;
+
+    // Clock: the packet that travelled fastest tells the time best.
+    const double offset = s.time - now;
+    m_offsets.emplace_back(now, offset);
+    while (now - m_offsets.front().first > 3.0) m_offsets.pop_front();
+    double best = offset;
+    for (const auto& o : m_offsets) best = std::max(best, o.second);
+    m_jitter = std::max(static_cast<float>(best - offset), m_jitter * 0.985f); // rises at once, relaxes over seconds
+
+    m_history.push(s.time, s.boats);
+    m_received.push_back({s.time, s.players});
+    while (m_received.size() > 2 && m_received.front().time < s.time - kHistorySeconds) m_received.pop_front();
+    m_id = s.you;
+    const auto me = std::ranges::find(s.players, m_id, &PlayerSnapshot::id);
+    if (me != s.players.end()) reconcile(me->state, s.acknowledged);
+}
+
+void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
+    if (!m_haveSelf) {
+        m_state = m_previous = m_shown = truth;
+        m_yaw = truth.yaw;
+        m_pitch = truth.pitch;
+        m_haveSelf = true;
+        m_pending.clear();
+        return;
+    }
+    const PlayerState* expected = nullptr;
+    while (!m_pending.empty() && m_pending.front().input.sequence <= acknowledged) {
+        if (m_pending.front().input.sequence == acknowledged) {
+            expected = &m_pending.front().result;
+            m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
+            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode &&
+                glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
+                m_pending.pop_front();
+                return; // the prediction was right
+            }
+        }
+        m_pending.pop_front();
+    }
+    if (!expected && acknowledged != 0) return; // already judged
+
+    // Start again from the truth and repeat what the server has not seen yet.
+    const PlayerState before = m_state;
+    PlayerState state = truth;
+    for (Pending& p : m_pending) {
+        predict(state, p.input);
+        p.result = state;
+    }
+    m_state = state;
+    const std::vector<BoatState> boats = m_history.at(m_viewTime);
+    const PlayerPose old = worldPose(before, boats), corrected = worldPose(m_state, boats);
+    m_stats.correction = glm::length(old.position - corrected.position);
+    if (m_stats.correction < 0.005f && before.boat == m_state.boat) return;
+    if (m_stats.correction > 0.005f) ++m_stats.corrections;
+    if (before.boat != m_state.boat) m_yaw = wrapAngle(m_yaw + old.yaw - before.yaw - (corrected.yaw - m_state.yaw));
+    PlayerState shift = before;
+    changeFrame(shift, m_state.boat, boats);
+    changeFrame(m_previous, m_state.boat, boats);
+    const glm::vec3 delta = shift.position - m_state.position;
+    m_previous.position -= delta;
+    if (glm::length(delta) < 3.0f) m_error += delta; // glide there
+    else {
+        m_error = glm::vec3(0.0f);
+        m_previous = m_state;
+    }
+}
+
+void GameClient::advanceClock(double now, float dt) {
+    if (m_offsets.empty()) return;
+    double best = m_offsets.front().second;
+    for (const auto& o : m_offsets) best = std::max(best, o.second);
+    // One snapshot interval to interpolate in, half of one in hand, and what the network's jitter needs.
+    const double delay = 1.5 * kSnapshotInterval + std::clamp(static_cast<double>(m_jitter), 0.0, 0.25);
+    const double target = now + best - delay;
+    const double error = target - (m_viewTime + static_cast<double>(dt));
+    if (!m_clockSet || std::abs(error) > 0.5) {
+        m_viewTime = target;
+        m_clockSet = true;
+    } else { // time runs up to 5 % faster or slower, never backwards
+        m_viewTime += static_cast<double>(dt) * (1.0 + std::clamp(error * 1.5, -0.05, 0.05));
+    }
+    m_stats.delay = static_cast<float>(now + best - m_viewTime);
+}
+
+bool GameClient::stationTaken(uint16_t boat, int station) const {
+    if (m_received.empty()) return false;
+    return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
+}
+
+void GameClient::predict(PlayerState& state, const PlayerInput& input) {
+    const std::vector<BoatState> boats = m_history.at(input.viewTime);
+    m_sim->sea->setTime(input.viewTime);
+    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }};
+    stepPlayer(state, input, env, kPlayerStep);
+}
+
+void GameClient::stepInput(const PlayerControls& c, double when) {
+    PlayerInput in;
+    in.sequence = ++m_sequence;
+    in.viewTime = when;
+    in.frame = m_state.boat;
+    in.yaw = m_yaw;
+    in.pitch = m_pitch;
+    in.moveX = c.move.x;
+    in.moveY = c.move.y;
+    in.buttons = static_cast<uint8_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | m_oneShot);
+    m_oneShot = 0;
+    m_previous = m_state;
+    const uint16_t frame = m_state.boat;
+    predict(m_state, in);
+    if (m_state.boat != frame) { // stepped on or off a boat: keep looking the same way
+        m_yaw = wrapAngle(m_state.yaw);
+        const std::vector<BoatState> boats = m_history.at(when);
+        changeFrame(m_previous, m_state.boat, boats);
+        const BoatState *from = findBoat(boats, frame), *to = findBoat(boats, m_state.boat);
+        if (from) m_error = from->rotation * m_error;
+        if (to) m_error = glm::conjugate(to->rotation) * m_error;
+    }
+    m_pending.push_back({in, m_state, now()});
+    if (m_pending.size() > 240) m_pending.pop_front();
+}
+
+void GameClient::sendInputs() {
+    ByteWriter w;
+    MessageHeader h{.type = MessageType::Input, .session = m_session};
+    serialize(w, h);
+    // The oldest unacknowledged first: the server needs them in order.
+    const auto count = static_cast<uint8_t>(std::min(m_pending.size(), kInputsPerPacket));
+    w.value(count);
+    for (size_t i = 0; i < count; ++i) serialize(w, m_pending[i].input);
+    m_socket.send(m_server, w.data());
+}
+
+void GameClient::interpolateOthers(float dt) {
+    m_others.clear();
+    if (m_received.empty()) return;
+    const Received *a = &m_received.front(), *b = a;
+    for (const Received& r : m_received) {
+        b = &r;
+        if (r.time >= m_viewTime) break;
+        a = &r;
+    }
+    const float t = b->time > a->time ? static_cast<float>(std::clamp((m_viewTime - a->time) / (b->time - a->time), 0.0, 1.0)) : 1.0f;
+    // Snapshots lost: people carry on the way they were going for a moment.
+    const float overdue = std::clamp(static_cast<float>(m_viewTime - b->time), 0.0f, 0.15f);
+    std::map<uint8_t, Glide> glides;
+    for (const PlayerSnapshot& to : b->players) {
+        if (to.id == m_id) continue;
+        PlayerSnapshot shown = to;
+        const auto from = std::ranges::find(a->players, to.id, &PlayerSnapshot::id);
+        if (from != a->players.end()) {
+            PlayerState start = from->state;
+            changeFrame(start, to.state.boat, m_boats);
+            if (glm::length(start.position - to.state.position) < 3.0f) {
+                shown.state.position = glm::mix(start.position, to.state.position, t);
+                shown.state.velocity = glm::mix(start.velocity, to.state.velocity, t);
+                shown.state.yaw = start.yaw + wrapAngle(to.state.yaw - start.yaw) * t;
+                shown.state.pitch = glm::mix(start.pitch, to.state.pitch, t);
+            }
+        }
+        PlayerState& s = shown.state;
+        if (overdue > 0.0f && s.station < 0) s.position += (s.boat || s.mode != PlayerMode::Walk ? s.velocity : s.velocity * glm::vec3(1, 0, 1)) * overdue;
+        Glide glide{s.boat, s.position, s.velocity, glm::vec3(0.0f)};
+        if (const auto last = m_glides.find(to.id); last != m_glides.end() && last->second.boat == s.boat) {
+            const glm::vec3 surprise = last->second.position + last->second.velocity * dt - s.position;
+            const float size = glm::length(surprise);
+            glide.offset = last->second.offset * std::exp(-10.0f * dt);
+            if (size > 0.03f && size < 1.5f) glide.offset += surprise; // further: they were moved, e.g. back to the ship
+        }
+        s.position += glide.offset;
+        glides[to.id] = glide;
+        m_others.push_back(std::move(shown));
+    }
+    m_glides = std::move(glides);
+}
+
+void GameClient::update(float dt, const PlayerControls& controls) {
+    if (m_session == 0) return;
+    const double t = now();
+    receivePackets(t);
+    if (t - m_lastHeard > kLostAfter && m_status == Status::Playing) m_status = Status::Lost;
+    if ((m_status != Status::Playing || m_wantedRevision != m_revision) && t - m_lastHello > 0.25) {
+        sendHello();
+        m_lastHello = t;
+    }
+    advanceClock(t, dt);
+    if (!playing() || !m_clockSet || m_history.empty()) return;
+
+    m_yaw = wrapAngle(m_yaw + controls.look.x);
+    m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
+    m_oneShot |= static_cast<uint8_t>((controls.use ? buttons::Use : 0) | (controls.returnAboard ? buttons::Return : 0) | (controls.refloat ? buttons::Refloat : 0));
+
+    const PlayerPose here = worldPose(m_state, m_history.at(m_viewTime));
+    m_sim->prefetch(here.position);
+    m_accumulator = std::min(m_accumulator + dt, 0.25f);
+    bool stepped = false;
+    while (m_accumulator >= kPlayerStep) {
+        m_accumulator -= kPlayerStep;
+        if (m_status == Status::Playing) stepInput(controls, m_viewTime - static_cast<double>(m_accumulator));
+        stepped = true;
+    }
+    if (stepped && m_status == Status::Playing) sendInputs();
+
+    m_boats = m_history.at(m_viewTime);
+    m_error *= std::exp(-10.0f * dt);
+    m_shown = m_state;
+    const float blend = m_accumulator / kPlayerStep;
+    if (m_previous.boat == m_state.boat && glm::length(m_previous.position - m_state.position) < 2.0f)
+        m_shown.position = glm::mix(m_previous.position, m_state.position, blend);
+    m_shown.position += m_error;
+    m_shown.yaw = m_yaw;
+    m_shown.pitch = m_pitch;
+    interpolateOthers(dt);
+}
+
+} // namespace ocean

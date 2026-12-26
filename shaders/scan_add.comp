@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "buffers.glsl"
+
+// Adds the scanned block totals back to every element of each 512-element block.
+layout(local_size_x = 256) in;
+layout(push_constant) uniform ScanPush {
+    UintBuffer inputData; // unused
+    UintBuffer outputData;
+    UintBuffer blockSums;
+    uint count;
+} pc;
+
+void main() {
+    uint base = gl_WorkGroupID.x * 512u;
+    uint add = pc.blockSums.data[gl_WorkGroupID.x];
+    uint a = base + gl_LocalInvocationID.x;
+    uint b = a + 256u;
+    if (a < pc.count) pc.outputData.data[a] += add;
+    if (b < pc.count) pc.outputData.data[b] += add;
+}

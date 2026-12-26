@@ -1,0 +1,180 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+
+// Volumetric fog at half resolution: height haze plus rolling fog banks that
+// drift with the wind, lit by the sun/moon (with shadows: light shafts), the
+// sky, and the point lights (glowing halos around lanterns and fires).
+// Output: rgb = in-scattered light, a = transmittance to the nearest surface.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 5) uniform sampler2D oceanDepth;
+layout(set = 0, binding = 6) uniform sampler2D fluidDepth;
+layout(set = 0, binding = 7, rgba16f) uniform writeonly image2D fogOut;
+layout(set = 0, binding = 8, r32f) uniform writeonly image2D fogDepthOut;
+
+layout(push_constant) uniform Push { FrameRef frame; } pc;
+
+const int kSteps = 36;
+const float kMaxMarch = 2200.0;
+const float kWeatherHeight = 90.0; // fog and rain are marched up to here
+const float kShaftHeight = 45.0; // light shafts are marched up to this height above the sea
+
+float fbm3(vec3 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 3; ++i) {
+        v += a * valueNoise3(p);
+        p = p * 2.03 + vec3(1.7, -2.3, 0.9);
+        a *= 0.5;
+    }
+    return v / 0.875;
+}
+
+float hazeDensity(float y, FrameData f) { return f.fogParams.x * exp(-max(y - f.fogParams.z, -2.0) * f.fogParams.y); }
+
+float bankDensity(vec3 p, FrameData f) {
+    float y = p.y - f.fogParams.z;
+    if (f.fogParams.w <= 0.0 || y > f.fogParams2.z) return 0.0;
+    vec3 q = vec3(p.x + f.fogParams2.x, y * 1.5, p.z + f.fogParams2.y) * f.fogParams2.w;
+    float n = fbm3(q);
+    float shape = smoothstep(0.48, 0.78, n) * (1.0 - smoothstep(0.0, f.fogParams2.z, y));
+    return f.fogParams.w * shape;
+}
+
+// Fog and rain brought by the weather, per metre.
+float weatherDensity(vec3 p, FrameData f) {
+    vec4 w = weatherAt(p.xz, f);
+    if (w.y + w.z + w.x < 0.004) return 0.0;
+    float y = max(p.y - f.fogParams.z, 0.0);
+    float fog = 0.0;
+    if (w.y > 0.0) {
+        float n = valueNoise3(vec3(p.x + f.fogParams2.x, y * 2.0, p.z + f.fogParams2.y) * 0.022);
+        fog = 0.030 * w.y * w.y * (0.45 + 1.1 * n) * (1.0 - smoothstep(18.0, 70.0, y));
+    }
+    float fade = 1.0 - smoothstep(0.6 * kWeatherHeight, kWeatherHeight, y);
+    float curtain = w.z > 0.0 ? 0.0032 * w.z * (0.5 + valueNoise((p.xz + f.fogParams2.xy * 3.0) * 0.012)) : 0.0;
+    float spume = 0.004 * w.x * w.x * exp(-y * 0.22); // spray hanging over a storm sea
+    return fog + curtain * fade + spume;
+}
+
+// Optical depth of the exponential height haze along a straight segment.
+float hazeOpticalDepth(vec3 p0, vec3 dir, float len, FrameData f) {
+    float b = f.fogParams.y;
+    float d0 = hazeDensity(p0.y, f);
+    float k = dir.y * b * len;
+    return d0 * len * (abs(k) > 1e-4 ? (1.0 - exp(-k)) / k : 1.0 - 0.5 * k);
+}
+
+float phaseHG(float mu, float g) {
+    float g2 = g * g;
+    return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * mu, 1.5));
+}
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(fogOut);
+    if (any(greaterThanEqual(px, size))) return;
+    FrameData f = pc.frame.f;
+    vec2 uv = (vec2(px) + 0.5) / vec2(size);
+    float near = f.projParams.x;
+
+    // Nearest surface along the pixel: scene, open ocean or particle water.
+    float depth = linearizeDepth(textureLod(sceneDepth, uv, 0.0).r, near);
+    float od = textureLod(oceanDepth, uv, 0.0).r;
+    if (od > 0.0) depth = min(depth, od);
+    float fd = textureLod(fluidDepth, uv, 0.0).r;
+    if (fd > 0.0) depth = min(depth, fd);
+
+    vec3 viewDir = normalize(viewPositionFromDepth(uv, 1.0, f.projParams));
+    vec3 dir = normalize((f.invView * vec4(viewDir, 0.0)).xyz);
+    float rayToDepth = -viewDir.z;
+    float dist = min(depth >= 1e8 ? 1e9 : depth / rayToDepth, 30000.0);
+    vec3 cam = f.cameraPos.xyz;
+    vec3 L = f.lightDir.xyz;
+    float mu = dot(dir, L);
+    float phase = mix(phaseHG(mu, 0.6), 1.0 / (4.0 * PI), 0.35) * 4.0 * PI; // relative to isotropic
+    AmbientData amb = f.ambient.a;
+    vec3 ambient = (amb.skyUp.rgb + amb.skyHorizon.rgb) * 0.5;
+    vec3 sun = mainLight(f);
+    // Colour of distant haze: the horizon sky, brighter towards the light.
+    vec3 hazeColor = mix(mix(amb.skyHorizon.rgb, amb.sunHaze.rgb, pow(max(mu, 0.0), 6.0) * 0.8), skyRadiance(normalize(vec3(dir.x, 0.05, dir.z)), f), 0.7); // darker where a storm stands
+
+    // The march covers the slab near the sea where fog banks and light shafts
+    // live; haze outside it is integrated analytically.
+    float top = f.fogParams.z + max(max(f.fogParams2.z, kShaftHeight), f.counts.w > 0u || f.weatherEverywhere.y + f.weatherEverywhere.z > 0.0 ? kWeatherHeight : 0.0);
+    float tEnter = 0.0, tExit = dist;
+    if (cam.y > top) tEnter = dir.y < 0.0 ? (top - cam.y) / dir.y : dist;
+    if (dir.y > 0.0) tExit = min(tExit, max((top - cam.y) / dir.y, 0.0));
+    tEnter = min(tEnter, dist);
+    tExit = clamp(tExit, tEnter, tEnter + kMaxMarch);
+
+    vec3 inscatter = vec3(0.0);
+    float T = 1.0;
+
+    // Segment before the slab (camera high above the sea).
+    if (tEnter > 0.0) {
+        float Tr = exp(-hazeOpticalDepth(cam, dir, tEnter, f));
+        inscatter += hazeColor * (1.0 - Tr);
+        T *= Tr;
+    }
+
+    // Marched segment.
+    float marchLen = tExit - tEnter;
+    if (marchLen > 0.01) {
+        float jitter = interleavedGradientNoise(vec2(px), f.counts.y);
+        float prevT = 0.0;
+        for (int i = 0; i < kSteps; ++i) {
+            float s = (float(i) + jitter) / float(kSteps);
+            float t = marchLen * s * s;
+            float dt = t - prevT;
+            prevT = t;
+            vec3 p = cam + dir * (tEnter + t);
+            float sigma = hazeDensity(p.y, f) + bankDensity(p, f) + weatherDensity(p, f);
+            if (sigma < 1e-7) continue;
+            float shadow = shadowFactorFast(f, p, (tEnter + t) * rayToDepth);
+            vec3 light = sun * shadow * phase + ambient;
+            float stepT = exp(-sigma * dt);
+            inscatter += T * light * (1.0 - stepT); // albedo 1: scattering = extinction
+            T *= stepT;
+            if (T < 0.01) break;
+        }
+        // The last partial step up to the end of the segment.
+        float rest = marchLen - prevT;
+        if (rest > 0.0 && T > 0.01) {
+            vec3 p = cam + dir * tExit;
+            float sigma = hazeDensity(p.y, f) + bankDensity(p, f) + weatherDensity(p, f);
+            float stepT = exp(-sigma * rest);
+            inscatter += T * (sun * phase * 0.5 + ambient) * (1.0 - stepT);
+            T *= stepT;
+        }
+    }
+
+    // Segment beyond the slab, up to the surface.
+    if (dist > tExit && T > 0.01) {
+        float Tr = exp(-hazeOpticalDepth(cam + dir * tExit, dir, dist - tExit, f));
+        inscatter += T * hazeColor * (1.0 - Tr);
+        T *= Tr;
+    }
+    float marchEnd = tExit;
+
+    // Point lights: closed-form single scattering along the ray for each light,
+    // using the fog density where the ray passes closest to it.
+    vec3 lamps = vec3(0.0);
+    for (uint i = 0u; i < f.counts.x; ++i) {
+        PointLight light = f.lights.l[i];
+        vec3 toLight = light.position - cam;
+        float tc = clamp(dot(toLight, dir), 0.0, marchEnd);
+        float h = max(length(toLight - dir * tc), 0.05);
+        if (h > light.radius * 1.5) continue;
+        float a0 = atan(-tc / h), a1 = atan((marchEnd - tc) / h);
+        float integral = (a1 - a0) / h;
+        vec3 pc0 = cam + dir * tc;
+        float sigma = hazeDensity(pc0.y, f) + bankDensity(pc0, f) + weatherDensity(pc0, f) + 0.0012; // a hint of glow even in clear air
+        float fade = 1.0 - smoothstep(light.radius * 0.5, light.radius * 1.5, h);
+        lamps += light.color * lightIntensity(light, f) * sigma * integral * fade / (4.0 * PI);
+    }
+    inscatter += lamps * mix(1.0, T, 0.5);
+
+    imageStore(fogOut, px, vec4(inscatter, T));
+    imageStore(fogDepthOut, px, vec4(min(depth, 1e6)));
+}

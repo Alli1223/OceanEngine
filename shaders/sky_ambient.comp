@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "frame.glsl"
+
+// Integrates the sky-view LUT into the few irradiance terms the lit passes use.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform sampler2D skyLut;
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    AmbientRef ambient;
+} pc;
+
+const float PI = 3.14159265359;
+shared vec3 sUp[64];
+shared vec3 sHorizon[64];
+
+vec3 sky(vec3 dir) {
+    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+    float el = asin(clamp(dir.y, -1.0, 1.0));
+    float v = 0.5 + 0.5 * sign(el) * sqrt(abs(el) / (0.5 * PI));
+    return textureLod(skyLut, vec2(u, v), 0.0).rgb;
+}
+
+void main() {
+    uint i = gl_LocalInvocationID.x;
+    FrameData f = pc.frame.f;
+    // Fibonacci points on the upper hemisphere (uniform), weighted by cos(theta).
+    float z = (float(i) + 0.5) / 64.0;
+    float phi = float(i) * 2.39996323;
+    float r = sqrt(1.0 - z * z);
+    vec3 dir = vec3(r * cos(phi), z, r * sin(phi));
+    sUp[i] = sky(dir) * dir.y * 2.0; // average of 2 L cos = E / pi
+    float a = float(i) / 64.0 * 2.0 * PI;
+    sHorizon[i] = sky(normalize(vec3(cos(a), 0.06, sin(a))));
+    barrier();
+    for (uint s = 32u; s > 0u; s >>= 1u) {
+        if (i < s) {
+            sUp[i] += sUp[i + s];
+            sHorizon[i] += sHorizon[i + s];
+        }
+        barrier();
+    }
+    if (i == 0u) {
+        vec3 up = sUp[0] / 64.0;
+        vec3 horizon = sHorizon[0] / 64.0;
+        vec3 L = f.lightDir.xyz;
+        vec3 toLight = normalize(vec3(L.x, 0.05, L.z));
+        // Bounce light from the sea and beaches below.
+        vec3 ground = (up * 0.5 + f.lightColor.rgb * max(L.y, 0.0)) * 0.18;
+        pc.ambient.a.skyUp = vec4(up, 0.0);
+        pc.ambient.a.skyHorizon = vec4(horizon, 0.0);
+        pc.ambient.a.ground = vec4(ground, 0.0);
+        pc.ambient.a.sunHaze = vec4(sky(toLight), 0.0);
+    }
+}

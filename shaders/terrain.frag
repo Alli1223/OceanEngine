@@ -1,0 +1,81 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "scene.glsl"
+#include "underwater.glsl"
+#include "surf.glsl"
+
+struct Palette { // ground colours of an island type (TerrainRenderer.cpp)
+    vec4 sand, grassDark, grassLight, forestFloor, bare, rock, seabed;
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PaletteBuffer { Palette p[]; };
+
+layout(push_constant) uniform Push {
+    FrameRef frame;
+    Vec4Buffer vertices;
+    uint cascade, pad;
+    PaletteBuffer palettes;
+} pc;
+
+layout(location = 0) in vec3 inWorldPos;
+layout(location = 1) in vec3 inNormal;
+layout(location = 2) in float inCover; // 0 = bare, 1 = grass, 2 = forest floor
+layout(location = 3) flat in uint inType;
+layout(location = 0) out vec4 outColor;
+
+void main() {
+    FrameData f = pc.frame.f;
+    vec3 N = normalize(inNormal);
+    vec3 P = inWorldPos;
+    float seaLevel = f.fogParams.z;
+
+    // Material layers by height and slope, broken up with noise.
+    float n1 = valueNoise(P.xz * 0.35);
+    float n2 = valueNoise(P.xz * 2.7);
+    float n3 = valueNoise(P.xz * 0.05);
+    float slope = 1.0 - N.y;
+    float h = P.y - seaLevel + (n1 - 0.5) * 0.5;
+
+    Palette pal = pc.palettes.p[inType];
+    vec3 sand = pal.sand.rgb * mix(0.92, 1.08, n2);
+    vec3 wetSand = sand * vec3(0.55, 0.52, 0.48);
+    vec3 seabed = pal.seabed.rgb * mix(vec3(1.1), vec3(0.86, 0.89, 0.9), n1);
+    seabed = mix(seabed, vec3(0.22, 0.27, 0.2), smoothstep(-6.0, -14.0, h)); // weed in deeper water, the same everywhere
+    vec3 grass = mix(pal.grassDark.rgb, pal.grassLight.rgb, 0.65 * n2 * n1 + 0.45 * n3);
+    vec3 bare = pal.bare.rgb * mix(0.8, 1.15, n2 * 0.6 + n1 * 0.4);
+    vec3 litter = pal.forestFloor.rgb * mix(0.7, 1.3, n2);
+    vec3 rock = pal.rock.rgb * mix(0.8, 1.2, n2) * mix(0.85, 1.1, valueNoise(vec2(P.y * 1.7, n1 * 3.0))); // strata
+
+    vec3 albedo = seabed;
+    float wetness = sandWetness(vec3(P.x, P.y - seaLevel, P.z), f);
+    albedo = mix(albedo, mix(sand, wetSand, wetness), smoothstep(-0.6, -0.1, h));
+    float inland = smoothstep(0.95, 1.6, h + (n2 - 0.5) * 0.6);
+    float cover = inCover + (n1 - 0.5) * 0.5 * step(0.02, inCover);
+    vec3 ground = mix(bare, grass, smoothstep(0.25, 0.7, cover) * smoothstep(0.55, 0.32, slope));
+    ground = mix(ground, mix(litter, grass, 0.35 * n1), smoothstep(1.3, 1.8, cover));
+    albedo = mix(albedo, ground, inland);
+    albedo = mix(albedo, rock, smoothstep(0.26, 0.45, slope + (n2 - 0.5) * 0.1) * smoothstep(-0.5, 0.5, h));
+
+    float viewDepth = -(f.view * vec4(P, 1.0)).z;
+    vec3 L = f.lightDir.xyz;
+    float shadow = shadowFactor(f, P, N, viewDepth);
+    float NoL = max(dot(N, L), 0.0);
+    vec3 sun = mainLight(f) * NoL * shadow;
+    vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);
+
+    float depth = seaLevel - P.y;
+    if (depth <= 0.0) ambient += mainLight(f) * 0.06; // sunlight scattered back by the surroundings
+    if (depth > 0.0) {
+        sun *= underwaterLight(P, depth, f);
+        ambient *= underwaterAmbient(depth, f);
+    }
+    vec3 lamps = pointLightsDiffuse(P, N, f, 0.0);
+    vec3 color = albedo * (sun + ambient + lamps);
+    if (wetness > 0.0 && depth <= 0.0) { // sheen of the water film on freshly washed sand
+        vec3 V = normalize(f.cameraPos.xyz - P);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
+        vec3 R = reflect(-V, N);
+        R.y = abs(R.y);
+        color = mix(color, skyRadiance(R, f), fresnel * wetness * wetness * 0.6);
+    }
+    outColor = vec4(color, 1.0);
+}

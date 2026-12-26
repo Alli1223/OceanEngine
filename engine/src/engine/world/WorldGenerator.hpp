@@ -1,0 +1,122 @@
+#pragma once
+
+#include "engine/world/Heightfield.hpp"
+#include "engine/world/IslandType.hpp"
+#include "engine/world/Noise.hpp"
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
+namespace ocean {
+
+struct WorldParams {
+    uint32_t seed = 1337;
+    float cellSize = 1150.0f;   // islands are placed on a jittered grid of this spacing
+    float islandChance = 0.75f; // probability that a cell holds an island
+    Range radius{90.0f, 330.0f};
+    float oceanDepth = 26.0f; // open-ocean floor
+    float shelfDepth = 3.2f;  // depth at the outer edge of the shallow shelf around islands
+    float shelfWidth = 26.0f; // metres
+    float slopeWidth = 85.0f; // drop-off from the shelf to the ocean floor, metres
+
+    // What the islands are like
+    std::vector<IslandType> types = defaultIslandTypes();
+    std::array<float, kIslandCoverCount> coverWeights{0.15f, 0.2f, 0.35f, 0.3f};
+    float villageChance = 0.45f; // on islands that aren't barren
+    IntRange villageHouses{5, 12};
+    float featureChance = 1.0f;  // multiplies the chance of every landmark
+    float treeDensity = 1.0f, plantDensity = 1.0f, rockDensity = 1.0f, marineDensity = 1.0f;
+    float coastDetail = 1.0f;    // multiplies the number of bays, coves and peninsulas
+
+    // The island next to the start: a fixed choice, so there is always something to see.
+    int homeType = 0;
+    IslandCover homeCover = IslandCover::Wooded;
+    bool homeVillage = true;
+    float homeRadius = 210.0f;
+};
+
+// Land added to, or sea cut out of, an island: a capsule relative to its centre.
+struct CoastFeature {
+    glm::vec2 a{0.0f}, b{0.0f};
+    float radius = 10.0f;
+    bool land = false;
+};
+
+struct Island {
+    int32_t cellX = 0, cellZ = 0;
+    uint32_t seed = 0;
+    uint32_t type = 0; // index into WorldParams::types
+    IslandCover cover = IslandCover::Wooded;
+    glm::vec2 center{0.0f};
+    float radius = 100.0f; // nominal coastline radius
+    float peak = 20.0f;    // highest point above sea level (approximate)
+    float beachWidth = 16.0f;
+    float cliffHeight = 7.0f;
+    std::array<CoastFeature, 14> coast{};
+    uint32_t coastCount = 0;
+
+    // A village lies on level ground behind a sheltered bay, which the terrain is shaped for.
+    bool village = false;
+    glm::vec2 villageDir{1.0f, 0.0f}; // from the square out to sea
+    glm::vec2 square{0.0f};           // world position of its centre
+    float squareRadius = 0.0f;        // level ground around it
+    glm::vec2 bay{0.0f};
+    float bayRadius = 0.0f;
+
+    // Beyond this distance from the centre the island no longer affects the terrain.
+    float influenceRadius(const WorldParams& p) const { return radius * 1.6f + p.shelfWidth + p.slopeWidth + 15.0f; }
+    uint64_t id() const { return (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ); }
+};
+
+// Deterministic, unbounded procedural world: islands on a jittered cell grid,
+// each with a type, a cover and its own coastline, hills and shallow shelf. All
+// queries are pure functions of (parameters, position), safe from any thread.
+class WorldGenerator {
+public:
+    explicit WorldGenerator(const WorldParams& params);
+
+    const WorldParams& params() const { return m_params; }
+    const IslandType& type(const Island& island) const { return m_params.types[island.type]; }
+
+    std::optional<Island> islandInCell(int32_t cx, int32_t cz) const;
+    // Islands whose influence circle touches the box [min, max].
+    void islandsInBox(glm::vec2 min, glm::vec2 max, std::vector<Island>& out) const;
+    std::optional<Island> nearestIsland(glm::vec2 p, float searchRadius) const;
+
+    float height(glm::vec2 p) const;
+    glm::vec3 normal(glm::vec2 p, float eps = 0.5f) const;
+    // Faster, when it is known which island p belongs to.
+    float height(const Island& island, glm::vec2 p) const;
+    glm::vec3 normal(const Island& island, glm::vec2 p, float eps = 1.0f) const;
+
+    // Tree cover at a point of an island, 0..1 (ignores height and slope).
+    float forest(const Island& island, glm::vec2 p) const;
+    // Ground cover: 0 = bare, 1 = grass, 2 = forest floor.
+    float groundCover(const Island& island, glm::vec2 p) const;
+
+    // True if no island affects the box: only open ocean floor.
+    bool isOpenOcean(glm::vec2 min, glm::vec2 max) const;
+
+    // Regularly sampled height map (used by the fluid solver and as a GPU texture).
+    // Rows [rowBegin, rowEnd) only, so large maps can be split across jobs.
+    void fillHeightfield(Heightfield& hf, uint32_t rowBegin, uint32_t rowEnd) const;
+
+    float seaLevel() const { return 0.0f; }
+
+private:
+    void shapeCoast(Island& island) const;
+    void placeVillage(Island& island) const;
+    float coastDistance(const Island& island, glm::vec2 p) const; // metres, > 0 on land
+    float islandHeight(const Island& island, glm::vec2 p) const;
+    float seabed(glm::vec2 p) const;
+
+    WorldParams m_params;
+    Noise2D m_noise, m_warpNoise, m_detailNoise, m_forestNoise;
+};
+
+} // namespace ocean
