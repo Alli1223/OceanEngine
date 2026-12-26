@@ -3,6 +3,17 @@
 include(FetchContent)
 set(FETCHCONTENT_QUIET OFF)
 
+find_package(glm QUIET)
+if(NOT glm_FOUND)
+    FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(glm)
+endif()
+
+# Everything below is for the window and the GPU.
+if(NOT OCEAN_BUILD_CLIENT)
+    return()
+endif()
+
 find_package(Vulkan 1.3 REQUIRED)
 
 find_package(glfw3 3.4 QUIET)
@@ -12,12 +23,6 @@ if(NOT glfw3_FOUND)
     set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     FetchContent_Declare(glfw GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4 GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(glfw)
-endif()
-
-find_package(glm QUIET)
-if(NOT glm_FOUND)
-    FetchContent_Declare(glm GIT_REPOSITORY https://github.com/g-truc/glm.git GIT_TAG 1.0.1 GIT_SHALLOW TRUE)
-    FetchContent_MakeAvailable(glm)
 endif()
 
 # Vulkan Memory Allocator (header only; implementation lives in engine/src/engine/rhi/VmaImpl.cpp)

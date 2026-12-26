@@ -5,6 +5,7 @@
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
+#include <engine/net/UdpSocket.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/WorldColliders.hpp>
 
@@ -1232,11 +1233,148 @@ void playTogether(int count, const NetConditions& net, float allowedCorrection, 
 void session() { playTogether(4, {}, 0.02f, 0.02f); }
 void badNetwork() { playTogether(4, {.latency = 0.05f, .jitter = 0.03f, .loss = 0.08f}, 0.35f, 0.15f); }
 
+// Speaks the protocol by hand, to say things GameClient never would.
+struct Stranger {
+    explicit Stranger(uint16_t port) : server{0x7f000001, port} { socket.bind(0); }
+    ByteWriter message(MessageType type) const {
+        ByteWriter w;
+        MessageHeader h{.type = type, .session = session};
+        serialize(w, h);
+        return w;
+    }
+    size_t hello(uint64_t proof) {
+        ByteWriter w = message(MessageType::Hello);
+        w.value(uint32_t{0});
+        w.value(proof);
+        w.text("", kMaxNameLength);
+        socket.send(server, w.data());
+        return w.size();
+    }
+    // Bytes received in this time; remembers the token of a challenge.
+    size_t listen(float seconds) {
+        size_t bytes = 0;
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
+        while (std::chrono::steady_clock::now() < end) {
+            while (const auto packet = socket.receive()) {
+                bytes += packet->second.size();
+                ByteReader r(packet->second);
+                MessageHeader h;
+                serialize(r, h);
+                if (h.type == MessageType::Challenge) r.value(token);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return bytes;
+    }
+    NetAddress server;
+    UdpSocket socket;
+    uint64_t session = 1234567, token = 0;
+};
+
+// Nobody can have the server send its data to an address that did not ask for it.
+void handshake() {
+    GameServer server(SessionConfig{});
+    if (!server.start(0)) return check(false, "server starts");
+    Stranger s(server.port()), other(server.port());
+    for (const uint64_t guess : {uint64_t{0}, uint64_t{42}}) {
+        const size_t asked = s.hello(guess), got = s.listen(0.5f);
+        std::printf("  %zu bytes sent, %zu received\n", asked, got);
+        check(got > 0 && got <= asked && server.playerCount() == 0, "without the right token: a small answer and no place aboard");
+    }
+    other.hello(s.token);
+    other.listen(0.3f);
+    check(server.playerCount() == 0 && other.token != s.token, "a token is good for one address only");
+    s.hello(s.token);
+    check(s.listen(0.5f) > 1000 && server.playerCount() == 1, "with it, the world arrives");
+}
+
+// Garbage, floods and absurd inputs do not disturb the others.
+void hostileInput() {
+    GameServer server(SessionConfig{});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, server.port()}, "Tester");
+    const auto run = [&](float seconds, const std::function<void()>& each) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<float>(seconds);
+        while (std::chrono::steady_clock::now() < end) {
+            client.update(0.01f, {});
+            each();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(8.0f, [] {});
+    if (!client.playing()) return check(false, "the honest client plays");
+    Stranger s(server.port());
+    s.hello(0);
+    s.listen(0.3f);
+    s.hello(s.token);
+    s.listen(0.3f);
+    check(server.playerCount() == 2, "the hostile one is aboard");
+    const uint32_t before = client.stats().snapshots;
+    const double start = server.time();
+    uint32_t sequence = 0, random = 1;
+    run(5.0f, [&] {
+        ByteWriter w = s.message(MessageType::Input);
+        w.value(static_cast<uint8_t>(4));
+        for (int i = 0; i < 4; ++i) {
+            const float huge = i % 2 ? 3e38f : -3e38f;
+            PlayerInput in{.sequence = ++sequence, .viewTime = i % 2 ? 1e300 : -1e300, .frame = static_cast<uint16_t>(sequence * 77), .yaw = huge, .pitch = huge, .moveX = huge, .moveY = huge, .buttons = 0xff};
+            serialize(w, in);
+        }
+        s.socket.send(s.server, w.data());
+        for (int i = 0; i < 100; ++i) { // valid headers, random contents
+            ByteWriter g = s.message(static_cast<MessageType>(i % 2 ? 2 : 9));
+            for (int k = 0; k < i; ++k) g.value(static_cast<uint8_t>((random = random * 1664525u + 1013904223u) >> 24));
+            s.socket.send(s.server, g.data());
+        }
+        s.listen(0.0f);
+    });
+    const uint32_t snapshots = client.stats().snapshots - before;
+    std::printf("  %u snapshots in 5 s, server time %.1f s\n", snapshots, server.time() - start);
+    check(client.status() == GameClient::Status::Playing && snapshots > 100, "the honest client still gets its snapshots");
+    check(server.time() - start > 4.0, "the server keeps time");
+    const auto boats = server.boatsAt(server.time());
+    check(!boats.empty() && std::isfinite(boats[0].position.x) && std::isfinite(boats[0].rotation.w), "the boat is still a boat");
+}
+
+// A dedicated server stands still while nobody is there.
+void pauseWhenEmpty() {
+    GameServer server(SessionConfig{});
+    server.setPauseWhenEmpty(true);
+    if (!server.start(0)) return check(false, "server starts");
+    const auto wait = [](float seconds) { std::this_thread::sleep_for(std::chrono::duration<float>(seconds)); };
+    wait(0.5f);
+    check(server.time() == 0.0, "time stands still before the first player");
+    JobSystem jobs{2};
+    {
+        GameClient client(jobs);
+        client.connect({0x7f000001, server.port()}, "Tester");
+        for (int i = 0; i < 800; ++i) {
+            client.update(0.01f, {});
+            wait(0.01f);
+        }
+        check(client.playing() && client.predicted().boat == 1 && server.time() > 4.0, "it runs while somebody plays");
+    }
+    wait(0.3f);
+    const double left = server.time();
+    wait(0.5f);
+    check(server.playerCount() == 0 && server.time() == left, "and stops when they leave");
+    GameClient again(jobs);
+    again.connect({0x7f000001, server.port()}, "Tester");
+    for (int i = 0; i < 600; ++i) {
+        again.update(0.01f, {});
+        wait(0.01f);
+    }
+    check(again.playing() && server.time() > left, "and goes on when they are back");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
-                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
+                                                        {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

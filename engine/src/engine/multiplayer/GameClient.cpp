@@ -55,6 +55,7 @@ void GameClient::sendHello() {
     MessageHeader h{.type = MessageType::Hello, .session = m_session};
     serialize(w, h);
     w.value(m_revision);
+    w.value(m_token);
     w.text(m_name, kMaxNameLength);
     m_socket.send(m_server, w.data());
 }
@@ -94,6 +95,12 @@ void GameClient::receivePackets(double now) {
             if (r.ok()) onSnapshot(s, now);
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
+        } else if (h.type == MessageType::Challenge) {
+            uint64_t token = 0;
+            r.value(token);
+            if (!r.ok() || token == m_token) continue;
+            m_token = token;
+            m_lastHello = -1.0; // answer at once
         } else if (h.type == MessageType::Full) {
             m_status = Status::Full;
         }

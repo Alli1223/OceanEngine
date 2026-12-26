@@ -55,34 +55,6 @@ glm::vec2 findShore(const ocean::WorldGenerator& world, const ocean::Island& isl
 
 } // namespace
 
-ocean::SessionConfig makeSessionConfig(const LaunchOptions& options) {
-    ocean::SessionConfig c;
-    ocean::WaveSpectrumSettings& waves = c.sea.waves;
-    for (const auto& [name, value] : options.simOverrides) {
-        if (name == "wind") waves.windSpeed = value;
-        else if (name == "winddir") waves.windDirectionDeg = value;
-        else if (name == "swell") waves.swellHeight = value;
-        else if (name == "surf") c.sea.surfScale = value;
-        else if (name == "waves") waves.amplitudeScale = value;
-        else if (name == "chop") waves.choppiness = value;
-        else if (name == "stormwaves") waves.stormHeight = value;
-        else if (name == "period") c.sea.surfPeriod = std::max(value, 2.0f);
-    }
-    c.sea.weather.mode = c.sea.weather.previous = options.weather;
-    const auto& ships = ocean::boatTypes();
-    for (size_t i = 0; i < ships.size(); ++i)
-        if (ships[i].id == options.ship) c.ship = static_cast<uint16_t>(i);
-    c.fleet = true;
-    for (const auto& [name, value] : options.worldOverrides)
-        if (!setWorldParam(c.world, name, value)) ocean::log::warn("Unknown --world setting '{}={}'", name, value);
-    c.world.seed = options.seed.value_or(c.world.seed);
-    c.hoursAtBase = std::fmod(std::max(static_cast<double>(options.timeOfDay.value_or(9.5f)), 0.0), 24.0);
-    c.dayLengthMinutes = ocean::DayNightSettings{}.dayLengthMinutes;
-    c.clockPaused = options.freezeTime;
-    c.startTime = c.clockBase = options.startTime;
-    return c;
-}
-
 OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(options)), m_options(options) {
     if (options.particleSpacing) m_pendingSettings.particleSpacing = std::clamp(*options.particleSpacing, 0.15f, 0.6f);
     m_showUI = !options.hideUI;

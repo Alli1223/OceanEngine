@@ -19,6 +19,8 @@ namespace ocean {
 namespace {
 constexpr double kClientTimeout = 8.0;
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
+constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets; a flood must not stop the clock
+constexpr double kRefloatInterval = 2.0; // seconds; finding a berth is expensive
 }
 
 GameServer::GameServer(const SessionConfig& config) : m_config(config), m_time(config.startTime) {}
@@ -166,7 +168,9 @@ void GameServer::run(std::stop_token stop) {
 }
 
 void GameServer::receivePackets() {
-    while (const auto packet = m_socket.receive()) {
+    for (int n = 0; n < kMaxPacketsPerStep; ++n) {
+        const auto packet = m_socket.receive();
+        if (!packet) break;
         const auto& [from, data] = *packet;
         ByteReader r(data);
         MessageHeader h;
@@ -177,11 +181,21 @@ void GameServer::receivePackets() {
 
         if (h.type == MessageType::Hello) {
             uint32_t revision = 0;
+            uint64_t token = 0;
             std::string name;
             r.value(revision);
+            r.value(token);
             r.text(name, kMaxNameLength);
             if (!r.ok()) continue;
             if (!known) {
+                if (const uint64_t expected = m_tokens.of(from, h.session); token != expected) {
+                    ByteWriter w; // smaller than the Hello
+                    MessageHeader challenge{.type = MessageType::Challenge, .session = h.session};
+                    serialize(w, challenge);
+                    w.value(expected);
+                    m_socket.send(from, w.data());
+                    continue;
+                }
                 if (it == m_clients.end() && m_clients.size() >= kMaxPlayers) {
                     ByteWriter w;
                     MessageHeader full{.type = MessageType::Full, .session = h.session};
@@ -197,7 +211,7 @@ void GameServer::receivePackets() {
                 std::erase_if(name, [](char ch) { return static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126; });
                 c.name = name.empty() ? std::format("Sailor {}", c.id) : name;
                 known = &(m_clients[from] = std::move(c));
-                log::info("Server: {} joined ({} aboard)", known->name, m_clients.size());
+                log::info("Server: {} joined from {} ({} aboard)", known->name, from.toString(), m_clients.size());
             }
             known->lastHeard = m_time;
             if (revision != m_revision) sendConfig(*known);
@@ -209,11 +223,12 @@ void GameServer::receivePackets() {
                 PlayerInput in;
                 serialize(r, in);
                 if (!r.ok()) break;
+                if (std::abs(in.yaw) > 100.0f) in.yaw = 0.0f; // no client sends that; it would overflow for everybody
                 const uint32_t newest = known->queue.empty() ? known->lastSequence : known->queue.back().sequence;
                 if (in.sequence > newest && known->queue.size() < 120) known->queue.push_back(in);
             }
         } else if (known && h.type == MessageType::Bye) {
-            log::info("Server: {} left", known->name);
+            log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
             m_clients.erase(it);
         }
     }
@@ -274,7 +289,8 @@ void GameServer::stepClient(Client& c) {
                 if (boat.id == c.state.boat)
                     operateStation(boat, boat.spec().stations[static_cast<size_t>(c.state.station)],
                                    glm::clamp(glm::vec2(in.moveX, in.moveY), -1.0f, 1.0f), kPlayerStep);
-        if (in.buttons & buttons::Refloat) {
+        if ((in.buttons & buttons::Refloat) && m_time - m_lastRefloat > kRefloatInterval) {
+            m_lastRefloat = m_time;
             size_t which = 0; // the one they are on, or the flagship
             for (size_t i = 0; i < m_boats.size(); ++i)
                 if (m_boats[i].id == c.state.boat) which = i;
@@ -304,6 +320,7 @@ void GameServer::step() {
         }
     }
     receivePackets();
+    if (m_pauseWhenEmpty && m_clients.empty()) return;
     for (auto& [address, client] : m_clients) stepClient(client);
 
     std::vector<Solid> solids;

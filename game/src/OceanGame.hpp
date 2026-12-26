@@ -1,5 +1,6 @@
 #pragma once
 
+#include "SessionOptions.hpp"
 #include "PlayerControl.hpp"
 
 #include <engine/app/Application.hpp>
@@ -24,12 +25,9 @@
 
 namespace game {
 
-struct LaunchOptions {
+struct LaunchOptions : SessionOptions {
     bool validation = false;
-    std::optional<uint32_t> seed;
     std::optional<float> particleSpacing;
-    std::optional<float> timeOfDay; // hours
-    bool freezeTime = false;
     float flySpeed = 0.0f; // m/s: move the camera forward automatically (streaming tests)
     // Automated capture: save a screenshot after N frames, then quit.
     std::optional<std::filesystem::path> screenshotPath;
@@ -44,27 +42,18 @@ struct LaunchOptions {
     // Multiplayer
     bool dedicated = false;  // server only, no window
     std::string join;        // address of a server; empty = host a game
-    uint16_t port = ocean::kDefaultPort;
     std::string name;
     ocean::NetConditions net; // simulated bad connection
     std::string house;               // free camera at a house of this kind (HouseType::id) ...
     std::array<float, 5> houseEye{4.0f, 2.6f, 11.0f, 200.0f, -8.0f}; // ... x, y, z in its own space, turn and tilt in degrees
     std::optional<glm::vec4> aboard; // free camera at x, y, z on the ship, looking w degrees from the bow to port
     float shipAngle = 132.0f;        // camera 9: degrees from the bow
-    std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     bool moored = false;      // host: start alongside the village pier
-    double startTime = 0.0; // seconds the sea clock starts at (tests)
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
-    ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
     int crew = 0;             // extra clients that just stand there (tests)
-    std::vector<std::pair<std::string, float>> simOverrides; // --sim name=value
-    std::vector<std::pair<std::string, std::string>> worldOverrides; // --world name=value (WorldSettings.cpp)
 };
-
-// World, sea and clock as the command line asks for them.
-ocean::SessionConfig makeSessionConfig(const LaunchOptions& options);
 
 // Open-world island sandbox: an endless, seeded ocean of procedurally
 // generated islands with vegetation, villages, lanterns and wildlife, a day and

@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/multiplayer/Protocol.hpp"
+#include "engine/net/AddressToken.hpp"
 #include "engine/net/UdpSocket.hpp"
 
 #include <map>
@@ -25,6 +26,7 @@ public:
     bool start(uint16_t port, bool anyFree = false);
     uint16_t port() const { return m_socket.port(); }
     void setConditions(const NetConditions& c) { m_socket.setConditions(c); } // before start()
+    void setPauseWhenEmpty(bool pause) { m_pauseWhenEmpty = pause; }             // before start(): time stands still while nobody is there
 
     // Thread-safe.
     double time() const;
@@ -74,6 +76,9 @@ private:
     double m_time = 0.0;
     uint64_t m_tick = 0;
     float m_stepMs = 0.0f;
+    double m_lastRefloat = -1e9;
+    bool m_pauseWhenEmpty = false;
+    const AddressToken m_tokens;
 
     UdpSocket m_socket;
     std::jthread m_thread;
