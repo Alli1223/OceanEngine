@@ -3,6 +3,10 @@
 #include "PlayerControl.hpp"
 
 #include <engine/app/Application.hpp>
+#include <engine/audio/AudioDevice.hpp>
+#include <engine/audio/Mixer.hpp>
+#include <engine/audio/SoundBank.hpp>
+#include <engine/audio/Soundscape.hpp>
 #include <engine/boats/BoatView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
@@ -54,6 +58,8 @@ struct LaunchOptions {
     std::string ship = "galleon"; // boat type to start on
     bool thirdPerson = false;
     bool noClip = false; // start out flying
+    bool mute = false;   // no sound card at all
+    std::optional<std::filesystem::path> recordAudio; // write the sound to a WAV file instead of playing it
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
     bool moored = false;      // host: start alongside the village pier
     double startTime = 0.0; // seconds the sea clock starts at (tests)
@@ -91,6 +97,7 @@ private:
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
     void updatePlayer(float dt);
+    void updateSound(float dt);
     void captureMouse(bool captured);
     double clock() const { return m_clock; } // the moment being shown, on the sea clock
 
@@ -109,6 +116,7 @@ private:
     void drawMultiplayerSettings();
     void drawStatsWindow();
     void drawSettingsWindow();
+    void drawSoundSettings();
 
     LaunchOptions m_options;
     ocean::FlyCamera m_camera;
@@ -137,6 +145,16 @@ private:
     std::unique_ptr<ocean::WorldRenderer> m_renderer;
     std::unique_ptr<ocean::Fauna> m_fauna;
     ocean::DayNightCycle m_dayNight;
+
+    // Sound; the device is last because it reads from the others until it is gone.
+    ocean::SoundBank m_sounds;
+    ocean::Mixer m_mixer{m_sounds};
+    ocean::Soundscape m_soundscape{m_mixer};
+    ocean::MixerSettings m_volume;
+    std::vector<ocean::SoundPerson> m_audible; // scratch
+    std::unique_ptr<ocean::AudioRecorder> m_recorder;
+    std::unique_ptr<ocean::AudioDevice> m_audio;
+
     ocean::PbfSettings m_pendingSettings; // resolution changes apply on reset
     ocean::Island m_homeIsland;
 

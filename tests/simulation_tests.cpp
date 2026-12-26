@@ -1,5 +1,8 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include <engine/audio/Mixer.hpp>
+#include <engine/audio/SoundBank.hpp>
+#include <engine/audio/Soundscape.hpp>
 #include <engine/boats/Boat.hpp>
 #include <engine/boats/Mooring.hpp>
 #include <engine/core/JobSystem.hpp>
@@ -1232,10 +1235,233 @@ void playTogether(int count, const NetConditions& net, float allowedCorrection, 
 void session() { playTogether(4, {}, 0.02f, 0.02f); }
 void badNetwork() { playTogether(4, {.latency = 0.05f, .jitter = 0.03f, .loss = 0.08f}, 0.35f, 0.15f); }
 
+// Every synthesised sound is sane, as loud as the catalogue says, and different each time.
+void soundBank() {
+    const auto began = std::chrono::steady_clock::now();
+    SoundBank bank;
+    bank.wait();
+    std::printf("  %zu sounds, %.0f MB, made in %.2f s\n", kSoundCount, static_cast<double>(bank.bytes()) / 1e6, std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
+    int silent = 0, seams = 0, same = 0, abrupt = 0;
+    for (size_t i = 0; i < kSoundCount; ++i) {
+        const SoundDef& def = soundDef(static_cast<Sound>(i));
+        const SoundData* first = nullptr;
+        for (int v = 0; v < def.variants; ++v) {
+            const SoundData* data = bank.get(def.id, v);
+            float peak = 0.0f, steepest = 0.0f;
+            const int16_t* x = data->left.data() + SoundData::kGuard;
+            for (size_t n = 0; n < data->length; ++n) {
+                peak = std::max(peak, std::abs(static_cast<float>(x[n]) * data->scale));
+                if (n > 0) steepest = std::max(steepest, std::abs(static_cast<float>(x[n] - x[n - 1])));
+            }
+            const float dB = 20.0f * std::log10(std::max(peak, 1e-9f));
+            if (!std::isfinite(data->scale) || !(dB > def.loudness - 4.0f) || dB > def.loudness + 34.0f) ++silent, std::printf("  %s: peak %.1f dB\n", def.name, d(dB));
+            if (data->loop && std::abs(static_cast<float>(x[0] - x[data->length - 1])) > steepest) ++seams, std::printf("  %s: a click where it starts over\n", def.name);
+            if (!data->loop && std::abs(static_cast<float>(x[data->length - 1]) * data->scale) > 0.02f * peak) ++abrupt, std::printf("  %s: cut off\n", def.name);
+            if (first && first->left == data->left) ++same;
+            if (!first) first = data;
+        }
+    }
+    check(silent == 0, "all of them can be heard");
+    check(seams == 0 && abrupt == 0, "without clicks at the ends");
+    check(same == 0, "and no two takes are the same");
+
+    // --- The mixer
+    Mixer mixer(bank);
+    std::vector<float> out(2 * 4800);
+    auto listen = [&](int tenths) { // rms left and right
+        glm::dvec2 sum{0.0};
+        float peak = 0.0f;
+        for (int k = 0; k < tenths; ++k) {
+            mixer.render(out.data(), 4800);
+            for (size_t n = 0; n < out.size(); n += 2) {
+                sum += glm::dvec2(out[n], out[n + 1]) * glm::dvec2(out[n], out[n + 1]);
+                peak = std::max({peak, std::abs(out[n]), std::abs(out[n + 1])});
+            }
+        }
+        return glm::vec3(glm::sqrt(sum / (4800.0 * tenths)), peak);
+    };
+    MixerSettings settings;
+    mixer.configure(settings, {});
+    listen(3);
+    const VoiceId fire = mixer.play(Sound::Fire, 0, {.position = {5.0f, 0.0f, 0.0f}});
+    const glm::vec3 right = (listen(8), listen(10));
+    mixer.set(fire, {.position = {-5.0f, 0.0f, 0.0f}});
+    const glm::vec3 left = (listen(4), listen(10));
+    mixer.set(fire, {.position = {0.0f, 0.0f, 5.0f}});
+    const glm::vec3 ahead = (listen(4), listen(10));
+    std::printf("  a fire to the right: %.4f %.4f, to the left: %.4f %.4f, ahead: %.4f %.4f\n", d(right.x), d(right.y), d(left.x), d(left.y), d(ahead.x), d(ahead.y));
+    check(right.y > 1.5f * right.x && left.x > 1.5f * left.y && std::abs(ahead.x / ahead.y - 1.0f) < 0.05f, "one can hear where things are");
+    mixer.stop(fire);
+    check((listen(20), listen(5)).z < 1e-3f, "what has stopped is silent");
+    for (int k = 0; k < 140; ++k) mixer.play(k % 2 ? Sound::ThunderNear : Sound::HullCrash, k % 4, {.gain = 1.5f, .position = {static_cast<float>(k % 7) - 3.0f, 0.0f, 2.0f}, .reverb = 0.5f});
+    const glm::vec3 chaos = listen(40);
+    std::printf("  140 bangs at once: peak %.3f, %d voices, %.1f %% of a core\n", d(chaos.z), mixer.voices(), d(mixer.load() * 100.0f));
+    check(chaos.z <= 1.0f && chaos.z > 0.5f, "however much happens, it never clips");
+    settings.muted = true;
+    mixer.configure(settings, {});
+    check((listen(10), listen(5)).z < 1e-3f, "and it can be muted");
+}
+
+// Things that happen in the game are heard, and only then.
+void soundscape() {
+    SoundBank bank;
+    bank.wait();
+    Mixer mixer(bank);
+    Soundscape scape(mixer);
+    std::vector<float> out;
+    double slowest = 0.0, total = 0.0;
+    int updates = 0;
+    auto hear = [&](Tank& t, const PlayerState& p, float dt, std::optional<glm::vec3> ear = {}) { // returns the energy of this moment
+        const std::vector<BoatState> boats{t.boat};
+        const glm::vec3 at = ear.value_or(worldPose(p, boats).position + glm::vec3(0.0f, kEyeHeight, 0.0f));
+        const std::vector<SoundPerson> people{{1, p, true}};
+        const WeatherField& field = t.sim.sea->weatherField({at.x, at.z});
+        const auto began = std::chrono::steady_clock::now();
+        scape.update({.ear = {at, {0.0f, 0.0f, 1.0f}}, .time = t.time, .dt = dt, .world = *t.sim.world, .sea = *t.sim.sea, .colliders = *t.sim.colliders, .boats = boats, .hulls = {}, .people = people, .weather = field.at({at.x, at.z}),
+                      .windSpeed = t.sim.sea->windSpeed({at.x, at.z}), .windDirection = t.sim.sea->windDirection(), .lightning = lightningAt(t.config.world.seed, field, {at.x, at.z}, t.time)});
+        const double took = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+        slowest = std::max(slowest, took), total += took, ++updates;
+        out.resize(2 * static_cast<size_t>(dt * 48000.0f));
+        mixer.render(out.data(), static_cast<int>(out.size() / 2));
+        double sum = 0.0;
+        for (const float x : out) sum += static_cast<double>(x) * static_cast<double>(x);
+        return sum / static_cast<double>(out.size());
+    };
+    const auto plays = [&](Sound id) { return static_cast<int>(scape.stage().plays(id)); };
+    const auto dB = [](double power) { return 10.0 * std::log10(std::max(power, 1e-12)); };
+    constexpr float kFrame = 1.0f / 60.0f;
+
+    // --- At sea: sailing, handling the anchor, walking on deck, going overboard
+    double calm = 0.0, storm = 0.0;
+    {
+        Tank t(openSea(1.0f));
+        t.boat = makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+        for (auto& sail : t.boat.sails) sail.lowered = 1.0f;
+        PlayerState p;
+        placeOnBoat(p, t.boat, 0);
+        auto run = [&](float seconds, const std::function<void()>& each = {}) {
+            double power = 0.0;
+            int n = 0;
+            for (float s = 0.0f; s < seconds; s += kFrame, ++n) {
+                if (each) each();
+                t.run(kFrame * 1.01f);
+                power += hear(t, p, kFrame);
+            }
+            return power / n;
+        };
+        calm = run(20.0f);
+        const int steps = plays(Sound::StepWood);
+        check(plays(Sound::HullCreak) > 0 && plays(Sound::HullCrash) == 0 && plays(Sound::CapstanClank) == 0 && steps == 0, "a ship under sail creaks, and nothing else is imagined");
+        t.boat.dropping = true;
+        run(12.0f);
+        const int splashes = plays(Sound::SplashBig);
+        run(4.0f, [&] { operateStation(t.boat, {.kind = StationKind::Anchor}, {0.0f, 1.0f}, kFrame); });
+        std::printf("  anchor: %d splash, %d on the bottom, %d clanks of the capstan\n", splashes, plays(Sound::AnchorThud), plays(Sound::CapstanClank));
+        check(splashes == 1 && plays(Sound::AnchorThud) == 1 && plays(Sound::CapstanClank) > 5, "the anchor splashes, lands and is heaved in");
+        t.boat.lines[0] = {true, t.boat.toWorld(t.boat.spec().cleats[0]) + glm::vec3(1.0f, 0.0f, 0.0f), 8.0f};
+        run(0.1f);
+        t.boat.lines[0].tied = false;
+        run(0.1f);
+        check(plays(Sound::RopeTie) == 2, "a mooring line is heard when it is made fast and cast off");
+        run(1.0f);
+        Walker w(t);
+        w.p.position = {1.2f, 2.5f, 5.2f};
+        for (int i = 0; i < 180; ++i) {
+            w.step(0, 1, i / 45 % 2 ? 3.14f : 0.0f);
+            hear(t, w.p, kFrame);
+        }
+        const int walked = plays(Sound::StepWood);
+        std::printf("  %d steps in 3 s on deck\n", walked);
+        check(walked >= 4 && walked <= 12, "footsteps on the planks");
+        w.p.position = {3.6f, 2.5f, -1.25f};
+        for (int i = 0; i < 100; ++i) {
+            w.step(0, 1, w.p.boat ? glm::radians(90.0f) : t.boat.heading() + glm::radians(90.0f));
+            hear(t, w.p, kFrame);
+        }
+        check(w.p.boat == 0 && plays(Sound::SplashBig) + plays(Sound::SplashSmall) > splashes, "a splash when somebody goes overboard");
+    }
+    // --- A storm
+    {
+        SessionConfig c = openSea(1.0f);
+        c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Storm;
+        Tank t(c);
+        t.boat = makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+        PlayerState p;
+        placeOnBoat(p, t.boat, 0);
+        scape.reset();
+        const int creaks = plays(Sound::HullCreak);
+        double inside = 0.0;
+        for (int i = 0; i < 60 * 40; ++i) {
+            t.run(kFrame * 1.01f);
+            const bool below = i > 60 * 22;
+            if (below) p.position = {1.5f, 0.1f, 4.8f}; // the crew's quarters
+            const double power = hear(t, p, kFrame);
+            if (i > 180 && !below) storm += power / (60 * 19);
+            if (i > 60 * 24) inside += power / (60 * 16);
+        }
+        std::printf("  calm %.1f dB, storm %.1f dB, below deck in the storm %.1f dB; %d claps of thunder, %d creaks\n", dB(calm), dB(storm), dB(inside), plays(Sound::ThunderNear) + plays(Sound::ThunderFar), plays(Sound::HullCreak) - creaks);
+        check(dB(storm) > dB(calm) + 7.0 && dB(storm) < dB(calm) + 24.0, "a storm is much louder than a calm day, but not deafening");
+        check(dB(inside) < dB(storm) - 4.0, "it is quieter below deck");
+        check(plays(Sound::ThunderNear) + plays(Sound::ThunderFar) > 0, "and there is thunder");
+    }
+    // --- On the island: breakers, sand, a pier in the way
+    {
+        SessionConfig c;
+        Tank t(c);
+        const Island island = *t.sim.world->islandInCell(0, 0);
+        const glm::vec2 out2 = -t.sim.sea->windDirection();
+        float r = island.radius * 0.3f;
+        while (t.sim.world->height(island.center + out2 * r) > 0.4f) r += 0.5f;
+        const glm::vec2 shore = island.center + out2 * r;
+        PlayerState p;
+        p.position = {shore.x, t.sim.world->height(shore) + 0.1f, shore.y};
+        t.sim.prefetch(p.position, true);
+        t.boat.position = {9000.0f, 0.0f, 9000.0f};
+        scape.reset();
+        const int breakers = plays(Sound::WaveBreak);
+        for (int i = 0; i < 60 * 25; ++i) {
+            t.time += static_cast<double>(kFrame);
+            t.sim.sea->setTime(t.time);
+            hear(t, p, kFrame);
+        }
+        const int heard = plays(Sound::WaveBreak) - breakers;
+        std::printf("  %d waves break within earshot in 25 s\n", heard);
+        check(heard >= 3 && heard <= 60, "waves break on the beach");
+        const int sand = plays(Sound::StepSand) + plays(Sound::StepGrass) + plays(Sound::StepWater) + plays(Sound::StepStone);
+        for (int i = 0; i < 180; ++i) {
+            PlayerInput in;
+            in.yaw = std::atan2(-out2.x, -out2.y);
+            in.moveY = 1.0f;
+            t.time += static_cast<double>(kFrame);
+            t.sim.sea->setTime(t.time);
+            t.sim.prefetch(p.position, true);
+            stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+            hear(t, p, kFrame);
+        }
+        check(plays(Sound::StepSand) + plays(Sound::StepGrass) + plays(Sound::StepWater) + plays(Sound::StepStone) > sand + 3, "steps on the ground are not steps on wood");
+
+        const auto layout = t.sim.colliders->layout(island);
+        const Berth berth = *layout->berth;
+        t.boat = makeBoat(1, 1, {berth.edge.x + 45.0f * berth.out.x, 0.0f, berth.edge.z + 45.0f * berth.out.y}, std::atan2(-berth.out.x, -berth.out.y));
+        t.boat.velocity = glm::vec3(-berth.out.x, 0.0f, -berth.out.y) * 7.0f;
+        t.sim.prefetch(t.boat.position, true), t.sim.prefetch(berth.edge, true);
+        placeOnBoat(p, t.boat, 0);
+        const int crashes = plays(Sound::HullCrash);
+        for (int i = 0; i < 60 * 14; ++i) {
+            t.run(kFrame * 1.01f);
+            hear(t, p, kFrame);
+        }
+        std::printf("  running into the pier: %d crashes\n", plays(Sound::HullCrash) - crashes);
+        check(plays(Sound::HullCrash) > crashes && plays(Sound::HullCrash) < crashes + 9, "running into the pier can be heard");
+    }
+    std::printf("  %.2f ms per frame to decide what is heard, at most %.1f\n", total / updates, slowest);
+    check(total / updates < 0.6, "and it costs next to nothing");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

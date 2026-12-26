@@ -314,6 +314,10 @@ void GameClient::interpolateOthers(float dt) {
     m_glides = std::move(glides);
 }
 
+void GameClient::lookAround(glm::vec3 p) {
+    if (m_sim) m_sim->prefetch(p);
+}
+
 void GameClient::update(float dt, const PlayerControls& controls) {
     if (m_session == 0) return;
     const double t = now();
