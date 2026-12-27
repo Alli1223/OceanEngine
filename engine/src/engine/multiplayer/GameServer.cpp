@@ -19,6 +19,7 @@ namespace ocean {
 
 namespace {
 constexpr double kClientTimeout = 8.0;
+constexpr double kStruckQuiet = 4.0; // the same for shots that hit a ship
 constexpr double kBellQuiet = 8.0; // after this long the next stroke is news again
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets; a flood must not stop the clock
@@ -169,6 +170,10 @@ AdventureState GameServer::adventure() const {
     std::scoped_lock lock(m_mutex);
     return m_adventure.state();
 }
+std::vector<Shot> GameServer::shots() const {
+    std::scoped_lock lock(m_mutex);
+    return m_shots.list();
+}
 float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
     return m_stepMs;
@@ -185,6 +190,7 @@ void GameServer::buildWorld() {
     m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
     m_history.clear();
     m_adventure.newWorld();
+    m_shots.clear();
     launchBoats();
 }
 
@@ -421,6 +427,7 @@ void GameServer::stepClient(Client& c) {
         // Hands on the ship's gear act on the ship as it is now.
         const auto under = std::ranges::find(m_boats, c.state.boat, &BoatState::id);
         workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep);
+        if (auto shot = workGun(c.gun, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep)) shot->shooter = c.id, shot->fired = m_time, m_shots.fire(*shot);
         if (c.state.station >= 0)
             for (BoatState& boat : m_boats)
                 if (boat.id == c.state.boat)
@@ -436,6 +443,17 @@ void GameServer::stepClient(Client& c) {
     }
     c.queue.erase(c.queue.begin(), c.queue.begin() + static_cast<std::ptrdiff_t>(done));
     m_sim->prefetch(worldPose(c.state, m_boats).position);
+}
+
+void GameServer::stepShots() {
+    for (const Strike& strike : m_shots.step(m_time, m_boats, *m_sim)) {
+        BoatState* boat = strike.boat;
+        if (!boat || !m_config.damage) continue;
+        if (const int hole = holeFrom(strike)) springLeak(*boat, strike.local, hole);
+        boat->spin += boat->rotation * glm::vec3(0.0f, 0.0f, strike.velocity.x > 0.0f ? -shotType(strike.shot.kind).kick : shotType(strike.shot.kind).kick);
+        if (m_time - boat->struck > kStruckQuiet) m_adventure.announce(EventKind::Struck, boat->id, strike.shot.shooter); // one broadside is one piece of news
+        boat->struck = m_time;
+    }
 }
 
 void GameServer::step() {
@@ -492,6 +510,7 @@ void GameServer::step() {
     }
     m_time += kServerStep;
     m_sim->sea->setTime(m_time);
+    stepShots();
     std::vector<Adventure::Person> people;
     for (auto& [address, client] : m_clients) people.push_back({client.id, &client.state});
     m_adventure.step(people, m_boats, *m_sim, static_cast<float>(kServerStep));
@@ -522,6 +541,17 @@ void GameServer::sendSnapshots() {
         serialize(w, h);
         serialize(w, a);
         m_socket.send(address, w.data());
+    }
+    if (!m_shots.list().empty()) {
+        std::vector<Shot> shots = m_shots.list();
+        for (const auto& [address, c] : m_clients) {
+            ByteWriter w;
+            MessageHeader h{.type = MessageType::Shots, .session = c.session};
+            serialize(w, h);
+            w.value(m_time);
+            serializeList(w, shots, kMaxShots);
+            m_socket.send(address, w.data());
+        }
     }
     SeaChart chart = m_adventure.chart(); // as with the furniture below
     for (auto& [address, c] : m_clients) {

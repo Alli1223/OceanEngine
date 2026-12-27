@@ -131,6 +131,14 @@ void GameClient::receivePackets(double now) {
             SeaChart c;
             serialize(r, c);
             if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
+        } else if (h.type == MessageType::Shots) {
+            double time = 0.0;
+            std::vector<Shot> shots;
+            r.value(time);
+            serializeList(r, shots, kMaxShots);
+            if (!r.ok() || !m_sim || time <= m_shotsTime) continue;
+            m_shots = std::move(shots);
+            m_shotsTime = time;
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
         } else if (h.type == MessageType::Challenge) {
@@ -156,6 +164,8 @@ void GameClient::applyConfig(SessionConfig config) {
         m_adventures.clear();
         m_adventure = {};
         m_chart = {};
+        m_shots.clear();
+        m_shotsTime = -1e9;
         m_pending.clear();
         m_haveSelf = false;
         ++m_worldGeneration;
@@ -171,6 +181,8 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
         m_offsets.clear();
         m_pending.clear();
         m_fitted.clear();
+        m_shots.clear();
+        m_shotsTime = -1e9;
         m_haveSelf = m_clockSet = false;
         m_revision = 0;
     }

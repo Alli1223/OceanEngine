@@ -1,5 +1,6 @@
 #include "engine/boats/BoatView.hpp"
 
+#include "engine/boats/Gunnery.hpp"
 #include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
 
@@ -54,7 +55,7 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         glm::vec3 position = boat.toWorld(part.pivot);
         glm::quat rotation = boat.rotation * turn(part.yaw, kY);
         glm::vec4 params = still;
-        const SailState& sail = boat.sails[part.index];
+        const SailState& sail = boat.sails[std::min<size_t>(part.index, kMaxSails - 1)];
         switch (part.motion) {
         case PartMotion::Fixed: break;
         case PartMotion::Wheel: rotation = rotation * turn(boat.wheel * 7.0f, kZ); break; // clockwise = starboard
@@ -71,6 +72,15 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
             if (!m_course) continue;
             const glm::vec2 way = *m_course - glm::vec2(boat.position.x, boat.position.z);
             rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading() - std::atan2(way.x, -way.y), kY);
+            break;
+        }
+        case PartMotion::Gun:
+        case PartMotion::GunCarriage: {
+            const GunSpec& gun = type.guns[part.index];
+            const GunState& state = boat.guns[part.index];
+            position = boat.toWorld(part.pivot - glm::vec3(gun.side * gunRecoil(state.load), 0.0f, 0.0f));
+            rotation = boat.rotation * turn(gun.side * (glm::half_pi<float>() - state.traverse), kY);
+            if (part.motion == PartMotion::Gun) rotation = rotation * turn(-state.elevation, kX);
             break;
         }
         case PartMotion::Capstan: rotation = rotation * turn(boat.cable * 0.9f, kY); break;

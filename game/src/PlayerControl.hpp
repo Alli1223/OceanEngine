@@ -26,6 +26,7 @@ public:
 private:
     static constexpr float kTurn = 0.7f;
     uint8_t m_use = 0;
+    int8_t m_station = -1;
     float m_left = 0.0f, m_yaw = 0.0f; // seconds the view still turns by itself; where they face
     ViewMode m_before = ViewMode::FirstPerson, m_liked = ViewMode::ThirdPerson;
 };

@@ -188,8 +188,9 @@ public:
         }
     }
     // Cuts a round hole through the flat faces since index `first`: with `sides` corners, about the
-    // line through c along `axis`, as far as `depth` to either side of c.
-    void cutHole(uint32_t first, vec3 c, vec3 axis, float radius, float depth, int sides) {
+    // line through c along `axis`, as far as `depth` to either side of c. turned: how many sides the
+    // first one is turned from the vertical; 4 sides and 0 make a square that stands upright.
+    void cutHole(uint32_t first, vec3 c, vec3 axis, float radius, float depth, int sides, float turned = 0.5f) {
         axis = glm::normalize(axis);
         const vec3 u = anyPerpendicular(axis), v = glm::cross(axis, u);
         const std::vector<uint32_t> old(m_mesh.indices.begin() + first, m_mesh.indices.end());
@@ -211,7 +212,7 @@ public:
             const MeshVertex like = m_mesh.vertices[old[i]];
             // Side by side: what lies beyond it stays, the rest goes on to the next
             for (int side = 0; side < sides && left.size() > 2; ++side) {
-                const float a = 2.0f * glm::pi<float>() * (static_cast<float>(side) + 0.5f) / static_cast<float>(sides);
+                const float a = 2.0f * glm::pi<float>() * (static_cast<float>(side) + turned) / static_cast<float>(sides);
                 const vec3 n = u * std::cos(a) + v * std::sin(a);
                 std::vector<vec3> beyond, within;
                 for (size_t k = 0; k < left.size(); ++k) {

@@ -164,6 +164,9 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
                 text += std::format("  It comes from {}, {}", compassPoint(bearing(flat(ship->position) - flat(here))), distanceText(glm::length(flat(ship->position) - flat(here))));
             break;
         }
+        case EventKind::Struck:
+            if (const BoatState* ship = findBoat(client.boats(), e.value)) text = client.self().boat == e.value ? std::format("We are hit! {} fired on us", me ? "You" : who) : who + std::format(" {} the {}!", me ? "hit" : "hits", ship->spec().name);
+            break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});

@@ -22,7 +22,7 @@ enum class Sound : uint8_t {
     // Weather
     WindBreeze, WindStrong, WindHowl, Leaves, RainLight, RainHeavy, RainRoof, ThunderNear, ThunderFar, FogHorn,
     // Ships
-    HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie, LeakGush, NailBlow, PumpStroke, ShipBell, BellStroke,
+    HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie, LeakGush, NailBlow, PumpStroke, ShipBell, BellStroke, CannonFire, CannonLoad,
     // People
     StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder, Dig, Paper, Cluck, Mumble, Coins, ChestThud, Discovery, Hail,
     // People at a piece of furniture
@@ -61,7 +61,7 @@ Clip seaCalm(Rng&, int), seaRough(Rng&, int), shoreWash(Rng&, int), waveBreak(Rn
 Clip windBreeze(Rng&, int), windStrong(Rng&, int), windHowl(Rng&, int), leaves(Rng&, int), rainLight(Rng&, int), rainHeavy(Rng&, int), rainRoof(Rng&, int), thunderNear(Rng&, int), thunderFar(Rng&, int), fogHorn(Rng&, int);
 // sounds/ShipSounds.cpp
 Clip hullWash(Rng&, int), bowSlam(Rng&, int), hullCreak(Rng&, int), timberGroan(Rng&, int), ropeCreak(Rng&, int), sailFlap(Rng&, int), halyard(Rng&, int), wheelCreak(Rng&, int), capstanClank(Rng&, int), chainRun(Rng&, int), anchorThud(Rng&, int), hullCrash(Rng&, int), hullScrape(Rng&, int), ropeTie(Rng&, int);
-Clip leakGush(Rng&, int), nailBlow(Rng&, int), pumpStroke(Rng&, int), shipBell(Rng&, int), bellStroke(Rng&, int);
+Clip leakGush(Rng&, int), nailBlow(Rng&, int), pumpStroke(Rng&, int), shipBell(Rng&, int), bellStroke(Rng&, int), cannonFire(Rng&, int), cannonLoad(Rng&, int);
 // sounds/PeopleSounds.cpp
 Clip stepWood(Rng&, int), stepSand(Rng&, int), stepGrass(Rng&, int), stepStone(Rng&, int), stepWater(Rng&, int), land(Rng&, int), bump(Rng&, int), swim(Rng&, int), ladder(Rng&, int);
 Clip dig(Rng&, int), paper(Rng&, int), cluck(Rng&, int), mumble(Rng&, int), hail(Rng&, int), coins(Rng&, int), chestThud(Rng&, int), discovery(Rng&, int);

@@ -47,6 +47,8 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::PumpStroke, "stroke of the pump", G::Ships, -23, 4, false, 3, 45, 0.2f, sounds::pumpStroke},
     {S::ShipBell, "ship's bell", G::Ships, -19, 1, false, 7, 160, 0.4f, sounds::shipBell},
     {S::BellStroke, "stroke of the ship's bell", G::Ships, -19, 3, false, 9, 250, 0.4f, sounds::bellStroke},
+    {S::CannonFire, "cannon", G::Ships, -9, 4, false, 25, 1400, 0.45f, sounds::cannonFire},
+    {S::CannonLoad, "ramming a cannon", G::Ships, -22, 5, false, 3, 50, 0.25f, sounds::cannonLoad},
 
     {S::StepWood, "step on wood", G::People, -26, 9, false, 2, 45, 0.35f, sounds::stepWood},
     {S::StepSand, "step on sand", G::People, -29, 9, false, 2, 30, 0.02f, sounds::stepSand},

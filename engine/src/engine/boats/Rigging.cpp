@@ -54,4 +54,15 @@ void addBell(BoatType& type, glm::vec3 foot) {
     type.parts.push_back({PropKind::ShipBell, PartMotion::Bell, *type.bell});
 }
 
+void addCannon(BoatType& type, float deck, float z, float side) {
+    const float width = type.hull.halfWidth(z, deck + 0.56f);
+    const auto index = static_cast<uint32_t>(type.guns.size());
+    const glm::vec3 trunnion{side * (width - 0.62f), deck + 0.56f, z};
+    type.guns.push_back({.trunnion = trunnion, .side = side});
+    type.parts.push_back({PropKind::GunCarriage, PartMotion::GunCarriage, trunnion - glm::vec3(0.0f, 0.56f, 0.0f), index});
+    type.parts.push_back({PropKind::GunBarrel, PartMotion::Gun, trunnion, index});
+    type.solids.push_back({{side * (width - 0.75f), deck + 0.4f, z}, {0.75f, 0.4f, 0.38f}});
+    type.stations.push_back({StationKind::Cannon, {side * (width - 2.55f), deck, z}, side * 1.5707963f, index});
+}
+
 } // namespace ocean

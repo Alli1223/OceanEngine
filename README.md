@@ -130,3 +130,23 @@ To look at the work:
     ocean --stage hair                    # everything there is to choose
     ocean --meet fishing --time 8.5       # a villager who is busy with that
     ocean --host --post 0 --third-person  # at a station of the ship; 0 is the helm
+
+## Cannons and shots
+
+The war galleon (`--ship war-galleon`, and one of the ships in the fleet) carries five guns a
+side, and comes with them loaded. Take one with F. A click fires it; then hold the button to load
+it again, which takes one person seven seconds. A and D train it, W and S raise and lower the
+muzzle, and the prompt says how far it carries the way she lies now. A hit holes the other ship:
+two sizes near the waterline, one above it, and nothing worse than splinters in the rigging. With
+damage switched off, shots do no harm. There is no end to powder and shot.
+
+| To add | Where |
+|---|---|
+| guns to a ship | `addCannon()` in her type, and gun ports in her mesh (see `types/WarGalleon.cpp`) |
+| another kind of shot | a name in `ShotKind` and a row in `combat/Shots.cpp`: speed, drop, damage, smoke, sound |
+
+The server decides what a shot hits. Clients are only told how it began and where it ended, and
+draw and sound everything else from that (`combat/ShotView.cpp`, `audio/layers/ShotLayer.cpp`).
+
+    ocean --ship war-galleon --at-anchor --post 13          # at a gun, firing and loading
+    ocean --ship war-galleon --at-anchor --camera 9 --salvo 0.5  # a broadside half a second old

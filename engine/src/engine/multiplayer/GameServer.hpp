@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/boats/Damage.hpp"
+#include "engine/boats/Gunnery.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/multiplayer/WorldSave.hpp"
 #include "engine/net/AddressToken.hpp"
@@ -45,6 +46,7 @@ public:
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
+    std::vector<Shot> shots() const;
     float stepMilliseconds() const;
     struct Stats {
         uint64_t steps = 0;        // since the start, also while paused
@@ -73,6 +75,7 @@ private:
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
         HullWork work;
+        GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
         std::pair<uint32_t, int> charted;                   // and of the chart
     };
@@ -87,6 +90,7 @@ private:
     void receivePackets();
     void step();
     void stepClient(Client& client);
+    void stepShots();
     void sendConfig(const Client& client);
     void sendSnapshots();
 
@@ -102,6 +106,7 @@ private:
     BoatHistory m_history;
     Rng m_rng{0x5ea5u}; // accidents
     Adventure m_adventure;
+    Shots m_shots;
     std::map<NetAddress, Client> m_clients;
     double m_time = 0.0;
     uint64_t m_tick = 0;
