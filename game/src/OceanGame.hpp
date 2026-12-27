@@ -3,9 +3,11 @@
 #include "AdventureHud.hpp"
 #include "LookoutHud.hpp"
 #include "SpeechBubbles.hpp"
+#include "FishingHud.hpp"
 #include "FurniturePanel.hpp"
 #include "CharacterStage.hpp"
 #include "ChartPanel.hpp"
+#include "TacklePanel.hpp"
 #include "TradePanel.hpp"
 #include "Menu.hpp"
 #include "PlayerControl.hpp"
@@ -82,6 +84,8 @@ struct LaunchOptions : SessionOptions {
     std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart, creator, barber
     std::optional<int> post;  // host: our player at this station of the ship, steering or hauling (BoatType::stations)
     std::optional<float> salvo;      // for pictures: a broadside to port, fired this many seconds ago
+    std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
+    std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
     bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
     std::string meet;         // free camera in front of a villager at home who is doing this (part of DoingInfo::saying)
@@ -175,10 +179,17 @@ private:
     int m_useStep = 0;
     glm::vec3 m_eyes{0.0f, 1.6f, 0.0f}; // of our player over their feet, following how they sit or lie
     void startUsing(ocean::PlayerControls& controls);
+    void fishAlone(ocean::PlayerControls& controls); // LaunchOptions::fish
+    int m_fishStep = 0;
+    bool m_fishing = false;
     int m_postStep = 0; // of LaunchOptions::post
     int m_showStep = 0; // of showAtOnce()
     FurniturePanel m_furniture;
     TradePanel m_trade;
+    TacklePanel m_tacklePanel;
+    FishingHud m_fishingHud;
+    uint8_t m_rodSeen = 0;  // PlayerState::rod: a new one is taken in hand at once
+    std::map<uint8_t, float> m_eating; // seconds they still chew
     ChartPanel m_chart;
     LookEditor m_barber;           // at the barber's: the look is sent when they are happy with it
     LookEditor::Spot m_mirror;     // where one stands meanwhile

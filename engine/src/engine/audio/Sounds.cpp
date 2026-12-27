@@ -77,6 +77,13 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Piano, "piano", G::People, -20, 1, true, 3, 75, 0.3f, sounds::piano},
     {S::Gramophone, "gramophone", G::People, -22, 1, true, 3, 60, 0.25f, sounds::gramophone},
 
+    {S::RodSwish, "casting a line", G::People, -26, 4, false, 2, 35, 0.05f, sounds::rodSwish},
+    {S::Plop, "bobber", G::People, -25, 5, false, 5, 60, 0.1f, sounds::plop},
+    {S::ReelClicks, "reel", G::People, -29, 1, true, 1.5f, 22, 0.05f, sounds::reelClicks},
+    {S::LineSnap, "line breaking", G::People, -21, 3, false, 2.5f, 50, 0.2f, sounds::lineSnap},
+    {S::CatchTune, "a catch", G::People, -23, 1, false, 5, 60, 0.3f, sounds::catchTune},
+    {S::Sizzle, "frying", G::People, -28, 1, true, 1.5f, 18, 0.05f, sounds::sizzle},
+
     {S::Gull, "seagull", G::Wildlife, -19, 9, false, 12, 330, 0.35f, sounds::gull},
     {S::Songbird, "songbird", G::Wildlife, -24, 12, false, 8, 150, 0.35f, sounds::songbird},
     {S::Parrot, "parrot", G::Wildlife, -22, 6, false, 10, 220, 0.4f, sounds::parrot},

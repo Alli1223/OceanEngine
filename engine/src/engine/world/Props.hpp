@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/fishing/FishType.hpp"
+#include "engine/fishing/Tackle.hpp"
 #include "engine/world/Furniture.hpp"
 
 #include <glm/vec3.hpp>
@@ -42,6 +44,7 @@ enum class PropKind : uint16_t {
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
+    FishingLine, // a length of it, along +Z: params.z = its length by its thickness
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer, Spyglass,
@@ -51,10 +54,16 @@ enum class PropKind : uint16_t {
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
-// kind for every piece in every style (kPieces, ShipStyle).
+// kind for every piece in every style (kPieces, ShipStyle), then fish, rods and bobbers (fishing/).
 inline constexpr size_t kWorldKindCount = static_cast<size_t>(PropKind::Count);
 inline constexpr size_t kFurnitureStyles = 2;
-inline constexpr size_t kPropKindCount = kWorldKindCount + kPieceCount * kFurnitureStyles;
+inline constexpr size_t kFirstFish = kWorldKindCount + kPieceCount * kFurnitureStyles;
+inline constexpr size_t kFirstRod = kFirstFish + kFishKindCount * kDonenessCount;
+inline constexpr size_t kFirstBobber = kFirstRod + kRodCount;
+inline constexpr size_t kPropKindCount = kFirstBobber + kBobberCount;
+constexpr PropKind fishMesh(FishKind kind, Doneness done) { return static_cast<PropKind>(kFirstFish + static_cast<size_t>(kind) * kDonenessCount + static_cast<size_t>(done)); } // one metre long
+constexpr PropKind rodMesh(RodKind kind) { return static_cast<PropKind>(kFirstRod + static_cast<size_t>(kind)); }
+constexpr PropKind bobberMesh(BobberKind kind) { return static_cast<PropKind>(kFirstBobber + static_cast<size_t>(kind)); }
 constexpr PropKind pieceMesh(size_t piece, size_t style) { return static_cast<PropKind>(kWorldKindCount + piece * kFurnitureStyles + style); }
 
 // GPU layout: shaders/include/mesh.glsl (Instance). 48 bytes.

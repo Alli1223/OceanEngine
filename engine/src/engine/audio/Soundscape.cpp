@@ -29,6 +29,7 @@ Soundscape::Soundscape(Mixer& mixer) : m_mixer(mixer), m_stage(mixer) {
     m_layers.push_back(makeShotLayer());
     m_layers.push_back(makePeopleLayer());
     m_layers.push_back(makeUseLayer());
+    m_layers.push_back(makeFishingLayer());
     m_layers.push_back(makeItemLayer());
     m_layers.push_back(makeWildlifeLayer());
     m_layers.push_back(makeVillageLayer());

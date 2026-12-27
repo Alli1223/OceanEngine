@@ -29,6 +29,7 @@ struct Listener {
     glm::vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f};
 };
 
+struct FishingLine;
 struct SoundPerson {
     uint8_t id = 0;
     PlayerState state;
@@ -50,6 +51,7 @@ struct SoundScene {
     std::span<const ItemState> items;
     std::span<const FittedBoat> ships; // the furniture aboard
     std::span<const Shot> shots{};
+    std::span<const FishingLine> lines = {};
     const Fauna* fauna = nullptr;
     WeatherAmounts weather{0.0f};
     float windSpeed = 7.5f;

@@ -1,6 +1,7 @@
 #include "engine/multiplayer/GameServer.hpp"
 
 #include "engine/items/Trade.hpp"
+#include "engine/core/FineTimer.hpp"
 #include "engine/core/Log.hpp"
 #include "engine/core/Time.hpp"
 #include "engine/boats/Mooring.hpp"
@@ -133,6 +134,11 @@ void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
     for (auto& [address, c] : m_clients)
         if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f);
 }
+void GameServer::giveRod(uint8_t id, RodKind rod) {
+    std::scoped_lock lock(m_mutex);
+    for (auto& [address, c] : m_clients)
+        if (c.id == id) c.state.rod = static_cast<uint8_t>(static_cast<int>(rod) + 1);
+}
 void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>& change) {
     std::scoped_lock lock(m_mutex);
     change(m_boats);
@@ -259,6 +265,7 @@ void GameServer::refloat(size_t which) {
 }
 
 void GameServer::run(std::stop_token stop) {
+    const FineTimer fineTimer;
     using Clock = std::chrono::steady_clock;
     const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kServerStep));
     auto next = Clock::now();
@@ -409,9 +416,9 @@ void GameServer::stepClient(Client& c) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
                                     }};
-        const auto mooring = (in.buttons & buttons::Use) && !c.state.use ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
+        const auto mooring = (in.buttons & buttons::Use) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
         if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
-        const bool free = c.state.station < 0 && !c.state.use && c.state.mode == PlayerMode::Walk;
+        const bool free = c.state.station < 0 && !c.state.use && !c.state.lineOut && c.state.mode == PlayerMode::Walk;
         stepPlayer(c.state, in, env, kPlayerStep);
         m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
@@ -563,6 +570,18 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Chart, .session = c.session};
         serialize(w, h);
         serialize(w, chart);
+        m_socket.send(address, w.data());
+    }
+    TackleBox tackle = m_adventure.tackle();
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.tackled;
+        if (revision != tackle.revision) revision = tackle.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 19) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Tackle, .session = c.session};
+        serialize(w, h);
+        serialize(w, tackle);
         m_socket.send(address, w.data());
     }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.

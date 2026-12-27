@@ -81,8 +81,12 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--give") {
             options.give = std::string(next());
             if (std::ranges::find(ocean::itemTypes(), options.give, &ocean::ItemType::id) == ocean::itemTypes().end()) return false;
+        } else if (arg == "--rod") {
+            options.rod = std::string(next());
+        } else if (arg == "--fish") {
+            options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber"};
+            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "tackle-shop"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
         } else if (arg == "--salvo") {
