@@ -38,6 +38,7 @@ public:
     void removeChunk(ChunkKey key);
     void clear();
     void setMagnification(float m) { m_magnification = m; } // things are drawn as if they were that much nearer
+    void setDrawDistance(float scale) { m_drawDistance = scale; } // of every kind, its shadow and its finer meshes
 
     // Animals etc. for this frame (frame slot buffers, no upload latency).
     void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances, size_t shadowCasters = ~size_t{0}); // only the first so many throw shadows
@@ -58,6 +59,10 @@ public:
     size_t chunkCount() const { return m_chunks.size(); }
     uint32_t drawCallsLastFrame() const { return m_drawCalls; }
     uint64_t instancesLastFrame() const { return m_instances; }
+    uint32_t shadowDrawCallsLastFrame() const { return m_shadowDrawCalls; } // all cascades
+    uint64_t shadowInstancesLastFrame() const { return m_shadowInstances; }
+    uint64_t trianglesLastFrame() const { return m_triangles; }
+    uint64_t shadowTrianglesLastFrame() const { return m_shadowTriangles; }
 
 private:
     struct MeshRange {
@@ -78,6 +83,7 @@ private:
         rhi::Buffer buffer;
         std::array<std::pair<uint32_t, uint32_t>, kPropKindCount> ranges{};
         std::array<uint32_t, kPropKindCount> casters{}; // the first so many also throw shadows
+        std::vector<glm::vec4> spheres; // bounds of each instance in the buffer, for culling
         uint32_t used = 0;
     };
     void drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline, uint32_t frameIndex, VkDeviceAddress frame,
@@ -93,8 +99,10 @@ private:
     std::vector<PointLight> m_dynamicLights;
     rhi::Pipeline m_pipeline, m_shadowPipeline;
     float m_magnification = 1.0f;
-    uint32_t m_drawCalls = 0;
-    uint64_t m_instances = 0;
+    float m_drawDistance = 1.0f;
+    uint32_t m_drawCalls = 0, m_shadowDrawCalls = 0;
+    uint64_t m_instances = 0, m_shadowInstances = 0;
+    uint64_t m_triangles = 0, m_shadowTriangles = 0;
 };
 
 } // namespace ocean

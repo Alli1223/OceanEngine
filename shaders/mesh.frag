@@ -86,7 +86,7 @@ void main() {
 
     float viewDepth = -(f.view * vec4(P, 1.0)).z;
     vec3 L = f.lightDir.xyz;
-    float shadow = shadowFactor(f, P, N, viewDepth);
+    float shadow = shadowFactor(pc.frame, f, P, N, viewDepth);
     float wrap = foliage ? 0.35 : 0.0;
     float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
     float direct = NoL * shadow;

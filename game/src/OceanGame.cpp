@@ -88,9 +88,17 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
     m_renderer->settings().debugView = static_cast<ocean::DebugView>(std::clamp(options.debugView, 0, 4));
     if (m_interactive) { // pictures and tests look the same for everybody
         PlayerSettings settings = playerSettings();
+        // Until the player chooses, an integrated GPU (most laptops) starts with less detail.
+        if (device().properties().deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+            settings.quality = static_cast<float>(ocean::GraphicsQuality::Low);
+            settings.renderScale = 0.75f;
+        }
         settings.load(m_menu.preferences);
         apply(settings);
     }
+    if (options.quality) ocean::applyQuality(m_renderer->settings(), static_cast<ocean::GraphicsQuality>(*options.quality)), m_quality = *options.quality;
+    if (options.renderScale) m_renderer->settings().renderScale = *options.renderScale;
+    if (options.noVsync) setPresentMode(ocean::rhi::PresentMode::Mailbox), m_vsync = false;
     for (const auto& [name, value] : options.simOverrides) {
         ocean::RenderSettings& rs = m_renderer->settings();
         if (name == "fog") rs.fogBankDensity = value;
@@ -271,7 +279,7 @@ void OceanGame::doMenuAction(Menu::Action action) {
 PlayerSettings OceanGame::playerSettings() const {
     const ocean::RenderSettings& rs = m_renderer->settings();
     return {.sound = m_volume, .interfaceSize = m_interfaceSize, .fieldOfView = glm::degrees(m_fovY), .brightness = m_dayNight.settings().exposureBias, .cartoon = rs.cartoon, .outlines = rs.outlines,
-            .mouse = m_mouseSpeed, .vsync = m_vsync, .compassAboard = m_adventureHud.compassAboard, .showSelf = m_adventureHud.showSelf};
+            .mouse = m_mouseSpeed, .vsync = m_vsync, .quality = static_cast<float>(m_quality), .renderScale = rs.renderScale, .compassAboard = m_adventureHud.compassAboard, .showSelf = m_adventureHud.showSelf};
 }
 
 void OceanGame::apply(const PlayerSettings& s) {
@@ -284,6 +292,9 @@ void OceanGame::apply(const PlayerSettings& s) {
     m_mouseSpeed = s.mouse;
     m_vsync = s.vsync;
     setPresentMode(m_vsync ? ocean::rhi::PresentMode::Fifo : ocean::rhi::PresentMode::Mailbox);
+    m_quality = std::clamp(static_cast<int>(std::lround(s.quality)), 0, 2);
+    ocean::applyQuality(m_renderer->settings(), static_cast<ocean::GraphicsQuality>(m_quality));
+    m_renderer->settings().renderScale = std::clamp(s.renderScale, 0.5f, 1.0f);
     m_adventureHud.compassAboard = s.compassAboard;
     m_adventureHud.showSelf = s.showSelf;
 }
@@ -876,7 +887,10 @@ void OceanGame::printProbe() {
     for (size_t i = 0; i < ocean::kSoundCount; ++i)
         if (const uint32_t n = m_soundscape.stage().plays(static_cast<ocean::Sound>(i))) heard += std::format(", {} x{}", ocean::soundDef(static_cast<ocean::Sound>(i)).name, n);
     if (!heard.empty()) ocean::log::info("Heard so far: {}", heard.substr(2));
-    ocean::log::info("GPU {:.1f} ms:{}", static_cast<double>(total), passes);
+    const ocean::PropRenderer& props = m_renderer->props();
+    ocean::log::info("Props: {} draws of {} things, {:.2f} M triangles; shadows {} draws of {}, {:.2f} M triangles", props.drawCallsLastFrame(), props.instancesLastFrame(),
+                     static_cast<double>(props.trianglesLastFrame()) * 1e-6, props.shadowDrawCallsLastFrame(), props.shadowInstancesLastFrame(), static_cast<double>(props.shadowTrianglesLastFrame()) * 1e-6);
+    ocean::log::info("CPU {:.1f} ms, GPU {:.1f} ms:{}", static_cast<double>(cpuFrameMs()), static_cast<double>(total), passes);
 }
 
 void OceanGame::onFrameStart(const ocean::FrameContext& frame) {

@@ -32,7 +32,6 @@ constexpr VkFormat kShadowFormat = VK_FORMAT_D32_SFLOAT;
 constexpr VkFormat kLinearDepthFormat = VK_FORMAT_R32_SFLOAT;
 constexpr VkFormat kThicknessFormat = VK_FORMAT_R16G16_SFLOAT;
 
-constexpr uint32_t kShadowResolution = 2048;
 constexpr VkExtent2D kSkyLutExtent{256, 128};
 // The shore map is the one boats float on (SeaSurface): same squares of the world, same samples.
 constexpr uint32_t kRegionResolution = kShoreRegionResolution;
@@ -46,7 +45,8 @@ constexpr int kNearCells = 100, kNearWords = kMaxLights / 32 + 1; // see frame.g
 constexpr float kNearCell = 8.0f;
 
 // Open-ocean polar grid: ring i at radius a * (g^i - 1); ~0.06 m spacing at the
-// centre growing to ~440 m at the horizon (~24 km).
+// centre growing to ~440 m at the horizon (~24 km). With less detail, fewer rings
+// grow faster and reach the same horizon.
 constexpr uint32_t kOceanRings = 500;
 constexpr uint32_t kOceanSegments = 400;
 constexpr float kOceanGrowth = 1.018f;
@@ -140,6 +140,7 @@ struct BloomUpPush {
 struct TonemapPush {
     VkDeviceAddress frame;
     float bloomStrength, vignette;
+    float sharpen, pad;
 };
 
 constexpr rhi::ImageState kTransferDstGeneral{VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -201,6 +202,45 @@ uint32_t groups(uint32_t size, uint32_t local) { return (size + local - 1) / loc
 
 } // namespace
 
+void applyQuality(RenderSettings& s, GraphicsQuality quality) {
+    const RenderSettings full;
+    switch (quality) {
+    case GraphicsQuality::Low:
+        s.shadowResolution = 1024;
+        s.softShadows = false;
+        s.shadowDistance = 140.0f; // about the same detail per metre as the full picture
+        s.fogSteps = 14;
+        s.oceanDetail = 0.5f;
+        s.sprayAmount = 0.35f;
+        s.drawDistance = 0.6f;
+        s.maxPointLights = 32;
+        s.smoothingIterations = 1;
+        break;
+    case GraphicsQuality::Medium:
+        s.shadowResolution = 1536;
+        s.softShadows = true;
+        s.shadowDistance = 190.0f;
+        s.fogSteps = 22;
+        s.oceanDetail = 0.7f;
+        s.sprayAmount = 0.6f;
+        s.drawDistance = 0.8f;
+        s.maxPointLights = 96;
+        s.smoothingIterations = 2;
+        break;
+    case GraphicsQuality::High:
+        s.shadowResolution = full.shadowResolution;
+        s.softShadows = full.softShadows;
+        s.shadowDistance = full.shadowDistance;
+        s.fogSteps = full.fogSteps;
+        s.oceanDetail = full.oceanDetail;
+        s.sprayAmount = full.sprayAmount;
+        s.drawDistance = full.drawDistance;
+        s.maxPointLights = full.maxPointLights;
+        s.smoothingIterations = full.smoothingIterations;
+        break;
+    }
+}
+
 WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& uploads, rhi::DeletionQueue& deletions,
                              JobSystem& jobs, VkFormat swapchainFormat)
     : m_device(device), m_uploads(uploads), m_deletions(deletions), m_swapchainFormat(swapchainFormat),
@@ -228,11 +268,6 @@ WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& upload
     const auto sampled = VK_IMAGE_USAGE_SAMPLED_BIT;
     const auto storage = VK_IMAGE_USAGE_STORAGE_BIT;
     m_skyLut = rhi::Image(device, {kSkyLutExtent, kHdrFormat, sampled | storage, "skyLut"});
-    m_shadowMap = rhi::Image(device, {{kShadowResolution, kShadowResolution},
-                                      kShadowFormat,
-                                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | sampled,
-                                      "shadowMap",
-                                      kShadowCascades});
     m_regionMap = rhi::Image(device, {{kRegionResolution, kRegionResolution},
                                       VK_FORMAT_R16G16B16A16_SFLOAT,
                                       sampled | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -249,24 +284,57 @@ WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& upload
     m_causticsSurface = rhi::Image(device, {causticsExtent, VK_FORMAT_R32_SFLOAT, storage | sampled, "caustics.surface"});
     m_caustics = rhi::Image(device, {causticsExtent, VK_FORMAT_R32_SFLOAT, storage | sampled, "caustics"});
 
-    // Ocean grid indices (vertices come from gl_VertexIndex).
-    std::vector<uint32_t> indices;
-    indices.reserve(size_t{kOceanRings} * kOceanSegments * 6);
-    const uint32_t stride = kOceanSegments + 1;
-    for (uint32_t r = 0; r < kOceanRings; ++r)
-        for (uint32_t s = 0; s < kOceanSegments; ++s) {
-            const uint32_t a = r * stride + s, b = a + 1, c = a + stride, d = c + 1;
-            indices.insert(indices.end(), {a, c, b, b, c, d});
-        }
-    m_oceanIndices = rhi::Buffer(device, indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                                 rhi::MemoryUsage::GpuOnly, "ocean.indices");
-    m_oceanIndices.upload(device, indices.data(), m_oceanIndices.size());
-    m_oceanIndexCount = static_cast<uint32_t>(indices.size());
-
+    updateTargets(); // the shadow map and the ocean grid; the screen-sized images come with resize()
     createPipelines();
 }
 
 WorldRenderer::~WorldRenderer() { m_regionJob->wait(); }
+
+void WorldRenderer::buildOceanGrid(uint32_t rings, uint32_t segments) {
+    // Indices only: the vertices come from gl_VertexIndex.
+    std::vector<uint32_t> indices;
+    indices.reserve(size_t{rings} * segments * 6);
+    const uint32_t stride = segments + 1;
+    for (uint32_t r = 0; r < rings; ++r)
+        for (uint32_t s = 0; s < segments; ++s) {
+            const uint32_t a = r * stride + s, b = a + 1, c = a + stride, d = c + 1;
+            indices.insert(indices.end(), {a, c, b, b, c, d});
+        }
+    m_oceanIndices = rhi::Buffer(m_device, indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                                 rhi::MemoryUsage::GpuOnly, "ocean.indices");
+    m_oceanIndices.upload(m_device, indices.data(), m_oceanIndices.size());
+    m_oceanIndexCount = static_cast<uint32_t>(indices.size());
+    m_oceanRings = rings;
+    m_oceanSegments = segments;
+    // Same outer radius as the full grid: growth^rings stays the same.
+    m_oceanGrowth = std::pow(kOceanGrowth, static_cast<float>(kOceanRings) / static_cast<float>(rings));
+}
+
+void WorldRenderer::updateTargets() {
+    const RenderSettings& s = m_settings;
+    const float scale = std::clamp(s.renderScale, 0.25f, 1.0f);
+    const VkExtent2D extent{std::max(1u, static_cast<uint32_t>(std::lround(static_cast<float>(m_outputExtent.width) * scale))),
+                            std::max(1u, static_cast<uint32_t>(std::lround(static_cast<float>(m_outputExtent.height) * scale)))};
+    const uint32_t shadow = std::clamp(s.shadowResolution, 256u, 4096u);
+    const float detail = std::clamp(s.oceanDetail, 0.25f, 1.0f);
+    const auto rings = static_cast<uint32_t>(std::lround(kOceanRings * detail)), segments = static_cast<uint32_t>(std::lround(kOceanSegments * detail));
+
+    const bool screen = m_outputExtent.width > 0 && (extent.width != m_extent.width || extent.height != m_extent.height);
+    const bool shadows = shadow != m_shadowResolution, ocean = rings != m_oceanRings || segments != m_oceanSegments;
+    if (!screen && !shadows && !ocean) return;
+    // Rare (the window or the settings changed): let the frames in flight finish with the old ones.
+    m_device.waitIdle();
+    if (screen) createScreenTargets(extent);
+    if (shadows) {
+        m_shadowResolution = shadow;
+        m_shadowMap = rhi::Image(m_device, {{shadow, shadow},
+                                            kShadowFormat,
+                                            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                            "shadowMap",
+                                            kShadowCascades});
+    }
+    if (ocean) buildOceanGrid(rings, segments);
+}
 
 void WorldRenderer::createPipelines() {
     using rhi::BlendMode;
@@ -356,8 +424,11 @@ void WorldRenderer::createPipelines() {
 }
 
 void WorldRenderer::resize(VkExtent2D extent) {
-    if (extent.width == m_extent.width && extent.height == m_extent.height) return;
-    m_device.waitIdle();
+    m_outputExtent = extent;
+    updateTargets();
+}
+
+void WorldRenderer::createScreenTargets(VkExtent2D extent) {
     m_extent = extent;
     const auto sampled = VK_IMAGE_USAGE_SAMPLED_BIT;
     const auto color = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -446,7 +517,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
 
     const glm::mat4 invView = glm::inverse(view.view);
     m_cascades = fitShadowCascades(invView, view.fovY, view.aspect, view.nearPlane, s.shadowDistance, sky.lightDirection,
-                                   kShadowResolution);
+                                   m_shadowResolution);
 
     // Point lights nearest to the camera.
     m_props->gatherLights(view.cameraPosition, std::min<size_t>(static_cast<size_t>(s.maxPointLights), kMaxLights),
@@ -476,7 +547,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     for (int c = 0; c < kShadowCascades; ++c) d.shadowMatrices[c] = m_cascades.viewProj[static_cast<size_t>(c)];
     d.cascadeSplits = m_cascades.splits;
     d.cascadeTexel = m_cascades.texelWorld;
-    d.shadowParams = {1.0f / kShadowResolution, s.shadowStrength, s.shadowDistance, kShadowCascades};
+    d.shadowParams = {1.0f / static_cast<float>(m_shadowResolution), s.shadowStrength, s.shadowDistance, s.softShadows ? 1.0f : 0.0f};
     d.cameraPos = glm::vec4(view.cameraPosition, view.time);
     const bool sunIsLight = sky.lightDirection == sky.sunDirection;
     d.lightDir = glm::vec4(sky.lightDirection, sunIsLight ? 1.0f : 0.0f);
@@ -496,7 +567,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     d.wind = {env.windDirection.x, env.windDirection.y, env.windStrength, m_gustPhase};
     d.waterAbsorption = glm::vec4(s.waterAbsorption, s.thicknessScale);
     d.waterScatter = glm::vec4(s.waterScatter, s.refraction);
-    d.style = {s.cartoon, s.outlines, s.cartoonSaturation, 0.0f};
+    d.style = {s.cartoon, s.outlines, s.cartoonSaturation, static_cast<float>(std::clamp(s.fogSteps, 4, 64))};
     d.fluidParams = {m_particleRadius, s.foamIntensity, s.sprayDensity, static_cast<float>(s.debugView)};
 
     // The particle water is shown inside the domain minus a margin (its walls and
@@ -548,6 +619,8 @@ void WorldRenderer::render(const FrameContext& frame, rhi::GpuProfiler& profiler
                            const Environment& env, const WaterState& water) {
     VkCommandBuffer cmd = frame.cmd;
     ++m_frameNumber;
+    updateTargets();
+    m_props->setDrawDistance(m_settings.drawDistance);
     const float texel = kCausticsSize / kCausticsResolution;
     m_causticsOrigin =
         glm::floor(glm::vec2(view.cameraPosition.x, view.cameraPosition.z) / texel) * texel - 0.5f * kCausticsSize;
@@ -677,7 +750,7 @@ void WorldRenderer::causticsPass(VkCommandBuffer cmd, const WaterState& water) {
 void WorldRenderer::shadowPass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view) {
     m_shadowMap.discard();
     m_shadowMap.transition(cmd, rhi::states::DepthAttachment);
-    const VkExtent2D extent{kShadowResolution, kShadowResolution};
+    const VkExtent2D extent{m_shadowResolution, m_shadowResolution};
     for (uint32_t c = 0; c < kShadowCascades; ++c) {
         const VkRenderingAttachmentInfo depth = depthAttachment(m_shadowMap.layerView(c), 1.0f);
         beginRendering(cmd, extent, {}, &depth);
@@ -743,8 +816,8 @@ void WorldRenderer::oceanPass(VkCommandBuffer cmd, const WorldView& view) {
     setViewport(cmd, m_extent);
     m_pipelines.ocean.bind(cmd);
     const glm::vec2 centre = glm::round(glm::vec2(view.cameraPosition.x, view.cameraPosition.z));
-    m_pipelines.ocean.push(cmd, OceanPush{m_currentFrameData, kOceanRings, kOceanSegments, kOceanRadiusScale,
-                                          kOceanGrowth, centre});
+    m_pipelines.ocean.push(cmd, OceanPush{m_currentFrameData, m_oceanRings, m_oceanSegments, kOceanRadiusScale,
+                                          m_oceanGrowth, centre});
     {
         rhi::PushDescriptors d;
         sceneTextures().bind(d).sampled(4, m_sceneDepth.view(), m_samplers.nearestClamp()).push(m_device, cmd,
@@ -788,7 +861,10 @@ void WorldRenderer::fluidPasses(VkCommandBuffer cmd, rhi::GpuProfiler& profiler,
                 .sampled(4, m_sceneDepth.view(), m_samplers.nearestClamp())
                 .sampled(5, m_oceanDepth.view(), m_samplers.nearestClamp())
                 .push(m_device, cmd, m_pipelines.spray);
-            vkCmdDraw(cmd, 4, kSprayDroplets, 0, 0);
+            // The splashes take the front of the range (kSplashDroplets in spray.vert); fewer leaves out crest droplets.
+            constexpr uint32_t kSplashes = 4 * 700;
+            const auto droplets = static_cast<uint32_t>(static_cast<float>(kSprayDroplets) * std::clamp(m_settings.sprayAmount, 0.0f, 1.0f));
+            vkCmdDraw(cmd, 4, std::max(droplets, kSplashes), 0, 0);
         }
         vkCmdEndRendering(cmd);
         m_fluidThickness.transition(cmd, kAnyShaderRead);
@@ -951,11 +1027,15 @@ void WorldRenderer::tonemapPass(const FrameContext& frame) {
     VkCommandBuffer cmd = frame.cmd;
     rhi::imageBarrier(cmd, frame.swapchainImage, VK_IMAGE_ASPECT_COLOR_BIT, rhi::states::SwapchainAcquired,
                       rhi::states::ColorAttachment);
+    // To the window's size: the world may have been drawn smaller (render scale).
     const VkRenderingAttachmentInfo color = colorAttachment(frame.swapchainView, VK_ATTACHMENT_LOAD_OP_DONT_CARE);
-    beginRendering(cmd, m_extent, {&color, 1}, nullptr);
-    setViewport(cmd, m_extent);
+    beginRendering(cmd, frame.extent, {&color, 1}, nullptr);
+    setViewport(cmd, frame.extent);
     m_pipelines.tonemap.bind(cmd);
-    m_pipelines.tonemap.push(cmd, TonemapPush{m_currentFrameData, m_settings.bloomStrength, m_settings.vignette});
+    // Scaled up, the picture is soft: sharpen it back, more the more it was scaled.
+    const float upscale = static_cast<float>(frame.extent.width) / static_cast<float>(std::max(m_extent.width, 1u));
+    const float sharpen = std::clamp((upscale - 1.0f) * 0.6f, 0.0f, 0.5f);
+    m_pipelines.tonemap.push(cmd, TonemapPush{m_currentFrameData, m_settings.bloomStrength, m_settings.vignette, sharpen, 0.0f});
     rhi::PushDescriptors()
         .sampled(0, m_hdr.view(), m_samplers.linearClamp())
         .sampled(1, m_bloomUp[0].view(), m_samplers.linearClamp())

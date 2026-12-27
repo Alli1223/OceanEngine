@@ -33,7 +33,7 @@ void meshAgave(MeshBuilder&);
 void meshMushrooms(MeshBuilder&);
 void meshKelp(MeshBuilder&);
 void meshSeagrass(MeshBuilder&);
-void meshCoral(MeshBuilder&, int variant);
+void meshCoral(MeshBuilder&, int variant, int lod = 0);
 void meshRock(MeshBuilder&, int variant);
 void meshLog(MeshBuilder&);
 void meshStump(MeshBuilder&);

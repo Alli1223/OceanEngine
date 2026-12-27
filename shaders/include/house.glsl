@@ -4,10 +4,11 @@
 
 #include "frame.glsl"
 
-vec3 roomLocal(Room r, vec3 P) {
-    vec3 d = P - r.origin.xyz;
-    return vec3(r.frame.x * d.x - r.frame.y * d.z, d.y, r.frame.y * d.x + r.frame.x * d.z);
+vec3 roomLocal(vec4 origin, vec4 frame, vec3 P) {
+    vec3 d = P - origin.xyz;
+    return vec3(frame.x * d.x - frame.y * d.z, d.y, frame.y * d.x + frame.x * d.z);
 }
+vec3 roomLocal(Room r, vec3 P) { return roomLocal(r.origin, r.frame, P); }
 
 bool insideRoom(Room r, vec3 l) {
     vec2 q = abs(l.xz) / r.frame.zw;
@@ -32,24 +33,26 @@ int houseRoom(vec3 P, FrameData f) {
 
 // How much of the light between a point in a room and one outside gets through its windows and
 // doorways: 0 behind a wall, 1 in a patch of light, with soft edges further away.
-float throughOpenings(Room r, vec3 inside, vec3 outside) {
-    vec3 a = roomLocal(r, inside), b = roomLocal(r, outside), d = b - a;
+// The room is read where it lies: a copy of its openings, indexed at run time, would sit in slow local memory.
+float throughOpenings(RoomBuffer rooms, int room, vec3 inside, vec3 outside) {
+    vec4 frame = rooms.r[room].frame, heights = rooms.r[room].heights, origin = rooms.r[room].origin;
+    vec3 a = roomLocal(origin, frame, inside), b = roomLocal(origin, frame, outside), d = b - a;
     // The wall it leaves through
-    vec2 t2 = vec2(abs(d.x) > 1e-4 ? (sign(d.x) * r.frame.z - a.x) / d.x : 1e9, abs(d.z) > 1e-4 ? (sign(d.z) * r.frame.w - a.z) / d.z : 1e9);
+    vec2 t2 = vec2(abs(d.x) > 1e-4 ? (sign(d.x) * frame.z - a.x) / d.x : 1e9, abs(d.z) > 1e-4 ? (sign(d.z) * frame.w - a.z) / d.z : 1e9);
     float t = min(t2.x, t2.y);
     if (t > 1.0 || t < 0.0) return 0.0;
     vec3 q = a + d * t;
     float side = t2.y <= t2.x ? (d.z > 0.0 ? 0.0 : 1.0) : (d.x < 0.0 ? 2.0 : 3.0);
     float along = side < 1.5 ? q.x : q.z;
     float soft = 0.02 + 0.045 * length(d) * (1.0 - t), sum = 0.0;
-    int count = int(r.count.x);
+    int count = int(rooms.r[room].count.x);
     for (int i = 0; i < count; ++i) {
-        vec4 o = r.openings[i];
+        vec4 o = rooms.r[room].openings[i];
         float s = floor(o.y * 0.1);
         if (s != side) continue;
         float across = o.y - 10.0 * s - abs(along - o.x);
         float open = smoothstep(-soft, soft, across) * smoothstep(-soft, soft, q.y - o.z) * smoothstep(-soft, soft, o.w - q.y);
-        if (o.z - r.heights.x > 0.4) { // glazing bars
+        if (o.z - heights.x > 0.4) { // glazing bars
             float bars = max(1.0 - smoothstep(0.014, 0.014 + soft, abs(along - o.x)), 1.0 - smoothstep(0.014, 0.014 + soft, abs(q.y - mix(o.z, o.w, 0.55))));
             open *= 1.0 - bars * min(0.03 / soft, 1.0);
         }
@@ -62,9 +65,9 @@ float throughOpenings(Room r, vec3 inside, vec3 outside) {
 float lampReaches(PointLight light, vec3 P, int room, FrameData f) {
     int home = int(light.indoor + 0.5);
     if (home == room) return 1.0;
-    if (home >= 2) return room == 0 ? 3.0 * throughOpenings(f.rooms.r[home - 2], light.position, P) : 0.0;
+    if (home >= 2) return room == 0 ? 3.0 * throughOpenings(f.rooms, home - 2, light.position, P) : 0.0;
     if (home == 1) return 0.0;
-    return room >= 2 ? throughOpenings(f.rooms.r[room - 2], P, light.position) : 1.0;
+    return room >= 2 ? throughOpenings(f.rooms, room - 2, P, light.position) : 1.0;
 }
 
 #endif

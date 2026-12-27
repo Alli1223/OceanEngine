@@ -52,6 +52,9 @@ struct LaunchOptions : SessionOptions {
     std::string watch; // follow an animal of this species
     int debugView = 0;
     bool probe = false; // print simulation statistics periodically
+    std::optional<int> quality;       // ocean::GraphicsQuality, over what the settings say
+    std::optional<float> renderScale; // likewise
+    bool noVsync = false;             // likewise: as many frames as the GPU can draw (for measuring)
     // Multiplayer
     bool dedicated = false;  // server only, no window
     std::string join;        // address of a server; empty = the menu, or host a game
@@ -207,6 +210,7 @@ private:
     bool m_rebuildWorld = false; // world settings changed
     bool m_showUI = true;
     bool m_vsync = true;
+    int m_quality = 2;
     struct Splash {
         glm::vec2 position{0.0f};
         double time = -1e9; // sea clock
