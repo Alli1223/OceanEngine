@@ -144,9 +144,11 @@ void floating() {
     }
 }
 
-// The galleon: how she floats, sails, anchors and takes a storm.
-void bigShip() {
-    const uint16_t type = 1;
+uint16_t shipType(std::string_view id) { return static_cast<uint16_t>(std::ranges::find(boatTypes(), id, &BoatType::id) - boatTypes().begin()); }
+
+// How a big ship floats, sails, anchors and takes a storm.
+void seaworthy(std::string_view id) {
+    const uint16_t type = shipType(id);
     const BoatModel& model = boatModel(type);
     const HullShape& hull = boatTypes()[type].hull;
     auto run = [&](const char* name, SessionConfig config, float degrees, float seconds, const std::function<void(Tank&)>& before, const std::function<void(Tank&, float over, float jolt)>& after) {
@@ -158,7 +160,7 @@ void bigShip() {
         t.run(seconds, [&] {
             time += kBoatStep;
             if (time > 10.0f) {
-                for (const float z : {-13.0f, -8.0f, -2.0f, 2.0f, 6.0f, 11.0f, 15.0f}) {
+                for (float z = hull.zMin() + 1.5f; z < hull.zMax(); z += 4.0f) {
                     const glm::vec3 rim = t.boat.toWorld({0.0f, hull.at(z).rim, z});
                     over = std::max(over, t.sim.sea->height({rim.x, rim.z}) - rim.y);
                 }
@@ -177,7 +179,7 @@ void bigShip() {
     std::vector<std::jthread> threads;
     auto start = [&](auto... args) { threads.emplace_back([=, &run] { run(args...); }); };
     auto expect = [&](bool ok, const char* what) { std::scoped_lock lock(mutex); check(ok, what); };
-    start("calm", openSea(0.0f), 0.0f, 40.0f, nothing, [=](Tank& t, float, float) { expect(std::abs(t.boat.position.y) < 0.12f && t.tilt() < 1.0f, "the galleon floats level at her waterline"); });
+    start("calm", openSea(0.0f), 0.0f, 40.0f, nothing, [=](Tank& t, float, float) { expect(std::abs(t.boat.position.y) < 0.12f && t.tilt() < 1.0f, "she floats level at her waterline"); });
     start("heeled", openSea(0.0f), 0.0f, 40.0f, [](Tank& t) { t.boat.rotation = glm::angleAxis(glm::radians(45.0f), glm::vec3(0, 0, 1)); }, [=](Tank& t, float, float) { expect(t.tilt() < 3.0f, "she rights herself"); });
     start("downwind", openSea(0.4f), 70.0f, 90.0f, sails, [=](Tank& t, float, float) { expect(t.speed() > 7.0f && t.speed() < 13.0f, "she reaches her speed"); });
     start("turning", openSea(0.4f), 70.0f, 60.0f, [=](Tank& t) { sails(t); t.boat.wheel = 1.0f; }, [=](Tank& t, float, float) { expect(glm::length(t.boat.spin) > 0.05f, "she answers the helm"); });
@@ -188,6 +190,9 @@ void bigShip() {
         start("storm", storm, degrees, 75.0f, sails, [=](Tank& t, float over, float jolt) { expect(over < 1.5f && jolt < 40.0f && t.tilt() < 60.0f, "she rides out a storm"); });
     }
 }
+void bigShip() { seaworthy("galleon"); }
+void bargeAtSea() { seaworthy("barge"); }
+void junkAtSea() { seaworthy("junk"); }
 
 // Sailing hard into and across big waves: how far does the sea climb up the hull?
 void slamming() {
@@ -369,6 +374,7 @@ void piers() {
 // The islanders' ships: for the better part of an hour they come and go, wait for each other and
 // for the crew's ship, and run into nothing.
 void traders() {
+    for (const BoatType& type : boatTypes()) check(type.trade <= 0.0f || type.cargo.size() >= 8, "every ship that trades has room for goods on deck");
     int delivered = 0, waited = 0, touched = 0, aground = 0, inPiers = 0, shared = 0, leaps = 0, jumpedQueue = 0;
     for (const uint32_t seed : {1337u, 977u, 4242u}) {
         SessionConfig c;
@@ -818,12 +824,15 @@ void mooringSloop() {
     std::printf(" storm\n");
     mooring(0, 1.0f, WeatherMode::Storm);
 }
-void mooringGalleon() {
+void mooringBig(std::string_view id) {
     std::printf(" calm\n");
-    mooring(1, 0.5f, WeatherMode::Clear);
+    mooring(shipType(id), 0.5f, WeatherMode::Clear);
     std::printf(" storm\n");
-    mooring(1, 1.0f, WeatherMode::Storm);
+    mooring(shipType(id), 1.0f, WeatherMode::Storm);
 }
+void mooringGalleon() { mooringBig("galleon"); }
+void mooringBarge() { mooringBig("barge"); }
+void mooringJunk() { mooringBig("junk"); }
 
 void grounding() {
     SessionConfig c;
@@ -1229,26 +1238,17 @@ void weather() {
 }
 
 // Swim from the ship to the beach through the surf, and walk up it.
-// Every room of the galleon can be walked to, and left again.
-void rooms() {
+struct Stop {
+    const char* name;
+    glm::vec3 at;
+};
+// Every room of a ship can be walked to, and left again, with all her furniture in it.
+void visit(std::string_view id, const std::vector<Stop>& tour, const std::vector<glm::vec3>& starts) {
     Tank t(openSea(1.0f));
-    t.boat = makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
+    t.boat = makeBoat(shipType(id), 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
     for (auto& sail : t.boat.sails) sail.lowered = 1.0f;
+    t.boat.fitted = solidsWith(t.boat.spec(), deliveredWith(t.boat.spec()));
     Walker w(t);
-    struct Stop {
-        const char* name;
-        glm::vec3 at;
-    };
-    const std::vector<Stop> tour{
-        {"waist", {1.2f, 2.5f, 5.2f}}, {"hatch", {0.0f, 2.5f, 1.35f}}, {"crew quarters", {0.0f, 0.1f, 5.2f}}, {"among the bunks", {1.5f, 0.1f, 4.8f}}, {"by the galley door", {1.6f, 0.1f, 1.2f}},
-        {"galley", {1.6f, 0.1f, -1.5f}}, {"at the stove", {1.9f, 0.1f, -5.2f}}, {"across the galley", {-0.6f, 0.1f, -5.4f}}, {"by the pantry door", {-1.4f, 0.1f, -5.4f}}, {"pantry", {-1.4f, 0.1f, -7.2f}}, {"round the stairs", {-0.6f, 0.1f, -9.9f}},
-        {"hold stairs", {1.05f, 0.1f, -9.75f}}, {"hold", {1.05f, -1.95f, -5.9f}}, {"treasure", {0.7f, -1.95f, 3.4f}}, {"back aft", {1.05f, -1.95f, -5.9f}}, {"up to the pantry", {1.05f, 0.1f, -9.8f}},
-        {"round again", {-0.6f, 0.1f, -9.9f}}, {"pantry again", {-1.4f, 0.1f, -7.2f}}, {"galley again", {-1.4f, 0.1f, -5.4f}}, {"middle", {1.6f, 0.1f, -4.0f}}, {"through the door", {1.6f, 0.1f, 1.2f}}, {"quarters again", {1.6f, 0.1f, 5.2f}}, {"foot of the stairs", {0.0f, 0.1f, 5.0f}},
-        {"on deck", {0.0f, 2.5f, 1.2f}}, {"past the main mast", {1.0f, 2.5f, -0.6f}}, {"cabin door", {0.0f, 2.5f, -4.2f}}, {"captain's cabin", {0.0f, 2.5f, -6.4f}}, {"by the desk", {0.95f, 2.5f, -10.2f}}, {"cabin door again", {0.0f, 2.5f, -5.6f}}, {"out", {0.0f, 2.5f, -2.2f}},
-        {"quarterdeck stairs", {3.1f, 2.5f, -1.8f}}, {"quarterdeck", {3.1f, 4.9f, -5.7f}}, {"helm", {0.9f, 4.9f, -7.95f}}, {"head of the stairs", {3.1f, 4.9f, -5.7f}}, {"down", {3.1f, 2.5f, -2.0f}},
-        {"forward", {2.4f, 2.5f, 0.9f}}, {"past the hatch", {1.4f, 2.5f, 5.2f}}, {"head door", {1.15f, 2.5f, 8.4f}}, {"head", {1.15f, 2.5f, 11.6f}}, {"out of the head", {1.15f, 2.5f, 8.2f}}, {"washroom door", {-1.15f, 2.5f, 8.2f}}, {"washroom", {-1.0f, 2.5f, 11.4f}}, {"out again", {-1.15f, 2.5f, 8.2f}},
-        {"foredeck stairs", {-2.55f, 2.5f, 6.0f}}, {"foredeck", {-2.4f, 4.9f, 9.5f}}, {"bow", {0.0f, 4.9f, 12.8f}},
-    };
     int reached = 0;
     for (const Stop& stop : tour) {
         float left = 0.0f;
@@ -1268,10 +1268,11 @@ void rooms() {
         }
     }
     std::printf("  %d of %zu places reached\n", reached, tour.size());
-    check(reached == static_cast<int>(tour.size()), "every room of the galleon can be visited");
+    check(reached == static_cast<int>(tour.size()), "every room can be visited");
     // Nobody is squeezed through the walls by running about in any of them.
+    const LadderSpec& ladder = t.boat.spec().ladders[0];
     bool kept = true;
-    for (const glm::vec3 start : {glm::vec3{1.5f, 0.1f, 4.8f}, {1.6f, 0.1f, -1.5f}, {-1.4f, 0.1f, -7.2f}, {0.7f, -1.95f, 3.4f}, {0.0f, 2.5f, -6.4f}, {1.15f, 2.5f, 11.6f}, {-1.0f, 2.5f, 11.4f}, {0.0f, 4.9f, 12.8f}, {0.9f, 4.9f, -7.95f}}) {
+    for (const glm::vec3 start : starts) {
         w.p = {};
         placeOnBoat(w.p, t.boat, 0);
         w.p.position = start;
@@ -1279,8 +1280,8 @@ void rooms() {
             w.step(0, 1, 0.7f * static_cast<float>(i / 70), static_cast<uint8_t>(buttons::Run | (i % 90 == 0 ? buttons::Jump : 0)));
             const glm::vec3 p = w.p.position;
             // Leaving through the boarding gates is fine, and so is jumping over the rail.
-            if (w.p.boat == 0) { const glm::vec3 local = t.boat.toLocal(p); kept = local.z > -4.0f && local.z < 1.5f && local.y > 0.0f; kept |= local.y > 3.0f; if (!kept) std::printf("  from (%.1f, %.1f, %.1f) out at (%.2f, %.2f, %.2f)\n", d(start.x), d(start.y), d(start.z), d(local.x), d(local.y), d(local.z)); break; }
-            if (std::abs(p.x) > t.boat.spec().hull.halfWidth(p.z, std::min(p.y + 0.5f, t.boat.spec().hull.at(p.z).rim)) + 0.3f) { kept = false; std::printf("  from (%.1f, %.1f, %.1f) through the side at (%.2f, %.2f, %.2f)\n", d(start.x), d(start.y), d(start.z), d(p.x), d(p.y), d(p.z)); }
+            if (w.p.boat == 0) { const glm::vec3 local = t.boat.toLocal(p); kept = std::abs(local.z - ladder.foot.z) < 2.75f && local.y > ladder.top - 2.5f; kept |= local.y > ladder.top + 0.5f; if (!kept) std::printf("  from (%.1f, %.1f, %.1f) out at (%.2f, %.2f, %.2f)\n", d(start.x), d(start.y), d(start.z), d(local.x), d(local.y), d(local.z)); break; }
+            if (const float rim = t.boat.spec().hull.at(p.z).rim; p.y < rim - 0.1f && std::abs(p.x) > t.boat.spec().hull.halfWidth(p.z, std::min(p.y + 0.5f, rim)) + 0.3f) { kept = false; std::printf("  from (%.1f, %.1f, %.1f) through the side at (%.2f, %.2f, %.2f)\n", d(start.x), d(start.y), d(start.z), d(p.x), d(p.y), d(p.z)); }
         }
     }
     check(kept, "and her walls keep people in");
@@ -1289,10 +1290,9 @@ void rooms() {
     placeOnBoat(w.p, t.boat, 0);
     for (auto& sail : t.boat.sails) sail.lowered = 0.0f;
     t.run(40.0f);
-    w.p.position = {3.6f, 2.5f, -1.25f};
+    w.p.position = {ladder.foot.x - 1.2f, ladder.top, ladder.foot.z};
     for (int i = 0; i < 90; ++i) w.step(0, 1, w.p.boat ? glm::radians(90.0f) : t.boat.heading() + glm::radians(90.0f));
     check(w.p.boat == 0, "one can jump off at the gate");
-    const LadderSpec& ladder = t.boat.spec().ladders[0];
     int steps = 0;
     for (; steps < 1800 && !(w.p.boat == 1 && w.p.mode == PlayerMode::Walk); ++steps) {
         const glm::vec3 to = t.boat.toWorld(ladder.foot) - w.p.position, inward = t.boat.rotation * glm::vec3(-1, 0, 0);
@@ -1301,7 +1301,40 @@ void rooms() {
     }
     for (int i = 0; i < 60; ++i) w.step(0, 0, 0);
     std::printf("  back aboard after %.1f s at (%.2f, %.2f, %.2f)\n", steps / 60.0, d(w.p.position.x), d(w.p.position.y), d(w.p.position.z));
-    check(w.p.boat == 1 && std::abs(w.p.position.y - 2.5f) < 0.1f, "and climb back aboard");
+    check(w.p.boat == 1 && std::abs(w.p.position.y - ladder.top) < 0.1f, "and climb back aboard");
+}
+void rooms() {
+    visit("galleon", {
+        {"waist", {1.2f, 2.5f, 5.2f}}, {"hatch", {0.0f, 2.5f, 1.35f}}, {"crew quarters", {0.0f, 0.1f, 5.2f}}, {"among the bunks", {1.5f, 0.1f, 4.8f}}, {"by the galley door", {1.6f, 0.1f, 1.2f}},
+        {"galley", {1.6f, 0.1f, -1.5f}}, {"at the stove", {1.9f, 0.1f, -5.2f}}, {"across the galley", {-0.6f, 0.1f, -5.4f}}, {"by the pantry door", {-1.4f, 0.1f, -5.4f}}, {"pantry", {-1.4f, 0.1f, -7.2f}}, {"round the stairs", {-0.6f, 0.1f, -9.9f}},
+        {"hold stairs", {1.05f, 0.1f, -9.75f}}, {"hold", {1.05f, -1.95f, -5.9f}}, {"treasure", {0.7f, -1.95f, 3.4f}}, {"back aft", {1.05f, -1.95f, -5.9f}}, {"up to the pantry", {1.05f, 0.1f, -9.8f}},
+        {"round again", {-0.6f, 0.1f, -9.9f}}, {"pantry again", {-1.4f, 0.1f, -7.2f}}, {"galley again", {-1.4f, 0.1f, -5.4f}}, {"middle", {1.6f, 0.1f, -4.0f}}, {"through the door", {1.6f, 0.1f, 1.2f}}, {"quarters again", {1.6f, 0.1f, 5.2f}}, {"foot of the stairs", {0.0f, 0.1f, 5.0f}},
+        {"on deck", {0.0f, 2.5f, 1.2f}}, {"past the main mast", {1.0f, 2.5f, -0.6f}}, {"cabin door", {0.0f, 2.5f, -4.2f}}, {"captain's cabin", {0.0f, 2.5f, -6.4f}}, {"by the desk", {0.95f, 2.5f, -10.2f}}, {"cabin door again", {0.0f, 2.5f, -5.6f}}, {"out", {0.0f, 2.5f, -2.2f}},
+        {"quarterdeck stairs", {3.1f, 2.5f, -1.8f}}, {"quarterdeck", {3.1f, 4.9f, -5.7f}}, {"helm", {0.9f, 4.9f, -7.95f}}, {"head of the stairs", {3.1f, 4.9f, -5.7f}}, {"down", {3.1f, 2.5f, -2.0f}},
+        {"forward", {2.4f, 2.5f, 0.9f}}, {"past the hatch", {1.4f, 2.5f, 5.2f}}, {"head door", {1.15f, 2.5f, 8.4f}}, {"head", {1.15f, 2.5f, 11.6f}}, {"out of the head", {1.15f, 2.5f, 8.2f}}, {"washroom door", {-1.15f, 2.5f, 8.2f}}, {"washroom", {-1.0f, 2.5f, 11.4f}}, {"out again", {-1.15f, 2.5f, 8.2f}},
+        {"foredeck stairs", {-2.55f, 2.5f, 6.0f}}, {"foredeck", {-2.4f, 4.9f, 9.5f}}, {"bow", {0.0f, 4.9f, 12.8f}},
+    }, {{1.5f, 0.1f, 4.8f}, {1.6f, 0.1f, -1.5f}, {-1.4f, 0.1f, -7.2f}, {0.7f, -1.95f, 3.4f}, {0.0f, 2.5f, -6.4f}, {1.15f, 2.5f, 11.6f}, {-1.0f, 2.5f, 11.4f}, {0.0f, 4.9f, 12.8f}, {0.9f, 4.9f, -7.95f}});
+}
+void roomsOfBarge() {
+    visit("barge", {
+        {"on deck", {1.5f, 1.2f, -1.9f}}, {"foot of the steps", {3.0f, 1.2f, -1.2f}}, {"aft deck", {3.0f, 2.45f, -4.2f}}, {"past the skylight", {3.0f, 2.45f, -7.0f}}, {"beside the wheelhouse", {2.7f, 2.45f, -11.35f}}, {"wheelhouse", {0.2f, 2.45f, -11.2f}}, {"helm", {0.0f, 2.45f, -8.9f}},
+        {"head of the stairs", {1.17f, 2.45f, -11.2f}}, {"living room", {1.17f, 0.0f, -8.0f}}, {"by the sofa", {2.3f, 0.0f, -7.5f}}, {"at the desk", {2.2f, 0.0f, -8.9f}}, {"out of the study", {2.2f, 0.0f, -7.8f}}, {"passage", {0.15f, 0.0f, -8.2f}},
+        {"bathroom door", {0.15f, 0.0f, -9.75f}}, {"bathroom", {-1.4f, 0.0f, -9.75f}}, {"passage again", {0.15f, 0.0f, -9.75f}}, {"stateroom", {0.15f, 0.0f, -11.7f}}, {"by the stern windows", {-1.0f, 0.0f, -13.4f}}, {"out of the stateroom", {0.15f, 0.0f, -11.5f}},
+        {"end of the passage", {0.15f, 0.0f, -8.2f}}, {"galley", {-1.7f, 0.0f, -7.0f}}, {"down to the hold", {0.0f, 0.0f, -5.8f}}, {"through the door", {0.0f, -1.3f, -2.65f}}, {"round the companionway", {1.2f, -1.3f, -2.4f}}, {"hold", {1.2f, -1.3f, 0.8f}}, {"round the mast", {0.9f, -1.3f, 5.2f}},
+        {"crew's door", {0.0f, -1.3f, 8.0f}}, {"crew quarters", {0.0f, -1.3f, 9.6f}}, {"by the stove", {-0.4f, -1.3f, 11.2f}}, {"out of the crew quarters", {0.0f, -1.3f, 8.0f}}, {"round the mast again", {0.9f, -1.3f, 5.2f}}, {"foot of the companionway", {0.0f, -1.3f, 1.4f}}, {"back on deck", {0.0f, 1.2f, -2.6f}},
+        {"past the hatch", {2.7f, 1.2f, -0.6f}}, {"forward", {2.7f, 1.2f, 4.0f}}, {"round the windlass", {1.2f, 1.2f, 11.3f}}, {"bow", {0.0f, 1.2f, 13.4f}}, {"starboard side", {-1.2f, 1.2f, 11.3f}}, {"back aft", {-2.5f, 1.2f, 5.8f}}, {"starboard steps", {-3.0f, 1.2f, -1.2f}}, {"up again", {-3.0f, 2.45f, -4.2f}},
+        {"round the wheelhouse", {-3.0f, 2.45f, -11.6f}}, {"table in the stern", {1.3f, 2.45f, -13.3f}},
+    }, {{0.0f, 2.45f, -9.5f}, {1.17f, 0.0f, -7.6f}, {0.15f, 0.0f, -11.7f}, {-1.4f, 0.0f, -9.75f}, {2.2f, 0.0f, -8.9f}, {1.2f, -1.3f, 2.0f}, {0.0f, -1.3f, 9.6f}, {0.0f, 1.2f, 13.4f}, {1.3f, 2.45f, -13.3f}});
+}
+void roomsOfJunk() {
+    visit("junk", {
+        {"on deck", {1.5f, 1.35f, -0.9f}}, {"round the hatch", {1.25f, 1.35f, -3.7f}}, {"moon door", {0.0f, 1.35f, -4.2f}}, {"captain's cabin", {0.0f, 1.35f, -5.8f}}, {"round the tea table", {-1.3f, 1.35f, -6.4f}}, {"by the bookshelf", {-1.4f, 1.35f, -9.2f}}, {"between desk and bed", {-0.1f, 1.35f, -10.4f}},
+        {"back", {-1.4f, 1.35f, -9.2f}}, {"past the table", {-1.3f, 1.35f, -6.4f}}, {"out", {0.0f, 1.35f, -5.8f}}, {"head of the companionway", {0.0f, 1.35f, -4.1f}}, {"below", {0.0f, -1.35f, -0.5f}}, {"among the bunks", {1.0f, -1.35f, -1.0f}}, {"by the stove", {1.0f, -1.35f, -4.4f}}, {"washroom door", {0.0f, -1.35f, -4.7f}},
+        {"washroom", {-0.1f, -1.35f, -6.6f}}, {"out of the washroom", {0.0f, -1.35f, -4.7f}}, {"galley", {-1.1f, -1.35f, -4.4f}}, {"along the galley", {-1.1f, -1.35f, -0.6f}}, {"door of the hold", {-1.0f, -1.35f, 1.2f}}, {"hold", {-0.8f, -1.35f, 2.7f}}, {"among the cargo", {0.0f, -1.35f, 5.4f}}, {"out of the hold", {-1.0f, -1.35f, 2.6f}},
+        {"foot of the companionway", {-1.0f, -1.35f, 0.0f}}, {"at its middle", {0.0f, -1.35f, -0.4f}}, {"on deck again", {0.0f, 1.35f, -4.1f}}, {"past the hatch", {1.25f, 1.35f, -3.7f}}, {"port side", {2.1f, 1.35f, -0.8f}}, {"past the main mast", {2.0f, 1.35f, 3.2f}}, {"past the hold", {1.7f, 1.35f, 5.2f}}, {"foredeck steps", {0.6f, 1.35f, 6.6f}},
+        {"foredeck", {0.75f, 2.1f, 8.6f}}, {"round the windlass", {1.0f, 2.1f, 10.2f}}, {"bow", {0.0f, 2.1f, 11.6f}}, {"foredeck again", {0.75f, 2.1f, 8.6f}}, {"down", {0.6f, 1.35f, 6.5f}}, {"aft", {1.7f, 1.35f, 5.2f}}, {"past the mast", {2.0f, 1.35f, 0.6f}}, {"poop steps", {2.7f, 1.35f, -1.9f}},
+        {"poop", {2.7f, 3.75f, -5.7f}}, {"helm", {0.0f, 3.75f, -8.5f}}, {"mizzen", {0.9f, 3.75f, -11.2f}}, {"starboard side", {-2.6f, 3.75f, -9.0f}}, {"starboard steps", {-2.7f, 3.75f, -5.7f}}, {"down on deck", {-2.7f, 1.35f, -1.9f}},
+    }, {{0.0f, 1.35f, -5.8f}, {-0.1f, 1.35f, -10.2f}, {1.0f, -1.35f, -1.0f}, {-0.1f, -1.35f, -6.6f}, {-0.8f, -1.35f, 2.7f}, {0.0f, 2.1f, 11.6f}, {0.0f, 3.75f, -8.5f}, {0.9f, 3.75f, -11.2f}});
 }
 
 void ashore() {
@@ -1366,12 +1399,6 @@ void restart() {
     check(client.config().world.seed == 7 && client.viewTime() < server->time(), "in the new world, at its time");
 }
 
-size_t familyCount() { // so many ships make a fleet
-    std::set<std::string> families;
-    for (const BoatType& t : boatTypes()) families.insert(t.family);
-    return families.size();
-}
-
 // The game starts with the ship made fast at the nearest pier, wherever that is.
 void docked() {
     for (const bool village : {true, false}) {
@@ -1392,7 +1419,7 @@ void docked() {
             }
         };
         run(4.0f);
-        if (!client.playing() || client.boats().size() != familyCount()) return check(false, "everybody is there");
+        if (!client.playing() || client.boats().size() < 2) return check(false, "everybody is there");
         const BoatState& ship = client.boats()[0];
         const auto island = client.world()->nearestIsland({ship.position.x, ship.position.z}, 150.0f);
         std::printf("  %s: %.1f m from where she was tied, other ship %.0f m away\n", village ? "home village" : "nearest village", d(glm::length(ship.position - start)), d(glm::length(ship.position - client.boats()[1].position)));
@@ -1420,8 +1447,12 @@ void fleet() {
         }
     };
     run(8.0f);
-    if (!client.playing() || client.boats().size() != familyCount()) return check(false, "one ship of every family is there");
-    check(client.boats()[0].type == 1 && client.boats()[1].type == 0 && client.predicted().boat == client.boats()[0].id, "one ship of every family is there, everybody starts on the galleon");
+    if (!client.playing() || client.boats().size() < 2) return check(false, "both ships are there");
+    check(client.boats()[0].type == 1 && client.boats()[1].type == 0 && client.predicted().boat == client.boats()[0].id, "both ships are there, everybody starts on the galleon");
+    for (const std::string_view id : {"barge", "junk", "war-galleon"}) check(std::ranges::count(client.boats(), shipType(id), &BoatState::type) == 1, "so is every other kind of ship");
+    for (size_t i = 0; i < client.boats().size(); ++i)
+        for (size_t k = 0; k < i; ++k) check(glm::length(client.boats()[i].position - client.boats()[k].position) > 35.0f, "each with room to swing");
+    const size_t ships = client.boats().size();
     const float apart = glm::length(client.boats()[0].position - client.boats()[1].position);
     std::printf("  %.0f m apart, server step %.2f ms\n", d(apart), d(server.stepMilliseconds()));
     check(apart > 22.0f && apart < 150.0f, "near each other, not on top of each other");
@@ -1449,7 +1480,7 @@ void fleet() {
     server.setConfig(restyled);
     const glm::vec3 before = server.boatsAt(server.time())[0].position;
     run(1.0f);
-    check(client.boats().size() == familyCount() && client.boats()[0].type == 2 && client.predicted().boat == client.boats()[0].id && glm::length(server.boatsAt(server.time())[0].position - before) < 12.0f, "a new coat of paint leaves ship and crew where they are");
+    check(client.boats().size() == ships && client.boats()[0].type == 2 && client.predicted().boat == client.boats()[0].id && glm::length(server.boatsAt(server.time())[0].position - before) < 12.0f, "a new coat of paint leaves ship and crew where they are");
     SessionConfig other = server.config();
     other.ship = 0;
     other.fleet = false;
@@ -3389,7 +3420,15 @@ void damage() {
         std::printf("  aground at up to %.1f m/s: hardest blow %.1f m/s, %d holes, water %.2f\n", d(fastest), d(hardest), openLeaks(t.boat), d(t.boat.water));
         check((openLeaks(t.boat) > 0) == (sail > 0.5f), sail > 0.5f ? "running aground under full sail holes her" : "touching the beach gently does not");
     }
-    for (const uint16_t type : {uint16_t{0}, uint16_t{1}}) {
+    { // Iron takes a knock that goes through planks
+        std::array<BoatState, 2> ships{makeBoat(shipType("galleon"), 1, {}, 0.0f), makeBoat(shipType("barge"), 2, {}, 0.0f)};
+        for (BoatState& b : ships) b.blow = {{3.0f, 0.0f, 2.0f}, 4.0f}, stepDamage(b, 0.0f, true, rng, 1.0f / 60.0f);
+        check(openLeaks(ships[0]) == 1 && openLeaks(ships[1]) == 0, "an iron hull shrugs off what holes a wooden one");
+        ships[1].blow = {{3.0f, 0.0f, 2.0f}, 9.0f};
+        stepDamage(ships[1], 0.0f, true, rng, 1.0f / 60.0f);
+        check(openLeaks(ships[1]) == 1, "but not everything");
+    }
+    for (const uint16_t type : {uint16_t{0}, uint16_t{1}, shipType("barge"), shipType("junk")}) {
         Tank t(openSea(1.5f));
         t.boat = makeBoat(type, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
         const BoatType& spec = t.boat.spec();
@@ -3536,7 +3575,7 @@ void sharedDamage() {
     home.returnAboard = true;
     clients[0].update(0.0102f, home);
     run(1.0);
-    check(clients[0].predicted().boat == fresh.id, "and they can go aboard");
+    check(clients[0].predicted().boat == clients[0].boats().front().id, "and they can go aboard");
 }
 
 // Merchants: what they ask, what they pay, and what they want taken elsewhere
@@ -4145,12 +4184,6 @@ void sharedUse() {
     check(clients[1].predicted().use == index && clients[0].others()[0].state.use == index, "now it is the other's turn");
 }
 
-uint16_t shipType(std::string_view id) {
-    for (size_t i = 0; i < boatTypes().size(); ++i)
-        if (boatTypes()[i].id == id) return static_cast<uint16_t>(i);
-    return 0;
-}
-
 // Cannons: whether they fit where they stand, how they are served, where the shot goes and what it does
 void gunnery() {
     const uint16_t armed = shipType("war-galleon");
@@ -4249,6 +4282,12 @@ void gunnery() {
     (void)unused;
     check(hit.shot.end == ShotEnd::Ship && hit.shot.struck == 2 && hit.boat == &two[1] && hit.velocity.x > 30.0f && hit.local.x < 0.0f, "a ship in the way is hit, on the side it came from");
     check(hit.boat && holeFrom(hit) > 0, "and holed");
+    BoatState iron = makeBoat(shipType("barge"), 3, two[1].position, 0.0f);
+    Strike low = hit, high = hit;
+    low.boat = high.boat = &two[1], low.local.y = 0.0f, high.local.y = 1.6f;
+    const int oakLow = holeFrom(low), oakHigh = holeFrom(high);
+    low.boat = high.boat = &iron;
+    check(oakLow == 2 && oakHigh == 1 && holeFrom(low) == 1 && holeFrom(high) == 0, "worse near the waterline, and iron takes more than oak");
     gun.elevation = 0.12f;
     const auto [over, unused2] = shoot(two);
     (void)unused2;
@@ -4671,7 +4710,7 @@ void sharedFishing() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
                                                         {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
     for (const auto& [name, test] : tests)

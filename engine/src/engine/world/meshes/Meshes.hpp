@@ -110,6 +110,24 @@ void meshGunFlash(MeshBuilder&); // 1 m long
 void meshSpark(MeshBuilder&);
 void meshSplinter(MeshBuilder&);
 
+// Barge.cpp
+void meshBargeHull(MeshBuilder&);
+void meshBargeInterior(MeshBuilder&);
+void meshBargeRudder(MeshBuilder&);
+void meshBargeBoom(MeshBuilder&);
+void meshBargeFurled(MeshBuilder&);
+void meshBargeSail(MeshBuilder&);
+void meshBargePennant(MeshBuilder&);
+
+// Junk.cpp
+void meshJunkHull(MeshBuilder&);
+void meshJunkInterior(MeshBuilder&);
+void meshJunkRudder(MeshBuilder&);
+void meshJunkBoom(MeshBuilder&);
+void meshJunkFurled(MeshBuilder&);
+void meshJunkSail(MeshBuilder&);
+void meshJunkPennant(MeshBuilder&);
+
 // Navigation.cpp
 void meshBinnacle(MeshBuilder&);
 void meshBelfry(MeshBuilder&);

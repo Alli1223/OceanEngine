@@ -99,6 +99,27 @@ restart. The systemd service does so by itself; a server started by hand only if
   server does not start.
 - To begin again from nothing, stop the server and delete `world.sav`. To make a backup, copy it.
 
+## Ships
+
+`--ship NAME` chooses the ship to start on; with the fleet, one of every other kind lies at
+anchor nearby. The host can change ships in the menu.
+
+| `NAME` | Ship |
+|---|---|
+| `sloop` | small and quick, one sail |
+| `galleon`, `galleon-80s` | the big one, with rooms on three decks, for a full crew |
+| `barge` | Dutch barge: as long as the galleon, one sail for a crew of one to three, an iron hull that takes twice the knocks, a wide hold and a home aft |
+| `war-galleon` | the galleon with ten cannons, see [Cannons and shots](#cannons-and-shots) |
+| `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
+
+A ship is a `BoatType` in `engine/src/engine/boats/types`. One with rooms has a layout header
+beside it (`BargeLayout.hpp`): decks, walls, doors, stairs, rails and furniture, from which both
+the collision and the meshes are made. A sail with a `boom` swings about its mast; one without
+hangs from a yard. To look at one from outside, or from a spot aboard:
+
+    ocean --host --ship junk --at-anchor --camera 9 --ship-angle 60
+    ocean --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
+
 ## Trading ships
 
 The islanders have ships of their own, which carry goods from village to village. They unload,
@@ -190,9 +211,9 @@ The war galleon (`--ship war-galleon`, and one of the ships in the fleet) carrie
 side, and comes with them loaded. Take one with F. A click fires it; then hold the button to load
 it again, which takes one person seven seconds. A and D train it, W and S raise and lower the
 muzzle, and the prompt says how far it carries the way she lies now. A hit holes the other ship:
-two sizes near the waterline, one above it, and nothing worse than splinters in the rigging. With
-damage switched off, shots do no harm, and nothing ever holes the ships of the islanders. There is no
-end to powder and shot.
+two sizes near the waterline, one above it, one less in an iron hull like the barge's, and nothing
+worse than splinters in the rigging. With damage switched off, shots do no harm, and nothing ever
+holes the ships of the islanders. There is no end to powder and shot.
 
 | To add | Where |
 |---|---|

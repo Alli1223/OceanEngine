@@ -211,13 +211,13 @@ public:
             }
             const MeshVertex like = m_mesh.vertices[old[i]];
             // Side by side: what lies beyond it stays, the rest goes on to the next
-            for (int side = 0; side < sides && left.size() > 2; ++side) {
-                const float a = 2.0f * glm::pi<float>() * (static_cast<float>(side) + turned) / static_cast<float>(sides);
-                const vec3 n = u * std::cos(a) + v * std::sin(a);
+            for (int side = -2; side < sides && left.size() > 2; ++side) { // the first two are its ends
+                const float a = 2.0f * glm::pi<float>() * (static_cast<float>(side) + turned) / static_cast<float>(sides), reach = side < 0 ? depth : inner;
+                const vec3 n = side == -2 ? axis : side == -1 ? -axis : u * std::cos(a) + v * std::sin(a);
                 std::vector<vec3> beyond, within;
                 for (size_t k = 0; k < left.size(); ++k) {
                     const vec3 p = left[k], q = left[(k + 1) % left.size()];
-                    const float dp = glm::dot(p, n) - inner, dq = glm::dot(q, n) - inner;
+                    const float dp = glm::dot(p, n) - reach, dq = glm::dot(q, n) - reach;
                     (dp > 0.0f ? beyond : within).push_back(p);
                     if ((dp > 0.0f) != (dq > 0.0f)) {
                         const vec3 at = glm::mix(p, q, dp / (dp - dq));

@@ -52,6 +52,10 @@ struct SailSpec {
     // The ropes that turn it: from the ends of the yard to the rail, port side (starboard is the mirror image)
     float yardHalf = 0.0f; // 0 = none to be seen
     glm::vec3 brace{0.0f};
+    // Fore-and-aft instead of square: it swings about the mast to the lee side, as PartMotion::Boom shows.
+    // `mast` is then where the boom meets the mast, and a sheet leads from the boom to the deck.
+    float boom = 0.0f; // from the mast to where the sheet is made fast; 0 = a square sail
+    glm::vec3 sheet{0.0f};
 };
 
 enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump, Cannon };
@@ -80,8 +84,9 @@ struct CrowsNest {
     std::vector<float> shrouds{}; // z of their feet along the rail, relative to the mast; one climbs the middle one
 };
 
-// Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Gun, GunCarriage };
+// Visible pieces and what moves them. Those of a boom are modelled along +X, the foot of the sail at y = 0:
+// Boom only swings, BoomSail is hoisted from there, BoomFurled is the bundle that is left on it.
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Boom, BoomSail, BoomFurled, Gun, GunCarriage };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
@@ -145,6 +150,7 @@ struct BoatType {
     float wheelSpeed = 0.65f;   // full lock per second
     float trimBonus = 0.18f;    // extra drive from a sail that is set just right (sailTrim)
     float heel = 0.12f;         // sideways push of the wind relative to the drive
+    float toughness = 1.0f;     // how much harder a blow has to be to hole her; iron is tougher than oak
 
     std::vector<SailSpec> sails;
     glm::vec3 hawse{0.0f};      // where the anchor cable leaves the hull
@@ -227,6 +233,8 @@ LeakSite leakInSide(const HullShape& hull, float z, float y, float side);
 
 BoatType sloop();
 BoatType galleon(ShipStyle style = ShipStyle::Wooden);
+BoatType barge();
+BoatType junk();
 BoatType warGalleon();
 // Every boat type in the game. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();

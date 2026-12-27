@@ -52,6 +52,7 @@ private:
         size_t next = 0;
     };
     void addBoat(const BoatState& boat, glm::vec2 windDirection);
+    void swingBooms(const BoatState& boat, glm::vec2 windDirection, float dt);
     void addDamage(const BoatState& boat, double time, float dt); // DamageView.cpp
     void addJet(glm::vec3 from, glm::vec3 velocity, float width, float life, size_t drops, double time, float floor);
     void addRopes(std::span<const BoatState> boats);
@@ -68,6 +69,7 @@ private:
         float angle = 0.0f, speed = 0.0f;
     };
     std::map<uint16_t, Bell> m_bells;
+    std::map<uint16_t, std::array<float, kMaxSails>> m_booms; // radians from dead aft, positive = to port
     std::map<uint16_t, Wake> m_wakes;
     std::map<uint16_t, Contact> m_contacts;
     std::map<uint16_t, std::pair<float, float>> m_pumps; // where the handle was, how much comes out

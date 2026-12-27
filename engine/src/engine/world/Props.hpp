@@ -41,6 +41,8 @@ enum class PropKind : uint16_t {
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     WarGalleonHull, WarGalleonSail, WarGalleonTopsail, GunCarriage, GunBarrel, RoundShot, GunSmoke, GunFlash, Spark, Splinter,
+    BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
+    JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,

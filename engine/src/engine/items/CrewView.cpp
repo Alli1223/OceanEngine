@@ -91,10 +91,17 @@ std::optional<Wharf> wharfOf(const BoatState& boat, const IslandLayout& layout, 
 
     float fore = 1e9f, middle = 0.0f;
     for (const glm::vec3& c : type.cargo) fore = std::min(fore, c.z), middle += c.x / static_cast<float>(type.cargo.size());
-    const float deck = type.cargo.front().y;
+    const float deck = gate->top, floor = type.cargo.front().y; // the goods may stand on a hatch
     w.way = {{w.pile + w.across * 0.38f - w.down * 0.68f, false}, {w.foot + w.across * 0.2f, false}, {w.top, false}};
-    for (const glm::vec3 p : {glm::vec3(side * (beam - 0.95f), deck, z + 0.3f), glm::vec3(side * std::min(beam - 1.0f, 1.7f), deck, fore - 1.5f), glm::vec3(middle, deck, fore - 0.6f)})
-        w.way.push_back({boat.toWorld(p), true});
+    const glm::vec3 from{side * std::min(beam - 1.0f, 1.7f), deck, fore - 1.5f}, to{middle, floor, fore - 0.6f};
+    w.way.push_back({boat.toWorld({side * (beam - 0.95f), deck, z + 0.3f}), true});
+    w.way.push_back({boat.toWorld(from), true});
+    if (floor > deck + 0.1f) // a step up
+        for (const auto& [share, y] : {std::pair(0.42f, deck), std::pair(0.58f, floor)}) {
+            const glm::vec3 p = glm::mix(from, to, share);
+            w.way.push_back({boat.toWorld({p.x, y, p.z}), true});
+        }
+    w.way.push_back({boat.toWorld(to), true});
     return w;
 }
 

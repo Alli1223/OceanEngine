@@ -53,7 +53,9 @@ std::optional<Shot> workGun(GunWork& work, const PlayerState& p, const PlayerInp
 int holeFrom(const Strike& strike) {
     if (!strike.boat || strike.local.y > strike.boat->spec().hull.at(strike.local.z).rim) return 0; // through the rigging
     const int hole = shotType(strike.shot.kind).hole;
-    return hole > 1 && strike.local.y > kNearWaterline ? hole - 1 : hole;
+    if (hole == 0) return 0;
+    const bool iron = strike.boat->spec().toughness >= 2.0f; // much of it bounces off
+    return std::max(hole - (strike.local.y > kNearWaterline ? 1 : 0) - (iron ? 1 : 0), iron ? 0 : 1);
 }
 
 } // namespace ocean

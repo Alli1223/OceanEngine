@@ -127,7 +127,7 @@ size_t GameServer::playerCount() const {
 }
 std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
-    return m_history.at(time);
+    return m_history.empty() ? m_boats : m_history.at(time); // none before the first step
 }
 void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
     std::scoped_lock lock(m_mutex);

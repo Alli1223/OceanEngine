@@ -53,9 +53,9 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
         const float deck = levels.empty() ? decks.back().y : levels.back()->y, lowest = levels.empty() ? deck : levels.front()->y;
         const bool gate = isGate(zc);
         for (const float side : {1.0f, -1.0f}) {
-            auto quad = [&](vec3 p, vec3 q, vec3 r, vec3 s, vec3 c) { // wound to face outwards on either side
-                if (side > 0) b.flatQuad(p, q, r, s, c, kStd);
-                else b.flatQuad(p, s, r, q, c, kStd);
+            auto quad = [&](vec3 p, vec3 q, vec3 r, vec3 s, vec3 c, MeshMaterial mat = kStd) { // wound to face outwards on either side
+                if (side > 0) b.flatQuad(p, q, r, s, c, mat);
+                else b.flatQuad(p, s, r, q, c, mat);
             };
             for (int k = 0; k < rows; ++k) {
                 float a0 = rowT(s0, k), a1 = rowT(s0, k + 1), b0 = rowT(s1, k), b1 = rowT(s1, k + 1);
@@ -66,7 +66,7 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
                     b1 = std::min(b1, g1);
                 }
                 const vec3 base = sideColor(k, glm::mix(s0.keel, s0.rim, 0.5f * (a0 + a1)), zc);
-                quad(skin(s0, a0, side, 0), skin(s0, a1, side, 0), skin(s1, b1, side, 0), skin(s1, b0, side, 0), base * tint(k + rows * ((i + 3 * k) / 8)));
+                quad(skin(s0, a0, side, 0), skin(s0, a1, side, 0), skin(s1, b1, side, 0), skin(s1, b0, side, 0), base * tint(k + rows * ((i + 3 * k) / 8)), style.skin);
             }
             if (style.seams)
                 for (int k = kBelow; k < rows; ++k) {
@@ -118,7 +118,7 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
                 const float y = d->y - d->thickness;
                 const vec3 c = style.ceiling ? style.ceiling(*d, zc) : kPlank;
                 b.flatQuad({l0, y, za}, {r0, y, za}, {r1, y, zb}, {l1, y, zb}, c * (i % 2 ? 0.95f : 0.86f), kStd);
-                if (i % 4 == 1) b.box({0.5f * (l0 + r0), y - 0.05f, 0.5f * (za + zb)}, {0.5f * (r0 - l0) - 0.05f, 0.06f, 0.09f}, kDark * 1.7f, kStd); // beam
+                if (i % 4 == 1) b.box({0.5f * (l0 + r0), y - 0.05f, 0.5f * (za + zb)}, {0.5f * (r0 - l0) - 0.05f, 0.06f, 0.09f}, style.beams, kStd); // beam
             });
         }
         // Frames against the bulwark
@@ -127,15 +127,16 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
         if (i % 4 == 2 && !gate && !port && w0 > 0.4f)
             for (const float side : {1.0f, -1.0f}) {
                 const vec3 foot{side * (hull.halfWidth(s0.z, deck) - 0.2f), deck, s0.z}, head{side * (s0.halfBeam - 0.17f), s0.rim, s0.z};
-                b.box(0.5f * (foot + head), {0.05f, 0.5f * glm::length(head - foot), 0.07f}, kDark * 1.6f, kStd, glm::cross(head - foot, vec3(0, 0, 1)), head - foot);
+                b.box(0.5f * (foot + head), {0.05f, 0.5f * glm::length(head - foot), 0.07f}, style.frames, kStd, glm::cross(head - foot, vec3(0, 0, 1)), head - foot);
             }
     }
     for (const DeckLevel& d : decks) // edges of the openings
         for (const DeckHole& h : d.holes) {
             const vec3 c{0.5f * (h.xMin + h.xMax), d.y - 0.5f * d.thickness + 0.01f, 0.5f * (h.zMin + h.zMax)};
             for (const float side : {1.0f, -1.0f}) {
+                const float end = side > 0.0f ? h.zMax : h.zMin;
                 b.box(c + vec3(side * 0.5f * (h.xMax - h.xMin), 0, 0), {0.04f, 0.5f * d.thickness + 0.02f, 0.5f * (h.zMax - h.zMin) + 0.04f}, kDark * 1.7f, kStd);
-                b.box(c + vec3(0, 0, side * 0.5f * (h.zMax - h.zMin)), {0.5f * (h.xMax - h.xMin), 0.5f * d.thickness + 0.02f, 0.04f}, kDark * 1.7f, kStd);
+                if (end > d.zMin && end < d.zMax) b.box(c + vec3(0, 0, side * 0.5f * (h.zMax - h.zMin)), {0.5f * (h.xMax - h.xMin), 0.5f * d.thickness + 0.02f, 0.04f}, kDark * 1.7f, kStd);
             }
         }
     if (style.transom) {
@@ -149,10 +150,11 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
     for (int i = 0; i < rings; ++i) {
         const HullSection p = hull.at(ringZ(i)), q = hull.at(ringZ(i + 1));
         const vec3 from{0, p.keel, p.z}, to{0, q.keel, q.z}, axis = glm::normalize(to - from);
-        b.box(0.5f * (from + to), {0.07f, 0.12f, 0.5f * glm::length(to - from) + 0.02f}, kDark, kStd, {1, 0, 0}, glm::cross(axis, vec3(1, 0, 0)));
+        b.box(0.5f * (from + to), {0.07f, 0.12f, 0.5f * glm::length(to - from) + 0.02f}, style.keel, kStd, {1, 0, 0}, glm::cross(axis, vec3(1, 0, 0)));
     }
+    if (!style.stem) return;
     const HullSection stem = hull.at(hull.zMax());
-    b.box({0, 0.5f * (stem.keel + stem.rim) + 0.1f, stem.z + 0.03f}, {0.09f, 0.5f * (stem.rim - stem.keel) + 0.2f, 0.12f}, kDark, kStd);
+    b.box({0, 0.5f * (stem.keel + stem.rim) + 0.1f, stem.z + 0.03f}, {0.09f, 0.5f * (stem.rim - stem.keel) + 0.2f, 0.12f}, style.keel, kStd);
 }
 
 void crowsNest(MeshBuilder& b, const HullShape& hull, const CrowsNest& nest, vec3 wood, vec3 rail, vec3 rope) {
