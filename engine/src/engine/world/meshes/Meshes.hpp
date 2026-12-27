@@ -1,5 +1,8 @@
 #pragma once
 
+#include "engine/fishing/FishType.hpp"
+#include "engine/fishing/Tackle.hpp"
+
 #include <cstdint>
 
 // Builders referenced by PropCatalog.cpp. Trees take a level of detail:
@@ -129,6 +132,10 @@ void meshSpyglass(MeshBuilder&);
 void meshBroom(MeshBuilder&);
 void meshWateringCan(MeshBuilder&);
 void meshFishingRod(MeshBuilder&);
+void meshFishingLine(MeshBuilder&);
+void meshRod(MeshBuilder&, RodKind);
+void meshBobber(MeshBuilder&, BobberKind);
+void meshFishKind(MeshBuilder&, FishKind, Doneness);
 void meshBasket(MeshBuilder&);
 void meshMug(MeshBuilder&);
 void meshHandLantern(MeshBuilder&);

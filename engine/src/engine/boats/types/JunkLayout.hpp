@@ -109,6 +109,8 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Plant, {-1.25f, kMain, -4.55f}, 0.0f, 0},
         {F::Plant, {1.65f, kPoop, -5.42f}, 0.0f, 2},
         {F::Plant, {-1.65f, kPoop, -5.42f}, 0.0f, 2},
+        {F::RodRack, {1.55f, kPoop, -12.20f}},
+        {F::FishChest, {-1.55f, kPoop, -12.10f}},
         {F::Crate, {2.55f, kMain, 5.4f}, 0.05f, 1},
         {F::Barrel, {-2.6f, kMain, 5.6f}},
         {F::Apples, {-2.6f, kMain, 4.85f}},

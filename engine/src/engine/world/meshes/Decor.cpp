@@ -1313,6 +1313,44 @@ void chartTable(Painter& b) {
     lathe(b, {0.76f, 0.845f, -0.48f}, {{0.060f, 0.0f}, {0.064f, 0.02f}, {0.030f, 0.05f}, {0.048f, 0.09f}, {0.040f, 0.13f}, {0.024f, 0.15f}}, b.c.gold, 12);
     lathe(b, {0.76f, 0.995f, -0.48f}, {{0.028f, 0.0f}, {0.042f, 0.05f}, {0.034f, 0.12f}, {0.020f, 0.19f}}, vec3(1.0f, 0.62f, 0.26f), 12, MeshMaterial::Lamp);
 }
+void littleFish(Painter& b, vec3 at, float size, vec3 color) { // on a board that faces +Z
+    b.sphere(at, {size, 0.45f * size, 0.10f * size}, 2, [&](vec3) { return color; }, kStd);
+    b.flatTri(at - vec3(0.8f * size, 0, -0.02f * size), at + vec3(-1.45f * size, 0.45f * size, 0.02f * size), at + vec3(-1.45f * size, -0.45f * size, 0.02f * size), color, kStd);
+    ball(b, at + vec3(0.62f * size, 0.10f * size, 0.10f * size), vec3(0.09f * size), b.c.walnut * 0.3f, 1);
+}
+void rodRack(Painter& b) { // the rods in it are drawn by ItemView, at rackSlot()
+    for (const float x : {-0.58f, 0.58f}) {
+        b.box({x, 0.50f, 0}, {0.030f, 0.50f, 0.035f}, b.c.honey, kStd);
+        b.box({x, 0.035f, 0.02f}, {0.035f, 0.035f, 0.15f}, b.c.honey * 0.85f, kStd);
+        ball(b, {x, 1.015f, 0}, vec3(0.040f), b.c.gold);
+    }
+    b.box({0, 0.13f, 0.02f}, {0.56f, 0.030f, 0.10f}, b.c.honey * 0.9f, kStd); // the butts stand on this
+    b.box({0, 0.175f, 0.115f}, {0.56f, 0.030f, 0.012f}, b.c.teal * 1.2f, kStd);
+    b.box({0, 0.86f, -0.035f}, {0.56f, 0.055f, 0.016f}, b.c.teal * 1.2f, kStd);
+    for (int i = 0; i <= kRackSlots; ++i) b.box({rackSlot(0).x + 0.115f * (static_cast<float>(i) - 0.5f), 0.86f, 0.012f}, {0.012f, 0.020f, 0.040f}, b.c.honey * 1.15f, kStd); // and lean between these
+    b.box({0, 0.50f, -0.035f}, {0.56f, 0.085f, 0.012f}, b.c.cream, kStd);
+    for (const auto& [x, c] : {std::pair(-0.36f, b.c.coral), std::pair(0.0f, b.c.sea), std::pair(0.36f, b.c.sun)}) littleFish(b, {x, 0.50f, -0.020f}, 0.085f, c);
+}
+void fishChest(Painter& b) {
+    const vec3 paint = b.c.sea;
+    b.box({0, 0.30f, 0}, {0.42f, 0.24f, 0.25f}, paint, kStd);
+    for (const float y : {0.13f, 0.30f, 0.47f}) b.box({0, y, 0}, {0.424f, 0.006f, 0.254f}, paint * 0.55f, kStd);
+    for (const float x : {-0.41f, 0.41f})
+        for (const float z : {-0.24f, 0.24f}) b.box({x, 0.29f, z}, {0.032f, 0.29f, 0.032f}, b.c.honey, kStd);
+    b.box({0, 0.572f, 0}, {0.455f, 0.030f, 0.285f}, b.c.white, kStd);
+    b.box({0, 0.606f, 0}, {0.40f, 0.012f, 0.23f}, b.c.white * 0.92f, kStd);
+    b.box({0, 0.535f, 0.268f}, {0.035f, 0.045f, 0.012f}, b.c.gold, kStd);
+    littleFish(b, {0.02f, 0.29f, 0.262f}, 0.17f, b.c.coral);
+    for (const float x : {-0.44f, 0.44f}) ring(b, {x, 0.36f, 0}, {1, 0, 0}, 0.055f, 0.012f, b.c.cream * 0.8f, 10);
+}
+void fishingStep(Painter& b) { // for whoever can't see over the taffrail
+    const uint32_t wood = b.indexCount();
+    for (int i = 0; i < 4; ++i) b.box({0, 0.318f, -0.315f + 0.21f * static_cast<float>(i)}, {0.75f, 0.022f, 0.097f}, b.c.honey * (i % 2 ? 1.25f : 1.15f), kStd);
+    for (const float x : {-0.66f, 0.66f}) b.box({x, 0.148f, 0}, {0.035f, 0.148f, 0.38f}, b.c.walnut * 1.7f, kStd);
+    b.grainWood(wood);
+    for (const float z : {-0.37f, 0.37f}) b.box({0, 0.20f, z}, {0.70f, 0.075f, 0.018f}, b.c.sea, kStd);
+    littleFish(b, {-0.05f, 0.20f, 0.390f}, 0.11f, b.c.sun);
+}
 void chartStand(Painter& b) { // for a small deck: a sloping top on a chest, with a hood over the lamp
     const uint32_t wood = b.indexCount();
     b.box({0, 0.45f, 0}, {0.36f, 0.42f, 0.23f}, b.c.honey * 1.05f, kStd);
@@ -1488,6 +1526,9 @@ void furnish(Painter& b, const Furnishing& f) {
     case F::Millstone: millstone(b); break;
     case F::ChartTable: chartTable(b); break;
     case F::ChartStand: chartStand(b); break;
+    case F::RodRack: rodRack(b); break;
+    case F::FishChest: fishChest(b); break;
+    case F::FishingStep: fishingStep(b); break;
     }
     b.place(first, f.at, f.yaw);
 }

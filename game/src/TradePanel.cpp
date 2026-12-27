@@ -1,5 +1,7 @@
 #include "TradePanel.hpp"
 
+#include "TacklePanel.hpp"
+
 #include "Wayfinding.hpp"
 
 #include <engine/items/Trade.hpp>
@@ -42,9 +44,9 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
     Rect head = r.cutTop(44.0f);
     const double left = (marketPeriod(a.time) + 1) * kMarketSeconds - a.time;
     goldTag(draw, {head.hi.x - 4.0f, head.centre().y}, a.gold, 25.0f, kInk);
-    constexpr std::array<const char*, 2> kPages{"Goods", "Deliveries"};
+    constexpr std::array<const char*, 3> kPages{"Goods", "Deliveries", "Tackle"};
     tabs(ui, "pages", head, kPages, m_page);
-    draw.text({head.lo.x + 250.0f, head.centre().y}, std::format("New prices and jobs in {}", clockText(left)), quiet);
+    draw.text({head.lo.x + 350.0f, head.centre().y}, std::format("New prices and jobs in {}", clockText(left)), quiet);
 
     Rect foot = r.cutBottom(44.0f);
     r.cutBottom(8.0f);
@@ -96,6 +98,8 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
             const Ui::Scope item(ui, w.type);
             if (w.price.buy > 0 && smallButton(ui, "buy", row.cutRight(118.0f).inset(4.0f), std::format("Buy {}", w.price.buy), a.gold >= w.price.buy, true)) order = orderFor(Order::BuyGoods, w.type);
         }
+    } else if (m_page == 2) {
+        order = TacklePanel::shop(ui, client, r);
     } else {
         const auto offers = offersAt(world, *island, a.time, a.taken);
         constexpr float kHead = 44.0f, kRow = 64.0f;

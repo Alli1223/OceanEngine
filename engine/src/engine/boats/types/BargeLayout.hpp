@@ -146,6 +146,8 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Chair, {-1.45f, kAftDeck, -13.35f}, kStarboard},
         {F::Plant, {0.85f, kAftDeck, -3.55f}, 0.0f, 2},
         {F::Plant, {-0.85f, kAftDeck, -3.55f}, 0.0f, 2},
+        {F::RodRack, {1.45f, kAftDeck, -14.55f}},
+        {F::FishChest, {-1.40f, kAftDeck, -14.45f}},
         {F::Barrel, {-3.25f, kMain, 7.6f}},
     };
     return f;

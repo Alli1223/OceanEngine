@@ -131,6 +131,10 @@ void GameClient::receivePackets(double now) {
             SeaChart c;
             serialize(r, c);
             if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
+        } else if (h.type == MessageType::Tackle) {
+            TackleBox b;
+            serialize(r, b);
+            if (r.ok() && m_sim && b.revision > m_tackle.revision) m_tackle = std::move(b);
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
         } else if (h.type == MessageType::Challenge) {
@@ -171,6 +175,7 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
         m_offsets.clear();
         m_pending.clear();
         m_fitted.clear();
+        m_tackle = {};
         m_haveSelf = m_clockSet = false;
         m_revision = 0;
     }
@@ -226,8 +231,9 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
         if (m_pending.front().input.sequence == acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
-            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying &&
+            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
+                if (truth.use) m_state.charge = truth.charge; // what is on the fire: only the server knows
                 m_pending.pop_front();
                 return; // the prediction was right
             }
@@ -285,7 +291,7 @@ bool GameClient::stationTaken(uint16_t boat, int station) const {
 }
 
 std::optional<MooringAction> GameClient::mooring() const {
-    return m_sim && !m_state.use ? reachableMooring(m_state, m_boats, *m_sim->colliders) : std::nullopt;
+    return m_sim && !m_state.use && !m_state.lineOut ? reachableMooring(m_state, m_boats, *m_sim->colliders) : std::nullopt;
 }
 bool GameClient::pierWithinReach() const {
     const BoatState* boat = m_sim && m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
@@ -293,7 +299,7 @@ bool GameClient::pierWithinReach() const {
 }
 
 std::optional<Interaction> GameClient::interaction() const {
-    if (!m_sim) return std::nullopt;
+    if (!m_sim || m_state.lineOut) return std::nullopt;
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
@@ -318,7 +324,7 @@ const Fitting* GameClient::fitting(uint16_t id) const {
     return it != ship->fittings.end() ? &*it : nullptr;
 }
 std::optional<Placement> GameClient::placement() const {
-    const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 ? findBoat(m_boats, m_state.boat) : nullptr;
+    const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 && !m_state.use ? findBoat(m_boats, m_state.boat) : nullptr;
     const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
     if (!boat || ship == m_fitted.end()) return std::nullopt;
     PlayerState state = m_state;
@@ -328,6 +334,18 @@ std::optional<Placement> GameClient::placement() const {
     for (const PlayerSnapshot& p : m_others)
         if (p.state.boat == state.boat) people.push_back(p.state.position);
     return placementFor(itemTypes()[m_state.carrying - 1u], m_turn, gazeAboard(state, *boat), boat->spec(), ship->fittings, people);
+}
+
+std::array<uint8_t, kRodCount> GameClient::rack() const {
+    std::vector<uint8_t> out{m_state.rod};
+    if (!m_received.empty())
+        for (const PlayerSnapshot& p : m_received.back().players)
+            if (p.id != m_id) out.push_back(p.state.rod);
+    return rodsInRack(m_tackle, out);
+}
+std::optional<FishingLine> GameClient::line() const {
+    const auto it = std::ranges::find(m_adventure.lines, m_id, &FishingLine::player);
+    return it != m_adventure.lines.end() ? std::optional(*it) : std::nullopt;
 }
 
 void GameClient::updateAdventure() {
@@ -342,6 +360,13 @@ void GameClient::updateAdventure() {
     m_adventure = *b;
     for (ItemState& item : m_adventure.items)
         if (const auto from = std::ranges::find(a->items, item.id, &ItemState::id); from != a->items.end() && from->holder == item.holder) item = interpolateItems(*from, item, t, m_boats);
+    for (FishingLine& l : m_adventure.lines)
+        if (const auto from = std::ranges::find(a->lines, l.player, &FishingLine::player); from != a->lines.end() && glm::length(from->bobber - l.bobber) < 4.0f) {
+            l.bobber = glm::mix(from->bobber, l.bobber, t);
+            l.length = glm::mix(from->length, l.length, t);
+            l.tension = glm::mix(from->tension, l.tension, t);
+            if (from->hasFish() && l.hasFish()) l.fish = glm::mix(from->fish, l.fish, t);
+        }
 }
 
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
@@ -471,7 +496,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         if (const auto what = interaction()) {
             use = buttons::Grab;
             m_target = what->target;
-            m_still = what->kind == Interaction::Kind::Use; // the keys that brought them here must not take them away again
+            m_still = what->kind == Interaction::Kind::Use || what->kind == Interaction::Kind::Cook; // the keys that brought them here must not take them away again
         }
     }
     m_oneShot |= static_cast<uint16_t>(use | (controls.returnAboard ? buttons::Return : 0) | (controls.refloat ? buttons::Refloat : 0));
