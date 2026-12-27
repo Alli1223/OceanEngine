@@ -2,7 +2,7 @@
 add_executable(ocean_tests simulation_tests.cpp)
 target_link_libraries(ocean_tests PRIVATE ocean_session)
 ocean_set_warnings(ocean_tests)
-foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items furnishing furniture_shop shared_furniture damage shared_damage trade shared_trade settlements villagers shared_talk sounds soundscape mooring_sloop mooring_galleon grounding walking rigging trim bell lookout shared_lookout sea_chart shared_chart boarding ashore restart docked config tie_up session bad_network handshake hostile_input pause full_server world_file saved_world dedicated preferences characters looks barber using shared_use)
+foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items furnishing furniture_shop shared_furniture damage shared_damage trade shared_trade settlements villagers shared_talk sounds soundscape mooring_sloop mooring_galleon grounding walking rigging trim bell lookout shared_lookout sea_chart shared_chart boarding ashore restart docked config tie_up session bad_network handshake hostile_input pause full_server world_file saved_world saved_tackle dedicated preferences characters looks barber using shared_use fishing fish_keeping shared_fishing)
     add_test(NAME ${name} COMMAND ocean_tests ${name})
 endforeach()
 

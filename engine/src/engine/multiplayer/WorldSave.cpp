@@ -101,7 +101,42 @@ template <class S> void ship(S& s, BoatState& b) {
     }
 }
 
-template <class S> void adventure(S& s, AdventureSave& a) {
+// Rows of a table that something is known about, by name.
+template <class S, class Name, class Each> void rows(S& s, size_t size, const Name& name, const Each& each) {
+    auto count = static_cast<uint8_t>(size);
+    s.value(count);
+    for (size_t i = 0; i < count; ++i) {
+        if constexpr (S::kReading) if (!s.ok()) return;
+        std::string id;
+        if constexpr (!S::kReading) id = name(i);
+        s.text(id, kNameLimit);
+        size_t row = 0;
+        while (row < size && id != name(row)) ++row;
+        each(row); // size: no longer in the table
+    }
+}
+
+template <class S> void tackle(S& s, TackleBox& t) {
+    s.value(t.revision);
+    rows(s, kRodCount, [](size_t i) { return rodType(static_cast<RodKind>(i)).id; }, [&](size_t i) {
+        uint8_t spare = 0;
+        s.value(i < kRodCount ? t.rods[i] : spare);
+    });
+    rows(s, kBobberCount, [](size_t i) { return bobberType(static_cast<BobberKind>(i)).id; }, [&](size_t i) {
+        bool owned = i < kBobberCount && t.has(static_cast<BobberKind>(i));
+        s.value(owned);
+        if (owned && i < kBobberCount) t.bobbers = static_cast<uint16_t>(t.bobbers | 1u << i);
+    });
+    rows(s, kFishKindCount, [](size_t i) { return fishType(static_cast<FishKind>(i)).id; }, [&](size_t i) {
+        CatchRecord spare;
+        CatchRecord& r = i < kFishKindCount ? t.book[i] : spare;
+        s.value(r.count), s.value(r.best);
+    });
+    list(s, t.larder, [&](Stowed& v) { s.value(v.chest), thing(s, v.type), s.value(v.worth); });
+    if constexpr (S::kReading) std::erase_if(t.larder, [](const Stowed& v) { return v.type == kGone; });
+}
+
+template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     AdventureState& w = a.state;
     s.value(w.gold);
     list(s, w.store, [&](Stored& v) { thing(s, v.type), s.value(v.count); });
@@ -125,6 +160,11 @@ template <class S> void adventure(S& s, AdventureSave& a) {
     for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);
     s.value(a.revision);
     s.value(a.luck);
+    if (version >= 2) {
+        if (!a.tackle) a.tackle.emplace();
+        tackle(s, *a.tackle);
+        s.value(a.nextChest);
+    }
     if constexpr (S::kReading) {
         const auto gone = [](const auto& v) { return v.type == kGone; };
         std::erase_if(w.store, gone);
@@ -135,13 +175,13 @@ template <class S> void adventure(S& s, AdventureSave& a) {
     }
 }
 
-template <class S> void everything(S& s, WorldSave& save) {
+template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
     s.value(save.time);
     s.value(save.hours);
     list(s, save.boats, [&](BoatState& v) { ship(s, v); });
-    adventure(s, save.adventure);
+    adventure(s, save.adventure, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 
@@ -180,13 +220,13 @@ bool writeThrough(const std::filesystem::path& path, std::span<const uint8_t> da
 
 } // namespace
 
-std::vector<uint8_t> encodeWorldSave(const WorldSave& save) {
+std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version) {
     ByteWriter rest;
     WorldSave copy = save;
-    everything(rest, copy);
+    everything(rest, copy, version);
     ByteWriter w;
     w.bytes(kMagic);
-    w.value(kWorldSaveVersion);
+    w.value(version);
     w.value(static_cast<uint64_t>(rest.size()));
     w.value(checksum(rest.data()));
     w.bytes(rest.data());
@@ -205,7 +245,7 @@ LoadResult decodeWorldSave(std::span<const uint8_t> data, WorldSave& out) {
     if (version == 0 || length != header.rest().size() || sum != checksum(header.rest())) return LoadResult::Damaged;
     ByteReader r(header.rest());
     WorldSave save;
-    everything(r, save);
+    everything(r, save, version);
     if (!r.ok() || !r.rest().empty()) return LoadResult::Damaged;
     out = std::move(save);
     return LoadResult::Loaded;

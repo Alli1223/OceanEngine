@@ -19,7 +19,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 1;
+inline constexpr uint32_t kWorldSaveVersion = 2; // 2: fishing
 
 struct WorldSave {
     uint32_t seed = 0;
@@ -30,7 +30,7 @@ struct WorldSave {
     AdventureSave adventure;
 };
 
-std::vector<uint8_t> encodeWorldSave(const WorldSave& save);
+std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version = kWorldSaveVersion); // older versions: for tests
 
 enum class LoadResult : uint8_t {
     Loaded,
