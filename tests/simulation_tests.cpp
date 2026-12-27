@@ -4,6 +4,8 @@
 #include <DedicatedServer.hpp>
 #include <Preferences.hpp>
 
+#include <engine/characters/Actor.hpp>
+#include <engine/characters/Outfits.hpp>
 #include <engine/audio/Mixer.hpp>
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
@@ -26,6 +28,7 @@
 #include <chrono>
 #include <cmath>
 #include <csignal>
+#include <cstring>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -1502,6 +1505,8 @@ struct Stranger {
         w.value(uint32_t{0});
         w.value(proof);
         w.text("", kMaxNameLength);
+        Appearance look = Appearance::ordinary();
+        serialize(w, look);
         socket.send(server, w.data());
         return w.size();
     }
@@ -1636,13 +1641,14 @@ void preferences() {
     for (int i = 0; i < 9; ++i) p.remember("10.0.0." + std::to_string(i));
     p.remember("10.0.0.5");
     p.settings = {{"volume", 0.35f}, {"vsync", 0.0f}};
+    p.look = Appearance::random(3);
     check(p.servers.size() == game::Preferences::kMaxServers && p.servers[0] == "10.0.0.5" && p.servers[1] == "10.0.0.8", "the latest first, each once, not too many");
     check(p.save(path), "saves, making the folder");
     const game::Preferences q = game::Preferences::load(path);
-    check(q.name == p.name && q.servers == p.servers && q.settings == p.settings, "comes back the same");
-    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\nset-volume = loud\nset-vsync = nan\nset-mouse-speed = 2\n";
+    check(q.name == p.name && q.servers == p.servers && q.settings == p.settings && q.look == p.look, "comes back the same");
+    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\nlook = 12zz\nset-volume = loud\nset-vsync = nan\nset-mouse-speed = 2\n";
     const game::Preferences r = game::Preferences::load(path);
-    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}}, "survives a damaged file");
+    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}} && !r.look, "survives a damaged file");
     check(game::trimmed(" \t x y \n") == "x y" && game::trimmed("  ").empty(), "trims");
     std::filesystem::remove_all(directory);
 }
@@ -3541,10 +3547,373 @@ void sharedTrade() {
     check(a.deliveries.size() == 1 && b.deliveries.size() == 1 && a.deliveries[0].id == b.deliveries[0].id && a.deliveries[0].due == b.deliveries[0].due && a.taken == b.taken, "both know the same job");
 }
 
+// People move without a jerk, and stand on their feet.
+void characters() {
+    const auto finite = [](const Actor& a) {
+        return std::ranges::all_of(a.bones().bones, [](const Bone& b) { return std::isfinite(glm::dot(b.position, b.position) + glm::dot(b.rotation, b.rotation)); });
+    };
+    // A planted foot stays where it is, at any speed and in any direction
+    for (const auto& [speed, sideways] : {std::pair(0.8f, 0.0f), std::pair(1.4f, 0.0f), std::pair(3.2f, 0.0f), std::pair(5.6f, 0.0f), std::pair(2.0f, 1.0f), std::pair(2.0f, 3.1f)}) {
+        Actor actor;
+        Act act;
+        act.velocity = speed * glm::vec3(std::sin(sideways), 0.0f, std::cos(sideways));
+        std::array<glm::vec3, 2> last{};
+        float slid = 0.0f, stretch = 0.0f, lowest = 1.0f;
+        int planted = 0, frames = 0;
+        for (int i = 0; i < 600; ++i) {
+            act.position += act.velocity / 60.0f;
+            actor.update(act, 1.0f / 60.0f);
+            for (const BodySide side : kBothSides) {
+                // of the sole, whichever end of it is lower
+                const glm::vec3 ankle = bindOf(sided(Joint::FootL, side)), ball = bindOf(sided(Joint::ToesL, side));
+                const glm::vec3 a = actor.world(actor.bones().on(sided(Joint::FootL, side), {ankle.x, 0.0f, ankle.z})), b = actor.world(actor.bones().on(sided(Joint::ToesL, side), {ball.x, 0.0f, ball.z}));
+                lowest = std::min(lowest, std::min(a.y, b.y));
+                const glm::vec3 now = b;
+                glm::vec3& before = last[static_cast<size_t>(side)];
+                if (i > 120 && b.y < 0.006f && before.y < 0.006f) slid += glm::length(glm::vec2(now.x - before.x, now.z - before.z)), ++planted;
+                before = now;
+            }
+            if (i > 120) ++frames, stretch = std::max(stretch, actor.bones().stretch);
+            if (!finite(actor)) return check(false, "every bone is somewhere");
+        }
+        const float share = static_cast<float>(planted) / static_cast<float>(2 * frames), slide = planted ? slid / static_cast<float>(planted) * 60.0f : 0.0f;
+        std::printf("  at %.1f m/s, %.0f degrees: a foot is down %.0f %% of the time and slides at %.2f m/s, falls %.3f m short of its place, %.3f m into the ground\n", d(speed), d(glm::degrees(sideways)), 100.0 * d(share), d(slide), d(stretch), d(-lowest));
+        check(share > 0.08f && slide < 0.12f * speed, "feet do not slide");
+        check(lowest > -0.03f, "nor sink in");
+    }
+    // Everything one after the other: no joint may jump
+    float worst = 0.0f;
+    std::string at;
+    Actor actor;
+    Act act;
+    std::array<glm::vec3, kJointCount> last{};
+    bool first = true, whole = true;
+    auto play = [&](float seconds, const std::string& what) {
+        for (int i = 0; i < static_cast<int>(seconds * 60.0f); ++i) {
+            actor.update(act, 1.0f / 60.0f);
+            whole &= finite(actor);
+            for (size_t j = 0; j < kJointCount; ++j) {
+                const glm::vec3 p = actor.bones().bones[j].position;
+                if (const float step = glm::length(p - last[j]); !first && step > worst) worst = step, at = what + ", " + skeleton()[j].name + " after " + std::to_string(i) + " frames";
+                last[j] = p;
+            }
+            first = false;
+        }
+    };
+    for (const Stance stance : {Stance::Foot, Stance::Air, Stance::Swim, Stance::Climb, Stance::Sit, Stance::Dangle, Stance::Lie, Stance::Foot}) {
+        act.stance = stance;
+        for (const float speed : {0.0f, 1.5f, 5.0f, 0.0f}) act.velocity = {0.0f, 0.0f, speed}, play(1.2f, "stance " + std::to_string(static_cast<int>(stance)) + " at " + std::to_string(speed));
+    }
+    for (int m = 0; m < static_cast<int>(Motion::Count); ++m) {
+        act.hands = static_cast<Motion>(m);
+        if (m >= static_cast<int>(Motion::Stand) && m <= static_cast<int>(Motion::Lie)) continue; // of the whole body: by their stance
+        play(1.5f, clip(act.hands).name);
+        check(m == 0 || (clip(act.hands).length > 0.0f && !clip(act.hands).keys.empty()), "every motion has its key poses");
+    }
+    std::printf("  the fastest a joint moved: %.1f m/s, %s\n", d(worst * 60.0f), at.c_str());
+    check(whole && worst * 60.0f < 22.0f, "motions run into each other");
+}
+
+// What people look like: every choice shows, and nothing broken comes in from outside.
+void looks() {
+    bool same = true, text = true, valid = true;
+    for (uint32_t i = 0; i < 400; ++i) {
+        const Appearance a = Appearance::random(i);
+        const auto bytes = packed(a);
+        same &= unpacked(bytes) == a;
+        text &= fromText(toText(a)) == a;
+        std::array<uint8_t, kLookBytes> noise{};
+        for (size_t k = 0; k < noise.size(); ++k) noise[k] = static_cast<uint8_t>(hashCombine(i, static_cast<uint32_t>(k)));
+        const Appearance b = unpacked(noise);
+        for (size_t f = 0; f < kFeatureCount; ++f) valid &= b.chosen[f] < featureInfo(static_cast<Feature>(f)).count();
+    }
+    check(same && text, "a look comes back the same from the wire and from a file");
+    check(valid, "whatever arrives is something one can choose");
+    check(!fromText("") && !fromText("xyz") && !fromText(std::string(2 * kLookBytes, 'g')) && unpacked({}).chosen[0] == 0, "rubbish is no look");
+    size_t choices = 0;
+    for (size_t f = 0; f < kFeatureCount; ++f)
+        for (size_t c = 0; c < featureInfo(static_cast<Feature>(f)).count(); ++c, ++choices) {
+            Appearance a = Appearance::ordinary();
+            a[Feature::Hat] = a[Feature::Neck] = a[Feature::Beard] = 1; // so that their colours show
+            Appearance b = a;
+            b.chosen[f] = static_cast<uint8_t>(c);
+            if (a == b) continue;
+            const Dressed x(a), y(b);
+            check(x.parts != y.parts || x.paints != y.paints || x.height != y.height || std::memcmp(&x.build, &y.build, sizeof(Build)) != 0, std::string("one can see ") + featureInfo(static_cast<Feature>(f)).name + " " + std::to_string(c));
+        }
+    size_t triangles = 0;
+    bool sound = true;
+    for (size_t p = 0; p < characterParts().size(); ++p) {
+        const CharacterMesh mesh = buildPart(p, kCharacterLods - 1);
+        triangles += mesh.indices.size() / 3;
+        sound &= !mesh.indices.empty() && std::ranges::all_of(mesh.indices, [&](uint32_t i) { return i < mesh.vertices.size(); });
+    }
+    std::printf("  %zu choices, %zu parts, %zu triangles from afar\n", choices, characterParts().size(), triangles);
+    check(sound, "every part has a mesh");
+    for (int o = 0; o < static_cast<int>(Outfit::Count); ++o)
+        for (uint32_t s = 0; s < 40; ++s) {
+            const Appearance a = dress(static_cast<Outfit>(o), s);
+            for (size_t f = 0; f < kFeatureCount; ++f) valid &= a.chosen[f] < featureInfo(static_cast<Feature>(f)).count();
+        }
+    check(valid, "villagers wear what there is");
+}
+
+// Everybody arrives with their own look, and a barber changes it. Nobody else does.
+void barber() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    {
+        JobSystem jobs{3};
+        SimulationWorld sim(c, jobs);
+        int towns = 0, with = 0;
+        for (const Island& v : villagesAround(*sim.world, sim.world->islandInCell(0, 0)->square)) {
+            const auto town = sim.colliders->layout(v);
+            ++towns, with += std::ranges::any_of(town->people, [](const Townsperson& t) { return t.role == TownRole::Barber; });
+        }
+        std::printf("  %d of %d villages have a barber\n", with, towns);
+        check(towns > 3 && with * 10 >= towns * 9, "nearly every village has a barber");
+    }
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.1f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    const Appearance mine = Appearance::random(11), other = Appearance::random(12), wish = Appearance::random(13);
+    clients[0].setLook(mine), clients[1].setLook(other);
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {.latency = 0.02f, .jitter = 0.0f, .loss = 0.1f});
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (auto& cl : clients) cl.update(0.0102f, {});
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing() || clients[1].others().empty()) return check(false, "both get in");
+    check(clients[1].others()[0].look == mine && clients[0].others()[0].look == other && clients[0].look() == mine, "they see each other as they chose to look");
+    clients[0].setLook(wish);
+    run(2.6);
+    check(clients[0].look() == mine && clients[1].others()[0].look == mine, "on deck nobody cuts their hair");
+    const auto town = clients[0].colliders()->layout(*clients[0].world()->islandInCell(0, 0));
+    const auto barber = std::ranges::find(town->people, TownRole::Barber, &Townsperson::role);
+    if (barber == town->people.end()) return check(false, "there is a barber at home");
+    const glm::vec3 there = barber->position - 1.2f * glm::vec3(std::sin(barber->yaw), 0.0f, std::cos(barber->yaw)) + glm::vec3(0.0f, 0.1f, 0.0f);
+    server.movePlayer(clients[0].id(), clients[0].boats().front().toLocal(there));
+    run(1.5);
+    check(clients[0].look() == mine, "what was asked for elsewhere is forgotten");
+    check(nearTownsperson(clients[0].predicted(), TownRole::Barber, clients[0].boats(), *clients[0].simulation()), "one can walk up to the barber");
+    clients[0].setLook(wish);
+    run(1.0);
+    check(clients[0].look() == wish && clients[1].others()[0].look == wish, "at the barber's they come out changed, for everybody");
+}
+
+// Sitting, sleeping, bathing: every piece of furniture that is good for something can be got at,
+// aboard and in the villages, for one at a time, and one gets up again on one's own feet.
+bool freeSpot(glm::vec3 at, std::span<const Solid> solids, float land = -100.0f) { // could somebody stand there?
+    Body b{at + glm::vec3(0.0f, 0.02f, 0.0f), {}};
+    const float floor = std::max(resolveSolids(solids, {}, b), land);
+    return glm::length(glm::vec2(b.position.x - at.x, b.position.z - at.z)) < 0.03f && std::abs(floor - at.y) < 0.12f;
+}
+std::optional<PlayerState> reachUse(size_t use, uint16_t boat, glm::vec3 origin, float yaw, glm::vec3 size, float floor, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Solid> solids) {
+    const FurnitureUse& u = uses()[use];
+    const auto turned = [&](glm::vec3 v) { return glm::vec3(std::cos(yaw) * v.x + std::sin(yaw) * v.z, v.y, -std::sin(yaw) * v.x + std::cos(yaw) * v.z); };
+    const glm::vec3 focus = origin + turned(useFocus(u, size)), place = origin + turned(u.at);
+    for (const float r : {1.0f, 0.7f, 1.3f, 1.6f, 1.9f})
+        for (int k = 0; k < 24; ++k) {
+            const float a = glm::radians(15.0f * static_cast<float>(k));
+            const glm::vec3 at{focus.x + r * std::sin(a), floor, focus.z + r * std::cos(a)};
+            if (!freeSpot(at, solids, boat ? -100.0f : sim.world->height({at.x, at.z}))) continue;
+            PlayerState p;
+            p.boat = boat, p.position = at, p.grounded = true;
+            if (boat) lookAt(p, boats[0], focus);
+            else {
+                const glm::vec3 d = focus - at - glm::vec3(0.0f, kEyeHeight, 0.0f);
+                p.yaw = std::atan2(d.x, d.z), p.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            }
+            const auto found = findUse(p, ships, boats, sim, {});
+            if (found && found->use == use && (u.round || glm::length(found->position - place) < 0.05f)) return p;
+        }
+    return std::nullopt;
+}
+void usingFurniture() {
+    std::vector<int> places(uses().size(), 0), reached(uses().size(), 0);
+    for (const FurnitureUse& u : uses()) check(u.verb[0] != 0 && glm::length(glm::vec2(u.at.x, u.at.z)) < 1.6f, "every use makes sense");
+    { // Everything the galleon is delivered with
+        Tank t(openSea(1.0f));
+        const auto ships = boatTypes();
+        std::vector<BoatState> boats{makeBoat(static_cast<uint16_t>(std::ranges::find(ships, "galleon", &BoatType::id) - ships.begin()), 1, {4000.0f, 0.0f, 4000.0f}, 0.7f)};
+        Adventure a(3);
+        a.fitOut(boats);
+        const auto fittings = a.ships()[0].fittings;
+        PlayerState p, q;
+        std::vector<Adventure::Person> people{{1, &p}, {2, &q}};
+        const PlayerEnvironment env{boats, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}};
+        auto step = [&](uint8_t id, PlayerState& who, uint16_t pressed, uint16_t target, float walk = 0.0f) {
+            PlayerInput in;
+            in.yaw = who.yaw, in.pitch = who.pitch, in.buttons = pressed, in.target = target, in.moveY = walk, in.frame = who.boat;
+            stepPlayer(who, in, env, kPlayerStep);
+            a.act(id, who, in, boats, t.sim);
+        };
+        int stuck = 0, wrong = 0, shared = 0, robbed = 0;
+        for (const Fitting& f : fittings) {
+            const auto kind = kPieces[static_cast<size_t>(f.spec().piece)].kind;
+            const int variant = kPieces[static_cast<size_t>(f.spec().piece)].variant;
+            for (size_t i = 0; i < uses().size(); ++i) {
+                const FurnitureUse& u = uses()[i];
+                if (u.kind != kind || (u.variant >= 0 && u.variant != variant)) continue;
+                ++places[i];
+                const auto from = reachUse(i, 1, f.position, f.yaw, furnitureExtent(kind, 0), f.position.y, a.ships(), boats, t.sim, boats[0].solids());
+                if (!from) {
+                    std::printf("  out of reach aboard: %s (%s) at %.1f %.1f %.1f\n", f.spec().id.c_str(), u.verb, d(f.position.x), d(f.position.y), d(f.position.z));
+                    continue;
+                }
+                ++reached[i];
+                p = q = *from;
+                step(1, p, 0, 0), step(2, q, 0, 0);
+                const glm::vec3 stood = p.position;
+                const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+                if (!what || what->kind != Interaction::Kind::Use) { std::printf("  %s: offered %d instead of %s\n", f.spec().id.c_str(), what ? static_cast<int>(what->kind) : -1, u.verb), ++wrong; continue; }
+                step(1, p, buttons::Grab, what->target);
+                if (p.use != i + 1) { std::printf("  %s: got %d instead of %zu\n", f.spec().id.c_str(), p.use, i + 1), ++wrong; continue; }
+                step(2, q, buttons::Grab, what->target);
+                if (q.use && glm::length(q.position - p.position) < 0.4f) ++shared;
+                PlayerState thief = *from;
+                thief.tool = Tool::Hammer;
+                if (const auto tempting = findInteraction(3, thief, a.state().items, a.ships(), boats, t.sim); tempting && tempting->target == f.id) {
+                    PlayerInput in;
+                    in.yaw = thief.yaw, in.pitch = thief.pitch, in.tool = static_cast<uint8_t>(Tool::Hammer), in.buttons = buttons::Grab, in.target = f.id;
+                    a.act(3, thief, in, boats, t.sim);
+                    robbed += thief.carrying != 0;
+                }
+                for (int k = 0; k < 30; ++k) step(1, p, 0, 0);
+                wrong += p.use != i + 1;
+                for (int k = 0; k < 2; ++k) step(1, p, 0, 0, restful(u) ? 1.0f : 0.0f); // the keys do not push them off a chair
+                wrong += p.use != i + 1;
+                if (restful(u)) step(1, p, buttons::Jump, 0);
+                else step(1, p, 0, 0, 1.0f);
+                stuck += p.use != 0 || glm::length(p.position - stood) > 0.15f || !freeSpot({p.position.x, stood.y, p.position.z}, boats[0].solids());
+                if (q.use) step(2, q, buttons::Use, 0);
+                a.leave(1), a.leave(2), a.leave(3);
+            }
+        }
+        std::printf("  %d wrong, %d two in one place, %d taken from under them, %d stuck\n", wrong, shared, robbed, stuck);
+        check(wrong == 0, "what is offered is what they do, until they get up");
+        check(shared == 0, "one place, one person");
+        check(robbed == 0, "nobody takes the bed away from under them");
+        check(stuck == 0, "they get up where they stood");
+        // A ship going down turns everybody out
+        const auto bath = std::ranges::find_if(fittings, [](const Fitting& f) { return f.spec().id == "bathtub"; });
+        const auto tub = static_cast<size_t>(std::ranges::find(uses(), std::optional(Furniture::Bathtub), &FurnitureUse::kind) - uses().begin());
+        if (const auto from = reachUse(tub, 1, bath->position, bath->yaw, furnitureExtent(Furniture::Bathtub, 0), bath->position.y, a.ships(), boats, t.sim, boats[0].solids())) {
+            p = *from;
+            step(1, p, buttons::Grab, static_cast<uint16_t>(kUsable | tub));
+            check(p.use == tub + 1, "into the bath");
+            boats[0].water = 1.2f, boats[0].position.y -= 12.0f;
+            step(1, p, 0, 0);
+            check(p.use == 0 && p.mode == PlayerMode::Swim, "a sinking ship floats them out of it");
+        } else check(false, "the bath can be got into");
+        PlayerState mad;
+        mad.use = 255;
+        step(1, mad, 0, 0);
+        check(mad.use == 0, "nonsense is not used");
+    }
+    { // In the villages
+        SessionConfig c;
+        c.world.homeVillage = true;
+        JobSystem jobs{4};
+        SimulationWorld sim(c, jobs);
+        std::vector<Solid> solids;
+        int all = 0, good = 0, villages = 0;
+        for (const Island& v : villagesAround(*sim.world, sim.world->islandInCell(0, 0)->square)) {
+            if (++villages > 5) break;
+            const auto town = sim.colliders->layout(v);
+            for (const PlacedProp& prop : town->props) {
+                const glm::vec3 at{prop.instance.positionScale};
+                if (prop.kind != PropKind::TownBench && !houseType(prop.kind)) continue;
+                sim.prefetch(at, true);
+                const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
+                const auto attempt = [&](size_t i, glm::vec3 origin, float facing, glm::vec3 size) {
+                    solids.clear();
+                    sim.colliders->gather({origin.x, origin.z}, 4.0f, solids);
+                    ++places[i], ++all;
+                    if (!reachUse(i, 0, origin, facing, size, origin.y, {}, {}, sim, solids)) return;
+                    ++reached[i], ++good;
+                };
+                const HouseType* house = houseType(prop.kind);
+                for (size_t i = 0; i < uses().size(); ++i) {
+                    const FurnitureUse& u = uses()[i];
+                    if (!u.kind && u.prop == prop.kind) attempt(i, at, yaw, {0.80f, 0.90f, 0.25f});
+                    if (!u.kind || !house) continue;
+                    for (const Furnishing& f : house->furniture)
+                        if (f.kind == *u.kind && (u.variant < 0 || u.variant == f.variant)) attempt(i, at + glm::vec3(std::cos(yaw) * f.at.x + std::sin(yaw) * f.at.z, f.at.y, -std::sin(yaw) * f.at.x + std::cos(yaw) * f.at.z), yaw + f.yaw, furnitureExtent(f.kind, f.variant));
+                }
+            }
+        }
+        std::printf("  %d of %d places in %d villages can be used right now\n", good, all, villages - 1);
+        check(all > 100 && good * 100 > all * 80, "most furniture in the villages is good for something");
+    }
+    for (size_t i = 0; i < uses().size(); ++i) {
+        std::printf("  %-40s %3d of %3d\n", uses()[i].verb, reached[i], places[i]);
+        check(places[i] == 0 || reached[i] > 0, uses()[i].verb);
+    }
+}
+
+// Over the network: everybody sees who sits where, and two do not get the same chair.
+void sharedUse() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    std::array<PlayerControls, 2> controls;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {};
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const glm::vec3 deck = clients[0].boats().front().spec().spawns[0];
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld&) { a.fit(boats.front().id, pieceType("armchair"), deck, 0.0f); });
+    for (size_t k = 0; k < 2; ++k) server.movePlayer(clients[k].id(), deck + glm::vec3(k ? 0.45f : -0.45f, 0.0f, 0.95f));
+    run(0.8);
+    const auto u = std::ranges::find(uses(), std::optional(Furniture::ArmChair), &FurnitureUse::kind);
+    const auto index = static_cast<uint8_t>(u - uses().begin() + 1);
+    auto aim = [&](size_t k) {
+        PlayerState p = clients[k].predicted();
+        lookAt(p, clients[k].boats().front(), deck + useFocus(*u, furnitureExtent(Furniture::ArmChair, 0)));
+        controls[k].look = {std::remainder(p.yaw - clients[k].lookYaw(), glm::two_pi<float>()), p.pitch - clients[k].lookPitch()};
+    };
+    aim(0), aim(1);
+    run(0.2);
+    check(clients[0].interaction() && clients[0].interaction()->kind == Interaction::Kind::Use && clients[1].interaction() && clients[1].interaction()->kind == Interaction::Kind::Use, "both are offered the chair");
+    aim(0);
+    controls[0].move = {0.0f, 0.3f}; // still on their way
+    controls[0].use = true;
+    run(0.6);
+    const PlayerState sitting = clients[0].predicted();
+    check(sitting.use == index && glm::length(sitting.position - deck - u->at) < 0.05f, "one sits down, and stays with the key still held");
+    controls[0].move = {};
+    check(!clients[1].others().empty() && clients[1].others()[0].state.use == index && glm::length(clients[1].others()[0].state.position - deck - u->at) < 0.06f, "the other sees them in it");
+    aim(1);
+    run(0.1);
+    check(!clients[1].interaction() || clients[1].interaction()->kind != Interaction::Kind::Use, "it is taken");
+    controls[0].use = true;
+    run(0.6);
+    check(clients[0].predicted().use == 0 && clients[0].predicted().position.z > deck.z + 0.7f, "up again");
+    aim(1);
+    controls[1].use = true;
+    run(0.6);
+    check(clients[1].predicted().use == index && clients[0].others()[0].state.use == index, "now it is the other's turn");
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"dedicated", dedicated}, {"preferences", preferences}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

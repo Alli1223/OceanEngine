@@ -1,7 +1,10 @@
 #pragma once
 
+#include <engine/characters/Appearance.hpp>
+
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +15,7 @@ struct Preferences {
     static constexpr size_t kMaxServers = 6;
 
     std::string name;
+    std::optional<ocean::Appearance> look; // of our sailor; none = not chosen yet
     std::vector<std::string> servers; // addresses as typed, the latest first
     std::map<std::string, float> settings; // by name, such as "volume"; see PlayerSettings
 

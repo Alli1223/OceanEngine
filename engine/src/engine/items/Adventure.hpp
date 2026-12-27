@@ -7,6 +7,7 @@
 #include "engine/items/Lookout.hpp"
 #include "engine/items/SeaChart.hpp"
 #include "engine/items/Trade.hpp"
+#include "engine/items/Uses.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/world/Scatter.hpp"
 
@@ -88,11 +89,11 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
 };
-std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {});
+std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
 // The person an interaction is about
 std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim);
 // ... or the villager, who may be on the move
@@ -157,6 +158,7 @@ public:
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
     bool stow(uint8_t type, int count = 1); // into the store
     // For tests and tools
+    uint16_t fit(uint16_t boat, uint8_t type, glm::vec3 position, float yaw); // furniture, just like that
     ItemState* spawn(uint8_t type, glm::vec3 position, uint16_t boat = 0, uint16_t worth = 0);
     bool giveMap(uint8_t tier, uint8_t player, glm::vec2 from, SimulationWorld& sim, bool here = false);
 
@@ -185,6 +187,8 @@ private:
     FittedBoat* shipOf(uint16_t boat);
     void changed(FittedBoat& ship);
 
+    void sitDown(uint8_t id, PlayerState& player, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim);
+    std::vector<Seat> seats() const;
     void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);
     void keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
 
@@ -193,6 +197,7 @@ private:
     Rng m_rng;
     uint16_t m_nextItem = 1, m_nextHunt = 1, m_nextEvent = 1, m_nextSighting = 1;
     std::map<uint8_t, Hands> m_hands;
+    std::map<uint8_t, Seat> m_seats; // who is using a piece of furniture, and where
     std::set<uint64_t> m_visited; // islands that have had their bottle
     struct Before {
         glm::vec3 velocity{0.0f}, spin{0.0f}, acceleration{0.0f}, twist{0.0f}, position{0.0f};

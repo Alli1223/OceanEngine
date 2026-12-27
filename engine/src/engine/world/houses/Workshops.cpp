@@ -247,4 +247,81 @@ HouseType tradingPost() {
     return h;
 }
 
+// Whoever has a BarberChair has a barber behind it (Village.cpp), who changes how players look
+HouseType barberShop() {
+    HouseType h;
+    h.id = "barber's shop";
+    h.outside = K::BarberShop;
+    h.use = HouseUse::Shop;
+    h.half = {3.1f, 2.8f};
+    h.storey = 2.6f;
+    h.finish = WallFinish::Clapboard;
+    h.wall = {0.55f, 0.50f, 0.40f};
+    h.trim = {0.30f, 0.075f, 0.05f};
+    h.door = {0.30f, 0.075f, 0.05f};
+    h.lining = {0.60f, 0.53f, 0.41f};
+    h.roof = {RoofShape::GableZ, RoofCover::Shingles, {0.26f, 0.155f, 0.092f}, 2.7f, 0.45f};
+    h.awning = h.shutters = h.flowerBoxes = true;
+    h.sign = HouseSign::Pole;
+    h.addDoor(Side::Front, -0.9f);
+    h.addWindow(Side::Front, 1.35f, 1.8f, 0.8f, 1.25f);
+    h.addWindow(Side::Front, 0.0f, 0.8f, 3.2f, 0.7f);
+    h.addWindow(Side::Left, 0.6f, 1.1f);
+    h.addWindow(Side::Back, 1.6f);
+
+    h.against(Side::Right, 0.75f, F::BarberMirror);
+    h.put(F::BarberChair, 1.62f, 0.75f, kQuarter);
+    h.against(Side::Right, -0.75f, F::WallShelf, 1);
+    h.against(Side::Right, -0.75f, F::TowelRack);
+    h.against(Side::Left, 0.6f, F::Bench); // to wait on
+    h.against(Side::Left, 2.0f, F::Plant);
+    h.put(F::Rug, 0.0f, 0.75f, 0.0f, 0);
+    h.put(F::Cat, -0.5f, 0.3f, 1.0f, 1);
+    h.put(F::HangingLamp, 1.0f, 0.75f);
+    // The barber's own corner
+    h.against(Side::Left, -1.45f, F::Bed, 2);
+    h.against(Side::Back, 0.35f, F::Stove);
+    h.against(Side::Back, 1.6f, F::SeaChest, 0);
+    h.against(Side::Back, 2.6f, F::TallClock);
+    h.put(F::HangingLamp, -1.0f, -1.0f);
+    return h;
+}
+
+HouseType barberHut() {
+    HouseType h;
+    h.id = "barber's hut";
+    h.outside = K::BarberHut;
+    h.use = HouseUse::Shop;
+    h.half = {3.0f, 2.8f};
+    h.floor = 0.6f;
+    h.finish = WallFinish::Bamboo;
+    h.wall = {0.42f, 0.31f, 0.17f};
+    h.lining = {0.50f, 0.335f, 0.19f};
+    h.door = {0.08f, 0.17f, 0.17f};
+    h.paint = HousePaint::Island;
+    h.roof = {RoofShape::Hip, RoofCover::Thatch, {0.44f, 0.33f, 0.165f}, 2.6f, 0.6f};
+    h.porch = 1.6f;
+    h.bunting = h.shutters = true;
+    h.sign = HouseSign::Pole;
+    h.addDoor(Side::Front, 0.0f, 1.2f);
+    for (const float x : {-1.85f, 1.85f}) h.addWindow(Side::Front, x, 1.1f);
+    h.addWindow(Side::Left, 0.7f, 1.1f);
+    h.addWindow(Side::Back, 1.5f);
+
+    h.against(Side::Right, 0.6f, F::BarberMirror);
+    h.put(F::BarberChair, 1.52f, 0.6f, kQuarter);
+    h.against(Side::Right, -0.85f, F::WallShelf, 1);
+    h.against(Side::Right, -0.85f, F::TowelRack);
+    h.against(Side::Left, 0.7f, F::Bench);
+    h.put(F::Plant, 2.5f, 2.3f);
+    h.put(F::Rug, 0.0f, 0.6f, 0.0f, 0);
+    h.put(F::Cat, -0.6f, 0.2f, 1.0f, 0);
+    h.put(F::HangingLamp, 0.9f, 0.6f);
+    h.against(Side::Left, -1.45f, F::Bed, 1);
+    h.against(Side::Back, 0.0f, F::SeaChest, 1);
+    h.against(Side::Back, 1.5f, F::Barrel);
+    h.put(F::HangingLamp, -0.9f, -1.1f);
+    return h;
+}
+
 } // namespace ocean
