@@ -152,9 +152,14 @@ PeopleView::Person& PeopleView::sailor(uint8_t id, const PlayerState& p, const A
                 break;
             case Tool::Spyglass: act.hands = p.acting ? Spyglass : SpyglassRest; break;
             case Tool::Map: act.hands = ReadMap; break;
+            case Tool::Rod:
+                act.hands = p.charge > 0.0f || work.sinceCast < 0.45f ? Cast : p.lineOut && p.acting ? Reel : Fishing;
+                if (act.hands == Cast) act.handsTime = p.charge > 0.0f ? 0.55f * p.charge : 0.55f + work.sinceCast;
+                break;
             default: break;
             }
-        if (work.busy || (p.tool == Tool::Spyglass && p.acting)) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
+        if (work.eating) act.hands = Eat;
+        if (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting)) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
     }
     Person& person = play(kPlayers + id, worn, act, dt);
     person.fromInside = fromInside;

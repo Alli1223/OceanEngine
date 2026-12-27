@@ -118,6 +118,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         const bool me = e.player == client.id();
         const auto mate = std::ranges::find(client.others(), e.player, &PlayerSnapshot::id);
         const std::string who = me ? "You" : mate != client.others().end() ? mate->name : "A shipmate";
+        const auto fish = [](uint16_t kind) { return std::string(fishType(static_cast<FishKind>(std::min<size_t>(kind & 0xff, kFishKindCount - 1))).name); };
         std::string text;
         switch (e.kind) {
         case EventKind::MapInBottle: text = who + (me ? " find" : " finds") + " a treasure map in the bottle!  (3 to read it)"; break;
@@ -174,6 +175,23 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
                 text += std::format("  It comes from {}, {}", compassPoint(bearing(flat(ship->position) - flat(here))), distanceText(glm::length(flat(ship->position) - flat(here))));
             break;
         }
+        case EventKind::Caught: break; // FishingHud shows it
+        case EventKind::LineLost: {
+            constexpr std::array<const char*, static_cast<size_t>(LineNews::Count)> kNews{"It took the bait and is gone", "You have frightened it off: wait until the bobber goes under", "The line breaks! Give it line while it pulls, or get a stronger rod", "It has shaken off the hook: keep the line tight", "The line is caught under the ship. While she is moving, fish from the stern", "That is the deck, not the sea", "There are no fish on land"};
+            if (me) text = kNews[std::min<size_t>(e.value, kNews.size() - 1)];
+            break;
+        }
+        case EventKind::Released: text = fish(e.value) + " swims away"; break;
+        case EventKind::CookedFish: text = me ? "Done to a turn!  (X to eat it)" : who + " has cooked " + fish(e.value); break;
+        case EventKind::BurntFish: text = who + (me ? " have burnt " : " has burnt ") + fish(e.value); break;
+        case EventKind::StillRaw: text = me ? "It is still raw" : ""; break;
+        case EventKind::Ate: text = !me ? "" : e.value & 0x100 ? "It tastes of charcoal" : "Delicious! You feel strong"; break;
+        case EventKind::SharedMeal: text = who + (me ? " share " : " shares ") + fish(e.value) + " with everybody. Delicious!"; break;
+        case EventKind::ChestFull: text = me ? "There is no room in it for another fish" : ""; break;
+        case EventKind::ChestNotEmpty: text = me ? "There are still fish in it" : ""; break;
+        case EventKind::RodsAllOut: text = me ? "Somebody else has that one" : ""; break;
+        case EventKind::SoldFish: text = who + std::format(" {} the fish for {} gold", me ? "sell" : "sells", e.value); break;
+        case EventKind::BoughtTackle: text = who + (me ? " buy " : " buys ") + (e.value & kIsBobber ? bobberType(static_cast<BobberKind>(e.value & 0xff)).name : rodType(static_cast<RodKind>(e.value & 0xff)).name) + (e.value & kIsBobber ? "" : ": it is in the rack aboard"); break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -433,7 +451,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
 
 // What there is to hold
 void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod"};
     static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
     Canvas& draw = ui.canvas;
     const AdventureState& a = client.adventure();
@@ -443,6 +461,7 @@ void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
     for (size_t i = 0; i < kTools.size(); ++i) {
         const bool out = static_cast<size_t>(client.predicted().tool) == i;
         const float up = ui.ease(ui.id(kTools[i]), out ? 1.0f : 0.0f, 16.0f), size = 46.0f + 10.0f * up;
+        if (static_cast<Tool>(i) == Tool::Rod && !client.predicted().rod) break; // there is one in the rack
         const Rect slot{{x, foot - size}, {x + size, foot}};
         const float alpha = 0.72f + 0.28f * up;
         draw.shadow(slot, 8.0f, 8.0f, 0.45f);

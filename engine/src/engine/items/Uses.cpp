@@ -78,6 +78,7 @@ std::vector<FurnitureUse> makeUses() {
     stand(F::KegRack, "draw a mug of ale", M::Drink, 0.42f, PropKind::Mug);
     stand(F::BarCounter, "have a drink", M::Drink, 0.40f, PropKind::Mug);
     for (const F f : {F::Hearth, F::PotBellyStove}) stand(f, "warm your hands", M::WarmHands, 0.50f);
+    all.push_back({std::nullopt, PropKind::Campfire, "warm your hands at the fire", S::Foot, M::WarmHands, {0.0f, 0.0f, 0.95f}, kBack}), all.back().round = true;
     // Trades
     stand(F::Anvil, "hammer at the anvil", M::Forge, 0.36f, PropKind::Hammer);
     stand(F::Loom, "weave", M::Weave, 0.36f);
@@ -129,8 +130,8 @@ vec3 useEye(const FurnitureUse& u) {
     }
 }
 
-std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken) {
-    if (p.use || p.carrying || p.station >= 0 || p.mode != PlayerMode::Walk) return std::nullopt;
+std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking) {
+    if (p.use || (p.carrying != 0) != cooking || p.station >= 0 || p.mode != PlayerMode::Walk) return std::nullopt;
     Gaze gaze{p.position + vec3(0.0f, kEyeHeight, 0.0f), {std::cos(p.pitch) * std::sin(p.yaw), std::sin(p.pitch), std::cos(p.pitch) * std::cos(p.yaw)}};
     std::vector<Piece> pieces;
     std::vector<Solid> world;
@@ -148,13 +149,15 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
                 pieces.push_back({kind, PropKind::Count, f.position, f.yaw, furnitureExtent(kind, 0), kPieces[static_cast<size_t>(f.spec().piece)].variant});
             }
     } else {
-        const auto village = villageAround(p.position, sim);
+        const auto island = sim.world->nearestIsland({p.position.x, p.position.z}, 100.0f);
+        const auto village = island ? sim.colliders->layoutIfReady(*island) : nullptr; // camps have a fire too
         if (!village) return std::nullopt;
         for (const PlacedProp& prop : village->props) {
             const vec3 at{prop.instance.positionScale};
             if (glm::length(glm::vec2(at.x - p.position.x, at.z - p.position.z)) > 14.0f) continue;
             const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
             if (prop.kind == PropKind::TownBench && near(at, 3.0f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.80f, 0.90f, 0.25f}});
+            if (prop.kind == PropKind::Campfire && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.45f, 0.70f, 0.45f}});
             const HouseType* house = houseType(prop.kind);
             if (!house) continue;
             for (const Furnishing& f : house->furniture)
@@ -174,7 +177,7 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
     for (const Piece& piece : pieces)
         for (size_t i = 0; i < uses().size(); ++i) {
             const FurnitureUse& u = uses()[i];
-            if ((u.kind ? u.kind != piece.kind : u.prop != piece.prop || piece.kind) || (u.variant >= 0 && u.variant != piece.variant)) continue;
+            if ((u.kind ? u.kind != piece.kind : u.prop != piece.prop || piece.kind) || (cooking && !cooksOn(u)) || (u.variant >= 0 && u.variant != piece.variant)) continue;
             const float yaw = u.round ? std::atan2(p.position.x - piece.at.x, p.position.z - piece.at.z) : piece.yaw;
             const vec3 focus = piece.at + turned(useFocus(u, piece.size), yaw), to = focus - gaze.eye;
             const float away = glm::length(to), aim = glm::dot(gaze.look, to / std::max(away, 1e-3f));

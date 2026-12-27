@@ -182,7 +182,10 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Apples, {-1.9f, kMain, -4.55f}},
         {F::Plant, {3.7f, kUpper, -5.5f}, 0.0f, 2},
         {F::Plant, {-3.7f, kUpper, -5.5f}, 0.0f, 2},
-        {F::Plant, {0.0f, kUpper, -13.2f}, 0.0f, 2},
+        {F::Plant, {-0.95f, kUpper, -13.2f}, 0.0f, 2},
+        {F::FishingStep, {0.25f, kUpper, -13.0f}},
+        {F::RodRack, {1.9f, kUpper, -13.1f}},
+        {F::FishChest, {-1.8f, kUpper, -13.1f}},
     };
     return f;
 }

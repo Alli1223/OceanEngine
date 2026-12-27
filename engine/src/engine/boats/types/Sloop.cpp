@@ -58,7 +58,9 @@ BoatType sloop() {
         {K::ShipFlag, M::Flag, {0.0f, 13.3f, 1.0f}},
         {K::Barrels, M::Fixed, {-1.65f, kDeck, 2.95f}, 0, 0.0f, 0.75f},
     };
-    b.furnishings = {{Furniture::ChartStand, {1.45f, kQuarter, -5.95f}, -1.5707963f}}; // to port of the helm, with one's back to the wheel
+    b.furnishings = {{Furniture::ChartStand, {1.45f, kQuarter, -5.95f}, -1.5707963f}, // to port of the helm, with one's back to the wheel
+                     {Furniture::RodRack, {-1.50f, kQuarter, -5.75f}, 1.5707963f},
+                     {Furniture::FishChest, {-1.40f, kDeck, 0.95f}, 1.5707963f}};
     addCompass(b, kQuarter, -4.75f);
     addBell(b, {-1.55f, kQuarter, -3.35f});
     b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};

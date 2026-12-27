@@ -190,6 +190,14 @@ void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float s, float alpha
         bar(p(0.16f, -0.13f), p(0.66f, -0.52f), 0.48f, brass);
         stroke(draw, p(0.24f, -0.33f), p(0.62f, -0.63f), 0.09f * s, c(255, 226, 150));
         break;
+    case ocean::Tool::Rod: {
+        bar(p(-0.80f, 0.80f), p(-0.34f, 0.30f), 0.18f, wood);
+        bar(p(-0.34f, 0.30f), p(0.56f, -0.82f), 0.09f, wood);
+        draw.circle(p(-0.32f, 0.52f), 0.21f * s, dark), draw.circle(p(-0.32f, 0.52f), 0.13f * s, brass);
+        draw.line(p(0.56f, -0.82f), p(0.62f, 0.30f), paper, 0.05f * s);
+        draw.circle(p(0.62f, 0.44f), 0.22f * s, dark), draw.circle(p(0.62f, 0.44f), 0.15f * s, c(196, 52, 34));
+        break;
+    }
     case ocean::Tool::Count: break;
     }
 }

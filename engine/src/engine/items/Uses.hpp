@@ -43,6 +43,8 @@ const std::vector<FurnitureUse>& uses(); // PlayerState::use is an index into it
 inline constexpr uint16_t kUsable = 0xff00; // PlayerInput::target with Grab: this and the index
 inline bool restful(const FurnitureUse& u) { return u.stance != Stance::Foot; }
 inline bool undressed(const FurnitureUse& u) { return u.stance == Stance::Lie || u.stance == Stance::Soak; } // hat, coat and boots come off
+// A fire to cook on, for somebody with a fish in their arms
+inline bool cooksOn(const FurnitureUse& u) { return u.hands == Motion::Cook || u.hands == Motion::WarmHands; }
 glm::vec3 useFocus(const FurnitureUse& u, glm::vec3 size); // what one looks at to use it, in the space of the piece (half extents and height)
 glm::vec3 useEye(const FurnitureUse& u); // from where they are, in their own space
 
@@ -60,7 +62,7 @@ struct UsePlace {
 };
 // What they look at, within reach and free. Client and server ask the same question.
 // clock: sea time, for the villagers who may be there first.
-std::optional<UsePlace> findUse(const PlayerState& player, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken);
+std::optional<UsePlace> findUse(const PlayerState& player, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking = false);
 // Has a villager come to sit, or sleep, where this player is?
 bool villagerAt(glm::vec3 place, const SimulationWorld& sim);
 

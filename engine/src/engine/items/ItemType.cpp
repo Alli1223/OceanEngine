@@ -37,6 +37,14 @@ const std::vector<ItemType>& itemTypes() {
         list.push_back({.id = p.id, .name = p.name, .mesh = pieceMesh(i, 0), .radius = std::clamp(0.5f * (e.x + e.z), 0.1f, 0.6f), .height = std::clamp(e.y, 0.1f, 1.4f),
                         .grip = 0.4f, .draught = std::clamp(0.45f * e.y, 0.05f, 0.5f), .carrySpeed = 0.95f - 0.33f * std::sqrt(bulk), .throwSpeed = 2.0f, .piece = static_cast<int>(i)});
     }
+    for (size_t i = 0; i < kFishKindCount; ++i) {
+        const auto kind = static_cast<FishKind>(i);
+        const FishType& f = fishType(kind);
+        const float kg = middlingWeight(kind), length = fishLength(kind, kg);
+        list.push_back({.id = f.id, .name = f.name, .mesh = fishMesh(kind, Doneness::Raw), .radius = std::clamp(0.38f * length, 0.10f, 0.55f), .height = std::clamp(0.20f * length, 0.06f, 0.30f),
+                        .grip = 0.22f, .draught = 0.05f, .carrySpeed = 1.0f - 0.38f * std::min(std::sqrt(kg / 100.0f), 1.0f), .throwSpeed = 6.0f - 2.5f * std::min(std::sqrt(kg / 100.0f), 1.0f), .fish = static_cast<int>(i)}); // slippery
+    }
+    OCEAN_ASSERT(list.size() < 255, "PlayerState::carrying is a byte");
     return list;
     }();
     return types;
@@ -49,6 +57,15 @@ uint8_t itemType(const std::string& id) {
     const auto it = std::ranges::find(itemTypes(), id, &ItemType::id);
     OCEAN_ASSERT(it != itemTypes().end(), "unknown item type");
     return static_cast<uint8_t>(it - itemTypes().begin());
+}
+
+uint8_t fishItem(FishKind kind) {
+    static const uint8_t first = itemType(fishType(FishKind{}).id);
+    return static_cast<uint8_t>(first + static_cast<uint8_t>(kind));
+}
+std::string itemName(uint8_t type, uint16_t worth) {
+    const ItemType& t = itemTypes()[type];
+    return t.isFish() ? fishName(t.fishKind(), worth) : t.name;
 }
 
 } // namespace ocean

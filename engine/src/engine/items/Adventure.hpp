@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/Hash.hpp"
+#include "engine/fishing/Fishing.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Gossip.hpp"
 #include "engine/items/Item.hpp"
@@ -32,7 +33,7 @@ struct Island;
 struct SimulationWorld;
 class JobSystem;
 
-inline constexpr size_t kMaxItems = 32, kMaxHunts = 4, kMaxHoles = 8, kMaxEvents = 4;
+inline constexpr size_t kMaxItems = 40, kMaxHunts = 4, kMaxHoles = 8, kMaxEvents = 4;
 inline constexpr int kDigStrokes = 4;       // to get down to a chest
 inline constexpr float kDigSeconds = 0.85f; // per stroke
 inline constexpr float kDigReach = 2.5f;    // how near the X is near enough
@@ -50,13 +51,18 @@ struct Hole {
     uint8_t depth = 0; // strokes
 };
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
-                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung, RegardRose, FestivalCalled, FestivalPresent, Count };
+                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung,
+                                Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
+                                RegardRose, FestivalCalled, FestivalPresent, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
     uint8_t player = 0;
     uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, the ship, the standing, or the type of item
 };
+// Caught: the kind of fish, and with it
+inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
+inline constexpr uint16_t kIsBobber = 0x100; // BoughtTackle: a BobberKind, not a RodKind
 // Furniture the crew owns that is not standing anywhere at the moment.
 struct Stored {
     uint8_t type = 0, count = 0;
@@ -76,22 +82,28 @@ struct AdventureState {
     std::vector<Chat> chats;
     std::vector<Sighting> sightings; // what the lookouts have called, oldest first
     std::vector<Standing> standings; // what the villages think of the crew
+    std::vector<FishingLine> lines;
+    std::vector<uint32_t> strays; // Swimmer::key of fish that are not with their shoal
 };
 
 std::string townspersonName(const Townsperson& person);
 uint16_t salePrice(const ItemState& item);
+uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const Glut> gluts, std::span<const Standing> standings = {}); // of the merchant there
 uint16_t furniturePrice(uint8_t type);  // 0 = not for sale
 uint16_t furnitureReturn(uint8_t type); // what one gets for it second-hand
 
 enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, TakeJob, GiveUpJob, CallOut,
-                             AddMark, RemoveMark, ClearCourse }; // at the chart: PlayerInput::mark, or the so manieth
+                             AddMark, RemoveMark, ClearCourse, // at the chart: PlayerInput::mark, or the so manieth
+                             TakeRod, ChooseBobber, BuyRod, BuyBobber, // the kind
+                             TakeStowed,                               // the so manieth in TackleBox::larder
+                             Eat };
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
 
 constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint8_t>((period & 15) << 4 | (index & 15)); }
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
 };
@@ -107,6 +119,9 @@ struct MetVillager {
     const Villager& villager() const { return life->people[who]; }
 };
 std::optional<MetVillager> villagerFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim, std::span<const Chat> chats);
+// The rack of rods, or the chest of fish, that somebody stands at: null if there is none.
+const Fitting* rackInReach(const PlayerState& state, std::span<const FittedBoat> ships);
+const Fitting* chestInReach(const PlayerState& state, std::span<const FittedBoat> ships, uint16_t chest); // Fitting::worth
 // Is somebody with this job close enough to talk to?
 bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const BoatState> boats, const SimulationWorld& sim);
 // The village somebody is in, if it has been loaded.
@@ -125,6 +140,8 @@ struct AdventureSave {
     uint16_t nextItem = 1, nextHunt = 1, nextEvent = 1, nextDelivery = 1;
     uint32_t revision = 0; // of the furniture
     uint32_t luck = 0;     // for the dice, or every restart would throw the same again
+    std::optional<TackleBox> tackle; // none in worlds from before there was fishing
+    uint16_t nextChest = 1;
 };
 
 class Adventure {
@@ -156,6 +173,12 @@ public:
     const SeaChart& chart() const { return m_chart; }
     // They have done a village a good turn.
     void please(const Island& island, int points, uint8_t player, const SimulationWorld& sim);
+    const TackleBox& tackle() const { return m_tackle; }
+    Fishing& fishing() { return m_fishing; }
+    void giveTackle(); // one of everything, for tests and tools
+    void fillBook();
+    void modifyHeld(uint8_t player, uint16_t worth); // of what they carry
+    void hand(uint8_t player, uint8_t type, uint16_t worth); // puts it in their arms
     void earn(uint32_t gold) { m_state.gold += gold; }
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
@@ -170,6 +193,8 @@ private:
     struct Hands {
         bool acting = false;
         float dig = 0.0f; // seconds into the stroke
+        float charge = 0.0f; // of a cast, or of what is on the fire
+        bool cooking = false;
     };
     void tell(EventKind kind, uint8_t player, uint16_t value = 0);
     void strike(uint8_t id, const PlayerState& player, const SimulationWorld& sim);
@@ -194,10 +219,23 @@ private:
 
     void sitDown(uint8_t id, PlayerState& player, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim);
     std::vector<Seat> seats() const;
+    // Fishing (AdventureFishing.cpp)
+    bool angle(uint8_t id, PlayerState& player, const PlayerInput& input, Hands& hands, std::span<const BoatState> boats); // true: their hands are busy with it
+    bool tackleOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void stowFish(uint8_t id, PlayerState& player, uint16_t fitting);
+    void takeOffTheFire(uint8_t id, PlayerState& player, float done);
+    void eat(uint8_t id, PlayerState& player, std::span<const BoatState> boats);
+    void stepFishing(std::span<const Person> people, std::span<const BoatState> boats, SimulationWorld& sim, float dt);
+    std::vector<uint8_t> rodsOut() const;
     void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);
     void keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
 
     AdventureState m_state;
+    TackleBox m_tackle = firstTackle();
+    Fishing m_fishing;
+    std::map<uint8_t, uint8_t> m_rods; // who has which
+    std::vector<Person> m_crew;        // as of the last step, only to be used within one
+    uint16_t m_nextChest = 1;
     SeaChart m_chart{.revision = 1, .islands = {}, .course = {}};
     Rng m_rng;
     uint16_t m_nextItem = 1, m_nextHunt = 1, m_nextEvent = 1, m_nextSighting = 1;
