@@ -14,6 +14,7 @@ BoatType junk() {
     b.family = "junk";
     b.id = "junk";
     b.name = "Chinese junk";
+    b.about = "Battened sails and a high stern, for long voyages.";
     b.hull.fullness = 0.22f;
     // width: half the beam at the height of the main deck
     const auto section = [&](float z, float width, float keel, float rim) { b.hull.sections.push_back({z, width * std::pow((rim - keel) / (kMain - keel), b.hull.fullness), keel, rim}); };

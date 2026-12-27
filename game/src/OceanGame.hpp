@@ -7,6 +7,7 @@
 #include "FurniturePanel.hpp"
 #include "CharacterStage.hpp"
 #include "ChartPanel.hpp"
+#include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "TradePanel.hpp"
 #include "Menu.hpp"
@@ -121,6 +122,7 @@ private:
     void apply(const PlayerSettings& settings);
     void sitDown();        // at the barber's
     void closePanels();
+    bool anyPanel() const;
     void meet();           // LaunchOptions::meet
     void showLooks(float dt); // whoever is being dressed, in front of the camera
     void showAtOnce();     // LaunchOptions::show
@@ -183,6 +185,7 @@ private:
     FurniturePanel m_furniture;
     TradePanel m_trade;
     TacklePanel m_tacklePanel;
+    ShipPanel m_shipPanel;
     FishingHud m_fishingHud;
     uint8_t m_rodSeen = 0;  // PlayerState::rod: a new one is taken in hand at once
     std::map<uint8_t, float> m_eating; // seconds they still chew
