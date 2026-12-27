@@ -82,8 +82,11 @@ std::optional<ChartPanel::Order> ChartPanel::draw(Ui& ui, const GameClient& clie
         auto errand = [&](int16_t cellX, int16_t cellZ, const char* what, float line) {
             if (const auto i = world.islandInCell(cellX, cellZ)) hudText(draw, {at(i->center).x, at(i->center).y - i->radius * scale - 9.0f - 14.0f * line}, kRed, what, 0.74f, 0.5f, false);
         };
+        const double hours = client.simulation()->clock.hoursAt(a.time);
         for (const Hunt& h : a.hunts) errand(h.cellX, h.cellZ, "treasure", 0.0f);
         for (const Delivery& d : a.deliveries) errand(d.cellX, d.cellZ, "delivery", 1.0f);
+        for (const Standing& s : a.standings)
+            if (s.festival != kNoFestival && hours < 24.0 * s.festival + static_cast<double>(kFestivalUntil)) errand(s.cellX, s.cellZ, "festival", 2.0f);
         for (const Sighting& s : a.sightings)
             if (const char* name = kSightNames[static_cast<size_t>(s.kind)]; *name && s.until > a.time) {
                 draw.ring(at(s.position), 9.0f, fade(kInk, 0.7f), 1.6f);

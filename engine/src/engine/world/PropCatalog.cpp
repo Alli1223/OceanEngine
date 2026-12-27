@@ -196,6 +196,8 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::MailSack, "mailsack", 150, 45, 0, 0, [](B& b, int) { meshMailSack(b); }},
     {K::HenCrate, "hencrate", 150, 45, 0, 0, [](B& b, int) { meshHenCrate(b); }},
     {K::GlassCrate, "glasscrate", 150, 45, 0, 0, [](B& b, int) { meshGlassCrate(b); }},
+    {K::WeddingCake, "weddingcake", 150, 45, 0, 0, [](B& b, int) { meshWeddingCake(b); }},
+    {K::Strongbox, "strongbox", 150, 45, 0, 0, [](B& b, int) { meshStrongbox(b); }},
 
     {K::Seagull,        "seagull",        600,    0,      0,     0,     [](B& b, int) { meshSeagull(b); }},
     {K::Parrot,         "parrot",         500,    0,      0,     0,     [](B& b, int) { meshParrot(b); }},

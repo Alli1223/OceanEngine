@@ -120,7 +120,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         if (options.name.empty()) m_options.name = m_menu.name();
         else m_menu.setName(options.name);
     }
-    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty();
+    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.standing > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty();
     if (!options.join.empty()) join(options.join);
     else if (m_interactive && !scripted) openMenu(Menu::Page::Title);
     else host();
@@ -369,7 +369,7 @@ void OceanGame::meet() {
     const auto life = m_client->colliders()->life(m_homeIsland);
     if (!life) return;
     for (size_t i = 0; i < life->people.size(); ++i) {
-        const ocean::VillagerPose p = life->pose(i, m_clock, m_client->simulation()->clock);
+        const ocean::VillagerPose p = m_client->simulation()->pose(m_homeIsland, *life, i, m_clock);
         if (p.walking || std::string_view(ocean::doingInfo(p.doing).saying).find(m_options.meet) == std::string_view::npos) continue;
         const glm::vec3 middle = p.position + glm::vec3(0.0f, p.lying ? 0.3f : 0.95f, 0.0f);
         float yaw = p.yaw, room = 0.0f;
@@ -573,8 +573,8 @@ void OceanGame::updatePlayer(float dt) {
             const auto mate = std::ranges::find(m_client->others(), e.player, &ocean::PlayerSnapshot::id);
             const glm::vec3 mouth = mine || mate == m_client->others().end() ? at : ocean::worldPose(mate->state, m_client->boats()).position + glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
             m_soundscape.stage().play(ocean::Sound::Hail, mouth, mine ? 0.8f : 1.0f, 0.92f + 0.05f * static_cast<float>(e.player % 5));
-        } else if (e.kind == ocean::EventKind::TreasureFound) m_soundscape.stage().play(ocean::Sound::Discovery, at);
-        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted) m_soundscape.stage().play(ocean::Sound::Coins, at);
+        } else if (e.kind == ocean::EventKind::TreasureFound || e.kind == ocean::EventKind::FestivalCalled) m_soundscape.stage().play(ocean::Sound::Discovery, at);
+        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::FestivalPresent) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader || e.kind == ocean::EventKind::JobTaken)) m_soundscape.stage().play(ocean::Sound::Paper, at);
     }
 }
@@ -588,6 +588,9 @@ void OceanGame::updateSound(float dt) {
         m_audible.push_back({m_client->id(), m_client->self(), true});
         for (const ocean::PlayerSnapshot& p : m_client->others()) m_audible.push_back({p.id, p.state, false});
         const ocean::Environment env = environment();
+        std::optional<glm::vec3> music;
+        if (const auto island = m_client->world()->nearestIsland({eye.x, eye.z}, 120.0f); island && m_client->simulation()->celebrating(*island, m_clock))
+            if (const auto life = m_client->colliders()->life(*island)) music = life->music;
         m_soundscape.configure(m_volume);
         m_soundscape.update({.ear = {eye, m_camera.forward()},
                              .time = m_clock,
@@ -605,7 +608,8 @@ void OceanGame::updateSound(float dt) {
                              .windSpeed = env.windSpeed,
                              .windDirection = env.windDirection,
                              .lightning = env.lightning,
-                             .night = env.sky.nightFactor});
+                             .night = env.sky.nightFactor,
+                             .music = music});
     }
     if (m_recorder) m_recorder->advance(dt);
 }
@@ -916,6 +920,7 @@ void OceanGame::onUpdate(float dt) {
         if (const float water = std::exchange(m_options.flood, 0.0f); water > 0.0f) m_server->modifyBoats([&](std::vector<ocean::BoatState>& boats) { boats.front().water = water; });
         if (std::exchange(m_options.fullStore, false)) fillStore();
         if (const int gold = std::exchange(m_options.gold, 0); gold > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(static_cast<uint32_t>(gold)); });
+        if (const int points = std::exchange(m_options.standing, 0); points > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld& sim) { a.please(m_homeIsland, points, m_client->id(), sim); });
         if (std::exchange(m_options.treasureMap, false))
             m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld& sim) {
                 a.giveMap(0, m_client->id(), m_homeIsland.center, sim, true);

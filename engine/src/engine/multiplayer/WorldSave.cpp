@@ -96,7 +96,7 @@ template <class S> void ship(S& s, BoatState& b) {
     }
 }
 
-template <class S> void adventure(S& s, AdventureSave& a) {
+template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     AdventureState& w = a.state;
     s.value(w.gold);
     list(s, w.store, [&](Stored& v) { thing(s, v.type), s.value(v.count); });
@@ -120,6 +120,7 @@ template <class S> void adventure(S& s, AdventureSave& a) {
     for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);
     s.value(a.revision);
     s.value(a.luck);
+    if (version >= 2) list(s, w.standings, [&](Standing& v) { s.value(v.cellX), s.value(v.cellZ), s.value(v.points), s.value(v.festival), s.value(v.thanked); });
     if constexpr (S::kReading) {
         const auto gone = [](const auto& v) { return v.type == kGone; };
         std::erase_if(w.store, gone);
@@ -130,13 +131,13 @@ template <class S> void adventure(S& s, AdventureSave& a) {
     }
 }
 
-template <class S> void everything(S& s, WorldSave& save) {
+template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
     s.value(save.time);
     s.value(save.hours);
     list(s, save.boats, [&](BoatState& v) { ship(s, v); });
-    adventure(s, save.adventure);
+    adventure(s, save.adventure, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 
@@ -159,7 +160,7 @@ bool writeThrough(const std::filesystem::path& path, std::span<const uint8_t> da
 std::vector<uint8_t> encodeWorldSave(const WorldSave& save) {
     ByteWriter rest;
     WorldSave copy = save;
-    everything(rest, copy);
+    everything(rest, copy, kWorldSaveVersion);
     ByteWriter w;
     w.bytes(kMagic);
     w.value(kWorldSaveVersion);
@@ -181,7 +182,7 @@ LoadResult decodeWorldSave(std::span<const uint8_t> data, WorldSave& out) {
     if (version == 0 || length != header.rest().size() || sum != checksum(header.rest())) return LoadResult::Damaged;
     ByteReader r(header.rest());
     WorldSave save;
-    everything(r, save);
+    everything(r, save, version);
     if (!r.ok() || !r.rest().empty()) return LoadResult::Damaged;
     out = std::move(save);
     return LoadResult::Loaded;

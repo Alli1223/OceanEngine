@@ -16,10 +16,10 @@
 // The file: "OCEANSAV", the version of the layout, the length and a checksum of the rest, then
 // the rest (WorldSave.cpp). Kinds of things and ships go by their names, not their numbers, so
 // more of them can be added without a new version. For any other change: raise
-// kWorldSaveVersion, and keep reading the older ones.
+// kWorldSaveVersion, and keep reading the older ones: version 1 had no standings.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 1;
+inline constexpr uint32_t kWorldSaveVersion = 2;
 
 struct WorldSave {
     uint32_t seed = 0;

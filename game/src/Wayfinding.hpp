@@ -24,6 +24,11 @@ inline std::string clockText(double seconds) {
     const int s = static_cast<int>(std::max(seconds, 0.0));
     return std::format("{}:{:02}", s / 60, s % 60);
 }
+// When a festival is, in words
+inline std::string festivalText(const ocean::Standing& standing, double hours) {
+    const auto days = standing.festival - static_cast<int32_t>(std::floor(hours / 24.0));
+    return days <= 0 ? "tonight" : days == 1 ? "tomorrow evening" : std::format("in {} days", days);
+}
 inline std::string jobText(const ocean::Delivery& job, double now) {
     const std::string state = job.condition < 100 ? std::format(", {} % whole", job.condition) : "";
     return now > job.due ? std::format("Late: {} gold{}", ocean::payment(job, now), state) : std::format("{} gold{}, {} left", ocean::payment(job, now), state, clockText(job.due - now));

@@ -64,8 +64,8 @@ With `--save-file PATH` the server keeps its world in a file and goes on from th
 restart. The systemd service does so by itself; a server started by hand only if told to.
 
 - Saved are the gold, the furniture in the store and aboard, the ships (where they are,
-  sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the markets, the
-  chart and the clock. Players are not: they come back aboard the first ship, and what they
+  sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the markets, what the
+  villages think of the crew, the chart and the clock. Players are not: they come back aboard the first ship, and what they
   carried lies where they stood.
 - It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
   crash costs half a minute at most. The old file is only replaced once the new one is
@@ -79,6 +79,33 @@ restart. The systemd service does so by itself; a server started by hand only if
   version of the server as `world.sav.newer`. If the file is there but cannot be read, the
   server does not start.
 - To begin again from nothing, stop the server and delete `world.sav`. To make a backup, copy it.
+
+## What the villages think of the crew
+
+Villages remember who brings them things. Every village has its own opinion, shared by the whole
+crew and never lost; the merchant's board shows it as hearts.
+
+| For | Points |
+|---|---|
+| a delivery on time; one that only friends are given | 10; 20 |
+| a delivery that is late | 4 |
+| something a villager wished for | 6 |
+| goods sold that are not made there | 1 |
+
+A parcel that arrives damaged counts for less.
+
+| From | They are | It brings |
+|---|---|---|
+| 10 | a known face | 3 % off, and 4 % more for what they bring |
+| 30 | a friend | 6 % and 8 %, and special deliveries that pay about twice as much |
+| 60 | a dear friend | 9 % and 12 %, and a festival, with another every 40 points |
+| 120 | one of the family | 12 % and 16 % |
+
+At a festival the village dances on its square from 17:00 to 23:00, and the first of the crew to
+come is given a present of gold. It is held the same evening, or the next if it is late already.
+The numbers are in `engine/src/engine/items/Reputation.hpp` and `Reputation.cpp`. To see one at once:
+
+    ocean --host --standing 60 --time 19 --freeze-time --camera 8
 
 ## The interface
 

@@ -49,7 +49,20 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
     Rect foot = r.cutBottom(44.0f);
     r.cutBottom(8.0f);
     if (smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close")) m_open = false;
-    draw.text({foot.lo.x, foot.centre().y}, "Carry goods here to sell them. What you buy is yours to carry aboard.", quiet);
+    { // What they think of the crew here: a heart for every step
+        const Standing* standing = standingWith(a.standings, *island);
+        const int points = standing ? standing->points : 0;
+        const Regard regard = regardFor(points);
+        constexpr int kSteps = static_cast<int>(Regard::Count) - 1;
+        const float y = foot.centre().y;
+        for (int i = 0; i < kSteps; ++i) heart(draw, {foot.lo.x + 10.0f + 23.0f * static_cast<float>(i), y}, 9.0f, i < static_cast<int>(regard) ? kRed : fade(kInk, 0.22f));
+        std::string text = std::format("You are {} here", regardInfo(regard).saying);
+        if (regard > Regard::Stranger) text += std::format(": {} % off, and {} % more for what you bring", discountFor(regard), premiumFor(regard));
+        else text += ". They remember who brings them things";
+        const double hours = client.simulation()->clock.hoursAt(a.time);
+        if (standing && standing->festival != kNoFestival && hours < 24.0 * standing->festival + static_cast<double>(kFestivalUntil)) text += std::format(".  Festival {}!", festivalText(*standing, hours));
+        draw.text({foot.lo.x + 14.0f + 23.0f * kSteps, y}, text, quiet);
+    }
 
     const auto stripe = [&](const Rect& row, size_t i) {
         if (i % 2 == 0) draw.box(row, fade(kInk, 0.07f), 4.0f);
@@ -64,11 +77,11 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
         std::vector<Ware> wares;
         for (const bool sold : {true, false}) // what they have first
             for (size_t t = 0; t < itemTypes().size(); ++t) {
-                Ware w{static_cast<uint8_t>(t), quote(world, *island, static_cast<uint8_t>(t), a.time, a.gluts)};
+                Ware w{static_cast<uint8_t>(t), quote(world, *island, static_cast<uint8_t>(t), a.time, a.gluts, a.standings)};
                 if (w.price.sell == 0 || (w.price.buy > 0) != sold) continue;
                 for (const Island& v : m_villages) {
                     if (v.id() == m_island) continue;
-                    if (const uint16_t pays = quote(world, v, w.type, a.time, a.gluts).sell; pays > w.most) w.most = pays, w.best = &v;
+                    if (const uint16_t pays = quote(world, v, w.type, a.time, a.gluts, a.standings).sell; pays > w.most) w.most = pays, w.best = &v;
                 }
                 wares.push_back(w);
             }
@@ -97,7 +110,7 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
             if (w.price.buy > 0 && smallButton(ui, "buy", row.cutRight(118.0f).inset(4.0f), std::format("Buy {}", w.price.buy), a.gold >= w.price.buy, true)) order = orderFor(Order::BuyGoods, w.type);
         }
     } else {
-        const auto offers = offersAt(world, *island, a.time, a.taken);
+        const auto offers = offersAt(world, *island, a.time, a.taken, a.standings);
         constexpr float kHead = 44.0f, kRow = 64.0f;
         const float high = kHead + kRow * static_cast<float>(std::max<size_t>(offers.size(), 1)) + (a.deliveries.empty() ? 0.0f : kHead + 12.0f + kRow * static_cast<float>(a.deliveries.size()));
         const Scrolled list(ui, "jobs", r, high);
@@ -118,7 +131,7 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
         heading("Wanted: a ship to take");
         if (offers.empty()) draw.text({rows.lo.x + 10.0f, rows.cutTop(kRow).centre().y}, "Nothing at the moment. Come back later.", quiet);
         for (const Offer& o : offers)
-            if (job(o.index, o.type, o.cellX, o.cellZ, std::format("{} gold if it is there in {}{}", o.reward, clockText(static_cast<double>(o.seconds)), itemTypes()[o.type].fragile ? ".  Fragile!" : ""), "Take it", a.deliveries.size() < kMaxDeliveries))
+            if (job(o.index, o.type, o.cellX, o.cellZ, std::format("{} gold if it is there in {}{}", o.reward, clockText(static_cast<double>(o.seconds)), itemTypes()[o.type].fragile ? ".  Fragile!" : "") + (itemTypes()[o.type].special ? ".  Only for friends" : ""), "Take it", a.deliveries.size() < kMaxDeliveries))
                 order = orderFor(Order::TakeJob, jobNumber(marketPeriod(a.time), o.index));
         if (!a.deliveries.empty()) {
             const Rect gap = rows.cutTop(12.0f);

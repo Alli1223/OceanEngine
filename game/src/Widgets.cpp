@@ -107,6 +107,14 @@ void coin(Canvas& draw, glm::vec2 at, float r) {
     draw.polygon(star, {190, 122, 26});
 }
 
+void heart(Canvas& draw, glm::vec2 at, float radius, Color color) {
+    std::array<glm::vec2, 24> points{};
+    for (size_t i = 0; i < points.size(); ++i) {
+        const float t = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(points.size()), s = std::sin(t);
+        points[i] = at + radius / 16.0f * glm::vec2(16.0f * s * s * s, -13.0f * std::cos(t) + 5.0f * std::cos(2.0f * t) + 2.0f * std::cos(3.0f * t) + std::cos(4.0f * t));
+    }
+    draw.polygon(points, color);
+}
 void goldTag(Canvas& draw, glm::vec2 at, uint32_t gold, float size, Color color) {
     const std::string text = std::to_string(gold);
     const TextStyle style{.size = size, .color = color, .align = 1.0f, .shadow = color == kGold ? 0.8f : 0.0f};

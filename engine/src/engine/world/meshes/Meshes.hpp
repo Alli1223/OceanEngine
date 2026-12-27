@@ -136,6 +136,8 @@ void meshSailcloth(MeshBuilder&);
 void meshMailSack(MeshBuilder&);
 void meshHenCrate(MeshBuilder&);
 void meshGlassCrate(MeshBuilder&);
+void meshWeddingCake(MeshBuilder&);
+void meshStrongbox(MeshBuilder&);
 // Damage.cpp
 void meshLeakHole(MeshBuilder&);
 void meshLeakPatch(MeshBuilder&);
