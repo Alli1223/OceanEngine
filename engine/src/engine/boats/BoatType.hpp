@@ -76,7 +76,7 @@ struct CrowsNest {
 };
 
 // Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;

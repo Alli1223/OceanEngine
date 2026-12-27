@@ -1,5 +1,6 @@
 #include "engine/multiplayer/GameServer.hpp"
 
+#include "engine/items/Trade.hpp"
 #include "engine/core/Log.hpp"
 #include "engine/core/Time.hpp"
 #include "engine/boats/Mooring.hpp"
@@ -68,13 +69,29 @@ void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>&
 }
 void GameServer::moorAtPier() {
     std::scoped_lock lock(m_mutex);
-    const auto island = m_sim->world->islandInCell(0, 0);
-    if (!island || m_boats.empty()) return;
-    const auto berth = m_sim->colliders->layout(*island)->berth;
-    if (!berth) return;
-    m_sim->prefetch(berth->edge, true);
-    moorAlongside(m_boats.front(), *berth, *m_sim->colliders);
+    if (!m_boats.empty()) dock(m_boats.front());
 }
+
+// Alongside the pier nearest to where she lies, unless another ship has it.
+bool GameServer::dock(BoatState& boat) const {
+    const glm::vec2 here{boat.position.x, boat.position.z};
+    for (const Island& island : villagesAround(*m_sim->world, here)) {
+        const auto berth = m_sim->colliders->layout(island)->berth;
+        if (!berth) continue;
+        m_sim->prefetch(berth->edge, true);
+        BoatState moored = boat;
+        moorAlongside(moored, *berth, *m_sim->colliders);
+        const bool taken = std::ranges::any_of(m_boats, [&](const BoatState& o) {
+            return o.id != boat.id && glm::length(o.position - moored.position) < boatModel(o.type).halfLength + boatModel(boat.type).halfLength;
+        });
+        if (taken || linesTied(moored) == 0) continue;
+        moored.fitted = boat.fitted;
+        boat = moored;
+        return true;
+    }
+    return false;
+}
+
 void GameServer::modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change) {
     std::scoped_lock lock(m_mutex);
     change(m_adventure, m_boats, *m_sim);
@@ -106,6 +123,7 @@ void GameServer::launchBoats() {
     for (const uint16_t type : types) {
         BoatState boat = spawnBoat(type, m_boats.size());
         boat.id = static_cast<uint16_t>(m_boats.size() + 1);
+        if (m_config.docked && m_boats.empty()) dock(boat);
         m_sim->prefetch(boat.position, true);
         m_boats.push_back(boat);
     }
@@ -155,6 +173,7 @@ void GameServer::refloat(size_t which) {
     BoatState fresh = spawnBoat(m_boats[which].type, which);
     fresh.id = m_boats[which].id;
     fresh.fitted = m_boats[which].fitted;
+    if (m_config.docked && which == 0) dock(fresh);
     m_boats[which] = fresh;
 }
 
@@ -393,6 +412,18 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Adventure, .session = c.session};
         serialize(w, h);
         serialize(w, a);
+        m_socket.send(address, w.data());
+    }
+    SeaChart chart = m_adventure.chart(); // as with the furniture below
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.charted;
+        if (revision != chart.revision) revision = chart.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 11) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Chart, .session = c.session};
+        serialize(w, h);
+        serialize(w, chart);
         m_socket.send(address, w.data());
     }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.

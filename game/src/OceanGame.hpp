@@ -4,6 +4,7 @@
 #include "LookoutHud.hpp"
 #include "SpeechBubbles.hpp"
 #include "FurniturePanel.hpp"
+#include "ChartPanel.hpp"
 #include "TradePanel.hpp"
 #include "PlayerControl.hpp"
 
@@ -67,7 +68,7 @@ struct LaunchOptions {
     bool mute = false;   // no sound card at all
     std::optional<std::filesystem::path> recordAudio; // write the sound to a WAV file instead of playing it
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
-    bool moored = false;      // host: start alongside the village pier
+    bool atAnchor = false;    // host: start at anchor off the island instead of at the pier
     double startTime = 0.0; // seconds the sea clock starts at (tests)
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
     ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
@@ -149,7 +150,9 @@ private:
     float m_fovY = 1.0f; // of the naked eye
     FurniturePanel m_furniture;
     TradePanel m_trade;
+    ChartPanel m_chart;
     uint16_t m_order = 0; // for the server, with the next step
+    glm::vec2 m_mark{0.0f};
     int m_turn = 0;       // of what is about to be put down
     uint8_t m_carried = 0;
     bool m_panelOpen = false; // and the mouse is free for it

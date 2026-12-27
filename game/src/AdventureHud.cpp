@@ -2,6 +2,7 @@
 
 #include "HudText.hpp"
 #include "LookoutHud.hpp"
+#include "Paper.hpp"
 #include "Wayfinding.hpp"
 
 #include <engine/core/Hash.hpp>
@@ -26,88 +27,11 @@ using namespace ocean;
 
 namespace {
 
-// Colours as they should look: the interface is blended in linear light, which would bleach them.
-ImU32 shade(int r, int g, int b, int a) {
-    auto linear = [](int c) { return static_cast<int>(std::lround(255.0f * std::pow(static_cast<float>(c) / 255.0f, 2.2f))); };
-    return IM_COL32(linear(r), linear(g), linear(b), a);
-}
-
 constexpr int kRows = 210, kColumns = 105;
 constexpr std::array<float, 5> kLevels{0.0f, 2.0f, 9.0f, 17.0f, 26.0f};
-const ImU32 kInk = shade(64, 38, 18, 255), kRed = shade(168, 32, 20, 255);
 constexpr std::array<const char*, 3> kTierNames{"A castaway's chest", "A seafarer's chest", "A captain's chest"};
 
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
-ImU32 fade(ImU32 c, float a) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(static_cast<float>(c >> IM_COL32_A_SHIFT) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT); }
-
-
-// Old paper with an uneven edge
-void paper(ImDrawList& draw, ImVec2 lo, ImVec2 hi, uint32_t seed) {
-    std::vector<ImVec2> edge;
-    Rng rng(seed);
-    const float w = hi.x - lo.x, h = hi.y - lo.y, rough = 0.008f * std::max(w, h);
-    constexpr int kSteps = 22;
-    const std::array<ImVec2, 5> corner{ImVec2{lo.x, lo.y}, {hi.x, lo.y}, {hi.x, hi.y}, {lo.x, hi.y}, {lo.x, lo.y}};
-    for (size_t side = 0; side < 4; ++side)
-        for (int i = 0; i < kSteps; ++i) {
-            const float t = static_cast<float>(i) / kSteps, d = rng.range(0.0f, rough) * (rng.chance(0.08f) ? 2.6f : 1.0f);
-            ImVec2 p{glm::mix(corner[side].x, corner[side + 1].x, t), glm::mix(corner[side].y, corner[side + 1].y, t)};
-            (side % 2 ? p.x : p.y) += side == 0 || side == 3 ? d : -d;
-            edge.push_back(p);
-        }
-    std::vector<ImVec2> shadow = edge;
-    for (ImVec2& p : shadow) p.x += 5.0f, p.y += 7.0f;
-    const auto n = static_cast<int>(edge.size());
-    draw.AddConcavePolyFilled(shadow.data(), n, shade(0, 0, 0, 90));
-    draw.AddConcavePolyFilled(edge.data(), n, shade(222, 194, 142, 250));
-    for (int i = 0; i < 7; ++i) { // darker towards the edges
-        const float in = rough * 2.2f + static_cast<float>(i) * 0.010f * w;
-        draw.AddRect({lo.x + in, lo.y + in}, {hi.x - in, hi.y - in}, shade(120, 76, 32, 26 - 3 * i), 6.0f, 0.012f * w);
-    }
-    for (int i = 0; i < 9; ++i) draw.AddCircleFilled({glm::mix(lo.x, hi.x, rng.range(0.08f, 0.92f)), glm::mix(lo.y, hi.y, rng.range(0.08f, 0.92f))}, w * rng.range(0.01f, 0.06f), shade(150, 100, 48, 12));
-    draw.AddPolyline(edge.data(), n, shade(110, 70, 32, 220), 1.6f, ImDrawFlags_Closed);
-}
-
-void cross(ImDrawList& draw, ImVec2 p, float r, float thick) {
-    draw.AddLine({p.x - r, p.y - 0.85f * r}, {p.x + r, p.y + 0.9f * r}, kRed, thick);
-    draw.AddLine({p.x + 0.95f * r, p.y - r}, {p.x - 0.9f * r, p.y + 0.95f * r}, kRed, thick);
-}
-
-void mark(ImDrawList& draw, MapPicture::Mark::Kind kind, ImVec2 p, float s) {
-    using M = MapPicture::Mark;
-    const ImU32 soft = fade(kInk, 0.72f), fill = shade(214, 182, 126, 255);
-    switch (kind) {
-    case M::Tree:
-        draw.AddTriangleFilled({p.x - 0.5f * s, p.y}, {p.x + 0.5f * s, p.y}, {p.x, p.y - 1.25f * s}, shade(104, 108, 60, 150));
-        draw.AddTriangle({p.x - 0.5f * s, p.y}, {p.x + 0.5f * s, p.y}, {p.x, p.y - 1.25f * s}, soft, 1.0f);
-        break;
-    case M::Palm:
-        draw.AddLine({p.x, p.y}, {p.x + 0.2f * s, p.y - s}, soft, 1.4f);
-        for (const float a : {-2.7f, -2.0f, -1.2f, -0.5f, 0.1f}) draw.AddLine({p.x + 0.2f * s, p.y - s}, {p.x + (0.2f + 0.6f * std::cos(a)) * s, p.y - s + 0.55f * s * std::sin(a)}, shade(92, 96, 50, 210), 1.5f);
-        break;
-    case M::House: {
-        const std::array<ImVec2, 5> wall{ImVec2{p.x - 0.6f * s, p.y}, {p.x - 0.6f * s, p.y - 0.6f * s}, {p.x, p.y - 1.2f * s}, {p.x + 0.6f * s, p.y - 0.6f * s}, {p.x + 0.6f * s, p.y}};
-        draw.AddConvexPolyFilled(wall.data(), 5, fill);
-        draw.AddPolyline(wall.data(), 5, kInk, 1.4f, ImDrawFlags_Closed);
-        break;
-    }
-    case M::Lighthouse:
-        draw.AddQuadFilled({p.x - 0.35f * s, p.y}, {p.x + 0.35f * s, p.y}, {p.x + 0.2f * s, p.y - 1.7f * s}, {p.x - 0.2f * s, p.y - 1.7f * s}, fill);
-        draw.AddQuad({p.x - 0.35f * s, p.y}, {p.x + 0.35f * s, p.y}, {p.x + 0.2f * s, p.y - 1.7f * s}, {p.x - 0.2f * s, p.y - 1.7f * s}, kInk, 1.4f);
-        draw.AddCircleFilled({p.x, p.y - 2.0f * s}, 0.28f * s, kInk);
-        for (const float side : {-1.0f, 1.0f}) draw.AddLine({p.x + side * 0.5f * s, p.y - 2.0f * s}, {p.x + side * 1.2f * s, p.y - 2.25f * s}, soft, 1.2f);
-        break;
-    case M::Stones:
-        for (const float x : {-0.8f, 0.0f, 0.8f}) draw.AddRectFilled({p.x + (x - 0.2f) * s, p.y - (x == 0.0f ? 1.2f : 0.85f) * s}, {p.x + (x + 0.2f) * s, p.y}, kInk, 2.0f);
-        break;
-    case M::Statue:
-        draw.AddRectFilled({p.x - 0.35f * s, p.y - 1.4f * s}, {p.x + 0.35f * s, p.y}, kInk, 5.0f);
-        draw.AddCircleFilled({p.x - 0.13f * s, p.y - 1.0f * s}, 0.08f * s, fill);
-        draw.AddCircleFilled({p.x + 0.13f * s, p.y - 1.0f * s}, 0.08f * s, fill);
-        break;
-    case M::Camp: draw.AddTriangle({p.x - 0.7f * s, p.y}, {p.x + 0.7f * s, p.y}, {p.x, p.y - s}, kInk, 1.6f); break;
-    }
-}
 
 } // namespace
 
@@ -185,6 +109,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
     }
     const AdventureState& a = client.adventure();
     if (a.time <= 0.0) return fresh;
+    followChart(client);
     for (const AdventureEvent& e : a.events)
         if (m_started && static_cast<int16_t>(e.sequence - m_seen) > 0) fresh.push_back(e);
     if (!a.events.empty()) m_seen = a.events.back().sequence;
@@ -209,7 +134,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::ShipFull: text = me ? "There is no room left on this ship" : ""; break;
         case EventKind::Holed: text = "The hull is holed! All hands!"; break;
         case EventKind::Foundering: text = "She is full of water and going down!"; break;
-        case EventKind::ShipLost: text = "The ship is lost. Another lies at anchor: press H"; break;
+        case EventKind::ShipLost: text = "The ship is lost. Another is waiting for you: press H"; break;
         case EventKind::BoughtGoods: text = who + (me ? " buy " : " buys ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name; break;
         case EventKind::SoldGoods: text = who + std::format(" {} it for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::JobTaken:
@@ -226,11 +151,41 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::Called:
             if (const auto s = std::ranges::find(a.sightings, e.value, &Sighting::id); s != a.sightings.end()) text = sightMessage(client, *s, who);
             break;
+        case EventKind::MarkReached: {
+            const auto& course = client.chart().course;
+            const std::string next = e.value && !course.empty() ? std::format("  The next one lies {}, {}", compassPoint(bearing(course.front() - flat(worldPose(client.self(), client.boats()).position))), distanceText(glm::length(course.front() - flat(worldPose(client.self(), client.boats()).position)))) : "";
+            text = "That is the mark on the chart!" + next;
+            break;
+        }
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
     }
     return fresh;
+}
+
+// What has been added to the chart since last time
+void AdventureHud::followChart(const GameClient& client) {
+    const SeaChart& chart = client.chart();
+    if (chart.revision == 0 || chart.revision == m_chartRevision) return;
+    const bool first = m_chartRevision == 0 || chart.revision < m_chartRevision || m_chartWorld != client.world().get();
+    m_chartRevision = chart.revision;
+    m_chartWorld = client.world().get();
+    if (first) m_charted.clear();
+    std::vector<std::string> seen, heard;
+    for (const ChartedIsland& c : chart.islands) {
+        Known& known = m_charted[{c.cellX, c.cellZ}];
+        if (!first && known < Known::Seen && c.known > known)
+            if (const auto island = client.world()->islandInCell(c.cellX, c.cellZ)) (c.known == Known::Heard ? heard : seen).push_back(islandName(*client.world(), *island));
+        known = c.known;
+    }
+    for (const auto& [names, words] : {std::pair(&seen, "Drawn on the chart: "), std::pair(&heard, "Marked on the chart, from what they say: ")}) {
+        if (names->empty()) continue;
+        std::string text = words;
+        for (size_t i = 0; i < std::min<size_t>(names->size(), 3); ++i) text += (i ? ", " : "") + (*names)[i];
+        if (names->size() > 3) text += std::format(" and {} more", names->size() - 3);
+        m_messages.push_back({text, 0.0f});
+    }
 }
 
 void AdventureHud::drawCompass(const GameClient& client, const FlyCamera& camera, std::optional<glm::vec2> target) {
@@ -257,7 +212,6 @@ void AdventureHud::drawCompass(const GameClient& client, const FlyCamera& camera
 
 void AdventureHud::drawChart(const GameClient& client, const Island& goal, glm::vec2 corner, float size) {
     ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const WorldGenerator& world = *client.world();
     const glm::vec2 here = flat(worldPose(client.self(), client.boats()).position);
     const glm::vec2 middle = 0.5f * (here + goal.center);
     const float reach = std::max(0.5f * std::max(std::abs(here.x - goal.center.x), std::abs(here.y - goal.center.y)) + 420.0f, 800.0f);
@@ -266,39 +220,13 @@ void AdventureHud::drawChart(const GameClient& client, const Island& goal, glm::
     const ImVec2 centre{corner.x + 0.5f * size, corner.y + 0.5f * size};
     auto at = [&](glm::vec2 p) { return ImVec2{centre.x + (p.x - middle.x) * scale, centre.y + (p.y - middle.y) * scale}; };
     draw.PushClipRect({corner.x + inner, corner.y + inner}, {corner.x + size - inner, corner.y + size - inner}, true);
-    std::vector<Island> islands;
-    world.islandsInBox(middle - reach * 1.2f, middle + reach * 1.2f, islands);
-    for (const Island& i : islands) {
-        std::array<ImVec2, 26> shape{};
-        for (size_t k = 0; k < shape.size(); ++k) {
-            const float a = glm::two_pi<float>() * static_cast<float>(k) / static_cast<float>(shape.size());
-            const glm::vec2 out{std::cos(a), std::sin(a)};
-            float r = 1.6f * i.radius;
-            while (r > 0.25f * i.radius && world.height(i, i.center + out * r) < 0.0f) r -= 0.08f * i.radius;
-            shape[k] = at(i.center + out * r);
-        }
-        draw.AddConcavePolyFilled(shape.data(), static_cast<int>(shape.size()), shade(188, 150, 88, 255));
-        draw.AddPolyline(shape.data(), static_cast<int>(shape.size()), kInk, 1.4f, ImDrawFlags_Closed);
-        const ImVec2 below = at(i.center + glm::vec2(0.0f, 1.45f * i.radius));
-        if (i.village) mark(draw, MapPicture::Mark::House, at(i.square), 7.0f);
-        hudText(draw, {below.x, below.y + 7.0f}, fade(kInk, 0.9f), islandName(world, i), 0.55f, 0.5f, false);
-    }
+    m_islands.draw(draw, client, at, scale, {corner.x, corner.y}, {corner.x + size, corner.y + size}, 0.55f);
     // A dotted line to follow
     const glm::vec2 way = goal.center - here;
     const int dots = static_cast<int>(glm::length(way) * scale / 9.0f);
     for (int i = 1; i < dots; ++i) draw.AddCircleFilled(at(here + way * (static_cast<float>(i) / static_cast<float>(dots))), 1.6f, fade(kRed, 0.75f));
     cross(draw, at(goal.center), 7.0f, 3.0f);
-    // The ship
-    const BoatState* ship = client.self().boat ? findBoat(client.boats(), client.self().boat) : client.boats().empty() ? nullptr : &client.boats().front();
-    if (ship) {
-        const float a = bearing({std::sin(ship->heading()), std::cos(ship->heading())});
-        const ImVec2 p = at(flat(ship->position));
-        const glm::vec2 f{std::sin(a), -std::cos(a)}, r{-f.y, f.x};
-        auto q = [&](float fwd, float side) { return ImVec2{p.x + f.x * fwd + r.x * side, p.y + f.y * fwd + r.y * side}; };
-        const std::array<ImVec2, 5> hull{q(11, 0), q(3, 4.5f), q(-8, 3.5f), q(-8, -3.5f), q(3, -4.5f)};
-        draw.AddConvexPolyFilled(hull.data(), 5, shade(54, 84, 104, 255));
-        draw.AddPolyline(hull.data(), 5, kInk, 1.4f, ImDrawFlags_Closed);
-    }
+    if (const BoatState* ship = shipOnChart(client)) shipMark(draw, at(flat(ship->position)), ship->heading(), 1.0f);
     draw.PopClipRect();
     hudText(draw, {corner.x + size - 0.10f * size, corner.y + 0.10f * size}, kInk, "N", 0.8f, 0.5f, false);
     draw.AddTriangleFilled({corner.x + 0.90f * size - 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size + 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size, corner.y + 0.045f * size}, kInk);
@@ -438,6 +366,7 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
     }
 
     std::optional<glm::vec2> target;
+    if (!client.chart().course.empty()) target = client.chart().course.front();
     if (self.tool == Tool::Map && self.station < 0) {
         const size_t pages = a.hunts.size() + a.deliveries.size();
         if (pages == 0) hudText(draw, {0.5f * screen.x, 0.42f * screen.y}, IM_COL32(255, 250, 235, 235), "No maps yet. Look for bottles on the beach, or ask the trader in a village.", 1.05f);
@@ -456,7 +385,7 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
         }
         if (!self.boat || compassAboard) drawCompass(client, camera, target);
     } else if (boat && compassAboard && self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Helm) {
-        drawCompass(client, camera, {});
+        drawCompass(client, camera, target);
     }
 
     // What there is to hold, and the crew's purse

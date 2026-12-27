@@ -187,6 +187,49 @@ public:
             }
         }
     }
+    // Cuts a round hole through the flat faces since index `first`: with `sides` corners, about the
+    // line through c along `axis`, as far as `depth` to either side of c.
+    void cutHole(uint32_t first, vec3 c, vec3 axis, float radius, float depth, int sides) {
+        axis = glm::normalize(axis);
+        const vec3 u = anyPerpendicular(axis), v = glm::cross(axis, u);
+        const std::vector<uint32_t> old(m_mesh.indices.begin() + first, m_mesh.indices.end());
+        m_mesh.indices.resize(first);
+        const float inner = radius * std::cos(glm::pi<float>() / static_cast<float>(sides));
+        for (size_t i = 0; i + 2 < old.size(); i += 3) {
+            std::vector<vec3> left;
+            vec3 low(1e9f), high(-1e9f);
+            for (size_t k = 0; k < 3; ++k) {
+                const vec3 d = m_mesh.vertices[old[i + k]].position - c;
+                left.push_back(d);
+                const vec3 q{glm::dot(d, u), glm::dot(d, v), glm::dot(d, axis)};
+                low = glm::min(low, q), high = glm::max(high, q);
+            }
+            if (low.x > radius || low.y > radius || high.x < -radius || high.y < -radius || low.z > depth || high.z < -depth) {
+                tri(old[i], old[i + 1], old[i + 2]);
+                continue;
+            }
+            const MeshVertex like = m_mesh.vertices[old[i]];
+            // Side by side: what lies beyond it stays, the rest goes on to the next
+            for (int side = 0; side < sides && left.size() > 2; ++side) {
+                const float a = 2.0f * glm::pi<float>() * (static_cast<float>(side) + 0.5f) / static_cast<float>(sides);
+                const vec3 n = u * std::cos(a) + v * std::sin(a);
+                std::vector<vec3> beyond, within;
+                for (size_t k = 0; k < left.size(); ++k) {
+                    const vec3 p = left[k], q = left[(k + 1) % left.size()];
+                    const float dp = glm::dot(p, n) - inner, dq = glm::dot(q, n) - inner;
+                    (dp > 0.0f ? beyond : within).push_back(p);
+                    if ((dp > 0.0f) != (dq > 0.0f)) {
+                        const vec3 at = glm::mix(p, q, dp / (dp - dq));
+                        beyond.push_back(at), within.push_back(at);
+                    }
+                }
+                const auto base = vertexCount();
+                for (const vec3 p : beyond) m_mesh.vertices.push_back(like), m_mesh.vertices.back().position = c + p;
+                for (uint32_t k = 2; k < beyond.size(); ++k) tri(base, base + k - 1, base + k);
+                left = std::move(within);
+            }
+        }
+    }
     void setSway(uint32_t firstVertex, float sway) {
         for (size_t i = firstVertex; i < m_mesh.vertices.size(); ++i) m_mesh.vertices[i].sway = sway;
     }

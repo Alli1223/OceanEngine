@@ -1239,6 +1239,52 @@ void fourPoster(Painter& b) {
             ring(b, {x, 1.08f, z}, {0, 1, 0}, 0.05f, 0.014f, b.c.gold, 12);
         }
 }
+// The islands on these are laid on by ItemView::chart; the paper is where chartSheet() says.
+void chartTable(Painter& b) {
+    const uint32_t wood = b.indexCount();
+    const vec3 frame = b.c.walnut * 1.7f;
+    for (const float x : {-0.74f, 0.74f}) for (const float z : {-0.46f, 0.46f}) turnedLeg(b, {x, 0, z}, 0.74f, frame, 0.050f);
+    b.box({0, 0.765f, 0}, {0.79f, 0.045f, 0.51f}, frame, kStd);
+    b.box({0, 0.20f, 0}, {0.72f, 0.016f, 0.44f}, b.c.honey, kStd);
+    for (int i = 0; i < 5; ++i) b.box({0, 0.826f, -0.464f + 0.232f * static_cast<float>(i)}, {0.84f, 0.018f, 0.115f}, b.c.honey * (i % 2 ? 1.18f : 1.30f), kStd);
+    for (const float z : {-0.57f, 0.57f}) b.box({0, 0.840f, z}, {0.86f, 0.034f, 0.012f}, frame * 1.15f, kStd); // so that nothing slides off
+    for (const float x : {-0.85f, 0.85f}) b.box({x, 0.840f, 0}, {0.012f, 0.034f, 0.58f}, frame * 1.15f, kStd);
+    b.grainWood(wood);
+    for (const float x : {-0.852f, 0.852f}) for (const float z : {-0.572f, 0.572f}) b.box({x, 0.842f, z}, {0.022f, 0.036f, 0.022f}, b.c.gold, kStd);
+    b.box({0, 0.853f, 0}, {0.75f, 0.0095f, 0.48f}, kChartEdge, kStd); // the sheet, on its underlay
+    b.box({0, 0.8545f, 0}, {0.74f, 0.0090f, 0.47f}, kChart, kStd);
+    for (int i = 0; i < 6; ++i) { // rolled up below
+        const float z = -0.30f + 0.115f * static_cast<float>(i);
+        rod(b, {-0.46f + 0.05f * static_cast<float>(i % 3), 0.262f, z}, {0.40f + 0.06f * static_cast<float>(i % 2), 0.262f, z}, 0.046f, 0.046f, i % 3 == 1 ? kChart * 0.8f : kChart, 10);
+        b.box({-0.02f, 0.262f, z}, {0.015f, 0.048f, 0.048f}, b.c.coral, kStd);
+    }
+    // Dividers, a rule, and the lamp to see it by
+    const vec3 hinge{-0.62f, 0.94f, 0.545f};
+    for (const float dx : {-0.045f, 0.055f}) rod(b, hinge, hinge + vec3(dx, -0.078f, 0.004f), 0.006f, 0.0025f, b.c.gold, 7);
+    ball(b, hinge, vec3(0.012f), b.c.gold, 1);
+    b.box({0.10f, 0.848f, 0.525f}, {0.20f, 0.005f, 0.016f}, b.c.gold * 1.2f, kStd, {1, 0, 0.04f});
+    lathe(b, {0.76f, 0.845f, -0.48f}, {{0.060f, 0.0f}, {0.064f, 0.02f}, {0.030f, 0.05f}, {0.048f, 0.09f}, {0.040f, 0.13f}, {0.024f, 0.15f}}, b.c.gold, 12);
+    lathe(b, {0.76f, 0.995f, -0.48f}, {{0.028f, 0.0f}, {0.042f, 0.05f}, {0.034f, 0.12f}, {0.020f, 0.19f}}, vec3(1.0f, 0.62f, 0.26f), 12, MeshMaterial::Lamp);
+}
+void chartStand(Painter& b) { // for a small deck: a sloping top on a chest, with a hood over the lamp
+    const uint32_t wood = b.indexCount();
+    b.box({0, 0.45f, 0}, {0.36f, 0.42f, 0.23f}, b.c.honey * 1.05f, kStd);
+    b.box({0, 0.03f, 0}, {0.39f, 0.03f, 0.26f}, b.c.walnut * 1.7f, kStd);
+    for (const float x : {-0.17f, 0.17f}) b.box({x, 0.45f, 0.234f}, {0.155f, 0.36f, 0.008f}, b.c.honey * 1.3f, kStd);
+    const float t = 0.30f;
+    const vec3 up{0, std::cos(t), std::sin(t)}, middle{0, 0.985f, 0};
+    b.box(middle - up * 0.075f, {0.40f, 0.055f, 0.29f}, b.c.walnut * 1.7f, kStd, {1, 0, 0}, up);
+    const vec3 near{0, -std::sin(t), std::cos(t)};
+    b.box(middle + near * 0.285f - up * 0.005f, {0.40f, 0.022f, 0.010f}, b.c.walnut * 2.0f, kStd, {1, 0, 0}, up);
+    b.grainWood(wood);
+    for (const float x : {-0.03f, 0.03f}) ball(b, {x, 0.50f, 0.25f}, vec3(0.014f), b.c.gold, 1);
+    b.box(middle - up * 0.012f, {0.37f, 0.0095f, 0.26f}, kChartEdge, kStd, {1, 0, 0}, up);
+    b.box(middle - up * 0.0095f, {0.36f, 0.0090f, 0.25f}, kChart, kStd, {1, 0, 0}, up);
+    for (const float x : {-0.36f, 0.36f}) for (const float z : {-0.25f, 0.25f}) ball(b, middle + near * z + vec3(x, 0, 0), {0.012f, 0.008f, 0.012f}, b.c.gold, 1);
+    rod(b, {0, 0.95f, -0.27f}, {0, 1.30f, -0.27f}, 0.012f, 0.010f, b.c.gold, 8);
+    lathe(b, {0, 1.27f, -0.26f}, {{0.018f, 0.0f}, {0.032f, 0.03f}, {0.026f, 0.08f}, {0.012f, 0.10f}}, vec3(1.0f, 0.62f, 0.26f), 10, MeshMaterial::Lamp);
+    lathe(b, {0, 1.365f, -0.26f}, {{0.042f, 0.0f}, {0.026f, 0.025f}, {0.008f, 0.04f}}, b.c.gold * 0.9f, 12);
+}
 void nightStand(Painter& b) {
     for (const float x : {-0.20f, 0.20f}) for (const float z : {-0.16f, 0.16f}) turnedLeg(b, {x, 0, z}, 0.30f, b.c.honey, 0.022f);
     b.box({0, 0.43f, 0}, {0.23f, 0.14f, 0.19f}, b.c.honey * 1.05f, kStd);
@@ -1391,6 +1437,8 @@ void furnish(Painter& b, const Furnishing& f) {
     case F::Anvil: anvil(b); break;
     case F::Loom: loom(b); break;
     case F::Millstone: millstone(b); break;
+    case F::ChartTable: chartTable(b); break;
+    case F::ChartStand: chartStand(b); break;
     }
     b.place(first, f.at, f.yaw);
 }

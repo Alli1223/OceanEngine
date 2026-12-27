@@ -150,6 +150,7 @@ void OceanGame::host() {
     config.sea.weather.previous = config.sea.weather.mode;
     config.sea.weather.changedAt = -1e9;
     config.setHours(config.startTime, m_config.hoursAt(m_clock)); // the new server's clock starts at zero
+    config.docked = !m_options.atAnchor && !m_options.shipAt && !m_options.autosail;
     auto server = std::make_unique<ocean::GameServer>(config);
     if (!server->start(m_options.port, true)) {
         m_networkMessage = "No free network port";
@@ -163,7 +164,6 @@ void OceanGame::host() {
             boats.front().holding = false;
             boats.front().cable = 0.0f;
         });
-    if (m_options.moored) m_server->moorAtPier();
     if (m_options.autosail)
         m_server->modifyBoats([](std::vector<ocean::BoatState>& boats) {
             for (ocean::BoatState& b : boats) {
@@ -257,15 +257,19 @@ void OceanGame::updatePlayer(float dt) {
                 if (input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
-            const bool wasOpen = m_furniture.isOpen() || m_trade.isOpen();
+            const bool wasOpen = m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen();
             const auto what = m_client->interaction();
-            if (wasOpen && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) m_furniture.open(FurniturePanel::View::Closed), m_trade.close();
+            if (wasOpen && ((m_chart.isOpen() && input().keyPressed(GLFW_KEY_F)) || input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close();
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Chart) {
+                m_chart.open();
+                if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Paper, m_camera.position() + 1.0f * m_camera.forward(), 0.9f, 0.9f);
+            }
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Browse) {
                 const auto person = ocean::townspersonFor(what->target, ocean::worldPose(*self, m_client->boats()).position, *m_client->simulation());
                 if (person && person->role == ocean::TownRole::Merchant) m_trade.open();
                 else m_furniture.open(FurniturePanel::View::Shop);
             } else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), m_tool = ocean::Tool::Hammer;
-            if (m_furniture.isOpen() || m_trade.isOpen()) {
+            if (m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen()) {
                 if (m_captured) captureMouse(false);
                 m_panelOpen = true;
             } else if (m_panelOpen) {
@@ -294,6 +298,7 @@ void OceanGame::updatePlayer(float dt) {
         controls.tool = m_tool;
         controls.turn = m_turn;
         controls.order = std::exchange(m_order, uint16_t{0});
+        controls.mark = m_mark;
         m_client->update(dt, controls);
     }
     const ocean::PlayerState* looker = m_client && m_client->playing() && m_playing && !m_noClip ? &m_client->predicted() : nullptr;
@@ -315,6 +320,7 @@ void OceanGame::updatePlayer(float dt) {
         if (!m_playing || m_noClip || viewMode == ViewMode::ThirdPerson) sailors.push_back({m_client->id(), m_client->self()});
     }
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
+    m_boatView.setCourse(m_client && !m_client->chart().course.empty() ? std::optional(m_client->chart().course.front()) : std::nullopt);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, sailors, m_clock, dt,
                       {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
     if (!started || !m_client->simulation()) {
@@ -334,6 +340,7 @@ void OceanGame::updatePlayer(float dt) {
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held);
+    m_itemView.chart(m_client->chart(), m_client->ships(), m_client->boats(), *m_client->world(), eye);
     if (const auto piece = m_furniture.shown()) m_itemView.show(*piece, eye, m_clock);
     for (const auto& voice : m_speech.follow(*m_client, dt))
         if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Mumble, voice.position, voice.gain, voice.pitch);
@@ -827,6 +834,8 @@ void OceanGame::onUI() {
             if (m_client->playing())
                 for (const auto order : {m_furniture.draw(*m_client), m_trade.draw(*m_client)})
                     if (order) m_order = *order;
+            if (m_client->playing())
+                if (const auto drawn = m_chart.draw(*m_client)) m_order = drawn->order, m_mark = drawn->mark;
         }
     }
     if (!m_showUI) return;
@@ -834,8 +843,20 @@ void OceanGame::onUI() {
     drawSettingsWindow();
 }
 
+namespace {
+// A part of the settings window. Its widgets have names of their own: two parts may both have a "Weather".
+struct Section {
+    bool open;
+    explicit Section(const char* name, ImGuiTreeNodeFlags flags = 0) : open(ImGui::CollapsingHeader(name, flags)) { ImGui::PushID(name); }
+    ~Section() { ImGui::PopID(); }
+    Section(const Section&) = delete;
+    Section& operator=(const Section&) = delete;
+};
+} // namespace
+
 void OceanGame::drawMultiplayerSettings() {
-    if (!ImGui::CollapsingHeader("Multiplayer", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const Section section("Multiplayer", ImGuiTreeNodeFlags_DefaultOpen);
+    if (!section.open) return;
     if (m_server) {
         ImGui::Text("Hosting on port %u, %zu aboard", m_server->port(), m_server->playerCount());
         ImGui::TextDisabled("Others: ocean --join <this computer's address>:%u", m_server->port());
@@ -941,7 +962,8 @@ void OceanGame::fillStore() {
 }
 
 void OceanGame::drawAdventureSettings() {
-    if (!ImGui::CollapsingHeader("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const Section section("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen);
+    if (!section.open) return;
     ImGui::Checkbox("Show me on treasure maps", &m_adventureHud.showSelf);
     ImGui::Checkbox("Compass on the screen while aboard", &m_adventureHud.compassAboard);
     if (!hosting() || !m_client || !m_client->playing()) return;
@@ -959,7 +981,8 @@ void OceanGame::drawAdventureSettings() {
 }
 
 void OceanGame::drawSoundSettings() {
-    if (!ImGui::CollapsingHeader("Sound", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    const Section section("Sound", ImGuiTreeNodeFlags_DefaultOpen);
+    if (!section.open) return;
     if (m_audio && !m_audio->working()) ImGui::TextDisabled("No sound card found");
     ImGui::SliderFloat("Volume", &m_volume.volume, 0.0f, 1.0f);
     ImGui::SameLine();
@@ -985,7 +1008,7 @@ void OceanGame::drawSettingsWindow() {
     // World, sea and time are the same for everybody: only the host can change them.
     const bool guest = !hosting();
 
-    if (ImGui::CollapsingHeader("Time of day", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (const Section section("Time of day", ImGuiTreeNodeFlags_DefaultOpen); section.open) {
         ImGui::BeginDisabled(guest);
         const double total = m_config.hoursAt(m_clock);
         float hours = dn.timeOfDay;
@@ -1009,7 +1032,7 @@ void OceanGame::drawSettingsWindow() {
         ImGui::SliderFloat("Exposure bias", &dn.exposureBias, 0.25f, 4.0f);
     }
 
-    if (ImGui::CollapsingHeader("Sea and weather", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (const Section section("Sea and weather", ImGuiTreeNodeFlags_DefaultOpen); section.open) {
         bool changed = false;
         ImGui::BeginDisabled(guest);
         ocean::WeatherSettings& weather = m_config.sea.weather;
@@ -1049,7 +1072,7 @@ void OceanGame::drawSettingsWindow() {
         ImGui::SliderFloat("Fog speed", &rs.fogSpeed, 0.0f, 5.0f);
     }
 
-    if (ImGui::CollapsingHeader("World")) {
+    if (const Section section("World"); section.open) {
         // The world is rebuilt between frames, not while this one is being recorded.
         ImGui::BeginDisabled(guest);
         if (drawWorldSettings(m_worldParams)) m_rebuildWorld = true;
@@ -1075,7 +1098,7 @@ void OceanGame::drawSettingsWindow() {
         }
     }
 
-    if (ImGui::CollapsingHeader("Simulation")) {
+    if (const Section section("Simulation"); section.open) {
         ImGui::Checkbox("Particle water (experimental, ignores boats)", &m_ocean->settings().particles);
         ImGui::Checkbox("Follow camera", &m_ocean->settings().followCamera);
         ImGui::SliderInt("Solver iterations", &sim.solverIterations, 1, 10);
@@ -1106,7 +1129,7 @@ void OceanGame::drawSettingsWindow() {
         }
     }
 
-    if (ImGui::CollapsingHeader("Rendering")) {
+    if (const Section section("Rendering"); section.open) {
         const char* views[] = {"Final", "Particles", "Normals", "Thickness", "Foam"};
         int view = static_cast<int>(rs.debugView);
         if (ImGui::Combo("View", &view, views, IM_ARRAYSIZE(views))) rs.debugView = static_cast<ocean::DebugView>(view);

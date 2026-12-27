@@ -104,6 +104,7 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::CaptainBed, {2.42f, kMain, -12.0f}, kPort},
         {F::Desk, {-0.8f, kMain, -11.4f}},
         {F::Chair, {-0.8f, kMain, -12.2f}},
+        {F::ChartTable, {-1.80f, kMain, -7.9f}},
         {F::Globe, {-2.5f, kMain, -12.6f}},
         {F::Bookshelf, {-3.62f, kMain, -9.4f}, kStarboard},
         {F::SeaChest, {-3.75f, kMain, -7.7f}, kStarboard, 1},

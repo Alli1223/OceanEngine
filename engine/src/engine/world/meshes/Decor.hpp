@@ -12,7 +12,7 @@ using namespace ship;
 
 inline const vec3 kTeal{0.045f, 0.22f, 0.25f}, kSea{0.10f, 0.40f, 0.42f}, kCream{0.80f, 0.70f, 0.52f}, kWhite{0.86f, 0.83f, 0.76f}, kCoral{0.70f, 0.13f, 0.09f}, kPink{0.80f, 0.36f, 0.34f},
     kGold{0.78f, 0.47f, 0.09f}, kHoney{0.52f, 0.31f, 0.13f}, kWalnut{0.24f, 0.12f, 0.055f}, kSun{0.86f, 0.56f, 0.12f}, kLeaf{0.13f, 0.34f, 0.09f}, kSky{0.36f, 0.62f, 0.74f},
-    kLilac{0.42f, 0.32f, 0.58f}, kSteel{0.24f, 0.26f, 0.29f}, kBread{0.62f, 0.33f, 0.11f};
+    kChart{0.74f, 0.61f, 0.40f}, kChartEdge{0.46f, 0.32f, 0.17f}, kLilac{0.42f, 0.32f, 0.58f}, kSteel{0.24f, 0.26f, 0.29f}, kBread{0.62f, 0.33f, 0.11f};
 
 // One set of paints per style; the shapes are the same.
 struct Paint {

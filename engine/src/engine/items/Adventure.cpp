@@ -116,6 +116,7 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
     const auto ship = std::ranges::find(ships, state.boat, &FittedBoat::boat);
     if (boat && ship != ships.end() && !(best && best->aim > 0.985f)) {
         const Fitting* f = fittingInView(gazeAboard(state, *boat), boat->spec(), ship->fittings);
+        if (f && state.tool != Tool::Hammer && f->spec().furniture() && chartSheet(kPieces[static_cast<size_t>(f->spec().piece)].kind)) return Interaction{Interaction::Kind::Chart, f->id, 1.0f};
         if (f && (state.tool == Tool::Hammer || !f->spec().furniture())) return Interaction{Interaction::Kind::PickUp, f->id, 1.0f};
     }
     return best;
@@ -154,6 +155,7 @@ void Adventure::newWorld() {
     fresh.gold = m_state.gold;
     fresh.store = std::move(m_state.store);
     m_state = std::move(fresh);
+    m_chart = {.revision = m_chart.revision + 1, .islands = {}, .course = {}};
     m_hands.clear();
     m_visited.clear();
     m_boats.clear();
@@ -281,11 +283,51 @@ void Adventure::callOut(uint8_t id, const PlayerState& p, std::span<const BoatSt
     m_state.sightings.push_back(s);
     keepLast(m_state.sightings, kMaxSightings);
     tell(EventKind::Called, id, s.id);
+    if (sight.island && s.clear) m_chart.learn(*sight.island, Known::Seen);
 }
 
-void Adventure::obey(uint8_t id, PlayerState& p, uint16_t order, std::span<const BoatState> boats, const SimulationWorld& sim) {
-    const auto what = static_cast<Order>(order >> 8);
-    const auto type = static_cast<uint8_t>(order & 0xff);
+// --- The chart
+
+void Adventure::draw(const PlayerState& p, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats) {
+    if (!atChart(p, m_ships)) return;
+    std::vector<glm::vec2>& course = m_chart.course;
+    if (what == Order::AddMark) {
+        const glm::vec2 from = flat(worldPose(p, boats).position);
+        if (course.size() >= kMaxCourse || !(glm::length(at - from) < kMarkFurthest)) return;
+        course.push_back(at);
+    } else if (what == Order::RemoveMark) {
+        if (which >= course.size()) return;
+        course.erase(course.begin() + which);
+    } else {
+        if (course.empty()) return;
+        course.clear();
+    }
+    ++m_chart.revision;
+}
+
+void Adventure::keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    std::vector<Island> near;
+    for (const Person& person : people) {
+        const glm::vec3 eye = worldPose(*person.state, boats).position + glm::vec3(0.0f, kEyeHeight, 0.0f);
+        const float range = 0.72f * sightRange(eye.y, false, sim.sea->weather(flat(eye)).y); // as in lookOut(): clear enough to draw
+        near.clear();
+        sim.world->islandsInBox(flat(eye) - range, flat(eye) + range, near);
+        for (const Island& i : near) {
+            const float shore = glm::length(i.center - flat(eye)) - i.radius;
+            if (shore < range) m_chart.learn(i, shore < 45.0f ? Known::Visited : Known::Seen);
+        }
+        const BoatState* boat = person.state->boat ? findBoat(boats, person.state->boat) : nullptr;
+        if (boat && reachMarks(m_chart.course, flat(boat->position), *sim.world) > 0) {
+            ++m_chart.revision;
+            tell(EventKind::MarkReached, person.id, static_cast<uint16_t>(m_chart.course.size()));
+        }
+    }
+}
+
+void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const auto what = static_cast<Order>(in.target >> 8);
+    const auto type = static_cast<uint8_t>(in.target & 0xff);
+    if (what == Order::AddMark || what == Order::RemoveMark || what == Order::ClearCourse) return draw(p, what, type, in.mark, boats);
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
@@ -389,6 +431,7 @@ void Adventure::trade(uint8_t id, PlayerState& p, Order what, uint8_t which, std
     while (m_nextDelivery == 0 || std::ranges::find(m_state.deliveries, m_nextDelivery, &Delivery::id) != m_state.deliveries.end()) ++m_nextDelivery;
     if (!handOver(id, p, offer->type, m_nextDelivery, merchant)) return;
     m_state.deliveries.push_back({m_nextDelivery, offer->type, offer->cellX, offer->cellZ, offer->reward, now + static_cast<double>(offer->seconds)});
+    if (const auto goal = sim.world->islandInCell(offer->cellX, offer->cellZ)) m_chart.learn(*goal, Known::Heard);
     m_state.taken.push_back(offer->key);
     keepLast(m_state.taken, kMaxTaken);
     tell(EventKind::JobTaken, id, m_nextDelivery++);
@@ -396,7 +439,8 @@ void Adventure::trade(uint8_t id, PlayerState& p, Order what, uint8_t which, std
 
 // --- Villagers
 
-void Adventure::talk(const MetVillager& to, double now) {
+void Adventure::talk(const MetVillager& to, const SimulationWorld& sim) {
+    const double now = sim.sea->time();
     const auto x = static_cast<int16_t>(to.island.cellX), z = static_cast<int16_t>(to.island.cellZ);
     const auto who = static_cast<uint8_t>(to.who);
     const double held = villagerTime(m_state.chats, to.island, to.who, now);
@@ -406,6 +450,7 @@ void Adventure::talk(const MetVillager& to, double now) {
     line = static_cast<uint8_t>(line % 250 + 1);
     m_state.chats.push_back({x, z, who, line, held, now + kSpeakSeconds});
     keepLast(m_state.chats, kMaxChats);
+    if (const Talk said = gossip(sim, to.island, *to.life, to.who, line, now, m_state.gluts, m_state.taken); said.about) m_chart.learn(*said.about, Known::Heard);
 }
 
 void Adventure::grant(uint8_t id, PlayerState& p, const MetVillager& to, const WorldGenerator& world, double now) {
@@ -538,7 +583,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
     const bool pressed = (in.buttons & buttons::Act) && !hands.acting;
     hands.acting = (in.buttons & buttons::Act) != 0;
 
-    if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in.target, boats, sim);
+    if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in, boats, sim);
     if (p.carrying && pressed && p.station < 0 && itemTypes()[p.carrying - 1u].furniture()) { // nobody throws a piano
         if (p.boat) place(id, p, in.turn, boats);
         else drop(id, p, boats, sim);
@@ -559,7 +604,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
         const auto met = p.boat ? std::nullopt : villagerFor(in.target, here, sim, m_state.chats);
         if (!met || glm::length(met->pose.position - here) > kTalkReach + 1.0f) return;
         if (p.carrying) grant(id, p, *met, *sim.world, sim.sea->time());
-        else talk(*met, sim.sea->time());
+        else talk(*met, sim);
         return;
     }
     if (in.buttons & buttons::Grab) {
@@ -572,7 +617,8 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
             case Interaction::Kind::Place: // where there is no room, a chest is simply let go of
                 if (!place(id, p, in.turn, boats) && !itemTypes()[p.carrying - 1u].furniture()) drop(id, p, boats, sim);
                 break;
-            case Interaction::Kind::Browse: break; // see Order
+            case Interaction::Kind::Browse:
+            case Interaction::Kind::Chart: break; // see Order
             case Interaction::Kind::Talk:
             case Interaction::Kind::Give: break; // see above
             case Interaction::Kind::PickUp:
@@ -705,6 +751,7 @@ bool Adventure::giveMap(uint8_t tier, uint8_t player, glm::vec2 from, Simulation
         if (!spot) continue;
         const uint16_t id = m_nextHunt++;
         m_state.hunts.push_back({id, static_cast<int16_t>(islands[i].cellX), static_cast<int16_t>(islands[i].cellZ), *spot, tier});
+        m_chart.learn(islands[i], Known::Heard);
         tell(here ? EventKind::MapInBottle : EventKind::MapFromTrader, player, id);
         return true;
     }
@@ -799,6 +846,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
     if (m_sinceLook > 1.0f) {
         m_sinceLook = 0.0f;
         lookAfterDeliveries(people);
+        keepChart(people, boats, sim);
         for (const Person& person : people) {
             const glm::vec2 p = flat(worldPose(*person.state, boats).position);
             const auto island = sim.world->nearestIsland(p, 250.0f);

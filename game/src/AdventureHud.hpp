@@ -3,7 +3,10 @@
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/render/Camera.hpp>
 
+#include "Paper.hpp"
+
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -18,7 +21,9 @@ struct MapPicture {
         int layer;
     };
     struct Mark {
-        enum Kind : uint8_t { Tree, Palm, House, Lighthouse, Stones, Statue, Camp } kind;
+        using Kind = MapMark;
+        using enum MapMark;
+        Kind kind;
         glm::vec2 at; // -1..1
     };
     uint16_t hunt = 0;
@@ -51,6 +56,12 @@ private:
     void drawCompass(const ocean::GameClient& client, const ocean::FlyCamera& camera, std::optional<glm::vec2> target);
     const MapPicture& picture(const ocean::GameClient& client, const ocean::Hunt& hunt);
 
+    void followChart(const ocean::GameClient& client);
+
+    ChartIslands m_islands;
+    std::map<std::pair<int16_t, int16_t>, ocean::Known> m_charted; // what is known to be on the chart
+    uint32_t m_chartRevision = 0;
+    const void* m_chartWorld = nullptr;
     std::vector<Message> m_messages;
     std::vector<MapPicture> m_pictures;
     uint16_t m_seen = 0;

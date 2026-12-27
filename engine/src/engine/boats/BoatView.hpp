@@ -27,12 +27,14 @@ class BoatView {
 public:
     void update(std::span<const BoatState> boats, std::span<const VisibleSailor> sailors, double time, float dt, glm::vec2 windDirection,
                 const SeaSurface* sea);
+    void setCourse(std::optional<glm::vec2> mark) { m_course = mark; } // what the pointers on the compasses show
 
     std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }
     const std::vector<PointLight>& lights() const { return m_lights; }
     std::span<const HullWater> hulls() const { return m_hulls; }
 
 private:
+    std::optional<glm::vec2> m_course;
     struct Wake {
         struct Point {
             glm::vec2 position;

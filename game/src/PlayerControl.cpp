@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "Wayfinding.hpp"
+
 #include "HudText.hpp"
 
 #include "engine/world/HouseType.hpp"
@@ -221,6 +223,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             break;
         }
         case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
         case Interaction::Kind::Talk:
         case Interaction::Kind::Give:
             if (const auto met = villagerFor(what->target, here, *client.simulation(), client.adventure().chats)) {

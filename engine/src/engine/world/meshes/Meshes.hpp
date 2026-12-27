@@ -100,6 +100,8 @@ void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 // Navigation.cpp
 void meshBinnacle(MeshBuilder&);
 void meshCompassCard(MeshBuilder&);
+void meshCoursePointer(MeshBuilder&);
+void meshChartPiece(MeshBuilder&, PropKind kind);
 void meshSpyglass(MeshBuilder&);
 
 // Sailors.cpp

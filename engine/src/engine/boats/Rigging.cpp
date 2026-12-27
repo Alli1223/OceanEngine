@@ -44,6 +44,7 @@ void addCompass(BoatType& type, float deck, float wheelZ) {
     type.solids.push_back({at + glm::vec3(0.0f, 0.68f, 0.0f), {0.22f, 0.68f, 0.22f}});
     type.parts.push_back({PropKind::Binnacle, PartMotion::Fixed, at, 0, 0.0f, kScale});
     type.parts.push_back({PropKind::CompassCard, PartMotion::Compass, at + glm::vec3(0.0f, 1.13f * kScale, 0.0f), 0, 0.0f, kScale, 0.60f});
+    type.parts.push_back({PropKind::CoursePointer, PartMotion::Course, at + glm::vec3(0.0f, 1.13f * kScale, 0.0f), 0, 0.0f, kScale, 0.60f});
 }
 
 } // namespace ocean

@@ -47,7 +47,7 @@ std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client
         Bubble& b = m_bubbles[{id, c.villager}];
         if (b.line == c.line) continue;
         const double since = c.until - kSpeakSeconds;
-        b = {c.line, gossip(*client.simulation(), town->island, *town->life, c.villager, c.line, since, a.gluts, a.taken), c.villager, now};
+        b = {c.line, gossip(*client.simulation(), town->island, *town->life, c.villager, c.line, since, a.gluts, a.taken).text, c.villager, now};
         const Villager& v = town->life->people[c.villager];
         const VillagerPose p = town->life->pose(c.villager, c.held, client.simulation()->clock);
         voices.push_back({p.position + glm::vec3(0.0f, 1.3f * v.size, 0.0f), voiceOf(v), p.doing == Doing::Sleep ? 0.4f : 1.0f});

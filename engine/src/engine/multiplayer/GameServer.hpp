@@ -34,7 +34,7 @@ public:
     size_t playerCount() const;
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
-    void moorAtPier(); // the first ship, at the home village
+    void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
     float stepMilliseconds() const;
@@ -54,12 +54,14 @@ private:
         bool spawned = false;
         HullWork work;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
+        std::pair<uint32_t, int> charted;                   // and of the chart
     };
 
     void run(std::stop_token stop);
     void buildWorld();
     void refloat(size_t which);
     BoatState spawnBoat(uint16_t type, size_t berth) const;
+    bool dock(BoatState& boat) const;
     void launchBoats();
     void receivePackets();
     void step();

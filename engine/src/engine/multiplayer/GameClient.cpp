@@ -109,6 +109,10 @@ void GameClient::receivePackets(double now) {
             const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
             if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
             else if (f.revision > known->revision) *known = std::move(f);
+        } else if (h.type == MessageType::Chart) {
+            SeaChart c;
+            serialize(r, c);
+            if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
         } else if (h.type == MessageType::Bye) {
             m_status = Status::Lost;
         } else if (h.type == MessageType::Full) {
@@ -127,6 +131,7 @@ void GameClient::applyConfig(SessionConfig config) {
         m_received.clear();
         m_adventures.clear();
         m_adventure = {};
+        m_chart = {};
         m_pending.clear();
         m_haveSelf = false;
         ++m_worldGeneration;
@@ -330,6 +335,7 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     if (m_order && !(in.buttons & buttons::Grab)) {
         in.buttons |= buttons::Order;
         in.target = std::exchange(m_order, uint16_t{0});
+        in.mark = m_mark;
     }
     m_oneShot = 0;
     m_previous = m_state;
@@ -420,7 +426,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     m_yaw = wrapAngle(m_yaw + controls.look.x);
     m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
     m_turn = ((controls.turn % kTurnSteps) + kTurnSteps) % kTurnSteps;
-    if (controls.order) m_order = controls.order;
+    if (controls.order) m_order = controls.order, m_mark = controls.mark;
     uint16_t use = 0;
     if (controls.use) { // on the ship's gear, or on something lying or standing about?
         use = buttons::Use;

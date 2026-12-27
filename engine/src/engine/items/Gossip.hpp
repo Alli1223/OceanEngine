@@ -38,6 +38,11 @@ struct Wish {
 };
 std::vector<Wish> wishesAt(const WorldGenerator& world, const Island& island, const VillageLife& life, double time, std::span<const uint32_t> taken);
 
-std::string gossip(const SimulationWorld& sim, const Island& island, const VillageLife& life, size_t villager, uint8_t line, double time, std::span<const Glut> gluts, std::span<const uint32_t> taken);
+// What a villager says, and which island they tell of, if any: it goes on the chart.
+struct Talk {
+    std::string text;
+    std::optional<Island> about;
+};
+Talk gossip(const SimulationWorld& sim, const Island& island, const VillageLife& life, size_t villager, uint8_t line, double time, std::span<const Glut> gluts, std::span<const uint32_t> taken);
 
 } // namespace ocean

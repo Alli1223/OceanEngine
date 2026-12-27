@@ -29,7 +29,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0c; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0d; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -39,7 +39,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -60,6 +60,7 @@ struct SessionConfig {
     float dayLengthMinutes = 24.0f;
     bool clockPaused = false;
     double startTime = 0.0; // of the server's clock; not sent
+    bool docked = false;    // the first ship starts alongside the nearest pier, not at anchor; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
         return clock().hoursAt(time);
@@ -106,6 +107,7 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.tool);
     s.value(m.turn);
     s.value(m.target);
+    if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y);
 }
 
 template <class S> void serialize(S& s, BoatState& m) {
@@ -278,6 +280,27 @@ template <class S> void serialize(S& s, FittedBoat& m) {
     s.value(m.boat);
     s.value(m.revision);
     serializeList(s, m.fittings, kMaxFittings);
+}
+
+template <class S> void serialize(S& s, SeaChart& m) {
+    s.value(m.revision);
+    auto islands = static_cast<uint16_t>(std::min(m.islands.size(), kMaxCharted));
+    auto marks = static_cast<uint8_t>(std::min(m.course.size(), kMaxCourse));
+    s.value(islands);
+    s.value(marks);
+    if constexpr (S::kReading) {
+        if (islands > kMaxCharted || marks > kMaxCourse) return s.fail();
+        m.islands.resize(islands);
+        m.course.resize(marks);
+    }
+    for (size_t i = 0; i < islands; ++i) {
+        ChartedIsland& c = m.islands[i];
+        s.value(c.cellX);
+        s.value(c.cellZ);
+        s.value(c.known);
+        if constexpr (S::kReading) if (c.known < Known::Heard || c.known >= Known::Count) return s.fail();
+    }
+    for (size_t i = 0; i < marks; ++i) s.value(m.course[i].x), s.value(m.course[i].y);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {

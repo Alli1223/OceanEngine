@@ -10,6 +10,7 @@
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/world/HouseType.hpp>
+#include <engine/world/IslandName.hpp>
 #include <engine/world/WorldColliders.hpp>
 
 #include <glm/geometric.hpp>
@@ -1081,6 +1082,37 @@ void restart() {
     run(5.0f);
     check(client.status() == GameClient::Status::Playing && client.predicted().boat == 1, "is aboard again");
     check(client.config().world.seed == 7 && client.viewTime() < server->time(), "in the new world, at its time");
+}
+
+// The game starts with the ship made fast at the nearest pier, wherever that is.
+void docked() {
+    for (const bool village : {true, false}) {
+        SessionConfig c;
+        c.world.homeVillage = village;
+        c.ship = 1;
+        c.fleet = c.docked = true;
+        GameServer server(c);
+        if (!server.start(0)) return check(false, "server starts");
+        JobSystem jobs{2};
+        GameClient client(jobs);
+        client.connect({0x7f000001, server.port()}, "Tester");
+        const glm::vec3 start = server.boatsAt(server.time())[0].position;
+        auto run = [&](float seconds) {
+            for (float t = 0; t < seconds; t += 0.01f) {
+                client.update(0.01f, {});
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        };
+        run(4.0f);
+        if (!client.playing() || client.boats().size() != 2) return check(false, "everybody is there");
+        const BoatState& ship = client.boats()[0];
+        const auto island = client.world()->nearestIsland({ship.position.x, ship.position.z}, 150.0f);
+        std::printf("  %s: %.1f m from where she was tied, other ship %.0f m away\n", village ? "home village" : "nearest village", d(glm::length(ship.position - start)), d(glm::length(ship.position - client.boats()[1].position)));
+        check(linesTied(ship) == 2 && !ship.holding && client.predicted().boat == ship.id, "aboard, at the pier, anchor up");
+        check(island && island->village && (island->cellX == 0 && island->cellZ == 0) == village, "of the nearest village");
+        check(glm::length(ship.position - start) < 5.0f && ship.water == 0.0f, "and she lies there quietly");
+        check(glm::length(ship.position - client.boats()[1].position) > 25.0f, "clear of the other ship");
+    }
 }
 
 // Two ships on one server; the host swaps the flagship.
@@ -2279,7 +2311,7 @@ void villagers() {
     size_t longest = 0;
     for (size_t i = 0; i < life->people.size(); ++i)
         for (uint8_t line = 1; line < 12; ++line) {
-            const std::string text = gossip(t.sim, v, *life, i, line, 120.0 * line, {}, {});
+            const std::string text = gossip(t.sim, v, *life, i, line, 120.0 * line, {}, {}).text;
             empty += text.empty();
             longest = std::max(longest, text.size());
             if (i < 3 && line < 6) std::printf("    %s: %s\n", life->people[i].name.c_str(), text.c_str());
@@ -2293,6 +2325,174 @@ void villagers() {
                 check(q.buy == 0 && w.pays > q.sell, "they ask for what is not to be had, and pay for it");
             }
     check(wishes > 20, "somebody always wants something");
+}
+
+// The crew's chart: what goes on it, who may write on it, and when a mark comes off.
+void seaChart() {
+    SessionConfig c = openSea(0.5f);
+    c.world.homeVillage = true;
+    Tank t(c);
+    const WorldGenerator& world = *t.sim.world;
+    const Island home = *world.islandInCell(0, 0);
+    // Somewhere off its coast, with a ship that has a chart table
+    const auto galleon = static_cast<uint16_t>(std::ranges::find(boatTypes(), "galleon", &BoatType::id) - boatTypes().begin());
+    std::vector<BoatState> boats{makeBoat(galleon, 1, {home.center.x + home.radius + 300.0f, 0.0f, home.center.y}, 0.7f)};
+    Adventure a(3);
+    a.fitOut(boats);
+    const auto table = std::ranges::find(a.ships()[0].fittings, pieceType("chart-table"), &Fitting::type);
+    if (table == a.ships()[0].fittings.end()) return check(false, "the galleon has a chart table");
+    PlayerState p;
+    p.boat = 1;
+    p.grounded = true;
+    p.position = table->position + glm::vec3(0.0f, 0.0f, 1.0f);
+    std::vector<Adventure::Person> people{{1, &p}};
+    auto step = [&](PlayerInput in, float dt = kPlayerStep) {
+        a.act(1, p, in, boats, t.sim);
+        a.step(people, boats, t.sim, dt);
+    };
+    auto give = [&](Order what, uint8_t which, glm::vec2 mark) {
+        PlayerInput in;
+        in.buttons = buttons::Order;
+        in.target = orderFor(what, which);
+        in.mark = mark;
+        step(in);
+    };
+    check(a.chart().islands.empty(), "the chart starts out blank");
+    step({}, 1.1f);
+    const ChartedIsland* known = a.chart().find(home);
+    check(known && known->known == Known::Seen, "an island in sight goes on it");
+    check(a.chart().islands.size() < 6, "and not the whole sea (" + std::to_string(a.chart().islands.size()) + ")");
+    const uint32_t before = a.chart().revision;
+    step({}, 1.1f);
+    check(a.chart().revision == before, "nothing new is no news");
+
+    // Looking at it
+    lookAt(p, boats[0], table->position + glm::vec3(0.0f, 0.86f, 0.0f));
+    auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+    check(what && what->kind == Interaction::Kind::Chart, "bare hands: look at the chart");
+    p.tool = Tool::Hammer;
+    what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+    check(what && what->kind == Interaction::Kind::PickUp, "a hammer: move the table");
+    p.tool = Tool::Hands;
+
+    // A course
+    const glm::vec2 here{boats[0].position.x, boats[0].position.z};
+    std::optional<glm::vec2> open; // a way with nothing but water
+    for (int i = 0; i < 16 && !open; ++i) {
+        const float way = 0.3927f * static_cast<float>(i);
+        const glm::vec2 out{std::cos(way), std::sin(way)};
+        if (!world.nearestIsland(here + 600.0f * out, 150.0f) && !world.nearestIsland(here + 1200.0f * out, 150.0f)) open = out;
+    }
+    if (!open) return check(false, "there is open water");
+    give(Order::AddMark, 0, here + 600.0f * *open);
+    give(Order::AddMark, 0, here + 1200.0f * *open);
+    give(Order::AddMark, 0, home.center);
+    check(a.chart().course.size() == 3 && a.chart().revision == before + 3, "three marks make a course");
+    give(Order::AddMark, 0, {std::nanf(""), 0.0f});
+    give(Order::AddMark, 0, {1e9f, 0.0f});
+    give(Order::RemoveMark, 9, {});
+    check(a.chart().course.size() == 3, "nonsense is not drawn");
+    const glm::vec3 stood = p.position;
+    p.position.z += 9.0f;
+    give(Order::ClearCourse, 0, {});
+    check(a.chart().course.size() == 3, "nor by somebody at the other end of the ship");
+    p.position = stood;
+    const glm::vec2 first = a.chart().course[0];
+    boats[0].position.x = first.x - 60.0f, boats[0].position.z = first.y;
+    step({}, 1.1f);
+    check(a.chart().course.size() == 2 && a.state().events.back().kind == EventKind::MarkReached && a.state().events.back().value == 2, "a mark that is reached comes off");
+    give(Order::RemoveMark, 0, {});
+    check(a.chart().course.size() == 1 && a.chart().course[0] == home.center, "one can be rubbed out");
+    boats[0].position.x = home.center.x + home.radius + 90.0f, boats[0].position.z = home.center.y;
+    step({}, 1.1f);
+    check(a.chart().course.empty(), "an island is reached at its shore");
+    boats[0].position.x = home.center.x + home.radius + 20.0f;
+    step({}, 1.1f);
+    check(a.chart().find(home)->known == Known::Visited, "and then they have been there");
+
+    // Hearsay never undoes what one has seen; a full chart forgets hearsay first
+    SeaChart full = a.chart();
+    check(!full.learn(home, Known::Heard) && full.find(home)->known == Known::Visited, "seeing is believing");
+    for (int i = 0; i < static_cast<int>(kMaxCharted) + 50; ++i) {
+        Island far;
+        far.cellX = 100 + i, far.cellZ = 5;
+        full.learn(far, Known::Heard);
+    }
+    check(full.islands.size() == kMaxCharted && full.find(home), "it holds so many, and what they know themselves stays");
+    ByteWriter w;
+    serialize(w, full);
+    ByteReader r(w.data());
+    SeaChart copy;
+    serialize(r, copy);
+    check(r.ok() && copy.islands.size() == full.islands.size() && copy.revision == full.revision, "it travels");
+
+    // What people tell of
+    int told = 0, lines = 0;
+    std::vector<Island> villages = villagesAround(world, home.square);
+    for (size_t v = 0; v < std::min<size_t>(villages.size(), 3); ++v) {
+        const auto life = t.sim.colliders->life(villages[v], true);
+        for (size_t i = 0; i < life->people.size(); ++i)
+            for (uint8_t line = 1; line < 9; ++line, ++lines) {
+                const Talk talk = gossip(t.sim, villages[v], *life, i, line, 700.0, {}, {});
+                if (!talk.about) continue;
+                ++told;
+                if (talk.about->id() == villages[v].id() || talk.text.find(islandName(world, *talk.about)) == std::string::npos) return check(false, "they name the island: " + talk.text);
+            }
+    }
+    std::printf("  %d of %d things people say are about another island\n", told, lines);
+    check(told * 12 > lines, "people tell of other islands");
+}
+
+// Two at the same table, over a bad line.
+void sharedChart() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls controls;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            clients[0].update(0.0102f, controls);
+            clients[1].update(0.0102f, {});
+            controls.order = 0;
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const Island home = *clients[0].world()->islandInCell(0, 0);
+    check(clients[0].chart().find(home) && clients[1].chart().find(home), "both see the island on the chart");
+    controls.order = orderFor(Order::AddMark, 0);
+    controls.mark = {50.0f, 70.0f};
+    run(0.6);
+    check(clients[1].chart().course.empty(), "nobody draws from the deck");
+    // Into the cabin: from the waist through the door, then to the table
+    for (const glm::vec3 to : {glm::vec3(1.0f, 0, -0.6f), glm::vec3(0.0f, 0, -4.2f), glm::vec3(-0.2f, 0, -6.4f)})
+        for (int i = 0; i < 40; ++i) {
+            const PlayerState& self = clients[0].predicted();
+            const glm::vec2 way{to.x - self.position.x, to.z - self.position.z};
+            if (glm::length(way) < 0.3f) break;
+            controls.look = {std::remainder(std::atan2(way.x, way.y) - self.yaw, glm::two_pi<float>()), 0.0f};
+            controls.move = {0.0f, 1.0f};
+            run(0.01);
+            controls.look = {};
+            run(0.09);
+        }
+    controls.move = {};
+    check(atChart(clients[0].predicted(), clients[0].ships()), "one goes to the chart table");
+    const glm::vec2 far = home.center + glm::vec2(0.0f, 3000.0f);
+    controls.order = orderFor(Order::AddMark, 0);
+    controls.mark = far;
+    run(0.8);
+    check(clients[1].chart().course.size() == 1 && clients[1].chart().course[0] == far, "what one draws the other sees");
+    controls.order = orderFor(Order::ClearCourse, 0);
+    run(0.8);
+    check(clients[1].chart().course.empty(), "and what is rubbed out is gone");
 }
 
 void sharedTalk() {
@@ -2356,8 +2556,8 @@ void sharedTalk() {
     run(1.0);
     const AdventureState &a = clients[0].adventure(), &b = clients[1].adventure();
     check(a.chats.size() == 1 && b.chats.size() == 1 && a.chats[0].line == 1 && a.chats[0].held == b.chats[0].held, "both hear it");
-    const std::string one = gossip(*clients[0].simulation(), home, *lives[0], a.chats[0].villager, 1, a.chats[0].until - kSpeakSeconds, a.gluts, a.taken);
-    check(!one.empty() && one == gossip(*clients[1].simulation(), home, *lives[1], b.chats[0].villager, 1, b.chats[0].until - kSpeakSeconds, b.gluts, b.taken), "and hear the same");
+    const std::string one = gossip(*clients[0].simulation(), home, *lives[0], a.chats[0].villager, 1, a.chats[0].until - kSpeakSeconds, a.gluts, a.taken).text;
+    check(!one.empty() && one == gossip(*clients[1].simulation(), home, *lives[1], b.chats[0].villager, 1, b.chats[0].until - kSpeakSeconds, b.gluts, b.taken).text, "and hear the same");
     run(13.0);
     check(clients[1].adventure().chats.empty(), "then they go on with their day");
 }
@@ -2785,7 +2985,7 @@ void sharedTrade() {
 
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
-                                                        {"rigging", rigging}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
+                                                        {"rigging", rigging}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

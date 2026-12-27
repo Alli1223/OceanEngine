@@ -38,7 +38,8 @@ enum class PropKind : uint16_t {
     SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
-    Binnacle, CompassCard,
+    Binnacle, CompassCard, CoursePointer,
+    ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Sailor, SailorBandana, SailorStraw, SailorBeard,
     VillagerFarmer, VillagerMatron, VillagerElder, VillagerGranny, VillagerFisher, VillagerCook, VillagerWeaver, VillagerBoy, VillagerGirl,
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket,

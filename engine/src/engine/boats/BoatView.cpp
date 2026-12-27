@@ -58,6 +58,12 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
             rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading(), kY);
             m_lights.push_back({.position = position + boat.rotation * glm::vec3(0.0f, 0.30f, -0.10f), .radius = 1.3f, .color = {1.0f, 0.72f, 0.40f}, .intensity = 0.22f, .flicker = 0.1f, .seed = part.pivot.z});
             break;
+        case PartMotion::Course: { // rides on the card
+            if (!m_course) continue;
+            const glm::vec2 way = *m_course - glm::vec2(boat.position.x, boat.position.z);
+            rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading() - std::atan2(way.x, -way.y), kY);
+            break;
+        }
         case PartMotion::Capstan: rotation = rotation * turn(boat.cable * 0.9f, kY); break;
         case PartMotion::Yard: rotation = rotation * turn(sail.angle, kY); break;
         case PartMotion::SailCloth: {

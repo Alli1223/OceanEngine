@@ -25,6 +25,7 @@ struct PlayerControls {
     Tool tool{};
     int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
     uint16_t order = 0; // this frame: orderFor(...)
+    glm::vec2 mark{0.0f}; // that goes with it
 };
 
 // One player's connection. Shows the world a few hundredths of a second in the
@@ -68,6 +69,7 @@ public:
     // Things, maps and gold. Items are shown at the same moment as the boats.
     const AdventureState& adventure() const { return m_adventure; }
     const ItemState* item(uint16_t id) const;
+    const SeaChart& chart() const { return m_chart; } // revision 0: not heard of yet
     std::span<const FittedBoat> ships() const { return m_fitted; } // furniture and other things in their place
     const Fitting* fitting(uint16_t id) const;                     // on the ship they are on
     std::optional<Placement> placement() const;                    // of what they carry, aboard
@@ -141,6 +143,7 @@ private:
     std::map<uint8_t, Glide> m_glides;
 
     std::vector<FittedBoat> m_fitted;
+    SeaChart m_chart;
     struct Fitted {
         uint32_t revision = 0;
         uint16_t type = 0xffff;
@@ -150,6 +153,7 @@ private:
     void fitOut(std::vector<BoatState>& boats);
     int m_turn = 0;
     uint16_t m_order = 0;
+    glm::vec2 m_mark{0.0f};
     std::deque<AdventureState> m_adventures; // received
     AdventureState m_adventure;               // shown
 

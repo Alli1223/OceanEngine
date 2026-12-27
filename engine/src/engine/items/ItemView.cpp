@@ -75,6 +75,60 @@ void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatSt
     }
 }
 
+void ItemView::chart(const SeaChart& chart, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const WorldGenerator& world, const Eye& eye) {
+    constexpr size_t kRound = 9;
+    for (const PropKind k : {PropKind::ChartInk, PropKind::ChartLand, PropKind::ChartPaper, PropKind::ChartHouse, PropKind::ChartShip, PropKind::ChartPin, PropKind::ChartDot}) m_casters[static_cast<size_t>(k)] = 0;
+    if (m_coastsOf != &world) m_coasts.clear(), m_coastsOf = &world;
+    for (const FittedBoat& ship : ships) {
+        const BoatState* boat = findBoat(boats, ship.boat);
+        if (!boat || glm::length(boat->position - eye.position) > 40.0f) continue;
+        for (const Fitting& f : ship.fittings) {
+            const auto sheet = f.spec().furniture() ? chartSheet(kPieces[static_cast<size_t>(f.spec().piece)].kind) : std::nullopt;
+            if (!sheet) continue;
+            const glm::quat q = boat->rotation * turn(f.yaw, kY) * turn(sheet->tilt, kX);
+            const glm::vec3 middle = boat->toWorld(f.position) + boat->rotation * turn(f.yaw, kY) * sheet->middle;
+            if (glm::length(middle - eye.position) > 13.0f) continue;
+            const glm::vec2 here{boat->position.x, boat->position.z};
+            const float scale = sheet->half.x / sheet->reach;
+            auto lay = [&](PropKind kind, glm::vec2 at, float lift, float angle = 0.0f, float size = 1.0f, float room = 0.0f) { // at: on the paper, from its middle
+                if (std::abs(at.x) + room > sheet->half.x || std::abs(at.y) + room > sheet->half.y) return;
+                add(kind, middle + q * glm::vec3(at.x, lift, at.y), q * turn(angle, kY), {0.5f, 0.0f, 1.0f, 0.0f}, size);
+            };
+            for (const ChartedIsland& c : chart.islands) {
+                const auto island = world.islandInCell(c.cellX, c.cellZ);
+                if (!island) continue;
+                const glm::vec2 at = (island->center - here) * scale;
+                if (std::abs(at.x) > sheet->half.x + 0.15f || std::abs(at.y) > sheet->half.y + 0.15f) continue;
+                if (c.known == Known::Heard) { // a ring: somewhere about here
+                    const float r = std::max(island->radius * scale, 0.012f);
+                    lay(PropKind::ChartInk, at, 0.0005f, 0.0f, r, r);
+                    lay(PropKind::ChartPaper, at, 0.0012f, 0.0f, r - 0.0022f, r);
+                    continue;
+                }
+                auto& coast = m_coasts[island->id()];
+                if (coast.empty()) coast = coastline(world, *island, kRound);
+                for (size_t k = 0; k <= kRound; ++k) { // overlapping rounds, one to each stretch of coast
+                    const float a = glm::two_pi<float>() * static_cast<float>(k) / kRound, out = k < kRound ? coast[k] * scale : 0.0f;
+                    const float r = k < kRound ? 0.42f * out : 0.60f * *std::ranges::min_element(coast) * scale;
+                    const glm::vec2 p = at + (out - r) * (k < kRound ? 1.0f : 0.0f) * glm::vec2(std::cos(a), std::sin(a));
+                    lay(PropKind::ChartInk, p, 0.0018f, 0.0f, r + 0.0018f, r);
+                    lay(PropKind::ChartLand, p, 0.0026f, 0.0f, r, r);
+                }
+                if (island->village && c.known == Known::Visited) lay(PropKind::ChartHouse, (island->square - here) * scale, 0.0026f, 0.0f, 1.0f, 0.012f);
+            }
+            glm::vec2 from{0.0f};
+            for (const glm::vec2 mark : chart.course) {
+                const glm::vec2 to = (mark - here) * scale, way = to - from;
+                const float length = glm::length(way);
+                for (float d = 0.022f; d < std::min(length, 6.0f) - 0.008f; d += 0.014f) lay(PropKind::ChartDot, from + way * (d / length), 0.0034f, 0.0f, 1.0f, 0.004f);
+                lay(PropKind::ChartPin, to, 0.0026f, 0.0f, 1.0f, 0.005f);
+                from = to;
+            }
+            lay(PropKind::ChartShip, {}, 0.0028f, boat->heading());
+        }
+    }
+}
+
 void ItemView::show(uint8_t type, const Eye& eye, double time) {
     const ItemType& t = itemTypes()[type];
     const glm::vec3 size = t.extent();

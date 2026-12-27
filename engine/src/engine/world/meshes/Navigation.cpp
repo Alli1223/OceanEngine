@@ -1,6 +1,8 @@
 #include "engine/world/meshes/Decor.hpp"
 #include "engine/world/meshes/Meshes.hpp"
 
+#include <tuple>
+
 // What one finds the way with. Wood, brass and paper, the same on every ship.
 namespace ocean {
 
@@ -103,6 +105,46 @@ void meshSpyglass(MeshBuilder& b) {
     pipe({{0.298f, 0.030f}, {0.440f, 0.033f}}, leather);
     pipe({{0.438f, 0.036f}, {0.455f, 0.039f}, {0.480f, 0.039f}, {0.484f, 0.033f}}, kBrassy * 1.2f);
     pipe({{0.476f, 0.033f}, {0.4845f, 0.033f}}, {0.10f, 0.16f, 0.19f});
+}
+
+// Lies on the compass card and points where the course goes; at rest towards -Z.
+void meshCoursePointer(MeshBuilder& builder) {
+    Painter b(builder, ShipStyle::Wooden);
+    const vec3 red{0.62f, 0.10f, 0.045f};
+    b.box({0, 0.013f, -0.055f}, {0.0045f, 0.003f, 0.058f}, kBrassy * 1.4f, kStd);
+    for (const auto& [y, size, color] : {std::tuple(0.0135f, 1.25f, kInk), std::tuple(0.0165f, 1.0f, red)})
+        b.flatTri({-0.026f * size, y, -0.140f + 0.034f * size}, {0.026f * size, y, -0.140f + 0.034f * size}, {0, y, -0.140f - 0.036f * size}, color, kStd);
+    ball(b, {0, 0.014f, 0}, {0.016f, 0.008f, 0.016f}, kBrassy * 1.3f, 1);
+}
+
+// What lies on the paper of a chart table. Rounds have radius 1, everything else is as large as it looks.
+void meshChartPiece(MeshBuilder& builder, PropKind kind) {
+    Painter b(builder, ShipStyle::Wooden);
+    const vec3 up{0, 1, 0}, red{0.62f, 0.085f, 0.045f};
+    switch (kind) {
+    case PropKind::ChartInk: disc(b, {0, 0, 0}, up, 0.0f, 1.0f, kInk * 1.6f, kStd, 20); break;
+    case PropKind::ChartLand: disc(b, {0, 0, 0}, up, 0.0f, 1.0f, vec3(0.36f, 0.33f, 0.13f), kStd, 20); break;
+    case PropKind::ChartPaper: disc(b, {0, 0, 0}, up, 0.0f, 1.0f, kChart, kStd, 20); break;
+    case PropKind::ChartDot: disc(b, {0, 0, 0}, up, 0.0f, 0.0036f, red, kStd, 8); break;
+    case PropKind::ChartHouse:
+        b.box({0, 0.006f, 0}, {0.008f, 0.006f, 0.006f}, vec3(0.70f, 0.58f, 0.38f), kStd);
+        for (const float s : {-1.0f, 1.0f}) b.flatQuad({-0.0095f, 0.011f, s * 0.0085f}, {0.0095f, 0.011f, s * 0.0085f}, {0.0095f, 0.020f, 0}, {-0.0095f, 0.020f, 0}, red * 0.8f, kStd);
+        for (const float s : {-1.0f, 1.0f}) b.flatTri({s * 0.0085f, 0.011f, -0.0075f}, {s * 0.0085f, 0.011f, 0.0075f}, {s * 0.0085f, 0.020f, 0}, vec3(0.70f, 0.58f, 0.38f), kStd);
+        break;
+    case PropKind::ChartShip: { // whittled, with a scrap of sailcloth
+        const vec3 wood{0.40f, 0.20f, 0.075f};
+        b.box({0, 0.008f, -0.004f}, {0.010f, 0.008f, 0.020f}, wood, kStd);
+        for (const float s : {-1.0f, 1.0f}) b.flatQuad({s * 0.010f, 0.0f, 0.016f}, {0, 0.0f, 0.036f}, {0, 0.018f, 0.038f}, {s * 0.010f, 0.016f, 0.016f}, wood * 1.15f, kStd);
+        b.flatTri({-0.010f, 0.016f, 0.016f}, {0, 0.018f, 0.038f}, {0.010f, 0.016f, 0.016f}, wood * 1.4f, kStd);
+        rod(b, {0, 0.012f, 0.004f}, {0, 0.058f, 0.004f}, 0.0018f, 0.0014f, wood * 0.6f, 6);
+        b.box({0, 0.038f, 0.007f}, {0.016f, 0.012f, 0.0012f}, vec3(0.82f, 0.76f, 0.62f), kStd);
+        break;
+    }
+    default: // a pin with a red head
+        rod(b, {0, 0, 0}, {0.004f, 0.030f, 0}, 0.0012f, 0.0014f, vec3(0.35f), 6);
+        ball(b, {0.0045f, 0.034f, 0}, vec3(0.0075f), red, 1);
+        break;
+    }
 }
 
 } // namespace ocean

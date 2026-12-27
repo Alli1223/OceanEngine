@@ -39,6 +39,8 @@ public:
         Placement where;
     };
     void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held);
+    // The crew's chart on the tables that have one. After furnish().
+    void chart(const SeaChart& chart, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const WorldGenerator& world, const Eye& eye);
     void show(uint8_t type, const Eye& eye, double time); // turning in front of the camera, as in a shop
     const std::vector<PointLight>& lights() const { return m_lights; }
     size_t shadowCasters(PropKind kind) const { return m_casters[static_cast<size_t>(kind)]; }
@@ -60,6 +62,8 @@ private:
     std::map<uint8_t, bool> m_buckets; // were they full?
     std::map<uint8_t, float> m_swing;  // seconds since a bucket was filled or emptied
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
+    std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart
+    const WorldGenerator* m_coastsOf = nullptr;
     std::map<uint32_t, float> m_turned; // which way townspeople face, and by how much villagers have turned towards somebody
 };
 

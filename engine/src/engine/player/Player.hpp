@@ -40,6 +40,7 @@ struct PlayerInput {
     uint8_t tool = 0;    // Tool the player wants in their hands
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
+    glm::vec2 mark{0.0f}; // with an Order about the chart: where
 };
 
 inline constexpr uint16_t kTownsperson = 0x8000;

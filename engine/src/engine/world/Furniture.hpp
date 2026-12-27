@@ -24,6 +24,8 @@ enum class Furniture : uint8_t {
     TableLantern, FlowerVase, ShipModel, WallChart,
     // Of a trade
     Anvil, Loom, Millstone,
+    // With the crew's chart on it (items/SeaChart.hpp)
+    ChartTable, ChartStand,
 };
 struct Furnishing {
     Furniture kind;
@@ -94,6 +96,8 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::Anvil: return {0.42f, 0.85f, 0.26f};
     case F::Loom: return {0.80f, 1.60f, 0.52f};
     case F::Millstone: return {0.62f, 0.90f, 0.62f};
+    case F::ChartTable: return {0.86f, 0.86f, 0.58f};
+    case F::ChartStand: return {0.42f, 1.02f, 0.30f};
     default: return {0.0f, 0.0f, 0.0f};
     }
 }
@@ -112,6 +116,8 @@ inline std::optional<FurnitureLight> furnitureLight(Furniture kind) {
     case Furniture::PotBellyStove: return FurnitureLight{{0.0f, 0.45f, 0.55f}, {1.0f, 0.45f, 0.17f}, 4.5f, 0.42f, 0.8f, 8.0f};
     case Furniture::FloorLamp: return FurnitureLight{{0.0f, 1.42f, 0.0f}, {1.0f, 0.76f, 0.50f}, 5.5f, 0.45f, 0.1f, 6.5f};
     case Furniture::NightStand: return FurnitureLight{{0.0f, 0.88f, 0.05f}, {1.0f, 0.74f, 0.48f}, 3.5f, 0.26f, 0.12f, 6.5f};
+    case Furniture::ChartTable: return FurnitureLight{{0.76f, 1.10f, -0.48f}, {1.0f, 0.74f, 0.46f}, 4.0f, 0.34f, 0.15f, 6.5f};
+    case Furniture::ChartStand: return FurnitureLight{{0.0f, 1.32f, -0.26f}, {1.0f, 0.72f, 0.42f}, 2.6f, 0.24f, 0.15f, 6.5f};
     case Furniture::TableLantern: return FurnitureLight{{0.0f, 0.20f, 0.0f}, {1.0f, 0.70f, 0.42f}, 4.0f, 0.30f, 0.2f, 6.5f};
     case Furniture::Aquarium: return FurnitureLight{{0.0f, 1.0f, 0.45f}, {0.45f, 0.85f, 0.95f}, 3.0f, 0.16f, 0.05f, 6.5f};
     default: return std::nullopt;
@@ -165,7 +171,9 @@ inline constexpr auto kPieces = std::to_array<FurniturePiece>({
     {Furniture::TeaTable, 0, "tea-table", "a tea table", Area::Living, 35},
     {Furniture::TeaTable, 1, "card-table", "a card table", Area::Living, 35},
     {Furniture::ChessTable, 0, "chess-table", "a chess table", Area::Living, 90},
-    {Furniture::Desk, 0, "desk", "a chart desk", Area::Living, 70},
+    {Furniture::Desk, 0, "desk", "a writing desk", Area::Living, 70},
+    {Furniture::ChartTable, 0, "chart-table", "a chart table", Area::Living, 120},
+    {Furniture::ChartStand, 0, "chart-stand", "a chart stand", Area::Living, 60},
     {Furniture::Chair, 0, "chair", "a chair", Area::Living, 15},
     {Furniture::Stool, 0, "stool", "a stool", Area::Living, 10},
     {Furniture::Bookshelf, 0, "bookshelf", "a bookshelf", Area::Living, 70},
