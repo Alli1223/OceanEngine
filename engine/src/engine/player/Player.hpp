@@ -63,6 +63,11 @@ struct PlayerState {
     Tool tool{};
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
+    // Sitting, lying or busy at a piece of furniture: index into uses() + 1 (items/Uses.hpp). The
+    // server says who gets the place; getting up again needs nobody's leave.
+    uint8_t use = 0;
+    float useYaw = 0.0f;   // of the body: they can look around
+    glm::vec3 rise{0.0f};  // where they stood before, and will again
 };
 
 struct PlayerEnvironment {

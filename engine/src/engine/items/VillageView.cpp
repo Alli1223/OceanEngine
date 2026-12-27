@@ -1,5 +1,6 @@
 #include "engine/items/ItemView.hpp"
 
+#include "engine/characters/Outfits.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
@@ -18,18 +19,14 @@ namespace {
 constexpr glm::vec3 kX{1, 0, 0}, kY{0, 1, 0};
 glm::quat turn(float angle, glm::vec3 axis) { return glm::angleAxis(angle, axis); }
 constexpr float kFar = 220.0f, kFarIndoors = 45.0f;
-// The right arm: shoulder, and how far below it the hand is (meshes/Sailors.cpp). It moves as armAngle() in mesh.glsl says.
-constexpr glm::vec3 kShoulder{-0.30f, 1.02f, 0.02f};
-constexpr float kArm = 0.42f;
 
-float rightArm(Posture posture, float phase, float stride) {
-    switch (posture) {
-    case Posture::Stand: return std::sin(phase) * stride * 0.9f;
-    case Posture::Sit: return 0.62f;
-    case Posture::Sip: return glm::mix(0.95f, 1.75f, glm::smoothstep(0.75f, 1.0f, std::sin(phase * 0.5f)));
-    case Posture::Broom: return 0.95f + 0.22f * std::sin(phase * 1.5f);
-    case Posture::Rod: return 1.05f + 0.03f * std::sin(phase);
-    default: return 1.25f;
+// What somebody who minds a shop does there
+Motion trade(PropKind by, float clock, float tint) {
+    switch (by) {
+    case PropKind::Smithy: return Motion::Forge;
+    case PropKind::WeaversHouse: return Motion::Weave;
+    case PropKind::StoneCottage: return Motion::Stir; // the bakery
+    default: return std::fmod(clock + 40.0f * tint, 40.0f) < 24.0f ? Motion::Serve : Motion::ArmsFolded;
     }
 }
 } // namespace
@@ -48,48 +45,89 @@ void ItemView::villagers(const AdventureState& adventure, std::span<const Person
         const bool stopped = chat && time < chat->until, talking = stopped && chat->line > 0 && p.doing != Doing::Sleep;
         const bool walking = p.walking && !stopped;
 
-        // They look at whoever talks to them or comes close, unless they are busy
-        float wanted = 0.0f, nearest = talking ? 4.0f : 2.6f;
-        if (!walking && !p.lying && (talking || !p.seated()))
+        Act act;
+        act.position = p.position, act.heading = p.yaw, act.scale = v.size, act.seed = v.seed, act.talking = talking;
+        act.velocity = walking ? p.speed * glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) : glm::vec3(0.0f);
+        const Calling& job = v.job();
+        const bool old = job.looks.front() == Outfit::Elder && !job.lantern;
+        act.tired = old && (v.look == Outfit::Elder || v.look == Outfit::Granny) ? 0.6f : 0.0f;
+        act.swagger = job.child ? 1.35f : 0.8f + 0.4f * v.tint;
+        const bool settled = !p.walking, edge = settled && p.doing == Doing::Fish, sits = settled && (p.posture == Posture::Sit || p.posture == Posture::Sip);
+        if (p.lying) act.stance = Stance::Lie, act.heading = 0.0f, act.frame = turn(p.yaw, kY) * turn(-0.5f * glm::pi<float>(), kX), act.position.y += 0.05f;
+        else if (edge) act.stance = Stance::Dangle;
+        else if (sits) act.stance = Stance::Sit;
+
+        if (sits || edge) act.position.y += 0.55f * (1.0f - v.size * heightOf(dress(v.look, v.seed))); // hips on the seat, however tall
+
+        // They look at whoever talks to them or comes close, and turn to them unless they are busy
+        float nearest = talking ? 4.0f : 2.6f;
+        if (!p.lying)
             for (const Person& person : people) {
                 const glm::vec3 d = worldPose(person.state, boats).position - p.position;
-                if (std::abs(d.y) < 1.5f && glm::length(d) < nearest) nearest = glm::length(d), wanted = std::remainder(std::atan2(d.x, d.z) - p.yaw, glm::two_pi<float>());
+                if (std::abs(d.y) > 1.5f || glm::length(d) >= nearest) continue;
+                nearest = glm::length(d), act.lookAt = p.position + d + glm::vec3(0.0f, 1.45f, 0.0f);
+                if (!walking && !sits && !edge && (talking || p.doing != Doing::Keep)) act.heading = std::atan2(d.x, d.z);
             }
-        if (p.seated()) wanted = std::clamp(wanted, -0.7f, 0.7f);
-        float& turned = m_turned.try_emplace(v.seed ^ 0x5a5au, 0.0f).first->second;
-        turned += std::remainder(wanted - turned, glm::two_pi<float>()) * (1.0f - std::exp(-6.0f * dt));
 
-        const float speed = walking ? p.speed : 0.0f;
-        float stride = std::min(0.16f * speed / v.size + (walking ? 0.10f : 0.0f), 0.62f);
-        const float phase = std::fmod((walking ? (2.6f + 2.4f * speed / v.size) : 2.0f) * clock + 6.0f * v.tint, 40.0f * glm::pi<float>());
-        Posture posture = stopped && p.walking && !p.held ? Posture::Stand : p.posture;
-        if (talking && posture == Posture::Stand) posture = Posture::Gesture;
-        const glm::quat q = p.lying ? turn(p.yaw, kY) * turn(-0.5f * glm::pi<float>(), kX) : turn(p.yaw + turned, kY);
-        const glm::vec3 at = p.position + glm::vec3(0.0f, walking ? 0.09f * stride * std::abs(std::cos(phase)) : p.lying ? 0.012f * std::sin(0.8f * phase) : 0.006f * std::sin(phase), 0.0f);
-        if (p.seated() && posture == Posture::Rod && p.doing == Doing::Fish && !p.walking) stride = -0.01f; // sits on the edge
-        add(v.look, at, q, {static_cast<float>(posture) + 0.5f, stride, 1.0f + v.tint, phase}, v.size);
-
-        if (p.lying) add(PropKind::Blanket, p.position, turn(p.yaw, kY), {0.5f, 0.0f, 1.0f, 0.0f}, v.size);
-
-        std::optional<PropKind> held = p.held;
-        const bool lantern = v.job().lantern && !p.indoors && !p.seated() && (sim.clock.paused || !held);
+        // --- What the hands do
+        std::optional<PropKind> held = p.lying ? std::nullopt : p.held;
         const double hours = sim.clock.hoursAt(time), hour = hours - 24.0 * std::floor(hours / 24.0);
-        const bool dark = hour > 18.5 || hour < 6.5;
-        if (lantern && dark) held = PropKind::HandLantern;
-        if (!held || p.lying) continue;
-        const float angle = rightArm(posture, phase, stride);
-        const glm::vec3 hand = at + q * (v.size * (kShoulder + kArm * glm::vec3(0.0f, -std::cos(angle), std::sin(angle))));
-        glm::quat hold = q;
-        if (*held == PropKind::Broom) hold = q * turn(0.55f + 0.18f * std::sin(phase * 1.5f), kX) * turn(-0.25f, {0, 0, 1});
-        if (*held == PropKind::WateringCan) hold = q * turn(p.walking ? 0.0f : 0.35f + 0.25f * std::sin(0.8f * phase), kX);
-        if (*held == PropKind::Mug) hold = q * turn(-0.75f * glm::smoothstep(1.2f, 1.75f, angle), kX);
-        add(*held, hand, hold, {0.5f, 0.0f, 1.0f, phase}, v.size);
-        if (*held == PropKind::HandLantern) m_lights.push_back({.position = hand - glm::vec3(0.0f, 0.22f, 0.0f), .radius = 8.0f, .color = {1.0f, 0.62f, 0.32f}, .intensity = 2.2f, .flicker = 0.25f, .seed = v.tint});
-        if (*held == PropKind::WateringCan && !p.walking && std::fmod(clock + 9.0f * v.tint, 9.0f) < 5.0f) // drops
+        if (job.lantern && !p.indoors && !p.seated() && (sim.clock.paused || !held) && (hour > 18.5 || hour < 6.5)) held = PropKind::HandLantern;
+        using enum Motion;
+        if (p.lying) held.reset();
+        else if (held == PropKind::HandLantern) act.hands = Lantern;
+        else if (held == PropKind::Broom) act.hands = settled ? Broom : HammerRest;
+        else if (held == PropKind::WateringCan) act.hands = settled ? WateringCan : BucketRest;
+        else if (held == PropKind::FishingRod) act.hands = settled ? Fishing : HammerRest;
+        else if (held == PropKind::Basket) act.hands = Basket;
+        else if (held == PropKind::Mug) act.hands = Drink;
+        else if (talking) act.hands = Talk;
+        else if (settled && !stopped) {
+            const bool speaks = (static_cast<uint32_t>(clock / 5.0f) + v.seed) % 3u == 0u;
+            switch (p.doing) {
+            case Doing::Keep: act.hands = trade(p.by, clock, v.tint); break;
+            case Doing::Cook: act.hands = Stir; break;
+            case Doing::Tend: act.hands = p.by == PropKind::Well ? Ropes : p.by == PropKind::Rowboat || p.by == PropKind::Count ? Hammer : Weave; break;
+            case Doing::Chat: act.hands = speaks ? Talk : Listen, act.talking = speaks; break;
+            case Doing::Bench:
+            case Doing::Rest: act.hands = LapHands; break;
+            case Doing::Look: act.hands = v.tint < 0.35f ? HandsOnHips : None; break;
+            case Doing::Play: act.hands = p.posture == Posture::Wave && v.tint < 0.6f ? Wave : None; break;
+            default: break;
+            }
+        }
+        if (act.hands == Hammer) held = PropKind::Hammer;
+        if (act.hands == Forge) held = PropKind::Hammer;
+
+        Appearance look = dress(v.look, v.seed);
+        if (p.lying) look[Feature::Hat] = look[Feature::Over] = look[Feature::Neck] = look[Feature::Eyewear] = 0; // hung over a chair for the night
+        const PeopleView::Person& who = m_people.play(PeopleView::kVillagers + v.seed % 0x0fff'ffffu, look, act, dt);
+        const Actor& body = who.actor;
+        const float size = body.scale();
+        constexpr BodySide kRight = BodySide::Right;
+        if (p.lying) add(PropKind::Blanket, p.position, turn(p.yaw, kY), {0.5f, 0.0f, 1.0f, 0.0f}, v.size);
+        const PropKind thing = held.value_or(PropKind::Count);
+        if (thing == PropKind::Count) continue;
+        const Held fist = inFist(body, kRight);
+        Held at = hanging(body, kRight);
+        switch (thing) {
+        case PropKind::Broom:
+            at = act.hands == Broom ? between(body, kRight, 0.50f * size, false) : fist;
+            if (act.hands == Broom) at.rotation = at.rotation * turn(glm::pi<float>(), kX); // twigs down
+            break;
+        case PropKind::FishingRod: at = act.hands == Fishing ? between(body, BodySide::Left, 0.14f * size, true) : Held{fist.position, fist.rotation * turn(-0.5f * glm::pi<float>(), kX)}; break;
+        case PropKind::Mug: at = {fist.position + fist.rotation * glm::vec3(0.080f * size, 0.0f, 0.0f), fist.rotation * turn(-0.5f * glm::pi<float>(), kY)}; break; // the fist is round its handle
+        case PropKind::Hammer: at = fist; break;
+        case PropKind::WateringCan: at.rotation = at.rotation * turn(settled ? 0.35f + 0.25f * std::sin(1.6f * clock) : 0.0f, kX); break;
+        default: break;
+        }
+        add(thing, at.position, at.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, size);
+        if (thing == PropKind::HandLantern) m_lights.push_back({.position = at.position - glm::vec3(0.0f, 0.22f, 0.0f), .radius = 8.0f, .color = {1.0f, 0.62f, 0.32f}, .intensity = 2.2f, .flicker = 0.25f, .seed = v.tint});
+        if (thing == PropKind::WateringCan && settled && std::fmod(clock + 9.0f * v.tint, 9.0f) < 5.0f) // drops
             for (int k = 0; k < 7; ++k) {
                 const float age = glm::fract(clock * 1.9f + static_cast<float>(k) / 7.0f) * 0.42f;
-                const glm::vec3 from = hand + hold * glm::vec3(0.02f * static_cast<float>(k % 3 - 1), -0.06f, 0.31f);
-                add(PropKind::WaterDrop, from + q * glm::vec3(0.0f, 0.0f, 0.7f * age) - glm::vec3(0.0f, 4.9f * age * age, 0.0f), glm::quat(1, 0, 0, 0), {0.4f, 0.0f, 1.0f, 0.0f}, 0.045f);
+                const glm::vec3 from = at.position + at.rotation * glm::vec3(0.02f * static_cast<float>(k % 3 - 1), -0.06f, 0.31f);
+                add(PropKind::WaterDrop, from + body.rotation() * glm::vec3(0.0f, 0.0f, 0.7f * age) - glm::vec3(0.0f, 4.9f * age * age, 0.0f), glm::quat(1, 0, 0, 0), {0.4f, 0.0f, 1.0f, 0.0f}, 0.045f);
             }
     }
     for (size_t yard = 0; yard < life->hens.size(); ++yard) {

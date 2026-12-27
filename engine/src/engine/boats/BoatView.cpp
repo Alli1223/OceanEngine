@@ -24,7 +24,7 @@ void BoatView::add(PropKind kind, glm::vec3 position, const glm::quat& q, glm::v
     m_instances[static_cast<size_t>(kind)].push_back({glm::vec4(position, scale), {q.x, q.y, q.z, q.w}, params});
 }
 
-void BoatView::update(std::span<const BoatState> boats, std::span<const VisibleSailor> sailors, double time, float dt, glm::vec2 wind, const SeaSurface* sea) {
+void BoatView::update(std::span<const BoatState> boats, double time, float dt, glm::vec2 wind, const SeaSurface* sea) {
     for (auto& list : m_instances) list.clear();
     m_lights.clear();
     m_hulls.clear();
@@ -45,7 +45,6 @@ void BoatView::update(std::span<const BoatState> boats, std::span<const VisibleS
     }
     m_ropes.update(boats, dt, wind, sea);
     addRopes(boats);
-    for (const VisibleSailor& s : sailors) addSailor(s, boats, dt);
 }
 
 void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
@@ -226,47 +225,6 @@ void BoatView::disturb(const BoatState& boat, double time, const SeaSurface& sea
         hull.slams[i] = glm::vec4(s.position, age >= 0.0 && age < 4.0 ? static_cast<float>(age) : -1.0f);
         hull.slamMotion[i] = {s.heading.x, s.strength, s.heading.y, s.speed};
     }
-}
-
-void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState> boats, float dt) {
-    const PlayerState& p = sailor.state;
-    const PlayerPose pose = worldPose(p, boats);
-    const BoatState* boat = p.boat ? findBoat(boats, p.boat) : nullptr;
-    glm::quat rotation = boat ? boat->rotation * turn(p.yaw, kY) : turn(p.yaw, kY);
-    glm::vec3 position = pose.position;
-    const float speed = glm::length(glm::vec2(p.velocity.x, p.velocity.z));
-    float stride = std::min(0.16f * speed, 0.62f), rate = 2.2f + 1.5f * speed;
-    if (p.mode == PlayerMode::Swim) { // lying in the water, kicking
-        position.y += 1.0f;
-        rotation = rotation * turn(1.05f, kX);
-        position -= rotation * glm::vec3(0.0f, 0.5f, 0.0f);
-        stride = 0.3f;
-        rate = 5.0f + speed;
-    } else if (p.mode == PlayerMode::Climb) {
-        const LadderSpec& l = boat ? boat->spec().ladders[p.ladder % boat->spec().ladders.size()] : LadderSpec{};
-        rotation = (boat ? boat->rotation : glm::quat(1, 0, 0, 0)) * turn(std::atan2(l.inward.x, l.inward.y), kY);
-        stride = 0.45f;
-        rate = l.rigging ? 3.0f * std::abs(p.velocity.y) : 7.0f;
-        if (l.rigging) rotation = rotation * turn(std::atan(glm::length(l.lean)), kX);
-    } else if (!p.grounded) {
-        stride = 0.4f;
-        rate = 0.0f;
-    }
-    float reach = 0.0f;
-    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map || p.tool == Tool::Bucket || p.tool == Tool::Spyglass || (p.tool == Tool::Hammer && p.acting)) && p.mode == PlayerMode::Walk)) reach = 1.0f;
-    if (boat && p.station >= 0) { // faces the work, not where they look
-        const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
-        rotation = boat->rotation * turn(s.facing, kY);
-        stride = 0.0f;
-        rate = 2.5f;
-        reach = 1.0f;
-    }
-    float& phase = m_gait[sailor.id];
-    phase = std::fmod(phase + rate * dt, glm::two_pi<float>());
-    if (p.mode == PlayerMode::Walk && p.grounded) // a spring in the step, and breathing
-        position += rotation * glm::vec3(0.0f, 0.09f * stride * std::abs(std::cos(phase)) + (stride < 0.05f ? 0.006f * std::sin(phase) : 0.0f), 0.0f);
-    constexpr std::array kLooks{PropKind::Sailor, PropKind::SailorBandana, PropKind::SailorStraw, PropKind::SailorBeard};
-    add(kLooks[sailor.id % kLooks.size()], position, rotation, {0.5f + reach, stride, std::fmod(0.05f + 0.381966f * sailor.id, 1.0f), phase});
 }
 
 } // namespace ocean

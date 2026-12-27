@@ -42,6 +42,9 @@ public:
 
     bool connect(const NetAddress& server, const std::string& name, const NetConditions& conditions = {});
     void update(float dt, const PlayerControls& controls);
+    // What they look like: before connect() how they arrive, later a wish that is only granted at a barber's
+    void setLook(const Appearance& look);
+    const Appearance& look() const { return m_look; } // as everybody sees them
     void lookAround(glm::vec3 p); // also load what is around p: the view may be far from the player
 
     Status status() const { return m_status; }
@@ -106,6 +109,7 @@ private:
     void predict(PlayerState& state, const PlayerInput& input);
     void interpolateOthers(float dt);
     void sendHello();
+    void sendLook(double now);
     void updateAdventure();
     void sendInputs();
     double now() const;
@@ -114,6 +118,9 @@ private:
     UdpSocket m_socket;
     NetAddress m_server;
     std::string m_name;
+    Appearance m_look = Appearance::ordinary();
+    std::optional<Appearance> m_wish; // asked for, not granted yet
+    double m_wishedAt = 0.0, m_lastWish = 0.0;
     uint64_t m_session = 0;
     uint64_t m_token = 0; // from the server's challenge
     Status m_status = Status::Connecting;
@@ -165,6 +172,7 @@ private:
     uint32_t m_sequence = 0;
     float m_accumulator = 0.0f;
     float m_yaw = 0.0f, m_pitch = 0.0f;
+    bool m_still = false; // sat down with a movement key held: it does nothing until it is let go
     uint16_t m_target = 0;   // goes with buttons::Grab
     uint16_t m_oneShot = 0; // buttons waiting for the next step
     glm::vec3 m_error{0.0f}; // of the shown position, fading out after a correction

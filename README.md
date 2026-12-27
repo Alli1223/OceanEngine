@@ -40,6 +40,7 @@ machine (TCP is not used) and allow it in the firewall if there is one
 
 Players start the game, choose "Join a server" and enter your address, with `:port` behind
 it if it is not 27500. `ocean --join your.address` skips the menu.
+The address filled in for new players is `kDefaultServer` in `game/src/Menu.hpp`.
 
 Good to know:
 
@@ -60,5 +61,43 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `ocean --show PAGE` opens one screen at once: `title`, `join`, `connecting`, `pause`,
 `settings`, `trade`, `deliveries`, `shop`, `store` or `chart`.
 
+`creator` and `barber` show the two places where players change how they look.
+
 The fonts, Berkshire Swash and Overlock, are under the SIL Open Font License; the licences are
 beside them in `assets/fonts`.
+
+## Characters
+
+Players and villagers are the same kind of person, in `engine/src/engine/characters`: one
+skeleton, one control rig and one set of motions. Each header says how to add to it.
+
+| To add | Where |
+|---|---|
+| a hair style, hat, coat, colour | a row in `Appearance.cpp`, modelled in `parts/`; the creator and the barber then offer it |
+| a motion | a name in `Motions.hpp`, key poses in `Motions.cpp` |
+| the clothes of a trade | `Outfits.hpp` |
+| a joint | `Skeleton.hpp`, driven in `Rig.cpp` |
+
+Walking and running are worked out from the speed, so feet do not slide; swimming, ladders,
+tools and work are clips on top. Hands can be told to hold something in the world, such as
+the ship's wheel.
+
+Players choose their look when they first host or join, and later under "Your sailor" in the
+menu or at a barber's in a village. It is kept in `menu.conf`, and the server tells the others.
+
+### Using furniture
+
+Look at a piece of furniture and press F to sit, sleep, bathe, play or eat, aboard and in the
+houses. F or Space gets up again; V switches between your own eyes and the view from outside.
+To make something usable, add a row to `items/Uses.cpp`; its sound goes in
+`audio/layers/UseLayer.cpp`. To try one:
+
+    ocean --host --use bathtub            # on deck; sofa:2 for its third place, sofa@150 to turn the view
+    ocean --host --use-ashore country-bed # in a house at home
+
+To look at the work:
+
+    ocean --stage walk --stage run        # a motion, moment by moment
+    ocean --stage hair                    # everything there is to choose
+    ocean --meet fishing --time 8.5       # a villager who is busy with that
+    ocean --host --post 0 --third-person  # at a station of the ship; 0 is the helm

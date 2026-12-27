@@ -228,6 +228,8 @@ void GameServer::receivePackets() {
             r.value(revision);
             r.value(token);
             r.text(name, kMaxNameLength);
+            Appearance look;
+            serialize(r, look);
             if (!r.ok()) continue;
             if (!known) {
                 if (const uint64_t expected = m_tokens.of(from, h.session); token != expected) {
@@ -252,6 +254,7 @@ void GameServer::receivePackets() {
                     if (std::ranges::none_of(m_clients, [&](const auto& e) { return e.second.id == id && e.first != from; })) c.id = id;
                 std::erase_if(name, [](char ch) { return static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126; });
                 c.name = name.empty() ? std::format("Sailor {}", c.id) : name;
+                c.look = look;
                 known = &(m_clients[from] = std::move(c));
                 log::info("Server: {} joined from {} ({} aboard)", known->name, from.toString(), m_clients.size());
             }
@@ -270,6 +273,10 @@ void GameServer::receivePackets() {
                 const uint32_t newest = known->queue.empty() ? known->lastSequence : known->queue.back().sequence;
                 if (in.sequence > newest && known->queue.size() < 120) known->queue.push_back(in);
             }
+        } else if (known && h.type == MessageType::Look) {
+            Appearance look;
+            serialize(r, look);
+            if (r.ok() && known->spawned && nearTownsperson(known->state, TownRole::Barber, m_boats, *m_sim)) known->look = look;
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
             m_adventure.leave(known->id);
@@ -326,9 +333,9 @@ void GameServer::stepClient(Client& c) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
                                     }};
-        const auto mooring = (in.buttons & buttons::Use) ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
+        const auto mooring = (in.buttons & buttons::Use) && !c.state.use ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
         if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
-        const bool free = c.state.station < 0 && c.state.mode == PlayerMode::Walk;
+        const bool free = c.state.station < 0 && !c.state.use && c.state.mode == PlayerMode::Walk;
         stepPlayer(c.state, in, env, kPlayerStep);
         m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
@@ -427,7 +434,7 @@ void GameServer::sendSnapshots() {
     s.time = m_time;
     s.configRevision = m_revision;
     s.boats = m_boats;
-    for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state});
+    for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state, c.look});
     for (const auto& [address, c] : m_clients) {
         ByteWriter w;
         MessageHeader h{.type = MessageType::Snapshot, .session = c.session};

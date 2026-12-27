@@ -2,7 +2,6 @@
 
 #include "engine/boats/Boat.hpp"
 #include "engine/boats/RopeView.hpp"
-#include "engine/player/Player.hpp"
 #include "engine/render/HullWater.hpp"
 #include "engine/world/Props.hpp"
 
@@ -16,16 +15,11 @@ namespace ocean {
 
 class SeaSurface;
 
-struct VisibleSailor {
-    uint8_t id = 0;
-    PlayerState state;
-};
-
-// Turns the state of boats and people into things to draw: mesh instances for
+// Turns the state of boats into things to draw: mesh instances for
 // every moving part, lanterns, and what the hulls do to the water.
 class BoatView {
 public:
-    void update(std::span<const BoatState> boats, std::span<const VisibleSailor> sailors, double time, float dt, glm::vec2 windDirection,
+    void update(std::span<const BoatState> boats, double time, float dt, glm::vec2 windDirection,
                 const SeaSurface* sea);
     void setCourse(std::optional<glm::vec2> mark) { m_course = mark; } // what the pointers on the compasses show
 
@@ -63,7 +57,6 @@ private:
     void addRopes(std::span<const BoatState> boats);
     void addWater(const BoatState& boat, double time);
     void disturb(const BoatState& boat, double time, const SeaSurface& sea, HullWater& hull);
-    void addSailor(const VisibleSailor& sailor, std::span<const BoatState> boats, float dt);
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params, float scale = 1.0f);
 
     std::array<std::vector<PropInstance>, kWorldKindCount> m_instances;
@@ -78,7 +71,6 @@ private:
     std::map<uint16_t, Wake> m_wakes;
     std::map<uint16_t, Contact> m_contacts;
     std::map<uint16_t, std::pair<float, float>> m_pumps; // where the handle was, how much comes out
-    std::map<uint8_t, float> m_gait; // phase of the walk cycle
 };
 
 } // namespace ocean
