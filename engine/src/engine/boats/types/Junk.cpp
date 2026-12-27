@@ -79,6 +79,11 @@ BoatType junk() {
     };
     addBoardingLadders(b, -1.65f, kMain);
     addCrowsNest(b, {.floor = {0.0f, 15.7f, kMainMast}, .radius = 0.80f, .rail = 0.85f, .mast = 0.12f, .shrouds = {-0.45f, 0.0f, 0.45f}});
+    b.trade = 0.5f;
+    for (const float y : {0.0f, 0.45f}) // goods on either side of the pump
+        for (const float x : {1.3f, -1.3f, 2.05f, -2.05f})
+            for (const float z : {2.85f, 3.60f})
+                if (y == 0.0f || std::abs(x) < 2.0f) b.cargo.push_back({x, kMain + y, z});
     b.spawns = {{1.5f, kMain, -0.9f}, {-1.5f, kMain, -0.9f}, {2.2f, kMain, 0.9f}, {-2.2f, kMain, 0.9f}, {1.9f, kMain, 2.4f}, {-1.9f, kMain, 2.4f}, {1.6f, kMain, 3.5f}, {-1.6f, kMain, 3.5f}};
 
     b.parts = {

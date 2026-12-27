@@ -107,6 +107,10 @@ BoatType galleon(ShipStyle style) {
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.25f, kMain) + 0.42f), -1.6f, -1.25f}, kMain, {-side, 0.0f}});
     addCrowsNest(b, {.floor = {0.0f, 19.1f, kMainMast}, .radius = 1.0f, .rail = 0.85f, .mast = 0.13f, .shrouds = {-0.45f, 0.05f, 0.55f}});
+    b.trade = cute ? 0.1f : 0.5f;
+    for (const float y : {0.0f, 0.45f})
+        for (const float side : {1.0f, -1.0f})
+            for (const float z : {2.2f, 2.95f, 3.7f}) b.cargo.push_back({side * 1.25f, kMain + y, z});
     b.spawns = {{1.6f, kMain, -2.6f}, {-1.6f, kMain, -2.6f}, {2.0f, kMain, 1.2f}, {-2.0f, kMain, 1.2f},
                 {1.9f, kMain, 3.4f},  {-1.9f, kMain, 3.4f},  {1.8f, kMain, 5.6f}, {-1.8f, kMain, 5.6f}};
 

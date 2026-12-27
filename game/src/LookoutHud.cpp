@@ -3,6 +3,7 @@
 #include "HudText.hpp"
 #include "Wayfinding.hpp"
 
+#include <engine/items/ItemType.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/Scatter.hpp>
@@ -72,6 +73,29 @@ std::vector<std::string> describe(const GameClient& client, const Island& island
 }
 
 } // namespace
+
+std::vector<std::string> traderReport(const GameClient& client, const BoatState& boat) {
+    const Trading& t = boat.trading;
+    const auto island = client.world()->islandInCell(t.cellX, t.cellZ);
+    const std::string there = island ? islandName(*client.world(), *island) : "another island";
+    std::string goods = t.good > 0 && t.good <= itemTypes().size() ? itemTypes()[t.good - 1u].name : "";
+    if (goods.starts_with("a ")) goods = goods.substr(2);
+    std::string doing;
+    switch (t.task) {
+    case TradeTask::Unloading: doing = "Unloading"; break;
+    case TradeTask::Clearing:
+    case TradeTask::Stocking: doing = "Between two cargoes"; break;
+    case TradeTask::Loading: doing = "Loading"; break;
+    case TradeTask::Ready: doing = "Ready to sail for " + there; break;
+    case TradeTask::Leaving: doing = "Putting to sea for " + there; break;
+    case TradeTask::Waiting: doing = "Waiting for a place at the pier of " + there; break;
+    case TradeTask::Entering: doing = "Coming in to " + there; break;
+    default: doing = "Bound for " + there; break;
+    }
+    std::vector<std::string> lines{std::format("Trading {}", boat.spec().family), doing};
+    if (!goods.empty() && t.aboard >= 0.5f) lines.push_back(std::format("Cargo: {} x {}", std::lround(t.aboard), goods));
+    return lines;
+}
 
 void Spyglass::update(bool wanted, float scroll, float dt) {
     m_raised = std::clamp(m_raised + (wanted ? dt : -dt) / 0.22f, 0.0f, 1.0f);
@@ -147,6 +171,7 @@ void LookoutHud::drawGlass(Ui& ui, const GameClient& client, const FlyCamera& ca
         if (const BoatState* boat = findBoat(client.boats(), sight.boat)) {
             const bool anchored = boat->holding, sailing = glm::length(flat(boat->velocity)) > 1.0f;
             lines = {boat->spec().name, linesTied(*boat) > 0 ? "Moored" : anchored ? "Lying at anchor" : sailing ? "Under way" : "Drifting"};
+            if (isTrader(boat->id)) lines = traderReport(client, *boat);
         }
         break;
     case SightKind::Storm: lines = {"A storm", sight.distance < 900.0f ? "Close: high waves and gales" : "High waves and gales"}; break;

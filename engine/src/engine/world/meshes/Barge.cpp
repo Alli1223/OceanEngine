@@ -381,8 +381,8 @@ void meshBargeInterior(MeshBuilder& builder) {
         disc(b, {-2.25f, 1.65f, z}, {-1, 0, 0}, 0.0f, 0.12f, vec3(0.50f, 0.20f, 0.075f));
         ring(b, {-2.25f, 1.65f, z}, {1, 0, 0}, 0.12f, 0.020f, vec3(0.58f, 0.24f, 0.09f));
     }
-    bunting(b, {0.2f, 2.10f, kLiving + 0.3f}, {3.0f, 2.10f, kBreak - 0.3f}, 0.10f, 18, 0.16f);
-    bunting(b, {0.2f, 2.10f, kBreak - 0.3f}, {-3.0f, 2.10f, -5.0f}, 0.10f, 14, 0.16f);
+    bunting(b, {kStudy, 2.10f, kLiving + 0.05f}, {3.0f, 2.10f, kBreak - 0.10f}, 0.10f, 18, 0.16f);
+    bunting(b, {0.2f, 2.10f, kBreak - 0.10f}, {-3.0f, 2.10f, -5.0f}, 0.10f, 14, 0.16f);
     // Cheeses on a shelf and clogs by the steps
     b.box({0.95f, 1.62f, kLiving + 0.02f}, {0.40f, 0.02f, 0.14f}, kTeak * 1.2f, kStd);
     for (int i = 0; i < 3; ++i) lathe(b, {0.68f + 0.27f * static_cast<float>(i), 1.64f, kLiving + 0.03f}, {{0.09f, 0.0f}, {0.12f, 0.035f}, {0.12f, 0.075f}, {0.09f, 0.11f}, {0.0f, 0.112f}}, i == 1 ? kTulip : vec3(0.72f, 0.44f, 0.09f), 14);

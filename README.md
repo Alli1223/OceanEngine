@@ -119,6 +119,23 @@ hangs from a yard. To look at one from outside, or from a spot aboard:
     ocean --host --ship junk --at-anchor --camera 9 --ship-angle 60
     ocean --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
 
+## Trading ships
+
+The islanders have ships of their own, which carry goods from village to village. They unload,
+take on what is made there, sail to another island and wait at anchor outside when there is no
+free place at a pier. A pier where the crew's own ship lies is not free either. Villages have
+one pier, larger ones and towns two, harbour towns three, where the bay is wide enough.
+
+- The spyglass shows where a trader is bound and what she carries. One can climb aboard and
+  sail along; H leads back to one's own ship.
+- `--traders N` sets how many there are around the crew: 0 to 12, 6 unless told otherwise.
+  They are not saved: after a restart others are about.
+- Any type of ship can take part. `BoatType::trade` says how common she is among them (0 =
+  never) and `BoatType::cargo` where the goods stand on deck.
+- How they behave is in `engine/src/engine/traffic`, what their crews are seen doing in
+  `items/CrewView.cpp`. To look at one: `ocean --host --watch trader-at-pier` (or `trader`,
+  `trader-at-sea`, `trader-waiting`).
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`

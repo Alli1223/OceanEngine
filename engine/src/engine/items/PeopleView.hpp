@@ -38,7 +38,7 @@ public:
     // Moves them on. Actors keep their motion as long as the key and roughly the place are the same.
     Person& play(uint32_t key, const Appearance& look, const Act& act, float dt);
 
-    // A player, whatever they are up to. work: 0..1, how far into a stroke with the tool in hand; swing: seconds since the bucket was dipped or emptied
+    // A player, or somebody else of whom a PlayerState is known (id: a key), whatever they are up to. work: 0..1, how far into a stroke with the tool in hand; swing: seconds since the bucket was dipped or emptied
     struct Work {
         bool busy = false;
         float stroke = 0.0f, swing = 1.0f;
@@ -49,7 +49,7 @@ public:
         float sinceCast = 9.0f; // of a fishing line
         bool eating = false;
     };
-    Person& sailor(uint8_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
+    Person& sailor(uint32_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
 
     const Person* find(uint32_t key) const;
     const std::map<uint32_t, Person>& all() const { return m_people; }

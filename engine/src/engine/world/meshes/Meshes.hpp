@@ -57,6 +57,7 @@ void meshPierGate(MeshBuilder&);
 void meshHarbourCrane(MeshBuilder&);
 void meshBollard(MeshBuilder&);
 void meshCleat(MeshBuilder&);
+void meshGangplank(MeshBuilder&);
 void meshRope(MeshBuilder&);
 void meshRopeLoop(MeshBuilder&);
 void meshRowboat(MeshBuilder&);

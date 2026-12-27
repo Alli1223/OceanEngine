@@ -79,6 +79,11 @@ BoatType barge() {
     };
     addBoardingLadders(b, -0.95f, kMain);
     addCrowsNest(b, {.floor = {0.0f, 15.6f, kMast}, .radius = 0.85f, .rail = 0.85f, .mast = 0.12f, .shrouds = {-0.55f, 0.0f, 0.55f}});
+    b.trade = 0.8f; // what she is made for
+    for (const float y : {0.0f, 0.45f}) // goods on the hatch boards
+        for (const float z : {2.0f, 2.75f, 3.5f})
+            for (const float x : {-1.65f, -0.90f, -0.15f, 0.60f})
+                if (y == 0.0f || z == 2.75f) b.cargo.push_back({x, kMain + kHatchHigh + y, z});
     b.spawns = {{1.5f, kMain, -1.9f}, {-1.5f, kMain, -1.9f}, {2.9f, kMain, 0.9f}, {-2.9f, kMain, 0.9f}, {2.9f, kMain, 3.0f}, {-2.9f, kMain, 3.0f}, {1.8f, kMain, 6.4f}, {-1.8f, kMain, 6.4f}};
 
     b.parts = {
