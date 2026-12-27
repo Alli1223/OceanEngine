@@ -27,6 +27,8 @@ struct Tier {
 };
 constexpr std::array<Tier, 3> kTiers{{{"castaway-chest", 40, 80}, {"seafarer-chest", 120, 220}, {"captain-chest", 300, 500}}};
 
+constexpr uint32_t kRevisionsPerRestart = 10000; // more than there are changes between two saves
+
 template <class T> void keepLast(std::vector<T>& list, size_t limit) {
     if (list.size() > limit) list.erase(list.begin(), list.end() - static_cast<std::ptrdiff_t>(limit));
 }
@@ -186,6 +188,83 @@ void Adventure::newWorld() {
     m_visited.clear();
     m_boats.clear();
     m_sinceLook = 1e9f;
+}
+
+AdventureSave Adventure::save() const {
+    AdventureSave s;
+    s.state = m_state;
+    s.state.events.clear();
+    s.state.chats.clear();
+    s.state.sightings.clear();
+    for (ItemState& item : s.state.items) item.holder = 0;
+    for (const auto& [family, own] : m_fitted) s.fitted.push_back({family, own.fittings.fittings});
+    s.chart = m_chart;
+    s.visited.assign(m_visited.begin(), m_visited.end());
+    s.nextItem = m_nextItem;
+    s.nextHunt = m_nextHunt;
+    s.nextEvent = m_nextEvent;
+    s.nextDelivery = m_nextDelivery;
+    s.revision = m_revision;
+    s.luck = Rng(m_rng).next();
+    s.tackle = m_tackle;
+    s.nextChest = m_nextChest;
+    return s;
+}
+
+void Adventure::restore(const AdventureSave& s, bool sameWorld) {
+    m_state = {};
+    m_state.gold = s.state.gold;
+    for (const Stored& stored : s.state.store) stow(stored.type, stored.count);
+    m_ships.clear();
+    m_family.clear();
+    m_fitted.clear();
+    m_nextItem = std::max<uint16_t>(s.nextItem, 1);
+    m_nextEvent = s.nextEvent;
+    // Clients who were there before the restart only believe higher numbers, and after a crash
+    // they have seen higher ones than were saved.
+    m_revision = s.revision + kRevisionsPerRestart;
+    m_chart = {.revision = s.chart.revision + kRevisionsPerRestart, .islands = {}, .course = {}};
+    for (const FamilyFittings& f : s.fitted) {
+        FittedBoat& own = m_fitted[f.family].fittings;
+        own.fittings = f.fittings;
+        keepLast(own.fittings, kMaxFittings);
+        own.revision = ++m_revision;
+    }
+    m_tackle = s.tackle.value_or(firstTackle());
+    m_tackle.revision += kRevisionsPerRestart;
+    m_nextChest = std::max<uint16_t>(s.nextChest, 1);
+    if (!s.tackle) // her furniture was left without these, so they wait in the store
+        for (const char* id : {"rod-rack", "fish-chest", "fishing-step"}) stow(itemType(id));
+    const auto lostFish = [&] { // of chests that are no more
+        std::erase_if(m_tackle.larder, [&](const Stowed& fish) {
+            const auto holds = [&](const auto& chest) { return chest.worth == fish.chest && chest.spec().furniture() && holdsFish(kPieces[static_cast<size_t>(chest.spec().piece)].kind); };
+            return std::ranges::none_of(m_state.items, holds) && std::ranges::none_of(m_fitted, [&](const auto& own) { return std::ranges::any_of(own.second.fittings.fittings, holds); });
+        });
+        keepLast(m_tackle.larder, kMaxStowed);
+    };
+    if (!sameWorld) return lostFish();
+
+    m_state.items = s.state.items;
+    m_state.hunts = s.state.hunts;
+    m_state.holes = s.state.holes;
+    m_state.deliveries = s.state.deliveries;
+    m_state.gluts = s.state.gluts;
+    m_state.taken = s.state.taken;
+    keepLast(m_state.items, kMaxItems);
+    keepLast(m_state.hunts, kMaxHunts);
+    keepLast(m_state.holes, kMaxHoles);
+    keepLast(m_state.deliveries, kMaxDeliveries);
+    keepLast(m_state.gluts, kMaxGluts);
+    keepLast(m_state.taken, kMaxTaken);
+    m_chart.islands = s.chart.islands;
+    m_chart.course = s.chart.course;
+    keepLast(m_chart.islands, kMaxCharted);
+    if (m_chart.course.size() > kMaxCourse) m_chart.course.resize(kMaxCourse);
+    m_visited = {s.visited.begin(), s.visited.end()};
+    m_nextHunt = s.nextHunt;
+    m_nextDelivery = s.nextDelivery;
+    m_rng = Rng(s.luck);
+    lostFish();
 }
 
 void Adventure::tell(EventKind kind, uint8_t player, uint16_t value) {

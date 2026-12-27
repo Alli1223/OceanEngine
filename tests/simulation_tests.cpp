@@ -14,6 +14,7 @@
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
+#include <engine/multiplayer/WorldSave.hpp>
 #include <engine/net/UdpSocket.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
@@ -26,11 +27,15 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -1646,6 +1651,311 @@ void preferences() {
     check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}} && !r.look, "survives a damaged file");
     check(game::trimmed(" \t x y \n") == "x y" && game::trimmed("  ").empty(), "trims");
     std::filesystem::remove_all(directory);
+}
+
+struct TestFolder {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("ocean_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ~TestFolder() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+std::vector<uint8_t> contents(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+void overwrite(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+}
+size_t filesIn(const std::filesystem::path& folder) { return static_cast<size_t>(std::distance(std::filesystem::directory_iterator(folder), {})); }
+
+// The file a server keeps its world in: comes back the same, or is refused as a whole.
+void worldFile() {
+    WorldSave a;
+    a.seed = 99;
+    a.world = encodeWorld({});
+    a.time = 12345.678;
+    a.hours = 100.25;
+    BoatState boat = makeBoat(1, 2, {1200.5f, 0.3f, -800.25f}, 1.2f);
+    boat.velocity = {1.0f, 0.1f, 2.0f};
+    boat.sails[1] = {0.7f, -0.3f};
+    boat.cable = 12.0f, boat.holding = true, boat.anchor = {1201.0f, -9.0f, -801.0f};
+    boat.lines[0] = {true, {1190.0f, 2.0f, -800.0f}, 6.5f};
+    boat.leaks[2] = 3, boat.water = 0.4f;
+    a.boats = {boat};
+    AdventureSave& s = a.adventure;
+    s.state.gold = 4321;
+    s.state.store = {{itemType("table-lantern"), 2}};
+    s.fitted = {{"galleon", {{7, itemType("coffee-pot"), 0, {1.0f, 2.0f, 3.0f}, 0.5f}, {8, itemType("captain-chest"), 400, {0.5f, 2.0f, 1.0f}, 0.0f}}}};
+    s.state.items = {{.id = 9, .type = itemType("rum-keg"), .boat = 2, .worth = 5, .position = {0.1f, 0.2f, 0.3f}}};
+    s.state.hunts = {{3, -4, 5, {10.0f, 20.0f}, 2}};
+    s.state.holes = {{{1.0f, 2.0f, 3.0f}, 2}};
+    s.state.deliveries = {{4, itemType("mail-sack"), 1, -1, 90, 13000.0, 80}};
+    s.state.gluts = {{1, 2, itemType("rum-keg"), -3}};
+    s.state.taken = {11, 22};
+    s.chart = {.revision = 6, .islands = {{1, 2, Known::Seen}}, .course = {{500.0f, 600.0f}}};
+    s.visited = {77};
+    s.nextItem = 10, s.nextHunt = 4, s.nextEvent = 40, s.nextDelivery = 5, s.revision = 8, s.luck = 123;
+
+    const std::vector<uint8_t> bytes = encodeWorldSave(a);
+    std::printf("  %zu bytes\n", bytes.size());
+    WorldSave b;
+    check(decodeWorldSave(bytes, b) == LoadResult::Loaded, "comes back");
+    check(encodeWorldSave(b) == bytes && b.time == a.time && b.adventure.state.gold == 4321 && b.boats.size() == 1 && b.boats[0].position == boat.position && b.boats[0].leaks == boat.leaks &&
+              b.adventure.fitted[0].fittings[1].worth == 400 && b.adventure.state.items[0].type == itemType("rum-keg"),
+          "exactly the same");
+
+    WorldSave untouched;
+    untouched.seed = 5;
+    bool refused = true;
+    for (size_t n = 0; n < bytes.size(); ++n) refused &= decodeWorldSave(std::span(bytes).first(n), untouched) == LoadResult::Damaged;
+    check(refused, "cut short anywhere, it is refused");
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        std::vector<uint8_t> broken = bytes;
+        broken[i] ^= 0x10;
+        refused &= decodeWorldSave(broken, untouched) != LoadResult::Loaded;
+    }
+    check(refused && untouched.seed == 5 && untouched.boats.empty(), "with any byte wrong, too, and nothing of it is used");
+    std::vector<uint8_t> longer = bytes, newer = bytes;
+    longer.push_back(0);
+    newer[8] = kWorldSaveVersion + 1;
+    check(decodeWorldSave(longer, b) == LoadResult::Damaged && decodeWorldSave(newer, b) == LoadResult::OtherVersion, "so are extra bytes and a newer version");
+
+    const TestFolder folder;
+    const auto path = folder.path / "deeper" / "world.sav";
+    check(readWorldSave(path, b) == LoadResult::Missing, "no file is no error");
+    check(writeWorldSave(path, bytes) && contents(path) == bytes && readWorldSave(path, b) == LoadResult::Loaded, "is written, making the folder");
+    WorldSave later = a;
+    later.time += 60.0;
+    overwrite(folder.path / "deeper" / "world.sav.new", std::vector<uint8_t>(100000, 1)); // left by a crash
+    check(writeWorldSave(path, encodeWorldSave(later)) && readWorldSave(path, b) == LoadResult::Loaded && b.time == later.time && filesIn(path.parent_path()) == 1, "and replaced, leaving nothing behind");
+    later.boats[0].position.x = std::numeric_limits<float>::quiet_NaN();
+    check(!writeWorldSave(path, encodeWorldSave(later)) && readWorldSave(path, b) == LoadResult::Loaded, "a world that could not be read back does not replace a good one");
+    std::filesystem::create_directory(folder.path / "deeper" / "world.sav.new");
+    check(!writeWorldSave(path, bytes) && readWorldSave(path, b) == LoadResult::Loaded, "nor does one that cannot be written");
+    const auto first = keepCopy(path, "damaged"), second = keepCopy(path, "damaged");
+    check(first && second && *first != *second && contents(*first) == contents(path) && contents(*second) == contents(path), "copies don't replace each other");
+    check(readWorldSave(folder.path, b) == LoadResult::Unreadable, "what cannot be read is not called missing");
+}
+
+// What belongs to fishing outlives a restart, too, and ships from before there was any get it.
+void savedTackle() {
+    std::vector<BoatState> boats{makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.0f)};
+    Adventure a(3);
+    a.fitOut(boats);
+    a.giveTackle(), a.fillBook();
+    AdventureSave s = a.save();
+    const uint8_t cod = fishItem(FishKind::Cod), chest = itemType("fish-chest");
+    for (Fitting& f : s.fitted[0].fittings)
+        if (f.type == chest) f.worth = 5;
+    s.nextChest = 6;
+    s.tackle->larder = {{5, cod, packFish(3.0f)}, {4, cod, packFish(2.0f)}}; // there is no chest 4
+    WorldSave w, back;
+    w.adventure = s;
+    const auto bytes = encodeWorldSave(w);
+    check(decodeWorldSave(bytes, back) == LoadResult::Loaded && back.adventure.tackle && encodeWorldSave(back) == bytes, "tackle comes back from the file");
+    for (const bool same : {true, false}) {
+        Adventure b(4);
+        b.restore(back.adventure, same);
+        const TackleBox& t = b.tackle();
+        check(t.rods == a.tackle().rods && t.bobbers == a.tackle().bobbers && t.book[3].count == a.tackle().book[3].count && t.book[3].best == a.tackle().book[3].best, "the rods, the bobbers and the book");
+        check(t.larder.size() == 1 && stowedIn(t, 5) == 1 && t.revision > a.tackle().revision && b.save().nextChest == 6, "and the fish, if their chest is there");
+    }
+    // From a server that knew no fishing
+    std::erase_if(w.adventure.fitted[0].fittings, [&](const Fitting& f) { return f.type == chest || f.type == itemType("rod-rack"); });
+    WorldSave old;
+    check(decodeWorldSave(encodeWorldSave(w, 1), old) == LoadResult::Loaded && !old.adventure.tackle, "an older file is still read");
+    Adventure c(5);
+    c.restore(old.adventure, true);
+    check(c.tackle().rods == firstTackle().rods && std::ranges::contains(c.state().store, itemType("rod-rack"), &Stored::type) && std::ranges::contains(c.state().store, chest, &Stored::type), "and finds a rack and a chest in the store");
+}
+
+// One server stops, the next goes on: with the same things in the same places.
+void savedWorld() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.ship = 1;
+    c.fleet = c.docked = true;
+    c.damage = false;
+    auto server = std::make_unique<GameServer>(c);
+    server->setPauseWhenEmpty(true);
+    if (!server->start(0)) return check(false, "server starts");
+    const uint16_t port = server->port();
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, port}, "Tester");
+    auto run = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(3.0f);
+    if (!client.playing()) return check(false, "somebody plays");
+    const uint8_t lantern = itemType("table-lantern"), chest = itemType("captain-chest"), me = client.id();
+    glm::vec3 pier{0.0f};
+    server->modifyBoats([&](std::vector<BoatState>& boats) {
+        pier = boats[0].position;
+        boats[0].lines = {}; // out at sea
+        boats[0].position += glm::vec3(900.0f, 0.0f, 700.0f);
+        boats[0].wheel = 0.4f;
+    });
+    server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        a.earn(777);
+        a.stow(lantern, 5);
+        a.giveMap(1, me, {boats[1].position.x, boats[1].position.z}, sim);
+        a.spawn(chest, {0.0f, 3.0f, 0.0f}, boats[0].id, 350)->holder = me; // in somebody's arms
+        a.spawn(itemType("rum-keg"), {pier.x, 3.0f, pier.z});
+    });
+    // The furniture: one piece less than she was delivered with
+    server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld&) {
+        AdventureSave s = a.save();
+        for (FamilyFittings& f : s.fitted)
+            if (f.family == boats[0].spec().family) f.fittings.pop_back();
+        std::ranges::find(s.state.items, chest, &ItemState::type)->holder = 0;
+        a.restore(s, true);
+    });
+    run(1.5f);
+
+    const WorldSave before = server->save();
+    server.reset();
+    const AdventureState& old = before.adventure.state;
+    check(old.gold == 777 && before.adventure.visited.size() + old.hunts.size() > 0 && before.time > 2.0, "something has happened");
+    check(std::ranges::all_of(old.items, [](const ItemState& i) { return i.holder == 0; }), "nobody holds anything in a save");
+
+    // Through the file and back, in other weather
+    WorldSave loaded;
+    if (decodeWorldSave(encodeWorldSave(before), loaded) != LoadResult::Loaded) return check(false, "the save can be read");
+    SessionConfig foggy = c;
+    foggy.sea.weather.mode = foggy.sea.weather.previous = WeatherMode::Fog;
+    server = std::make_unique<GameServer>(foggy);
+    server->setPauseWhenEmpty(true);
+    check(server->resume(loaded), "it is the same world");
+    if (!server->start(port)) return check(false, "server starts again");
+    const WorldSave after = server->save();
+    const AdventureState& now = after.adventure.state;
+    const auto same = [](const auto& x, const auto& y, const auto& equal) { return std::ranges::equal(x, y, equal); };
+    check(now.gold == 777 && same(now.store, old.store, [](const Stored& x, const Stored& y) { return x.type == y.type && x.count == y.count; }), "the gold and the store are there");
+    check(same(after.adventure.fitted, before.adventure.fitted, [&](const FamilyFittings& x, const FamilyFittings& y) {
+              return x.family == y.family && same(x.fittings, y.fittings, [](const Fitting& f, const Fitting& g) { return f.id == g.id && f.type == g.type && f.position == g.position && f.yaw == g.yaw; });
+          }), "the furniture stands where it stood");
+    check(same(now.items, old.items, [](const ItemState& x, const ItemState& y) { return x.id == y.id && x.type == y.type && x.boat == y.boat && x.worth == y.worth && x.position == y.position; }) && now.items.size() >= 2, "so does what lay about");
+    check(same(now.hunts, old.hunts, [](const Hunt& x, const Hunt& y) { return x.id == y.id && x.spot == y.spot; }) && after.adventure.visited == before.adventure.visited && after.adventure.chart.islands.size() == before.adventure.chart.islands.size(), "the maps, the bottles and the chart");
+    check(same(after.boats, before.boats, [](const BoatState& x, const BoatState& y) { return x.id == y.id && x.type == y.type && x.position == y.position && x.rotation == y.rotation && x.wheel == y.wheel; }) && glm::length(after.boats[0].position - pier) > 500.0f, "the ships are where they were, not at the pier");
+    check(after.time == before.time && std::abs(after.hours - before.hours) < 1e-6, "and it is the same time");
+
+    // Whoever kept waiting is let in again, and told what is new.
+    run(4.0f);
+    check(client.playing() && client.config().sea.weather.mode == WeatherMode::Fog, "a client that waited learns of the new weather");
+    check(client.adventure().gold == 777 && client.viewTime() > before.time, "and sees the crew's gold, later than before");
+    check(!client.boats().empty() && glm::length(client.boats()[0].position - before.boats[0].position) < 60.0f, "and the ship out at sea");
+    server.reset();
+
+    // Another flagship: she is still where she lay, and things are still on the ship they were on.
+    SessionConfig sloop = c;
+    sloop.ship = 0;
+    {
+        GameServer other(sloop);
+        other.resume(before);
+        if (!other.start(0)) return check(false, "server starts with another flagship");
+        const WorldSave s = other.save();
+        const auto item = std::ranges::find(s.adventure.state.items, chest, &ItemState::type);
+        const auto galleon = std::ranges::find(s.boats, uint16_t{1}, &BoatState::type);
+        check(s.boats[0].type == 0 && galleon != s.boats.end() && glm::length(galleon->position - before.boats[0].position) < 10.0f && item != s.adventure.state.items.end() && item->boat == galleon->id, "another flagship changes nothing else");
+    }
+    // Another hour is only for a new world, or for a clock that stands still.
+    SessionConfig late = c;
+    late.hoursAtBase = 22.0;
+    GameServer running(late);
+    running.resume(before);
+    late.clockPaused = true;
+    GameServer frozen(late);
+    frozen.resume(before);
+    check(std::abs(running.config().hoursAt(before.time) - before.hours) < 1e-6 && frozen.config().hoursAt(before.time) == 22.0, "the clock goes on, unless it is frozen");
+    // Another world
+    SessionConfig elsewhere = c;
+    elsewhere.world.seed = 4242;
+    GameServer other(elsewhere);
+    check(!other.resume(before), "another seed is another world");
+    if (!other.start(0)) return check(false, "server starts in another world");
+    const WorldSave s = other.save();
+    check(s.adventure.state.gold == 777 && s.adventure.fitted.size() == before.adventure.fitted.size() && s.time < 1.0 && s.adventure.state.hunts.empty() && s.adventure.state.items.empty(), "where only the gold and the furniture come along");
+}
+
+// The whole program, stopped and started as systemd does it.
+void dedicated() {
+    const TestFolder folder;
+    std::filesystem::create_directories(folder.path);
+    const auto path = folder.path / "world.sav";
+    game::SessionOptions options;
+    options.seed = 31;
+    options.saveFile = path.string();
+    options.saveInterval = 0.25f;
+    {
+        UdpSocket probe; // a port that is free
+        if (!probe.bind(0)) return check(false, "there is a free port");
+        options.port = probe.port();
+    }
+    JobSystem jobs{2};
+    const auto wait = [](float seconds) { std::this_thread::sleep_for(std::chrono::duration<float>(seconds)); };
+    // Runs it until `during` is over, then stops it with a signal.
+    const auto serve = [&](const std::function<void()>& during) {
+        int code = -1;
+        std::thread server([&] { code = game::runDedicatedServer(options); });
+        WorldSave s;
+        for (int i = 0; i < 600 && (readWorldSave(path, s) != LoadResult::Loaded || s.seed != *options.seed); ++i) wait(0.05f); // it runs, and has saved
+        wait(0.3f);
+        during();
+        std::raise(SIGTERM);
+        server.join();
+        return code;
+    };
+    const auto play = [&](float seconds) {
+        GameClient client(jobs);
+        client.connect({0x7f000001, options.port}, "Tester");
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            wait(0.01f);
+        }
+        return client.playing() ? client.adventure().gold : 0u;
+    };
+
+    WorldSave s;
+    double during = 0.0;
+    check(serve([&] {
+        play(3.0f);
+        if (readWorldSave(path, s) == LoadResult::Loaded) during = s.time;
+    }) == EXIT_SUCCESS, "runs, and stops when told to");
+    check(during > 0.5, "it saves now and then, not only at the end: a crash costs little");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.time >= during && filesIn(folder.path) == 1, "and once more when it stops");
+
+    s.adventure.state.gold = 555;
+    const double stopped = s.time;
+    writeWorldSave(path, encodeWorldSave(s));
+    uint32_t seen = 0;
+    serve([&] { seen = play(3.0f); });
+    check(seen == 555 && readWorldSave(path, s) == LoadResult::Loaded && s.adventure.state.gold == 555 && s.time > stopped + 0.5, "the next one goes on from there");
+
+    // A server that cannot start leaves everything as it is.
+    const std::vector<uint8_t> good = contents(path);
+    std::vector<uint8_t> broken = good;
+    broken.resize(broken.size() / 2);
+    overwrite(path, broken);
+    {
+        UdpSocket taken;
+        check(taken.bind(options.port) && game::runDedicatedServer(options) == EXIT_FAILURE && filesIn(folder.path) == 1 && contents(path) == broken, "one that cannot start touches nothing");
+    }
+    check(serve([] {}) == EXIT_SUCCESS && contents(folder.path / "world.sav.damaged") == broken, "a damaged file is kept under another name");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.adventure.state.gold == 0 && s.time == 0.0, "and the world begins again");
+
+    overwrite(path, good);
+    options.seed = 32;
+    check(serve([] {}) == EXIT_SUCCESS && contents(folder.path / "world.sav.seed-31") == good, "so is the save of another world");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.seed == 32 && s.adventure.state.gold == 555, "whose gold comes along");
+
+    std::filesystem::remove(path);
+    std::filesystem::create_directory(path);
+    check(game::runDedicatedServer(options) == EXIT_FAILURE, "with a save it cannot read, it does not start");
 }
 
 // A dedicated server stands still while nobody is there.
@@ -3985,7 +4295,7 @@ void sharedFishing() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

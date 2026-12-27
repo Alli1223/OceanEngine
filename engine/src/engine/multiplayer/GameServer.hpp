@@ -3,6 +3,7 @@
 #include "engine/core/JobSystem.hpp"
 #include "engine/boats/Damage.hpp"
 #include "engine/multiplayer/Protocol.hpp"
+#include "engine/multiplayer/WorldSave.hpp"
 #include "engine/net/AddressToken.hpp"
 #include "engine/net/UdpSocket.hpp"
 
@@ -28,8 +29,12 @@ public:
     uint16_t port() const { return m_socket.port(); }
     void setConditions(const NetConditions& c) { m_socket.setConditions(c); } // before start()
     void setPauseWhenEmpty(bool pause) { m_pauseWhenEmpty = pause; }             // before start(): time stands still while nobody is there
+    // Before start(): go on where that server stopped. If its world was a different one, only the
+    // gold and the furniture come along; returns whether it was the same.
+    bool resume(WorldSave save);
 
     // Thread-safe.
+    WorldSave save() const; // after start()
     double time() const;
     void setConfig(const SessionConfig& config); // takes effect for everybody at the next step
     SessionConfig config() const;
@@ -79,6 +84,7 @@ private:
     BoatState spawnBoat(uint16_t type, size_t berth) const;
     bool dock(BoatState& boat) const;
     void launchBoats();
+    void unpack(WorldSave save);
     void receivePackets();
     void step();
     void stepClient(Client& client);
@@ -89,6 +95,7 @@ private:
     JobSystem m_jobs{2};
     SessionConfig m_config;
     std::optional<SessionConfig> m_pendingConfig;
+    std::optional<WorldSave> m_saved; // until start()
     std::vector<uint8_t> m_encodedConfig;
     uint32_t m_revision = 1;
     std::unique_ptr<SimulationWorld> m_sim;

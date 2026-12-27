@@ -32,7 +32,8 @@ server as a systemd service that starts with the machine, and to update it later
 | Settings | `/etc/default/ocean-server`, then `sudo systemctl restart ocean-server` |
 | Log | `journalctl -u ocean-server -f` |
 | Stop, start | `sudo systemctl stop ocean-server`, `sudo systemctl start ocean-server` |
-| Uninstall | `sudo systemctl disable --now ocean-server`, then delete the service, the settings and `/usr/local/bin/ocean_server` |
+| The saved world | `/var/lib/ocean-server/world.sav` |
+| Uninstall | `sudo systemctl disable --now ocean-server`, then delete the service, the settings, `/usr/local/bin/ocean_server` and the saved world (`/var/lib/private/ocean-server`) |
 
 A status page shows the tick rate, players, memory and the machine's load at
 `http://<this machine>:8080`. It answers the local network only (`--public` in
@@ -55,8 +56,29 @@ Good to know:
   (`kProtocolMagic`). With a different one, the client keeps saying "Connecting to".
 - There is room for 16 players. There is no password: whoever knows the address can join.
 - While nobody is there, time stands still.
-- The world is made from the settings. Ships' positions and the clock are not saved: a
-  restart begins again at the start.
+- The world is made from the settings. What the crew has changed is saved: see below.
+
+### The saved world
+
+With `--save-file PATH` the server keeps its world in a file and goes on from there after a
+restart. The systemd service does so by itself; a server started by hand only if told to.
+
+- Saved are the gold, the furniture in the store and aboard, the ships (where they are,
+  sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the markets, the
+  chart, the fishing tackle, the catch book, the fish in the chests and the clock. Players are not: they come back aboard the first ship, and what they
+  carried lies where they stood.
+- It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
+  crash costs half a minute at most. The old file is only replaced once the new one is
+  complete.
+- `--time` sets the hour of a new world only, unless the clock is stopped with `--freeze-time`.
+- With another `--seed` or other `--world` settings it is another world: the gold, the
+  furniture and the fishing tackle come along, everything else begins again. The old file stays beside the new one, as
+  `world.sav.seed-1234`. To go back, stop the server, rename it to `world.sav` and restore the
+  settings.
+- A damaged file is kept as `world.sav.damaged` and the world begins again; one from a newer
+  version of the server as `world.sav.newer`. If the file is there but cannot be read, the
+  server does not start.
+- To begin again from nothing, stop the server and delete `world.sav`. To make a backup, copy it.
 
 ## The interface
 

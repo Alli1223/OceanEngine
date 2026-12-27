@@ -37,6 +37,11 @@ ArgResult parseSessionArg(std::string_view arg, const std::function<std::string_
     } else if (arg == "--status-file") {
         options.statusFile = next();
         if (options.statusFile.empty()) return ArgResult::Bad;
+    } else if (arg == "--save-file") {
+        options.saveFile = next();
+        if (options.saveFile.empty()) return ArgResult::Bad;
+    } else if (arg == "--save-interval") {
+        if (!parseNumber(next(), options.saveInterval) || !(options.saveInterval > 0.0f)) return ArgResult::Bad;
     } else if (arg == "--clock") {
         float seconds = 0.0f;
         if (!parseNumber(next(), seconds)) return ArgResult::Bad;

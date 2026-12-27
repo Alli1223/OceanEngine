@@ -1,0 +1,276 @@
+#include "engine/multiplayer/WorldSave.hpp"
+
+#include "engine/multiplayer/Protocol.hpp"
+#include "engine/net/ByteStream.hpp"
+
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <fstream>
+#include <iterator>
+#include <system_error>
+#include <utility>
+
+namespace ocean {
+
+namespace {
+
+constexpr std::array<uint8_t, 8> kMagic{'O', 'C', 'E', 'A', 'N', 'S', 'A', 'V'};
+constexpr size_t kHeaderSize = kMagic.size() + sizeof(uint32_t) + 2 * sizeof(uint64_t);
+constexpr uintmax_t kLargest = 16u << 20; // bytes; a real one has some thousands
+constexpr uint8_t kGone = 0xff;           // a kind of thing this version doesn't have
+constexpr uint16_t kGoneShip = 0xffff;
+constexpr size_t kNameLimit = 255;
+
+uint64_t checksum(std::span<const uint8_t> data) { // FNV-1a
+    uint64_t h = 0xcbf29ce484222325u;
+    for (const uint8_t b : data) h = (h ^ b) * 0x100000001b3u;
+    return h;
+}
+
+// Like serializeList() in Protocol.hpp, for lists of any length.
+template <class S, class T, class Each> void list(S& s, std::vector<T>& items, const Each& each) {
+    auto count = static_cast<uint32_t>(items.size());
+    s.value(count);
+    if constexpr (S::kReading) {
+        items.clear();
+        for (uint32_t i = 0; i < count && s.ok(); ++i) each(items.emplace_back());
+    } else {
+        for (T& item : items) each(item);
+    }
+}
+
+// By name: numbers change when a row is added to a table.
+template <class S, class Table, class Index> void byName(S& s, const Table& table, Index& index, Index gone) {
+    std::string name;
+    if constexpr (!S::kReading) name = table[index].id;
+    s.text(name, kNameLimit);
+    if constexpr (S::kReading) {
+        const auto it = std::ranges::find(table, name, [](const auto& row) -> const std::string& { return row.id; });
+        index = it != table.end() ? static_cast<Index>(it - table.begin()) : gone;
+    }
+}
+template <class S> void thing(S& s, uint8_t& type) { byName(s, itemTypes(), type, kGone); }
+
+template <class S> void position(S& s, glm::vec2& p) {
+    s.value(p.x);
+    s.value(p.y);
+}
+
+// An array of which later versions may have more or fewer.
+template <class S, class T, size_t N, class Each> void array(S& s, std::array<T, N>& items, const Each& each) {
+    auto count = static_cast<uint8_t>(N);
+    s.value(count);
+    for (size_t i = 0; i < count; ++i) {
+        T spare{};
+        each(i < N ? items[i] : spare);
+    }
+}
+
+template <class S> void ship(S& s, BoatState& b) {
+    s.value(b.id);
+    byName(s, boatTypes(), b.type, kGoneShip);
+    s.vec(b.position);
+    for (float* v : {&b.rotation.w, &b.rotation.x, &b.rotation.y, &b.rotation.z}) s.value(*v);
+    s.vec(b.velocity);
+    s.vec(b.spin);
+    s.value(b.wheel);
+    array(s, b.sails, [&](SailState& v) { s.value(v.lowered), s.value(v.angle); });
+    s.value(b.cable);
+    s.value(b.dropping);
+    s.value(b.holding);
+    s.vec(b.anchor);
+    array(s, b.lines, [&](MooringLine& v) { s.value(v.tied), s.vec(v.post), s.value(v.length); });
+    array(s, b.leaks, [&](uint8_t& v) { s.value(v); });
+    s.value(b.water);
+    s.value(b.pump);
+    s.value(b.sore);
+    s.value(b.mend);
+    s.value(b.bell);
+    if constexpr (S::kReading) {
+        const float length = glm::length(b.rotation);
+        if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
+    }
+}
+
+// Rows of a table that something is known about, by name.
+template <class S, class Name, class Each> void rows(S& s, size_t size, const Name& name, const Each& each) {
+    auto count = static_cast<uint8_t>(size);
+    s.value(count);
+    for (size_t i = 0; i < count; ++i) {
+        if constexpr (S::kReading) if (!s.ok()) return;
+        std::string id;
+        if constexpr (!S::kReading) id = name(i);
+        s.text(id, kNameLimit);
+        size_t row = 0;
+        while (row < size && id != name(row)) ++row;
+        each(row); // size: no longer in the table
+    }
+}
+
+template <class S> void tackle(S& s, TackleBox& t) {
+    s.value(t.revision);
+    rows(s, kRodCount, [](size_t i) { return rodType(static_cast<RodKind>(i)).id; }, [&](size_t i) {
+        uint8_t spare = 0;
+        s.value(i < kRodCount ? t.rods[i] : spare);
+    });
+    rows(s, kBobberCount, [](size_t i) { return bobberType(static_cast<BobberKind>(i)).id; }, [&](size_t i) {
+        bool owned = i < kBobberCount && t.has(static_cast<BobberKind>(i));
+        s.value(owned);
+        if (owned && i < kBobberCount) t.bobbers = static_cast<uint16_t>(t.bobbers | 1u << i);
+    });
+    rows(s, kFishKindCount, [](size_t i) { return fishType(static_cast<FishKind>(i)).id; }, [&](size_t i) {
+        CatchRecord spare;
+        CatchRecord& r = i < kFishKindCount ? t.book[i] : spare;
+        s.value(r.count), s.value(r.best);
+    });
+    list(s, t.larder, [&](Stowed& v) { s.value(v.chest), thing(s, v.type), s.value(v.worth); });
+    if constexpr (S::kReading) std::erase_if(t.larder, [](const Stowed& v) { return v.type == kGone; });
+}
+
+template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
+    AdventureState& w = a.state;
+    s.value(w.gold);
+    list(s, w.store, [&](Stored& v) { thing(s, v.type), s.value(v.count); });
+    list(s, a.fitted, [&](FamilyFittings& f) {
+        s.text(f.family, kNameLimit);
+        list(s, f.fittings, [&](Fitting& v) { s.value(v.id), thing(s, v.type), s.value(v.worth), s.vec(v.position), s.value(v.yaw); });
+    });
+    list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw); });
+    list(s, w.hunts, [&](Hunt& v) { s.value(v.id), s.value(v.cellX), s.value(v.cellZ), position(s, v.spot), s.value(v.tier); });
+    list(s, w.holes, [&](Hole& v) { s.vec(v.position), s.value(v.depth); });
+    list(s, w.deliveries, [&](Delivery& v) { s.value(v.id), thing(s, v.type), s.value(v.cellX), s.value(v.cellZ), s.value(v.reward), s.value(v.due), s.value(v.condition); });
+    list(s, w.gluts, [&](Glut& v) { s.value(v.cellX), s.value(v.cellZ), thing(s, v.type), s.value(v.count); });
+    list(s, w.taken, [&](uint32_t& v) { s.value(v); });
+    list(s, a.chart.islands, [&](ChartedIsland& v) {
+        s.value(v.cellX), s.value(v.cellZ), s.value(v.known);
+        if constexpr (S::kReading) if (v.known < Known::Heard || v.known >= Known::Count) s.fail();
+    });
+    list(s, a.chart.course, [&](glm::vec2& v) { position(s, v); });
+    s.value(a.chart.revision);
+    list(s, a.visited, [&](uint64_t& v) { s.value(v); });
+    for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);
+    s.value(a.revision);
+    s.value(a.luck);
+    if (version >= 2) {
+        if (!a.tackle) a.tackle.emplace();
+        tackle(s, *a.tackle);
+        s.value(a.nextChest);
+    }
+    if constexpr (S::kReading) {
+        const auto gone = [](const auto& v) { return v.type == kGone; };
+        std::erase_if(w.store, gone);
+        std::erase_if(w.items, gone);
+        std::erase_if(w.deliveries, gone);
+        std::erase_if(w.gluts, gone);
+        for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
+    }
+}
+
+template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
+    s.value(save.seed);
+    list(s, save.world, [&](uint8_t& v) { s.value(v); });
+    s.value(save.time);
+    s.value(save.hours);
+    list(s, save.boats, [&](BoatState& v) { ship(s, v); });
+    adventure(s, save.adventure, version);
+    if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
+}
+
+// Until it is really on the disk, not just on its way there.
+bool writeThrough(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    const int file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (file < 0) return false;
+    bool ok = true;
+    while (ok && !data.empty()) {
+        const ssize_t n = ::write(file, data.data(), data.size());
+        if (n > 0) data = data.subspan(static_cast<size_t>(n));
+        else ok = n < 0 && errno == EINTR;
+    }
+    ok = ok && ::fsync(file) == 0;
+    return ::close(file) == 0 && ok;
+}
+
+} // namespace
+
+std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version) {
+    ByteWriter rest;
+    WorldSave copy = save;
+    everything(rest, copy, version);
+    ByteWriter w;
+    w.bytes(kMagic);
+    w.value(version);
+    w.value(static_cast<uint64_t>(rest.size()));
+    w.value(checksum(rest.data()));
+    w.bytes(rest.data());
+    return {w.data().begin(), w.data().end()};
+}
+
+LoadResult decodeWorldSave(std::span<const uint8_t> data, WorldSave& out) {
+    if (data.size() < kHeaderSize || !std::ranges::equal(data.first(kMagic.size()), kMagic)) return LoadResult::Damaged;
+    ByteReader header(data.subspan(kMagic.size()));
+    uint32_t version = 0;
+    uint64_t length = 0, sum = 0;
+    header.value(version);
+    header.value(length);
+    header.value(sum);
+    if (version > kWorldSaveVersion) return LoadResult::OtherVersion;
+    if (version == 0 || length != header.rest().size() || sum != checksum(header.rest())) return LoadResult::Damaged;
+    ByteReader r(header.rest());
+    WorldSave save;
+    everything(r, save, version);
+    if (!r.ok() || !r.rest().empty()) return LoadResult::Damaged;
+    out = std::move(save);
+    return LoadResult::Loaded;
+}
+
+LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out) {
+    std::error_code error;
+    const auto status = std::filesystem::status(path, error);
+    if (status.type() == std::filesystem::file_type::not_found) return LoadResult::Missing;
+    if (error || status.type() != std::filesystem::file_type::regular) return LoadResult::Unreadable;
+    const auto size = std::filesystem::file_size(path, error);
+    if (error) return LoadResult::Unreadable;
+    if (size > kLargest) return LoadResult::Damaged;
+    std::ifstream file(path, std::ios::binary);
+    std::vector<uint8_t> data(static_cast<size_t>(size));
+    if (!file || (size > 0 && !file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(size)))) return LoadResult::Unreadable;
+    return decodeWorldSave(data, out);
+}
+
+bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    WorldSave check;
+    if (path.empty() || decodeWorldSave(data, check) != LoadResult::Loaded) return false; // a good old file is worth more
+    const std::filesystem::path folder = path.has_parent_path() ? path.parent_path() : ".";
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    std::filesystem::path fresh = path;
+    fresh += ".new";
+    if (!writeThrough(fresh, data)) return false;
+    std::filesystem::rename(fresh, path, error);
+    if (error) return false;
+    if (const int f = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); f >= 0) { // the new name, too
+        ::fsync(f);
+        ::close(f);
+    }
+    return true;
+}
+
+std::optional<std::filesystem::path> keepCopy(const std::filesystem::path& path, const std::string& why) {
+    for (int n = 1; n < 1000; ++n) {
+        std::filesystem::path name = path;
+        name += "." + why + (n > 1 ? "-" + std::to_string(n) : "");
+        std::error_code error;
+        std::filesystem::create_hard_link(path, name, error);
+        if (!error) return name;
+        if (error == std::errc::file_exists) continue;
+        if (std::filesystem::copy_file(path, name, std::filesystem::copy_options::none, error) && !error) return name; // no links on this disk
+        if (error != std::errc::file_exists) return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+} // namespace ocean

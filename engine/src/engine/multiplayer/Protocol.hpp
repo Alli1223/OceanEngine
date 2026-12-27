@@ -78,6 +78,7 @@ struct SessionConfig {
 };
 std::vector<uint8_t> encodeConfig(const SessionConfig& config);
 bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out);
+std::vector<uint8_t> encodeWorld(const WorldParams& world); // the part of it that islands are made from
 bool sameWorld(const SessionConfig& a, const SessionConfig& b);
 
 struct PlayerSnapshot {
