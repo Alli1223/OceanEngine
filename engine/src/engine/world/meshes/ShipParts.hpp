@@ -19,7 +19,10 @@ struct ShellStyle {
     std::function<vec3(const DeckLevel&, float z)> ceiling;
     vec3 bottom = kBottom, rail = kDark * 1.4f;
     bool transom = true;
+    bool stem = true; // false for a flat bow
     bool seams = false; // dark lines between the strakes
+    MeshMaterial skin = kStd; // of the outside; Metal = an iron hull
+    vec3 beams = kDark * 1.7f, frames = kDark * 1.6f, keel = kDark;
 };
 
 void rod(MeshBuilder& b, vec3 from, vec3 to, float r0, float r1, vec3 color, int segments = 6);
