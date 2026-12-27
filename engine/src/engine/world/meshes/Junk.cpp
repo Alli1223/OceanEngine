@@ -79,6 +79,7 @@ void sternPicture(Painter& b, const HullShape& hull) {
         endPanel(b, hull, z, -1.0f, y0, y1, open, 0.0f, i == 0 ? kLime : i < 3 ? kTeak : i == 6 ? kGilt : i == 7 ? kLacquer : kDeepRed * 1.35f);
         if (i > 1) endPanel(b, hull, z + 0.14f, 1.0f, i == 2 ? kMain - 0.05f : y0, y1, open, 0.12f, lining(0.5f * (y0 + y1), z) * 0.8f);
     }
+    cornerPosts(b, hull, z + 0.16f, kMain, kPoop - kSlab, kDeepRed * 1.6f);
     for (const float y : {kLow, kHigh}) b.box({0, y, z + 0.02f}, {kWide + 0.10f, 0.055f, 0.16f}, kGilt, kStd);
     for (int i = 0; i < 3; ++i) {
         const float x = (static_cast<float>(i) - 1.0f) * 2.0f * kWide / 3.0f;

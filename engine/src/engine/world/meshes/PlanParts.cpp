@@ -173,6 +173,18 @@ void endPanel(Painter& b, const HullShape& hull, float z, float face, float y0, 
         }
 }
 
+void cornerPosts(Painter& b, const HullShape& hull, float z, float y0, float y1, vec3 color) {
+    constexpr int kSteps = 10;
+    for (const float side : {1.0f, -1.0f}) {
+        std::vector<vec3> line;
+        for (int i = 0; i <= kSteps; ++i) {
+            const float y = glm::mix(y0, y1, static_cast<float>(i) / kSteps);
+            line.push_back({side * (hull.halfWidth(z, y) - 0.13f), y, z});
+        }
+        b.tube(line, std::vector<float>(line.size(), 0.075f), 8, [&](int, int k) { return color * (k % 2 ? 0.94f : 1.0f); }, kStd);
+    }
+}
+
 void mast(Painter& b, vec3 foot, vec3 top, float r, vec3 wood, vec3 hoops) {
     const vec3 up = top - foot;
     const auto at = [&](float t) { return foot + up * t; };

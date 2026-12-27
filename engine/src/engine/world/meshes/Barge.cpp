@@ -76,6 +76,7 @@ void stern(Painter& b, const HullShape& hull) {
         endPanel(b, hull, z, -1.0f, y0, y1, open, 0.0f, i == 0 ? kOxide : i == 1 ? kBlack : i == 6 ? kIvory : kGreen, kIronwork);
         if (i > 0) endPanel(b, hull, z + 0.13f, 1.0f, i == 1 ? kSaloon - 0.05f : y0, y1, open, 0.12f, lining(0.5f * (y0 + y1), z) * 0.8f);
     }
+    cornerPosts(b, hull, z + 0.15f, kSaloon, kAftDeck - kSlab, kTeak * 1.25f);
     for (const float y : {kLow, kHigh}) b.box({0, y, z + 0.03f}, {kWide + 0.10f, 0.055f, 0.17f}, kIvory, kStd);
     for (int i = -3; i <= 3; ++i) b.box({static_cast<float>(i) * kWide / 3.0f, 0.5f * (kLow + kHigh), z + 0.05f}, {i % 3 ? 0.030f : 0.055f, 0.5f * (kHigh - kLow), 0.07f}, kIvory, kStd);
     b.box({0, s.rim + 0.04f, z + 0.05f}, {s.halfBeam + 0.08f, 0.05f, 0.13f}, kTeak, kStd);

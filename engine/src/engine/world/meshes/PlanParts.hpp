@@ -37,6 +37,8 @@ void band(Painter& b, const HullShape& hull, int rings, float z0, float z1, floa
 // The flat end of a hull at z, seen from outside (face: +1 at the bow) or from inside, between two heights.
 // open: half the width of a window in it.
 void endPanel(Painter& b, const HullShape& hull, float z, float face, float y0, float y1, float open, float inset, vec3 color, MeshMaterial mat = kStd);
+// Timber in the corners between such an end, seen from inside at z, and the sides, from y0 up to y1
+void cornerPosts(Painter& b, const HullShape& hull, float z, float y0, float y1, vec3 color);
 void mast(Painter& b, vec3 foot, vec3 top, float radius, vec3 wood, vec3 hoops);
 void ladderRungs(Painter& b, const BoatType& type, vec3 color);
 
