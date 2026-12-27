@@ -167,6 +167,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Blanket, "blanket", 60, 0, 0, 0, [](B& b, int) { meshBlanket(b); }},
     {K::Apple, "apple", 60, 0, 0, 0, [](B& b, int) { meshApple(b); }},
     {K::OpenBook, "open book", 60, 0, 0, 0, [](B& b, int) { meshOpenBook(b); }},
+    {K::FishingLine, "fishing line", 200, 0, 0, 0, [](B& b, int) { meshFishingLine(b); }},
 
     {K::ChestSmall,     "castaway's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 0); }},
     {K::Chest,          "seafarer's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 1); }},
@@ -229,11 +230,22 @@ template <size_t... I>
 constexpr std::array<PropDef, sizeof...(I)> allFurniture(std::index_sequence<I...>) { return {furniture<I>()...}; }
 constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * kFurnitureStyles>{});
 
+template <size_t I>
+constexpr PropDef fishy() {
+    constexpr size_t rod = I + kFirstFish - kFirstRod, bobber = I + kFirstFish - kFirstBobber;
+    if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
+    else if constexpr (I + kFirstFish >= kFirstRod) return {static_cast<PropKind>(kFirstFish + I), "rod", 90, 25, 0, 0, [](B& b, int) { meshRod(b, static_cast<RodKind>(rod)); }};
+    else return {static_cast<PropKind>(kFirstFish + I), "caught fish", 90, 25, 0, 0, [](B& b, int) { meshFishKind(b, static_cast<FishKind>(I / kDonenessCount), static_cast<Doneness>(I % kDonenessCount)); }};
+}
+template <size_t... I>
+constexpr std::array<PropDef, sizeof...(I)> allFishy(std::index_sequence<I...>) { return {fishy<I>()...}; }
+constexpr auto kFishy = allFishy(std::make_index_sequence<kPropKindCount - kFirstFish>{});
+
 } // namespace
 
 const PropDef& propDef(PropKind kind) {
     const auto k = static_cast<size_t>(kind);
-    return k < kWorldKindCount ? kCatalog[k] : kFurniture[k - kWorldKindCount];
+    return k < kWorldKindCount ? kCatalog[k] : k < kFirstFish ? kFurniture[k - kWorldKindCount] : kFishy[k - kFirstFish];
 }
 
 } // namespace ocean

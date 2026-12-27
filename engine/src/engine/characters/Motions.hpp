@@ -21,7 +21,7 @@ enum class Motion : uint8_t {
     Stand, Tread, Breaststroke, Crawl, Ladder, Rise, Fall, Sit, Dangle, Lie, Soak,
     // With the hands, whatever the legs do
     Carry, Hug, Helm, Ropes, Capstan, Pump, Dig, HammerRest, Hammer, BucketRest, Bucket, SpyglassRest, Spyglass, ReadMap,
-    Lantern, Broom, WateringCan, Fishing, Drink, Basket, Talk, Listen, Wave, Stir, Forge, Weave, Serve, Barber, LapHands,
+    Lantern, Broom, WateringCan, Fishing, Cast, Reel, Drink, Basket, Talk, Listen, Wave, Stir, Forge, Weave, Serve, Barber, LapHands,
     // At a piece of furniture (items/Uses.hpp)
     Privy, Cook, PlayPiano, Chess, Dance, Read, Eat, WashFace, WarmHands, Pet, Peer, Rummage,
     // To pass the time

@@ -108,3 +108,20 @@ To look at the work:
     ocean --stage hair                    # everything there is to choose
     ocean --meet fishing --time 8.5       # a villager who is busy with that
     ocean --host --post 0 --third-person  # at a station of the ship; 0 is the helm
+
+### Fishing
+
+Every ship has a rack of rods and a fish chest near the stern; both can be moved like other
+furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
+let go. When the bobber goes under, click to strike. Hold to wind the line in, let go before it
+snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
+fish from the stern: elsewhere the line gets under the hull.
+
+F puts a fish on a stove or campfire, or into a chest; X eats a cooked one. J opens the catch book.
+Merchants buy fish and sell better rods and bobbers. Fish, rods and bobbers are the tables in
+`engine/src/engine/fishing/` (`FishType.cpp`, `Tackle.cpp`).
+
+    ocean --host --fish tuna --rod admiral   # fishes by itself, at the stern; without --rod it takes one from the rack
+    ocean --host --rod all --fish all --show book  # or tackle, bobbers, tackle-shop
+    ocean --host --give salmon --use stove
+    ocean --camera 11 --watch fish
