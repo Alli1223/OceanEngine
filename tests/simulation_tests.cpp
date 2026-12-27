@@ -160,8 +160,8 @@ void bigShip() {
     std::printf("  mass %.0f t, half length %.1f m\n", d(model.mass) / 1000.0, d(model.halfLength));
     auto sails = [](Tank& t) { for (auto& s : t.boat.sails) s.lowered = 1.0f; };
     auto nothing = [](Tank&) {};
+    std::mutex mutex; // outlives the threads
     std::vector<std::jthread> threads;
-    std::mutex mutex;
     auto start = [&](auto... args) { threads.emplace_back([=, &run] { run(args...); }); };
     auto expect = [&](bool ok, const char* what) { std::scoped_lock lock(mutex); check(ok, what); };
     start("calm", openSea(0.0f), 0.0f, 40.0f, nothing, [=](Tank& t, float, float) { expect(std::abs(t.boat.position.y) < 0.12f && t.tilt() < 1.0f, "the galleon floats level at her waterline"); });
