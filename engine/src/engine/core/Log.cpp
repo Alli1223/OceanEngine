@@ -5,7 +5,11 @@
 #include <mutex>
 #include <string>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace ocean::log {
 
@@ -27,6 +31,17 @@ LevelStyle styleFor(Level level) {
     }
     return {"?", ""};
 }
+
+// Whether colours are seen as such: not in log files.
+bool isTerminal() {
+#if defined(_WIN32)
+    const HANDLE console = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD mode = 0;
+    return GetConsoleMode(console, &mode) && SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+#else
+    return isatty(STDERR_FILENO) != 0;
+#endif
+}
 } // namespace
 
 void write(Level level, std::string_view message) {
@@ -34,7 +49,7 @@ void write(Level level, std::string_view message) {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
     const LevelStyle style = styleFor(level);
     std::scoped_lock lock(g_mutex);
-    static const bool colored = isatty(STDERR_FILENO) != 0; // not into log files
+    static const bool colored = isTerminal();
     const std::string line = std::format("{}[{:8.3f}] {}{} {}\n", colored ? style.color : "", seconds, style.tag, colored ? "\x1b[0m" : "", message);
     std::fputs(line.c_str(), stderr);
 }

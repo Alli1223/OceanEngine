@@ -1,5 +1,11 @@
 # OceanEngine
 
+## Playing
+
+Every [release](https://github.com/Alli1223/OceanEngine/releases) has the game and the
+dedicated server for Windows and Linux. Unpack it and run `ocean`. It needs a graphics driver
+with Vulkan 1.3, and on Linux glibc 2.38 or newer (such as Ubuntu 24.04).
+
 ## Building
 
 The game needs Vulkan 1.3 and a C++23 compiler:
@@ -9,12 +15,25 @@ The game needs Vulkan 1.3 and a C++23 compiler:
 
 It starts with a menu: join a server, or host a game on this computer (`--host` does that
 at once). Esc opens the menu while playing. The player's name, the latest servers and
-what is chosen under Settings are kept in `~/.config/ocean/menu.conf`.
+what is chosen under Settings are kept in `~/.config/ocean/menu.conf`, or on Windows in
+`%APPDATA%\Ocean\menu.conf`.
 
 The dedicated server and the tests need neither Vulkan nor a window:
 
     cmake --preset server && cmake --build --preset server
     ctest --test-dir build/server --output-on-failure
+
+On Windows the same commands work in the UCRT64 shell of [MSYS2](https://www.msys2.org); the
+packages to install are in `.github/workflows/tests.yml`.
+
+## Releasing
+
+Push a version tag. GitHub runs the tests, builds the game for Windows and Linux, and
+publishes the release if all of it passes:
+
+    git tag v0.2.0 && git push origin v0.2.0
+
+A tag with a hyphen, such as `v0.2.0-beta1`, makes a pre-release.
 
 ## Running a server
 

@@ -41,6 +41,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 using namespace ocean;
 
@@ -168,8 +169,8 @@ void bigShip() {
     std::printf("  mass %.0f t, half length %.1f m\n", d(model.mass) / 1000.0, d(model.halfLength));
     auto sails = [](Tank& t) { for (auto& s : t.boat.sails) s.lowered = 1.0f; };
     auto nothing = [](Tank&) {};
+    std::mutex mutex; // outlives the threads
     std::vector<std::jthread> threads;
-    std::mutex mutex;
     auto start = [&](auto... args) { threads.emplace_back([=, &run] { run(args...); }); };
     auto expect = [&](bool ok, const char* what) { std::scoped_lock lock(mutex); check(ok, what); };
     start("calm", openSea(0.0f), 0.0f, 40.0f, nothing, [=](Tank& t, float, float) { expect(std::abs(t.boat.position.y) < 0.12f && t.tilt() < 1.0f, "the galleon floats level at her waterline"); });
@@ -3868,10 +3869,13 @@ void sharedUse() {
     std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
     std::array<PlayerControls, 2> controls;
+    auto last = std::chrono::steady_clock::now();
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {};
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - std::exchange(last, now)).count(); // sleeping takes longer on some systems
+            for (size_t k = 0; k < 2; ++k) clients[k].update(dt, controls[k]), controls[k].use = false, controls[k].look = {};
         }
     };
     run(3.0);
