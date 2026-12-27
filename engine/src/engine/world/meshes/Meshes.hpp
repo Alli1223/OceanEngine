@@ -101,6 +101,24 @@ void meshGalleonHull(MeshBuilder&, ShipStyle);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);
 void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 
+// Barge.cpp
+void meshBargeHull(MeshBuilder&);
+void meshBargeInterior(MeshBuilder&);
+void meshBargeRudder(MeshBuilder&);
+void meshBargeBoom(MeshBuilder&);
+void meshBargeFurled(MeshBuilder&);
+void meshBargeSail(MeshBuilder&);
+void meshBargePennant(MeshBuilder&);
+
+// Junk.cpp
+void meshJunkHull(MeshBuilder&);
+void meshJunkInterior(MeshBuilder&);
+void meshJunkRudder(MeshBuilder&);
+void meshJunkBoom(MeshBuilder&);
+void meshJunkFurled(MeshBuilder&);
+void meshJunkSail(MeshBuilder&);
+void meshJunkPennant(MeshBuilder&);
+
 // Navigation.cpp
 void meshBinnacle(MeshBuilder&);
 void meshBelfry(MeshBuilder&);
