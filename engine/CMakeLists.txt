@@ -5,7 +5,7 @@ file(GLOB_RECURSE OCEAN_CORE_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/*.hpp)
 set(OCEAN_ENGINE_SOURCES ${OCEAN_CORE_SOURCES})
-set(OCEAN_DEVICE_FILES "/engine/(app|platform|render|rhi|ui)/|/audio/(AudioDevice|Miniaudio)|/boats/BoatView\\.|/physics/fluid/|/physics/ocean/OceanSimulation\\.")
+set(OCEAN_DEVICE_FILES "/engine/(app|platform|render|rhi|ui)/|/audio/(AudioDevice|Miniaudio)|/boats/(BoatView|DamageView)\\.|/physics/fluid/|/physics/ocean/OceanSimulation\\.")
 list(FILTER OCEAN_CORE_SOURCES EXCLUDE REGEX "${OCEAN_DEVICE_FILES}")
 list(FILTER OCEAN_ENGINE_SOURCES INCLUDE REGEX "${OCEAN_DEVICE_FILES}")
 

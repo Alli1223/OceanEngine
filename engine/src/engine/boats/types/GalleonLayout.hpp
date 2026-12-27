@@ -22,7 +22,7 @@ inline constexpr float kBerthAft = -11.4f, kPantry = -6.3f, kCrew = 0.6f, kBerth
 inline constexpr float kHoldAft = -9.6f, kHoldFore = 6.2f;
 inline constexpr float kMainMast = 0.0f, kForeMast = 10.4f, kMizzen = -9.3f; // z
 inline constexpr float kDoor = 0.5f, kDoorHeight = 1.95f;              // half width, height
-inline constexpr float kWheelZ = -7.2f;
+inline constexpr float kWheelZ = -7.2f, kPumpZ = -1.05f;
 
 inline const std::vector<DeckLevel>& decks() {
     static const std::vector<DeckLevel> d{
@@ -104,6 +104,7 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::CaptainBed, {2.42f, kMain, -12.0f}, kPort},
         {F::Desk, {-0.8f, kMain, -11.4f}},
         {F::Chair, {-0.8f, kMain, -12.2f}},
+        {F::ChartTable, {-1.80f, kMain, -7.9f}},
         {F::Globe, {-2.5f, kMain, -12.6f}},
         {F::Bookshelf, {-3.62f, kMain, -9.4f}, kStarboard},
         {F::SeaChest, {-3.75f, kMain, -7.7f}, kStarboard, 1},
@@ -169,6 +170,13 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Barrel, {2.15f, kHold, 1.4f}},
         {F::Barrel, {2.1f, kHold, 2.2f}},
         {F::Cat, {-1.7f, kHold, 3.0f}, 1.2f, 2},
+        // Pictures: the middle of the back
+        {F::Painting, {-1.9f, 3.85f, kCabin - 0.10f}, kBack, 0},
+        {F::Painting, {1.9f, 3.85f, kCabin - 0.10f}, kBack, 1},
+        {F::Painting, {-0.55f, 1.50f, kBerthFore - 0.10f}, kBack, 1},
+        {F::Painting, {0.95f, 1.45f, kBerthFore - 0.10f}, kBack, 0},
+        {F::Painting, {-1.75f, 1.50f, kCrew + 0.10f}, 0.0f, 0},
+        {F::Painting, {1.05f, 1.55f, kPantry + 0.10f}, 0.0f, 0},
         // On deck
         {F::Barrel, {1.9f, kMain, -4.55f}},
         {F::Apples, {-1.9f, kMain, -4.55f}},

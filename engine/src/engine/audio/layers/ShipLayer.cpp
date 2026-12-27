@@ -8,6 +8,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 
@@ -43,9 +44,10 @@ public:
 private:
     struct Ship {
         BoatState before;
-        Loop wash{Sound::HullWash}, halyard{Sound::Halyard}, chain{Sound::ChainRun}, scrape{Sound::HullScrape}, stove{Sound::Fire, 0, 0.0f, 1};
+        Loop wash{Sound::HullWash}, halyard{Sound::Halyard}, chain{Sound::ChainRun}, scrape{Sound::HullScrape}, stove{Sound::Fire, 0, 0.0f, 1}, gush{Sound::LeakGush};
         float hoisting = 0.0f, paying = 0.0f, sliding = 0.0f; // 0..1, smoothed
         float wheel = 0.0f, cable = 0.0f, yard = 0.0f;         // moved since the last creak or clank
+        std::array<bool, kMaxSails> drawing{}; // which sails are set just right
         float stress = 0.0f;
         bool touching = false;
         float sinceCrash = 10.0f;
@@ -53,7 +55,7 @@ private:
         glm::vec3 contact{0.0f};
     };
     static void silence(Ship& s, Stage& stage) {
-        for (Loop* l : {&s.wash, &s.halyard, &s.chain, &s.scrape, &s.stove}) stage.stop(*l);
+        for (Loop* l : {&s.wash, &s.halyard, &s.chain, &s.scrape, &s.stove, &s.gush}) stage.stop(*l);
     }
 
     void sound(const SoundScene& scene, Stage& stage, const BoatState& boat, Ship& ship) {
@@ -101,6 +103,9 @@ private:
             hoist = std::max(hoist, std::abs(sail.lowered - was.lowered) / dt / type.sails[i].hoistSpeed);
             ship.yard += std::abs(sail.angle - was.angle);
             if (sail.lowered < 0.05f) continue;
+            const bool set = sailTrim(boat, i, scene.windDirection).set > (ship.drawing[i] ? 0.5f : 0.9f);
+            if (set && !ship.drawing[i] && sail.angle != was.angle) stage.play(Sound::SailFlap, type.sails[i].mast * glm::vec3(1.0f, 0.75f, 1.0f), 1.1f, 0.72f, boat.id); // fills with a clap
+            ship.drawing[i] = set;
             const float yaw = boat.heading() + sail.angle, filled = glm::dot(scene.windDirection, glm::vec2(std::sin(yaw), std::cos(yaw)));
             // Full of wind they are quiet, but for a gust; spilling it they thrash.
             const float loose = 1.0f - glm::smoothstep(0.0f, 0.45f, filled), force = std::clamp(scene.windSpeed / 13.0f, 0.2f, 1.6f);
@@ -118,6 +123,8 @@ private:
                 if (s.kind == kind) return s.stand + glm::vec3(0.0f, 0.9f, 0.0f);
             return glm::vec3(0.0f, 1.5f, 0.0f);
         };
+        const glm::vec3 bell = type.bell.value_or(stationAt(StationKind::Helm) + glm::vec3(0.0f, 1.0f, 0.0f));
+        if (boat.bell != old.bell) stage.play(Sound::BellStroke, bell, 1.0f, 1.0f, boat.id);
         ship.wheel += std::abs(boat.wheel - old.wheel);
         if (ship.wheel > 0.13f) ship.wheel = 0.0f, stage.play(Sound::WheelCreak, stationAt(StationKind::Helm), 0.8f, 1.0f, boat.id);
         const float out = (boat.cable - old.cable) / dt;
@@ -133,6 +140,26 @@ private:
         // --- The galley stove
         for (const CabinLight& l : type.cabinLights)
             if (l.flicker > 0.5f) stage.source(ship.stove, boat.toWorld(l.position), 0.4f, 1.1f);
+
+        // --- Holes and the pump. The bell calls all hands.
+        float spouting = 0.0f, nearest = 1e9f;
+        glm::vec3 where{0.0f};
+        for (size_t i = 0; i < std::min(type.leakSites.size(), kMaxLeaks); ++i) {
+            const uint8_t leak = boat.leaks[i], was = old.leaks[i];
+            const bool open = leak > 0 && leak < kPatched;
+            if (open && (was == 0 || was == kPatched || leak > was)) {
+                stage.play(Sound::HullCrash, type.leakSites[i].position, 0.55f, 1.35f, boat.id);
+                stage.play(Sound::ShipBell, bell, 1.0f, 1.0f, boat.id, 0.6f);
+            }
+            if (!open) continue;
+            spouting += 0.45f + 0.25f * static_cast<float>(leak);
+            const glm::vec3 p = boat.toWorld(type.leakSites[i].position);
+            if (const float d = glm::length(p - scene.ear.position); d < nearest) nearest = d, where = p;
+        }
+        stage.source(ship.gush, where, std::min(spouting, 1.4f), 1.1f - 0.08f * std::min(spouting, 2.0f));
+        if (boat.water >= 1.0f && old.water < 1.0f) stage.play(Sound::ShipBell, bell, 1.2f, 1.0f, boat.id), stage.play(Sound::TimberGroan, {0.0f, 0.0f, 0.0f}, 1.3f, 0.8f, boat.id);
+        if (boat.water >= 1.0f && stage.chance(1.3f)) stage.play(Sound::TimberGroan, somewhere(), 1.1f, 0.85f, boat.id);
+        if (std::floor(boat.pump / 6.2831853f) != std::floor(old.pump / 6.2831853f)) stage.play(Sound::PumpStroke, stationAt(StationKind::Pump), 0.9f, 1.0f, boat.id);
 
         collisions(scene, stage, boat, ship, size);
     }

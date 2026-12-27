@@ -128,6 +128,7 @@ bool setWorldParam(ocean::WorldParams& p, std::string_view name, std::string_vie
     else if (name == "coast") p.coastDetail = v;
     else if (name == "chance") p.islandChance = v;
     else if (name == "spacing") p.cellSize = std::max(v, 300.0f);
+    else if (name == "giants") p.giantChance = v;
     else if (name == "size-min") p.radius.min = std::max(v, 30.0f);
     else if (name == "size-max") p.radius.max = std::max(v, 30.0f);
     else return false;

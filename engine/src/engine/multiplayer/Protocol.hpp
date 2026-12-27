@@ -2,8 +2,10 @@
 
 #include "engine/boats/Boat.hpp"
 #include "engine/net/ByteStream.hpp"
+#include "engine/items/Adventure.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
+#include "engine/world/VillageLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <cstdint>
@@ -19,6 +21,8 @@
 //   server -> client  Config     world, sea and clock, in parts
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
+//   server -> client  Adventure  30 / s, items, maps and gold: complete state too
+//   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   both              Bye
 //
 // Nothing needs a reliable channel: lost packets are covered by the next one.
@@ -26,7 +30,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f05; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0f; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -36,7 +40,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Challenge };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -51,15 +55,18 @@ struct SessionConfig {
     uint16_t ship = 0;  // the boat type everybody spawns on
     bool fleet = false; // one of every other type at anchor nearby
     // Time of day is a function of the sea clock.
+    bool damage = true;  // ships can be holed and sink
     double clockBase = 0.0; // sea time at which it was hoursAtBase
     double hoursAtBase = 9.5;
     float dayLengthMinutes = 24.0f;
     bool clockPaused = false;
     double startTime = 0.0; // of the server's clock; not sent
+    bool docked = false;    // the first ship starts alongside the nearest pier, not at anchor; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
-        return clockPaused || dayLengthMinutes <= 0.0f ? hoursAtBase : hoursAtBase + (time - clockBase) * 24.0 / (static_cast<double>(dayLengthMinutes) * 60.0);
+        return clock().hoursAt(time);
     }
+    DayClock clock() const { return {clockBase, hoursAtBase, dayLengthMinutes, clockPaused}; }
     void setHours(double time, double hours) {
         clockBase = time;
         hoursAtBase = hours;
@@ -98,6 +105,10 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.moveX);
     s.value(m.moveY);
     s.value(m.buttons);
+    s.value(m.tool);
+    s.value(m.turn);
+    s.value(m.target);
+    if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y);
 }
 
 template <class S> void serialize(S& s, BoatState& m) {
@@ -120,6 +131,10 @@ template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.dropping);
     s.value(m.holding);
     if (m.holding) s.vec(m.anchor);
+    s.value(m.water);
+    s.value(m.pump);
+    s.value(m.bell);
+    for (size_t i = 0; i < std::min(kMaxLeaks, m.spec().leakSites.size()); ++i) s.value(m.leaks[i]);
     for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
         s.value(m.lines[i].tied);
         if (!m.lines[i].tied) continue;
@@ -142,6 +157,12 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     s.value(p.grounded);
     s.value(p.station);
     s.value(p.ladder);
+    s.value(p.carrying);
+    s.value(p.tool);
+    if (p.carrying > itemTypes().size()) p.carrying = 0;
+    if (p.tool >= Tool::Count) p.tool = Tool::Hands;
+    s.value(p.acting);
+    s.value(p.bucketFull);
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
@@ -152,6 +173,136 @@ template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_
         list.resize(count);
     }
     for (size_t i = 0; i < count; ++i) serialize(s, list[i]);
+}
+
+template <class S> void serialize(S& s, ItemState& m) {
+    s.value(m.id);
+    s.value(m.type);
+    if (m.type >= itemTypes().size()) {
+        m.type = 0;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.value(m.holder);
+    s.value(m.boat);
+    s.value(m.worth);
+    s.vec(m.position);
+    s.halfVec(m.velocity);
+    s.value(m.yaw);
+}
+template <class S> void serialize(S& s, Hunt& m) {
+    s.value(m.id);
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.spot.x);
+    s.value(m.spot.y);
+    s.value(m.tier);
+}
+template <class S> void serialize(S& s, Hole& m) {
+    s.vec(m.position);
+    s.value(m.depth);
+}
+template <class S> void serialize(S& s, AdventureEvent& m) {
+    s.value(m.sequence);
+    s.value(m.kind);
+    s.value(m.player);
+    s.value(m.value);
+}
+template <class S> void serialize(S& s, Stored& m) {
+    s.value(m.type);
+    s.value(m.count);
+    if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
+}
+template <class S> void serialize(S& s, Delivery& m) {
+    s.value(m.id);
+    s.value(m.type);
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.reward);
+    s.value(m.due);
+    s.value(m.condition);
+    if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
+}
+template <class S> void serialize(S& s, Glut& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.type);
+    s.value(m.count);
+}
+template <class S> void serialize(S& s, uint32_t& m) { s.value(m); }
+template <class S> void serialize(S& s, Chat& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.villager);
+    s.value(m.line);
+    s.value(m.held);
+    s.value(m.until);
+}
+template <class S> void serialize(S& s, Sighting& m) {
+    s.value(m.id);
+    s.value(m.kind);
+    s.value(m.player);
+    s.value(m.clear);
+    s.value(m.position.x);
+    s.value(m.position.y);
+    s.value(m.until);
+    if constexpr (S::kReading) if (m.kind >= SightKind::Count) s.fail();
+}
+template <class S> void serialize(S& s, AdventureState& m) {
+    s.value(m.time);
+    s.value(m.gold);
+    serializeList(s, m.items, kMaxItems);
+    serializeList(s, m.hunts, kMaxHunts);
+    serializeList(s, m.holes, kMaxHoles);
+    serializeList(s, m.events, kMaxEvents);
+    serializeList(s, m.store, kMaxStored);
+    serializeList(s, m.deliveries, kMaxDeliveries);
+    serializeList(s, m.gluts, kMaxGluts);
+    serializeList(s, m.taken, kMaxTaken);
+    serializeList(s, m.chats, kMaxChats);
+    serializeList(s, m.sightings, kMaxSightings);
+}
+template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
+    s.value(m.id);
+    s.value(m.type);
+    if (m.type >= itemTypes().size()) {
+        m.type = 0;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.value(m.worth);
+    for (int i = 0; i < 3; ++i) {
+        auto mm = static_cast<int16_t>(std::lround(m.position[i] * 1000.0f));
+        s.value(mm);
+        if constexpr (S::kReading) m.position[i] = static_cast<float>(mm) / 1000.0f;
+    }
+    auto turn = static_cast<uint16_t>(std::lround(m.yaw / 6.28318531f * 65536.0f));
+    s.value(turn);
+    if constexpr (S::kReading) m = rounded([&] { Fitting f = m; f.yaw = static_cast<float>(turn) / 65536.0f * 6.28318531f; return f; }());
+}
+template <class S> void serialize(S& s, FittedBoat& m) {
+    s.value(m.boat);
+    s.value(m.revision);
+    serializeList(s, m.fittings, kMaxFittings);
+}
+
+template <class S> void serialize(S& s, SeaChart& m) {
+    s.value(m.revision);
+    auto islands = static_cast<uint16_t>(std::min(m.islands.size(), kMaxCharted));
+    auto marks = static_cast<uint8_t>(std::min(m.course.size(), kMaxCourse));
+    s.value(islands);
+    s.value(marks);
+    if constexpr (S::kReading) {
+        if (islands > kMaxCharted || marks > kMaxCourse) return s.fail();
+        m.islands.resize(islands);
+        m.course.resize(marks);
+    }
+    for (size_t i = 0; i < islands; ++i) {
+        ChartedIsland& c = m.islands[i];
+        s.value(c.cellX);
+        s.value(c.cellZ);
+        s.value(c.known);
+        if constexpr (S::kReading) if (c.known < Known::Heard || c.known >= Known::Count) return s.fail();
+    }
+    for (size_t i = 0; i < marks; ++i) s.value(m.course[i].x), s.value(m.course[i].y);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {
@@ -172,8 +323,11 @@ struct SimulationWorld {
     // Loads what is needed around p in the background, or right now.
     void prefetch(glm::vec3 p, bool wait = false);
 
+    void configure(const SessionConfig& config); // the same world, other weather or another time of day
+
     std::shared_ptr<const WorldGenerator> world;
     std::unique_ptr<SeaSurface> sea;
+    DayClock clock;
     std::unique_ptr<WorldColliders> colliders;
 };
 

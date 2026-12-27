@@ -168,4 +168,25 @@ void meshSheep(MeshBuilder& b) {
     }
 }
 
+// Pecks by tilting the whole bird: see ItemView::villagers.
+void meshHen(MeshBuilder& b) {
+    constexpr MeshMaterial kStd = MeshMaterial::Standard;
+    const vec3 feather{0.42f, 0.17f, 0.06f}, pale{0.66f, 0.42f, 0.20f}, red{0.60f, 0.05f, 0.03f}, horn{0.72f, 0.42f, 0.08f};
+    b.sphere({0, 0.205f, 0}, {0.098f, 0.100f, 0.140f}, 3, [&](vec3 d) { return glm::mix(feather, pale, glm::smoothstep(0.1f, 0.9f, -d.y)); }, kStd);
+    b.tube({{0, 0.23f, -0.10f}, {0, 0.31f, -0.165f}, {0, 0.36f, -0.175f}}, {0.066f, 0.050f, 0.010f}, 9, [&](int, int) { return feather * 0.55f; }, kStd);
+    b.tube({{0, 0.24f, 0.075f}, {0, 0.31f, 0.115f}, {0, 0.355f, 0.128f}}, {0.066f, 0.045f, 0.038f}, 10, [&](int, int) { return pale * 1.1f; }, kStd);
+    b.sphere({0, 0.360f, 0.132f}, vec3(0.045f), 2, [&](vec3) { return feather * 1.3f; }, kStd);
+    b.cone({0, 0.352f, 0.168f}, {0, 0.343f, 0.212f}, 0.014f, 6, horn, kStd);
+    for (int i = 0; i < 3; ++i) b.sphere({0, 0.412f - 0.006f * static_cast<float>(i), 0.150f - 0.024f * static_cast<float>(i)}, {0.009f, 0.018f, 0.015f}, 1, [&](vec3) { return red; }, kStd);
+    b.sphere({0, 0.320f, 0.170f}, {0.010f, 0.020f, 0.010f}, 1, [&](vec3) { return red; }, kStd);
+    for (const float s : {1.0f, -1.0f}) {
+        b.sphere({s * 0.040f, 0.368f, 0.150f}, vec3(0.008f), 1, [](vec3) { return vec3(0.01f); }, kStd);
+        b.sphere({s * 0.088f, 0.215f, -0.015f}, {0.026f, 0.064f, 0.098f}, 2, [&](vec3) { return feather * 0.8f; }, kStd);
+        const uint32_t leg = b.vertexCount();
+        b.tube({{s * 0.040f, 0.0f, 0.005f}, {s * 0.040f, 0.12f, 0.0f}}, {0.009f, 0.010f}, 6, [&](int, int) { return horn; }, MeshMaterial::Leg);
+        for (const float a : {-0.6f, 0.0f, 0.6f}) b.tube({{s * 0.040f, 0.006f, 0.0f}, {s * 0.040f + 0.045f * std::sin(a), 0.004f, 0.045f * std::cos(a)}}, {0.007f, 0.004f}, 5, [&](int, int) { return horn; }, MeshMaterial::Leg);
+        b.setSway(leg, [s](vec3 p) { return s * std::max(0.14f - p.y, 0.0f); });
+    }
+}
+
 } // namespace ocean

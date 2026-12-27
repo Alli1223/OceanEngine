@@ -77,8 +77,8 @@ IslandType tropicalIsland() {
          .range = 3.0f, .speed = 0.35f, .scale = {0.8f, 1.5f}, .sideways = true, .needsPlants = false, .viewDistance = 70.0f},
     };
 
-    t.village.landmarks = {K::BeachBar, K::BoatShed};
-    t.village.houses = {{K::Hut, 1.4f}, {K::StiltHouse, 1.6f}, {K::BoatShed, 0.3f}};
+    t.village.landmarks = {K::BeachBar, K::TradingPost, K::NetLoft, K::BoatShed};
+    t.village.houses = {{K::Hut, 1.1f}, {K::StiltHouse, 1.2f}, {K::Longhouse, 0.8f}, {K::WhiteHouse, 1.2f}, {K::BeachHouse, 1.1f}, {K::TallHut, 1.1f}, {K::BoatShed, 0.2f}, {K::NetLoft, 0.3f}, {K::BeachBar, 0.1f}};
     t.village.market = {K::FishStall, K::MarketStall};
     t.village.gardens = {K::FlowerBed, K::FlowerBed, K::Vegetables};
     t.village.centrepiece = K::Campfire;

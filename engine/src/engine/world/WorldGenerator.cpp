@@ -5,6 +5,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace ocean {
@@ -47,14 +48,44 @@ float pick(Rng& rng, Range r) { return rng.range(r.min, r.max); }
 WorldGenerator::WorldGenerator(const WorldParams& params)
     : m_params(params), m_noise(hashCombine(params.seed, 1)), m_warpNoise(hashCombine(params.seed, 2)),
       m_detailNoise(hashCombine(params.seed, 3)), m_forestNoise(hashCombine(params.seed, 4)) {
+    static std::atomic<uint64_t> worlds{0};
+    m_id = ++worlds;
     if (m_params.types.empty()) m_params.types = defaultIslandTypes();
 }
 
-std::optional<Island> WorldGenerator::islandInCell(int32_t cx, int32_t cz) const {
+const std::optional<Island>& WorldGenerator::cell(int32_t cx, int32_t cz) const {
+    struct Known {
+        uint64_t world = 0;
+        int32_t x = 0, z = 0;
+        std::optional<Island> island;
+    };
+    thread_local std::vector<Known> known(256); // 16 x 16 cells
+    Known& k = known[static_cast<size_t>((cx & 15) | ((cz & 15) << 4))];
+    if (k.world != m_id || k.x != cx || k.z != cz) k = {m_id, cx, cz, makeIsland(cx, cz)};
+    return k.island;
+}
+
+std::optional<Island> WorldGenerator::islandInCell(int32_t cx, int32_t cz) const { return cell(cx, cz); }
+
+// At most one in a block of 4 x 4 cells, and in the middle of it: so there are never two side by side,
+// and those next to it are in the same block.
+std::optional<std::array<int32_t, 2>> WorldGenerator::giantNear(int32_t cx, int32_t cz) const {
+    if (std::abs(cx) <= 1 && std::abs(cz) <= 1) return m_params.homeRadius > 480.0f ? std::optional(std::array<int32_t, 2>{0, 0}) : std::nullopt;
+    const int32_t bx = cx >> 2, bz = cz >> 2; // rounds down
+    Rng rng(hash2i(bx, bz, m_params.seed), 0x61a27u);
+    if (!rng.chance(m_params.giantChance)) return std::nullopt;
+    const std::array<int32_t, 2> at{bx * 4 + rng.rangeInt(1, 2), bz * 4 + rng.rangeInt(1, 2)};
+    if (std::abs(at[0]) <= 2 && std::abs(at[1]) <= 2) return std::nullopt; // not next to the start
+    return std::abs(at[0] - cx) <= 1 && std::abs(at[1] - cz) <= 1 ? std::optional(at) : std::nullopt;
+}
+
+std::optional<Island> WorldGenerator::makeIsland(int32_t cx, int32_t cz) const {
     const WorldParams& p = m_params;
     Rng rng(hash2i(cx, cz, p.seed), 0x1234u);
     const bool home = cx == 0 && cz == 0; // there is always an island next to the start
-    if (!rng.chance(p.islandChance) && !home) return std::nullopt;
+    const auto big = giantNear(cx, cz);
+    const bool giant = big && (*big)[0] == cx && (*big)[1] == cz;
+    if (!rng.chance(p.islandChance) && !home && !giant) return std::nullopt;
 
     Island is;
     is.cellX = cx;
@@ -71,25 +102,34 @@ std::optional<Island> WorldGenerator::islandInCell(int32_t cx, int32_t cz) const
         is.type = static_cast<uint32_t>(std::clamp(p.homeType, 0, static_cast<int>(p.types.size()) - 1));
         is.cover = p.homeCover;
         is.radius = p.homeRadius;
+    } else if (giant) {
+        is.radius = pick(shape, p.giantRadius);
+        is.cover = std::max(is.cover, IslandCover::Sparse);
+    } else if (big) {
+        is.radius = std::min(is.radius, 70.0f + 0.2f * is.radius);
     }
     // Every point only looks at its 3x3 neighbouring cells, so an island must not reach past them.
     const float reach = (0.95f * p.cellSize - p.shelfWidth - p.slopeWidth - 15.0f) / 1.6f;
-    is.radius = std::clamp(is.radius, 30.0f, std::max(reach, 30.0f));
+    is.radius = std::clamp(is.radius, 30.0f, std::max(giant ? 1.4f * reach : reach, 30.0f)); // huge ones lie in the middle of their cell
 
     const TerrainShape& terrain = p.types[is.type].terrain;
-    is.peak = pick(shape, terrain.peak) * std::clamp(is.radius / 150.0f, 0.35f, 1.6f);
+    is.peak = pick(shape, terrain.peak) * std::clamp(is.radius / 150.0f, 0.35f, giant ? 2.3f : 1.6f);
     is.beachWidth = pick(shape, terrain.beachWidth);
     is.cliffHeight = pick(shape, terrain.cliffHeight);
     const float jitter = std::max(0.5f * p.cellSize - 1.35f * is.radius, 0.0f) * 0.9f;
     is.center = (glm::vec2(static_cast<float>(cx), static_cast<float>(cz)) + 0.5f) * p.cellSize;
-    const glm::vec2 offset{shape.range(-1.0f, 1.0f), shape.range(-1.0f, 1.0f)};
-    if (!home) is.center += offset * jitter;
+    glm::vec2 offset{shape.range(-1.0f, 1.0f), shape.range(-1.0f, 1.0f)};
+    if (big && !giant) { // keep well away from it
+        if (const int dx = cx - (*big)[0]; dx != 0) offset.x = static_cast<float>(dx) * (0.6f + 0.4f * std::abs(offset.x));
+        if (const int dz = cz - (*big)[1]; dz != 0) offset.y = static_cast<float>(dz) * (0.6f + 0.4f * std::abs(offset.y));
+    }
+    if (!home && !giant) is.center += offset * jitter;
 
-    is.village = is.cover != IslandCover::Barren && people.chance(p.villageChance);
+    is.village = is.cover != IslandCover::Barren && (people.chance(p.villageChance) || giant);
     if (home) is.village = p.homeVillage;
     if (is.radius < 60.0f) is.village = false;
     shapeCoast(is);
-    if (is.village) placeVillage(is);
+    if (is.village) planSettlement(is, p);
     return is;
 }
 
@@ -129,17 +169,6 @@ void WorldGenerator::shapeCoast(Island& is) const {
     });
 }
 
-void WorldGenerator::placeVillage(Island& is) const {
-    Rng rng(hashCombine(is.seed, 5));
-    const float R = is.radius;
-    is.villageDir = direction(rng.range(0.0f, kTwoPi));
-    is.bayRadius = std::clamp(R * 0.27f, 24.0f, 48.0f);
-    is.squareRadius = std::clamp(R * 0.3f, 24.0f, 46.0f);
-    is.bay = is.center + is.villageDir * R * 0.92f;
-    // The square lies far enough from the water for a beach in between.
-    is.square = is.bay - is.villageDir * (is.bayRadius + is.squareRadius * 0.55f + is.beachWidth);
-}
-
 void WorldGenerator::islandsInBox(glm::vec2 min, glm::vec2 max, std::vector<Island>& out) const {
     const float cs = m_params.cellSize;
     const int32_t x0 = static_cast<int32_t>(std::floor(min.x / cs)) - 1;
@@ -148,7 +177,7 @@ void WorldGenerator::islandsInBox(glm::vec2 min, glm::vec2 max, std::vector<Isla
     const int32_t z1 = static_cast<int32_t>(std::floor(max.y / cs)) + 1;
     for (int32_t z = z0; z <= z1; ++z)
         for (int32_t x = x0; x <= x1; ++x) {
-            const auto is = islandInCell(x, z);
+            const auto& is = cell(x, z);
             if (!is) continue;
             const glm::vec2 closest = glm::clamp(is->center, min, max);
             const float r = is->influenceRadius(m_params);
@@ -168,6 +197,18 @@ std::optional<Island> WorldGenerator::nearestIsland(glm::vec2 p, float searchRad
             best = is;
         }
     }
+    return best;
+}
+
+std::optional<Island> WorldGenerator::nearestGiant(glm::vec2 p, int cells) const {
+    const auto cx = static_cast<int32_t>(std::floor(p.x / m_params.cellSize)), cz = static_cast<int32_t>(std::floor(p.y / m_params.cellSize));
+    std::optional<Island> best;
+    for (int32_t z = cz - cells; z <= cz + cells; ++z)
+        for (int32_t x = cx - cells; x <= cx + cells; ++x) {
+            const auto at = giantNear(x, z);
+            if (!at || (*at)[0] != x || (*at)[1] != z) continue;
+            if (const auto is = makeIsland(x, z); is && (!best || glm::length(is->center - p) < glm::length(best->center - p))) best = is;
+        }
     return best;
 }
 
@@ -202,7 +243,7 @@ float WorldGenerator::coastDistance(const Island& is, glm::vec2 p) const {
     }
     if (is.village) {
         // Not warped: the square, beach and dock need dependable ground.
-        s = smoothMax(s, is.squareRadius + is.beachWidth - glm::length(p - is.square), 14.0f);
+        s = smoothMax(s, is.beachWidth - is.townDistance(p), 14.0f);
         s = smoothMin(s, segmentDistance(p, is.bay, is.bay + is.villageDir * R) - is.bayRadius, 10.0f);
     }
     return s;
@@ -218,7 +259,15 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
         const float b = std::min(s / is.beachWidth, 1.0f);
         float h = 1.7f * b * (1.5f - 0.5f * b * b) + 0.012f * s;
         // The village stands on level ground, and hills start behind it.
-        const float wild = is.village ? smoothstep(is.squareRadius * 0.95f, is.squareRadius * 2.0f, glm::length(p - is.square)) : 1.0f;
+        float wild = 1.0f;
+        if (is.village) {
+            const float away = is.townDistance(p);
+            wild = smoothstep(-2.0f, 42.0f, away);
+            // It climbs gently from behind the square, with a hump here and there.
+            const float inland = std::min(glm::dot(is.square - p, is.villageDir) - 15.0f, 2.0f * is.townHalf.y + 10.0f);
+            if (inland > 0.0f && away < 70.0f)
+                h += is.rise * (inland + 6.0f * (m_noise(p * 0.021f) + 0.4f) * std::min(inland / 20.0f, 1.0f)) * smoothstep(is.beachWidth, is.beachWidth + 30.0f, s) * (1.0f - smoothstep(0.0f, 70.0f, away));
+        }
         if (wild <= 0.0f) return h + 0.12f * m_detailNoise(p * 0.2f);
 
         const float cliffs = smoothstep(1.0f - t.cliffs, 1.12f - t.cliffs, 0.5f + 0.9f * m_noise(p * 0.009f + 71.0f)) * wild;
@@ -239,8 +288,8 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
     h -= 0.012f * u;
     h += 0.15f * m_detailNoise(p * 0.35f) * (1.0f - shelf); // sand ripples
     if (is.village) { // a channel for ships, deep enough for a galleon, through the bay to the pier
-        const float aside = segmentDistance(p, is.bay - is.villageDir * is.bayRadius * 0.35f, is.bay + is.villageDir * R);
-        h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(17.0f, 30.0f, aside)) * smoothstep(0.0f, 11.0f, u);
+        const float aside = segmentDistance(p, is.bay - is.villageDir * std::max(is.bayRadius * 0.35f, is.bayRadius - 31.0f), is.bay + is.villageDir * R);
+        h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(is.channel, is.channel + 13.0f, aside)) * smoothstep(0.0f, 11.0f, u);
     }
     const float floorMix = smoothstep(wp.shelfWidth, wp.shelfWidth + wp.slopeWidth, u);
     return h + (seabed(p) - h) * floorMix;
@@ -265,7 +314,7 @@ float WorldGenerator::forest(const Island& is, glm::vec2 p) const {
     const float n = 0.5f + 1.25f * m_forestNoise.fbm(p * 0.013f, 3);
     const float trees = smoothstep(1.0f - cover - 0.1f, 1.0f - cover + 0.1f, n);
     // People have cleared the land around their village.
-    return is.village ? trees * smoothstep(is.squareRadius * 0.8f, is.squareRadius * 1.25f, glm::length(p - is.square)) : trees;
+    return is.village ? trees * smoothstep(-6.0f, 10.0f, is.townDistance(p)) : trees;
 }
 
 float WorldGenerator::groundCover(const Island& is, glm::vec2 p) const {
@@ -277,6 +326,7 @@ float WorldGenerator::groundCover(const Island& is, glm::vec2 p) const {
         const float wobble = 1.5f * m_forestNoise(p * 0.3f);
         cover *= smoothstep(6.5f, 9.0f, glm::length(p - is.square) + wobble);
         cover *= smoothstep(1.3f, 2.6f, segmentDistance(p, is.square, is.bay) + wobble * 0.5f);
+        if (is.streetCount > 0 && is.townDistance(p) < 6.0f) cover *= smoothstep(-0.7f, 0.7f, is.streetDistance(p) + wobble * 0.35f);
     }
     return cover;
 }
@@ -288,7 +338,7 @@ float WorldGenerator::height(glm::vec2 p) const {
     const auto cz = static_cast<int32_t>(std::floor(p.y / cs));
     for (int32_t z = cz - 1; z <= cz + 1; ++z)
         for (int32_t x = cx - 1; x <= cx + 1; ++x) {
-            const auto is = islandInCell(x, z);
+            const auto& is = cell(x, z);
             if (!is) continue;
             const glm::vec2 d = p - is->center;
             const float r = is->influenceRadius(m_params);

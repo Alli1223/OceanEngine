@@ -153,6 +153,86 @@ void meshVegetables(MeshBuilder& builder) { // a kitchen garden, 3 x 2 m
     ball(b, {1.25f, 1.40f, -1.0f}, vec3(0.13f), {0.52f, 0.40f, 0.21f});
     lathe(b, {1.25f, 1.47f, -1.0f}, {{0.25f, 0.0f}, {0.24f, 0.015f}, {0.12f, 0.03f}, {0.06f, 0.20f}}, {0.44f, 0.32f, 0.13f}, 12);
 }
+void meshPierDeck(MeshBuilder& builder) { // 4 m of a grand pier, 7.5 m wide
+    Town b(builder);
+    for (int i = 0; i < 14; ++i)
+        for (const float s : {-1.0f, 1.0f}) { // planks laid across in two lengths
+            const float joint = i % 2 ? 0.55f : -0.55f;
+            const float from = s < 0.0f ? -3.75f : joint, to = s < 0.0f ? joint : 3.75f;
+            b.box({0.5f * (from + to), -0.05f, -2.0f + 4.0f * (static_cast<float>(i) + 0.5f) / 14.0f}, {0.5f * (to - from) - 0.008f, 0.045f, 0.132f}, jitterColor(b.rng(), kTimber * 1.12f, 0.16f), kStd);
+        }
+    for (const float s : {-1.0f, 1.0f}) {
+        b.box({s * 3.68f, 0.05f, 0}, {0.07f, 0.055f, 2.0f}, kOld, kStd); // kerb
+        b.box({s * 3.45f, -0.22f, 0}, {0.10f, 0.13f, 2.0f}, kOld, kStd);
+        b.box({s * 1.2f, -0.22f, 0}, {0.10f, 0.13f, 2.0f}, kOld, kStd);
+        b.tube({{s * 3.62f, -9.0f, 0}, {s * 3.62f, -2.0f, 0}, {s * 3.62f, 0.42f, 0}}, {0.20f, 0.19f, 0.17f}, 9, [&](int, int k) { return kOld * (k % 2 ? 0.88f : 1.08f); }, kStd);
+        b.tube({{s * 1.2f, -9.0f, 0}, {s * 1.2f, -0.3f, 0}}, {0.18f, 0.16f}, 8, [&](int, int k) { return kOld * (k % 2 ? 0.8f : 1.0f); }, kStd);
+        for (int i = 0; i < 3; ++i) ring(b, {s * 3.62f, 0.18f + 0.045f * static_cast<float>(i), 0}, kUp, 0.185f, 0.022f, kRope, 12); // rope round the heads of the piles
+        rod(b, {s * 3.62f, -2.6f, 0}, {s * 1.2f, -0.4f, 0}, 0.07f, 0.07f, kOld * 0.9f, 6);
+    }
+    b.box({0, -0.42f, 0}, {3.6f, 0.09f, 0.10f}, kOld * 0.9f, kStd);
+}
+void meshPierGate(MeshBuilder& builder) { // an arch over a grand pier, name board to the land (-Z)
+    Town b(builder);
+    for (const float s : {-1.0f, 1.0f}) {
+        const float x = s * 3.98f;
+        b.box({x, 1.2f, 0}, {0.17f, 2.6f, 0.17f}, kTimber, kStd);
+        b.box({x, -0.05f, 0}, {0.25f, 0.42f, 0.25f}, kOld, kStd);
+        b.box({x, 3.72f, 0}, {0.26f, 0.05f, 0.26f}, kOld, kStd);
+        rod(b, {x, 2.5f, 0}, {x - s * 1.15f, 3.55f, 0}, 0.075f, 0.075f, kOld, 7);
+        b.cone({x, 3.77f, 0}, {x, 4.25f, 0}, 0.20f, 4, kMadder * 1.2f, kStd, true);
+        ball(b, {x, 4.29f, 0}, vec3(0.07f), b.c.gold, 1);
+        for (const float z : {-1.0f, 1.0f}) { // lanterns on both sides
+            const vec3 hook{x - s * 0.95f, 2.98f, z * 0.24f};
+            rod(b, hook + kUp * 0.20f, hook + kUp * 0.42f, 0.012f, 0.012f, kIron, 5);
+            b.box(hook, {0.10f, 0.15f, 0.10f}, {1.0f, 0.72f, 0.38f}, MeshMaterial::Lamp);
+            b.box(hook + kUp * 0.175f, {0.13f, 0.025f, 0.13f}, kIron, kStd);
+            b.box(hook - kUp * 0.165f, {0.13f, 0.020f, 0.13f}, kIron, kStd);
+        }
+    }
+    b.box({0, 3.55f, 0}, {4.15f, 0.13f, 0.12f}, kTimber * 1.05f, kStd);
+    for (int i = 0; i < 12; ++i) { // a shingled roof over the beam
+        const float x = -4.05f + 8.1f * (static_cast<float>(i) + 0.5f) / 12.0f;
+        for (const float z : {-1.0f, 1.0f}) b.box({x, 3.92f, z * 0.24f}, {0.335f, 0.022f, 0.34f}, jitterColor(b.rng(), kOld * 1.25f, 0.18f), kStd, {1, 0, 0}, {0, 1.0f, z * 0.62f});
+    }
+    b.box({0, 4.09f, 0}, {4.15f, 0.04f, 0.06f}, kOld, kStd);
+    b.box({0, 3.12f, 0}, {1.55f, 0.30f, 0.05f}, kIndigo * 1.5f, kStd); // the board, with an anchor
+    for (const float z : {-1.0f, 1.0f}) {
+        b.box({0, 3.12f, z * 0.055f}, {1.44f, 0.235f, 0.008f}, kIndigo * 1.1f, kStd);
+        const float f = z * 0.075f;
+        rod(b, {0, 2.94f, f}, {0, 3.30f, f}, 0.018f, 0.018f, b.c.gold, 6);
+        rod(b, {-0.09f, 3.24f, f}, {0.09f, 3.24f, f}, 0.014f, 0.014f, b.c.gold, 6);
+        rod(b, {0, 2.94f, f}, {-0.13f, 3.03f, f}, 0.018f, 0.010f, b.c.gold, 6);
+        rod(b, {0, 2.94f, f}, {0.13f, 3.03f, f}, 0.018f, 0.010f, b.c.gold, 6);
+        for (const float s : {-1.0f, 1.0f})
+            for (int k = 0; k < 6; ++k) b.box({s * (0.40f + 0.17f * static_cast<float>(k)), 3.12f, f}, {0.045f, 0.06f + 0.022f * static_cast<float>((k * 5 + 1) % 3), 0.006f}, kCloth, kStd); // painted letters
+    }
+    for (const float s : {-1.0f, 1.0f}) rod(b, {s * 1.35f, 3.40f, 0}, {s * 1.35f, 3.46f, 0}, 0.02f, 0.02f, kIron, 5);
+    bunting(b, {-3.7f, 3.38f, 0.16f}, {3.7f, 3.38f, 0.16f}, 0.25f, 22, 0.20f);
+}
+void meshHarbourCrane(MeshBuilder& builder) { // its jib reaches out along +Z, a bale on the hook
+    Town b(builder);
+    b.box({0, 0.12f, 0}, {0.62f, 0.12f, 0.62f}, kOld, kStd);
+    b.tube({{0, 0.2f, 0}, {0, 3.3f, 0}}, {0.21f, 0.17f}, 10, [&](int, int k) { return kTimber * (k % 2 ? 0.92f : 1.08f); }, kStd);
+    for (const float s : {-1.0f, 1.0f}) rod(b, {s * 0.52f, 0.22f, 0}, {0, 1.35f, 0}, 0.07f, 0.06f, kOld, 6), rod(b, {0, 0.22f, s * 0.52f}, {0, 1.35f, 0}, 0.07f, 0.06f, kOld, 6);
+    ring(b, {0, 1.55f, 0}, kUp, 0.215f, 0.035f, kIron, 14);
+    ring(b, {0, 3.0f, 0}, kUp, 0.20f, 0.035f, kIron, 14);
+    const vec3 tip{0, 4.35f, 2.9f};
+    rod(b, {0, 1.75f, 0.12f}, tip, 0.095f, 0.070f, kTimber * 1.05f, 8);
+    rod(b, {0, 3.25f, 0}, tip, 0.020f, 0.020f, kRope, 5);
+    rod(b, {0, 3.25f, 0}, {0, 1.0f, -0.62f}, 0.020f, 0.020f, kRope, 5);
+    for (const float s : {-1.0f, 1.0f}) b.box({s * 0.30f, 0.95f, -0.62f}, {0.035f, 0.32f, 0.10f}, kOld, kStd); // winch
+    b.tube({{-0.34f, 1.0f, -0.62f}, {0.34f, 1.0f, -0.62f}}, {0.13f, 0.13f}, 10, [&](int, int) { return kRope; }, kStd);
+    b.box({0.42f, 1.0f, -0.62f}, {0.02f, 0.26f, 0.03f}, kIron, kStd);
+    rod(b, {0.44f, 1.24f, -0.62f}, {0.60f, 1.24f, -0.62f}, 0.025f, 0.025f, kTimber, 6);
+    const vec3 load{0, 1.75f, 2.9f};
+    rod(b, tip, load + kUp * 0.95f, 0.016f, 0.016f, kRope, 5);
+    ball(b, load + kUp * 0.92f, {0.07f, 0.10f, 0.05f}, kIron, 1);
+    for (const float x : {-1.0f, 1.0f})
+        for (const float z : {-1.0f, 1.0f}) rod(b, load + kUp * 0.88f, load + vec3(x * 0.36f, 0.30f, z * 0.26f), 0.012f, 0.012f, kRope, 5);
+    b.box(load, {0.38f, 0.30f, 0.28f}, kCloth * 0.9f, kStd);
+    for (const float x : {-0.2f, 0.2f}) b.box(load + vec3(x, 0, 0), {0.025f, 0.308f, 0.288f}, kRope * 0.8f, kStd);
+}
 void meshSignPost(MeshBuilder& builder) {
     Town b(builder);
     rod(b, {0, -0.4f, 0}, {0, 2.25f, 0}, 0.065f, 0.055f, kTimber, 8);

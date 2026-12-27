@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/world/Furniture.hpp"
+
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -13,7 +15,7 @@ class MeshBuilder;
 // Everything placed on top of the terrain: vegetation, man-made props and
 // animals. Each kind has a procedural mesh drawn with instancing. To add one:
 // name it here and describe it in PropCatalog.cpp, in the same order.
-enum class PropKind : uint8_t {
+enum class PropKind : uint16_t {
     // Trees
     Palm0, Palm1, Palm2, Kapok, JungleTree, Mangrove, Banana, Bamboo,
     Oak, Beech, Birch, Maple, Pine, Spruce, Fir, DeadTree,
@@ -25,19 +27,36 @@ enum class PropKind : uint8_t {
     // Houses: each is followed by its inside (HouseType.hpp)
     Hut, HutInside, StiltHouse, StiltHouseInside, BeachBar, BeachBarInside, BoatShed, BoatShedInside,
     Cottage, CottageInside, StoneCottage, StoneCottageInside, House, HouseInside, Tavern, TavernInside, GeneralStore, GeneralStoreInside,
+    LogCabin, LogCabinInside, Farmhouse, FarmhouseInside, CaptainsHouse, CaptainsHouseInside, Longhouse, LonghouseInside,
+    WhiteHouse, WhiteHouseInside, BeachHouse, BeachHouseInside, TallHut, TallHutInside, Bookshop, BookshopInside,
+    Smithy, SmithyInside, Windmill, WindmillInside, WeaversHouse, WeaversHouseInside, NetLoft, NetLoftInside,
+    TradingPost, TradingPostInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
-    Dock, Bollard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
+    Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
     SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
+    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
+    ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Sailor, SailorBandana, SailorStraw, SailorBeard,
+    VillagerFarmer, VillagerMatron, VillagerElder, VillagerGranny, VillagerFisher, VillagerCook, VillagerWeaver, VillagerBoy, VillagerGirl,
+    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket,
+    // Things to find and to use (engine/items)
+    ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
+    LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer, Spyglass,
+    RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate,
     // Animals
-    Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly,
+    Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly, Hen,
     Count
 };
-inline constexpr size_t kPropKindCount = static_cast<size_t>(PropKind::Count);
+// Kinds that are part of the world; after them comes the movable furniture of ships, one
+// kind for every piece in every style (kPieces, ShipStyle).
+inline constexpr size_t kWorldKindCount = static_cast<size_t>(PropKind::Count);
+inline constexpr size_t kFurnitureStyles = 2;
+inline constexpr size_t kPropKindCount = kWorldKindCount + kPieceCount * kFurnitureStyles;
+constexpr PropKind pieceMesh(size_t piece, size_t style) { return static_cast<PropKind>(kWorldKindCount + piece * kFurnitureStyles + style); }
 
 // GPU layout: shaders/include/mesh.glsl (Instance). 48 bytes.
 struct PropInstance {

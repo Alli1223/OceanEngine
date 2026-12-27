@@ -1,5 +1,7 @@
 #include "engine/audio/Sounds.hpp"
 
+#include <tuple>
+
 namespace ocean::sounds {
 using namespace synth;
 
@@ -156,6 +158,55 @@ Clip ropeTie(Rng& rng, int) {
     thud(out, rng, 0.24f, 0.7f, 0.4f);
     for (int i = 0; i < 3; ++i) puff(out, 0.36f + 0.2f * static_cast<float>(i), 0.03f, 0.04f, rng.range(1100.0f, 1700.0f), 1.0f, 0.4f, rng.next()); // turns round the cleat
     mix(out, creak(rng, {.length = 0.3f, .slow = 60.0f, .fast = 120.0f, .low = 450.0f, .high = 2100.0f, .q = 8.0f}), 0.7f, 0.85f);
+    return {out, {}};
+}
+
+// Trouble
+Clip leakGush(Rng& rng, int) {
+    Clip clip;
+    const Wander surge(rng, 9), pitch(rng, 7);
+    White noise(rng.next());
+    Pink deep(rng.next());
+    Filter body(620.0f, 0.6f), spray(2600.0f, 0.5f), top(7000.0f, 0.6f), low(170.0f, 0.7f);
+    int n = 0;
+    clip.left = seamless(4.0f, [&](float phase) {
+        if (n++ % 32 == 0) body.set(520.0f + 260.0f * pitch(phase), 0.6f);
+        const float w = noise(), s = 0.65f + 0.35f * surge(phase);
+        return s * (0.9f * body.band(w) + 0.45f * top.low(spray.band(w)) + 1.3f * low.band(deep()));
+    });
+    return clip;
+}
+Clip nailBlow(Rng& rng, int) {
+    Samples out = silence(0.45f);
+    const float f = rng.range(2050.0f, 2500.0f);
+    ring(out, 0.0f, f, 0.035f, 0.30f);
+    ring(out, 0.0f, 1.71f * f, 0.016f, 0.16f);
+    ring(out, 0.0f, rng.range(235.0f, 290.0f), 0.045f, 0.75f, 0.25f); // the plank
+    ring(out, 0.0f, rng.range(120.0f, 140.0f), 0.05f, 0.5f, 0.3f);
+    puff(out, 0.0f, 0.0006f, 0.008f, 1900.0f, 0.7f, 0.8f, rng.next());
+    fadeOut(out, 0.15f);
+    return {out, {}};
+}
+Clip pumpStroke(Rng& rng, int) {
+    Samples out = silence(0.75f);
+    ring(out, 0.0f, rng.range(150.0f, 180.0f), 0.04f, 0.5f, 0.3f);           // the handle at its stop
+    puff(out, 0.05f, 0.10f, 0.10f, rng.range(480.0f, 620.0f), 0.8f, 0.55f, rng.next()); // sucking
+    puff(out, 0.24f, 0.05f, 0.13f, rng.range(1300.0f, 1700.0f), 0.6f, 0.40f, rng.next()); // and out
+    for (int i = 0; i < 9; ++i) bubble(out, 0.20f + 0.35f * rng.uniform(), rng.range(420.0f, 1100.0f), 0.10f);
+    fadeOut(out, 0.2f);
+    return {out, {}};
+}
+Clip shipBell(Rng&, int) { // two pairs, quickly
+    Samples out = silence(3.2f);
+    for (const float at : {0.0f, 0.26f, 0.72f, 0.98f})
+        for (const auto& [ratio, tau, gain] : {std::tuple(1.0f, 0.65f, 0.20f), std::tuple(1.006f, 0.6f, 0.10f), std::tuple(2.01f, 0.4f, 0.15f), std::tuple(2.76f, 0.22f, 0.10f), std::tuple(4.1f, 0.10f, 0.06f)}) ring(out, at, 830.0f * ratio, tau, gain);
+    fadeOut(out, 0.9f);
+    return {out, {}};
+}
+Clip bellStroke(Rng& rng, int) { // the same bell, once, left to ring
+    Samples out = silence(4.5f);
+    for (const auto& [ratio, tau, gain] : {std::tuple(0.5f, 1.3f, 0.07f), std::tuple(1.0f, 1.0f, 0.21f), std::tuple(1.006f, 0.95f, 0.11f), std::tuple(2.01f, 0.55f, 0.14f), std::tuple(2.76f, 0.28f, 0.10f), std::tuple(4.1f, 0.11f, 0.06f)}) ring(out, 0.0f, 830.0f * ratio, tau * rng.range(0.93f, 1.07f), gain * rng.range(0.8f, 1.2f));
+    fadeOut(out, 1.5f);
     return {out, {}};
 }
 

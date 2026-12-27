@@ -22,9 +22,10 @@ template <class S> void range(S& s, IntRange& r) {
 template <class S> void serializeWorld(S& s, WorldParams& w) {
     s.value(w.seed);
     for (float* v : {&w.cellSize, &w.islandChance, &w.oceanDepth, &w.shelfDepth, &w.shelfWidth, &w.slopeWidth, &w.villageChance, &w.featureChance,
-                     &w.treeDensity, &w.plantDensity, &w.rockDensity, &w.marineDensity, &w.coastDetail, &w.homeRadius})
+                     &w.treeDensity, &w.plantDensity, &w.rockDensity, &w.marineDensity, &w.coastDetail, &w.homeRadius, &w.giantChance})
         s.value(*v);
     range(s, w.radius);
+    range(s, w.giantRadius);
     range(s, w.villageHouses);
     for (float& v : w.coverWeights) s.value(v);
     s.value(w.homeType);
@@ -66,6 +67,7 @@ template <class S> void serializeConfig(S& s, SessionConfig& c) {
     s.value(w.componentCount);
     s.value(c.ship);
     s.value(c.fleet);
+    s.value(c.damage);
     s.value(c.clockBase);
     s.value(c.hoursAtBase);
     s.value(c.clockPaused);
@@ -100,9 +102,14 @@ bool sameWorld(const SessionConfig& a, const SessionConfig& b) {
 
 SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
     : world(std::make_shared<const WorldGenerator>(config.world)),
-      sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)),
+      sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)), clock(config.clock()),
       colliders(std::make_unique<WorldColliders>(world, jobs)) {}
 SimulationWorld::~SimulationWorld() = default;
+
+void SimulationWorld::configure(const SessionConfig& config) {
+    sea->configure(config.sea);
+    clock = config.clock();
+}
 
 void SimulationWorld::prefetch(glm::vec3 p, bool wait) {
     sea->prefetch({p.x, p.z}, wait);

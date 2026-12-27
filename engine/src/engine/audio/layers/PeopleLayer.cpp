@@ -57,7 +57,7 @@ private:
         if (ground < 1.7f) return Sound::StepSand;
         const auto island = scene.world.nearestIsland(xz, 400.0f);
         if (!island) return Sound::StepSand;
-        if (island->village && glm::length(xz - island->square) < 0.45f * island->squareRadius) return Sound::StepStone;
+        if (island->village && (glm::length(xz - island->square) < 11.0f || (island->town().paved && island->streetDistance(xz) < 0.0f))) return Sound::StepStone;
         return scene.world.normal(xz).y < 0.72f || scene.world.groundCover(*island, xz) < 0.4f ? Sound::StepStone : Sound::StepGrass;
     }
 

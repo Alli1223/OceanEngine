@@ -6,7 +6,7 @@
 // 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
 namespace ocean {
 
-enum class PropKind : uint8_t;
+enum class PropKind : uint16_t;
 enum class ShipStyle : uint8_t; // engine/boats/BoatType.hpp
 class MeshBuilder;
 
@@ -49,6 +49,9 @@ void meshFence(MeshBuilder&);
 void meshFishRack(MeshBuilder&);
 void meshTent(MeshBuilder&);
 void meshDock(MeshBuilder&);
+void meshPierDeck(MeshBuilder&);
+void meshPierGate(MeshBuilder&);
+void meshHarbourCrane(MeshBuilder&);
 void meshBollard(MeshBuilder&);
 void meshCleat(MeshBuilder&);
 void meshRope(MeshBuilder&);
@@ -94,8 +97,58 @@ void meshGalleonHull(MeshBuilder&, ShipStyle);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);
 void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
 
+// Navigation.cpp
+void meshBinnacle(MeshBuilder&);
+void meshBelfry(MeshBuilder&);
+void meshShipBell(MeshBuilder&);
+void meshBrace(MeshBuilder&);
+void meshCompassCard(MeshBuilder&);
+void meshCoursePointer(MeshBuilder&);
+void meshChartPiece(MeshBuilder&, PropKind kind);
+void meshSpyglass(MeshBuilder&);
+
 // Sailors.cpp
 void meshSailor(MeshBuilder&, int look);
+enum class VillagerLook : uint8_t { Farmer, Matron, Elder, Granny, Fisher, Cook, Weaver, Boy, Girl, Count };
+void meshVillager(MeshBuilder&, VillagerLook look);
+// Tools.cpp: what villagers have in their hands
+void meshBroom(MeshBuilder&);
+void meshWateringCan(MeshBuilder&);
+void meshFishingRod(MeshBuilder&);
+void meshBasket(MeshBuilder&);
+void meshMug(MeshBuilder&);
+void meshHandLantern(MeshBuilder&);
+void meshBlanket(MeshBuilder&);
+
+// Items.cpp
+void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furniture on its own
+void meshChest(MeshBuilder&, int tier);
+void meshBottle(MeshBuilder&);
+void meshShovel(MeshBuilder&);
+// Goods.cpp
+void meshNoticeBoard(MeshBuilder&);
+void meshRumKeg(MeshBuilder&);
+void meshFruitCrate(MeshBuilder&);
+void meshSpiceBox(MeshBuilder&);
+void meshWoolBale(MeshBuilder&);
+void meshCheeseBox(MeshBuilder&);
+void meshHoneyCrate(MeshBuilder&);
+void meshFishBarrel(MeshBuilder&);
+void meshSailcloth(MeshBuilder&);
+void meshMailSack(MeshBuilder&);
+void meshHenCrate(MeshBuilder&);
+void meshGlassCrate(MeshBuilder&);
+// Damage.cpp
+void meshLeakHole(MeshBuilder&);
+void meshLeakPatch(MeshBuilder&);
+void meshWaterDrop(MeshBuilder&);
+void meshBilgeWater(MeshBuilder&);
+void meshBilgePump(MeshBuilder&);
+void meshPumpHandle(MeshBuilder&);
+void meshBucket(MeshBuilder&, bool full);
+void meshHammer(MeshBuilder&);
+void meshMapScroll(MeshBuilder&);
+void meshDugHole(MeshBuilder&);
 
 // Animals.cpp (all face local +Z)
 void meshSeagull(MeshBuilder&);
@@ -110,5 +163,6 @@ void meshDeer(MeshBuilder&);
 void meshRabbit(MeshBuilder&);
 void meshSheep(MeshBuilder&);
 void meshFirefly(MeshBuilder&);
+void meshHen(MeshBuilder&);
 
 } // namespace ocean

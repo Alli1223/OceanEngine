@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -38,7 +39,7 @@ public:
     void setWorld(std::shared_ptr<const WorldGenerator> world);
     void update(glm::vec3 camera, double time, float dt, const SkyState& sky, float seaLevel);
 
-    const std::vector<PropInstance>& instances(PropKind kind) const { return m_instances[static_cast<size_t>(kind)]; }
+    std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }
     size_t count() const;
     // Where a species lives on an island, if it does.
     std::optional<glm::vec3> locate(const Island& island, const WildlifeSpec& species);
@@ -61,7 +62,7 @@ private:
     FaunaSettings m_settings;
     float m_builtDensity = 1.0f;
     std::unordered_map<uint64_t, std::vector<Group>> m_cache;
-    std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
+    std::array<std::vector<PropInstance>, kWorldKindCount> m_instances;
 };
 
 } // namespace ocean

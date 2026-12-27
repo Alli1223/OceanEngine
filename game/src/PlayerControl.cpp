@@ -1,8 +1,13 @@
 #include "PlayerControl.hpp"
 
+#include "Wayfinding.hpp"
+
+#include "HudText.hpp"
+
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
 
+#include <engine/boats/Damage.hpp>
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -24,16 +29,7 @@ glm::vec3 direction(float yaw, float pitch) {
     return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
 }
 
-constexpr float kTextScale = 1.45f;
-
-void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) {
-    ImFont* font = ImGui::GetFont();
-    const float size = ImGui::GetFontSize() * kTextScale * scale;
-    const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
-    const ImVec2 p{at.x - extent.x * 0.5f, at.y - extent.y * 0.5f};
-    draw.AddText(font, size, {p.x + 1.5f, p.y + 1.5f}, IM_COL32(0, 0, 0, (color >> IM_COL32_A_SHIFT) * 3 / 4), text.c_str());
-    draw.AddText(font, size, p, color, text.c_str());
-}
+void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) { hudText(draw, at, color, text, scale); }
 // How far the camera can back off before it runs into a boat.
 // How far back the camera can go before something solid is in the way.
 float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted) {
@@ -52,7 +48,7 @@ float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, flo
     };
     for (const BoatState& boat : client.boats()) {
         if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
-        walk(boat.spec().solids, boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
+        walk(boat.solids(), boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
     }
     if (const WorldColliders* colliders = client.colliders()) { // houses above all; thin things don't hide anybody
         std::vector<Solid> solids;
@@ -87,6 +83,7 @@ PlayerControls readControls(const Input& input, bool captured) {
     c.run = input.keyDown(GLFW_KEY_LEFT_SHIFT);
     c.use = input.keyPressed(GLFW_KEY_F) || input.keyPressed(GLFW_KEY_E);
     c.returnAboard = input.keyPressed(GLFW_KEY_H);
+    c.act = input.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
     return c;
 }
 
@@ -114,7 +111,22 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
     camera.lookAt(eye, eye + forward, up);
 }
 
-void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
+namespace {
+// For the helm: what the sails make of this course.
+std::string sailReport(const GameClient& client, const BoatState& boat) {
+    if (!client.sea()) return {};
+    float out = 0.0f, set = 0.0f, reach = 0.0f;
+    for (size_t i = 0; i < boat.spec().sails.size(); ++i) {
+        const SailTrim t = sailTrim(boat, i, client.sea()->windDirection());
+        const float cloth = boat.sails[i].lowered * boat.spec().sails[i].share;
+        out += cloth, set += cloth * t.set, reach += cloth * t.reach;
+    }
+    if (out < 0.05f) return "Sails furled";
+    return reach < 0.05f * out ? "Heading into the wind" : set > 0.85f * out ? "The sails are well trimmed" : "The sails could be trimmed better";
+}
+} // namespace
+
+void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
     ImDrawList& draw = *ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     const ImU32 white = IM_COL32(255, 250, 235, 235), soft = IM_COL32(255, 250, 235, 170);
@@ -143,7 +155,10 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
     const PlayerState& self = client.predicted();
     const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
     std::vector<std::string> lines;
-    if (boat && self.station >= 0) {
+    const int rigging = boat ? reachableRigging(self, *boat) : -1;
+    if (boat && self.mode == PlayerMode::Climb && boat->spec().ladders[self.ladder % boat->spec().ladders.size()].rigging) {
+        lines = {"W  climb     S  down     Space  let go"};
+    } else if (boat && self.station >= 0) {
         const StationSpec& station = boat->spec().stations[static_cast<size_t>(self.station)];
         const float bar = 150.0f, y = size.y - 150.0f;
         auto gauge = [&](float from, float to) { // -1..1 or 0..1 along a bar
@@ -152,6 +167,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         };
         switch (station.kind) {
         case StationKind::Helm:
+            if (const std::string sails = sailReport(client, *boat); !sails.empty()) centredText(draw, {centre.x, y - 26.0f}, soft, sails);
             gauge(0.0f, boat->wheel);
             draw.AddLine({centre.x, y - 8}, {centre.x, y + 8}, white, 2.0f);
             lines = {std::abs(boat->wheel) < 0.04f ? "Rudder amidships" : boat->wheel > 0.0f ? "Turning to starboard" : "Turning to port", "A / D  turn the wheel     F  let go"};
@@ -159,10 +175,27 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         case StationKind::Sail: {
             const SailState& sail = boat->sails[station.index];
             gauge(-1.0f, sail.lowered * 2.0f - 1.0f);
-            lines = {std::format("Sail {:.0f} %, turned {:.0f} deg to {}", static_cast<double>(sail.lowered * 100.0f), static_cast<double>(std::abs(glm::degrees(sail.angle))), sail.angle > 0.0f ? "port" : "starboard"),
-                     "S  lower   W  raise     A / D  turn into the wind     F  let go"};
+            // The yard from above, and where the wind would like it
+            const float most = boat->spec().sails[station.index].maxAngle;
+            const glm::vec2 wind = client.sea() ? client.sea()->windDirection() : glm::vec2(0.0f, 1.0f);
+            const SailTrim trim = sailTrim(*boat, station.index, wind);
+            const bool set = trim.set > 0.85f && sail.lowered > 0.05f;
+            const float best = bestSailAngle(*boat, station.index, wind), row = y - 26.0f;
+            const auto along = [&](float angle) { return centre.x - bar * angle / most; }; // port is to the left
+            draw.AddRectFilled({centre.x - bar, row - 4}, {centre.x + bar, row + 4}, IM_COL32(0, 0, 0, 110), 4.0f);
+            if (trim.reach > 0.05f) draw.AddRectFilled({std::max(along(best) - 13.0f, centre.x - bar), row - 4}, {std::min(along(best) + 13.0f, centre.x + bar), row + 4}, IM_COL32(120, 175, 110, 230), 4.0f);
+            draw.AddCircleFilled({along(sail.angle), row}, 7.0f, set ? IM_COL32(255, 222, 140, 250) : white);
+            lines = {sail.lowered <= 0.05f ? std::string("The sail is furled")
+                     : trim.reach <= 0.05f ? "Too close to the wind to fill it"
+                     : set ? "Well trimmed: she draws her best"
+                     : std::format("Turn the yard to {}", best > sail.angle ? "port (A)" : "starboard (D)"),
+                     "S  lower   W  raise     A / D  turn the yard     F  let go"};
             break;
         }
+        case StationKind::Pump:
+            gauge(0.0f, std::min(boat->water, 1.0f));
+            lines = {boat->water > 0.0f ? std::format("Water in the hull {:.0f} %", std::ceil(static_cast<double>(std::min(boat->water, 1.0f)) * 100.0)) : "She is dry", "Hold W  work the pump     F  let go"};
+            break;
         case StationKind::Anchor:
             lines = {boat->cable <= 0.0f ? "Anchor up" : boat->dropping ? "Anchor away!" : std::format("{}, {:.0f} m of cable out", boat->holding ? "At anchor" : "Anchor hanging", static_cast<double>(boat->cable)),
                      boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
@@ -174,9 +207,15 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         const bool pier = client.pierWithinReach();
         if (const auto rope = client.mooring()) {
             lines = {rope->castOff ? "F  cast off the line" : "F  throw a line to the pier"};
+        } else if (rigging >= 0) {
+            const bool aloft = self.position.y > boat->spec().ladders[static_cast<size_t>(rigging)].top - 0.5f;
+            lines = {aloft ? "F  climb down" : "F  climb to the crow's nest"};
+            if (aloft) lines.push_back("G  call out what you see");
+        } else if (reachableBell(self, *boat)) {
+            lines = {"F  ring the bell"};
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
-            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : "man the capstan (anchor)";
+            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : "man the capstan (anchor)";
             lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
         }
         const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));
@@ -184,13 +223,83 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured) {
         if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
-        if (!state.empty()) centredText(draw, {centre.x, size.y - 34.0f}, soft, state);
+        if (!state.empty()) centredText(draw, {centre.x, size.y - 62.0f}, soft, state);
+        if (self.tool == Tool::Bucket) {
+            if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
+            else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};
+            else if (lines.empty()) lines = {boat->water > 0.0f ? "The water is further down" : "There is nothing to bail"};
+        }
     } else if (self.mode == PlayerMode::Swim) {
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
     } else {
         if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
-        centredText(draw, {centre.x, size.y - 34.0f}, soft, "H  back to the ship");
+        centredText(draw, {centre.x, size.y - 62.0f}, soft, "H  back to the ship");
     }
+    // Things and people come before the ship's gear when they are what is looked at
+    if (const auto what = client.interaction(); what && self.station < 0) {
+        const auto held = std::ranges::find(client.adventure().items, client.id(), &ItemState::holder);
+        const ItemState* item = client.item(what->target);
+        const glm::vec3 here = worldPose(self, client.boats()).position;
+        const auto person = townspersonFor(what->target, here, *client.simulation());
+        const std::string name = person ? townspersonName(*person) : "the trader";
+        switch (what->kind) {
+        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
+        case Interaction::Kind::Place: {
+            const auto where = client.placement();
+            const ItemType& type = itemTypes()[self.carrying ? self.carrying - 1u : 0u];
+            const bool fits = where && where->fits;
+            const std::string turn = type.mount() == Mount::Wall ? "" : "     Wheel, Q / R  turn it";
+            if (type.furniture()) lines = {fits ? "F  put it here" : type.mount() == Mount::Wall ? "It needs a free piece of wall" : type.mount() == Mount::Ceiling ? "It needs a free piece of ceiling" : "It does not fit here", "X  into the ship's store" + turn};
+            else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
+            break;
+        }
+        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
+        case Interaction::Kind::Talk:
+        case Interaction::Kind::Give:
+            if (const auto met = villagerFor(what->target, here, *client.simulation(), client.adventure().chats)) {
+                const Villager& v = met->villager();
+                lines = {std::format("{}, {}", v.name, v.job().name), "F  talk"};
+                if (what->kind == Interaction::Kind::Talk || held == client.adventure().items.end()) break;
+                for (const Wish& w : wishesAt(*client.world(), met->island, *met->life, client.adventure().time, client.adventure().taken))
+                    if (w.villager == met->who && w.type == held->type) lines.back() = std::format("F  give them {} for {} gold", held->spec().name, w.pays);
+            }
+            break;
+        case Interaction::Kind::Deliver:
+            if (held != client.adventure().items.end())
+                if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};
+            break;
+        case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
+        case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
+        case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
+        case Interaction::Kind::Sell:
+            if (held != client.adventure().items.end() && held->spec().goods()) {
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts).sell)};
+                break;
+            }
+            lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
+        }
+    } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
+        lines = {self.acting ? "Digging..." : "Hold click to dig"};
+    }
+    if (self.tool == Tool::Spyglass && self.station < 0 && self.mode == PlayerMode::Walk && !self.carrying) {
+        if (self.acting) lines = {"Wheel  closer or wider     G  call out what you see"};
+        else if (lines.empty()) lines = {"Hold click  look through the spyglass", "G  call out what you see"};
+    }
+    if (boat && boat->water < 1.0f && !self.carrying && leakInReach(self, *boat) >= 0)
+        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? "Nailing planks over it..." : "Hold click  nail planks over the hole"} : std::vector<std::string>{"4  take the hammer to close the hole"};
+    if (boat && boat->water > 0.0f && !(self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Pump)) { // how she is doing, wherever they are on her
+        const float share = std::min(boat->water, 1.0f), half = 110.0f, y = 72.0f;
+        const bool bad = share > 0.6f;
+        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x + half, y + 5}, IM_COL32(0, 0, 0, 120), 5.0f);
+        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x - half + 2.0f * half * share, y + 5}, bad ? IM_COL32(220, 70, 40, 235) : IM_COL32(60, 150, 175, 235), 5.0f);
+        const int holes = openLeaks(*boat);
+        centredText(draw, {centre.x, y + 22.0f}, bad ? IM_COL32(255, 150, 120, 240) : soft,
+                    boat->water >= 1.0f ? "Going down! Swim clear, then H" : std::format("Water in the hull {:.0f} %{}", std::ceil(static_cast<double>(share) * 100.0), holes == 0 ? "" : holes == 1 ? "     1 hole" : std::format("     {} holes", holes)));
+    }
+    if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
+    else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
+    if (panelOpen) lines.clear(); // its keys do nothing now
     for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
     if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings     Esc  menu");
     else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));

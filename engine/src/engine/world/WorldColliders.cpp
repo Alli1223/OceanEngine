@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/world/HouseType.hpp"
+#include "engine/world/VillageLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <unordered_map>
 
@@ -26,12 +28,15 @@ Solid propSolid(PropKind kind) {
     auto trunk = [](float r) { return Solid{{0.0f, 2.5f, 0.0f}, {r, 3.0f, r}}; };
     switch (kind) {
     case K::Dock: return {{0.0f, -2.75f, 0.0f}, {1.25f, 2.75f, 2.0f}};
+    case K::PierDeck: return {{0.0f, -2.75f, 0.0f}, {3.75f, 2.75f, 2.0f}};
+    case K::HarbourCrane: return {{0.0f, 1.6f, 0.0f}, {0.62f, 1.6f, 0.62f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
     case K::MarketStall:
     case K::FishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
     case K::TownBench: return {{0.0f, 0.2f, 0.0f}, {0.80f, 0.27f, 0.25f}};
     case K::Vegetables: return {{1.25f, 0.6f, -1.0f}, {0.15f, 0.7f, 0.15f}}; // the scarecrow
+    case K::NoticeBoard: return {{0.28f, 1.0f, 0.03f}, {1.05f, 1.1f, 0.28f}};
     case K::SignPost: return {{0.0f, 1.0f, 0.0f}, {0.1f, 1.2f, 0.1f}};
     case K::WoodPile: return {{0.0f, 0.6f, 0.0f}, {1.05f, 0.75f, 0.30f}};
     case K::Cart: return {{0.0f, 0.6f, 0.0f}, {0.92f, 0.6f, 0.95f}};
@@ -84,6 +89,7 @@ struct WorldColliders::Shared {
     };
     std::map<std::pair<int, int>, std::shared_ptr<const Chunk>> chunks; // null while building
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
+    std::set<uint64_t> asked; // layouts on their way
 
     std::shared_ptr<const IslandLayout> layout(const Island& island) {
         {
@@ -95,7 +101,9 @@ struct WorldColliders::Shared {
         return layouts.emplace(island.id(), std::move(made)).first->second;
     }
 
-    void build(int cx, int cz) {
+    std::map<uint64_t, std::shared_ptr<const VillageLife>> lives; // null while being worked out
+
+    std::shared_ptr<const Chunk> build(int cx, int cz) {
         const glm::vec2 origin = glm::vec2(cx, cz) * kChunk;
         auto chunk = std::make_shared<Chunk>();
         std::vector<Island> islands;
@@ -113,7 +121,7 @@ struct WorldColliders::Shared {
             for (const Island& is : islands) found.push_back(layout(is));
             ChunkScatter scatter;
             scatterChunk(*world, hf, origin, kChunk, islands, found, scatter);
-            for (size_t k = 0; k < kPropKindCount; ++k) {
+            for (size_t k = 0; k < kWorldKindCount; ++k) {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
@@ -132,7 +140,27 @@ struct WorldColliders::Shared {
             }
         }
         std::scoped_lock lock(mutex);
-        chunks[{cx, cz}] = std::move(chunk);
+        return chunks[{cx, cz}] = std::move(chunk);
+    }
+
+    void settle(const Island& island) {
+        const auto town = layout(island);
+        const WalkMap::Site site = villageSite(island, *town);
+        std::vector<Solid> solids;
+        const glm::ivec2 lo = glm::ivec2(glm::floor((site.min - 9.0f) / kChunk)), hi = glm::ivec2(glm::floor((site.max + 9.0f) / kChunk));
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                std::shared_ptr<const Chunk> chunk;
+                {
+                    std::scoped_lock lock(mutex);
+                    if (const auto it = chunks.find({x, z}); it != chunks.end()) chunk = it->second;
+                }
+                if (!chunk) chunk = build(x, z);
+                solids.insert(solids.end(), chunk->solids.begin(), chunk->solids.end());
+            }
+        auto life = std::make_shared<const VillageLife>(settleVillage(*world, island, *town, solids));
+        std::scoped_lock lock(mutex);
+        lives[island.id()] = std::move(life);
     }
 };
 
@@ -148,6 +176,29 @@ std::shared_ptr<const IslandLayout> WorldColliders::layoutIfReady(const Island& 
     std::scoped_lock lock(m_shared->mutex);
     const auto it = m_shared->layouts.find(island.id());
     return it != m_shared->layouts.end() ? it->second : nullptr;
+}
+
+std::shared_ptr<const IslandLayout> WorldColliders::layoutSoon(const Island& island) const {
+    if (auto ready = layoutIfReady(island)) return ready;
+    std::scoped_lock lock(m_shared->mutex);
+    if (m_shared->asked.insert(island.id()).second) m_jobs.submit([shared = m_shared, island] { shared->layout(island); });
+    return nullptr;
+}
+
+std::shared_ptr<const VillageLife> WorldColliders::life(const Island& island, bool wait) const {
+    if (!island.village) return nullptr;
+    {
+        std::scoped_lock lock(m_shared->mutex);
+        const auto [it, fresh] = m_shared->lives.try_emplace(island.id(), nullptr);
+        if (it->second || (!fresh && !wait)) return it->second;
+        if (fresh) m_jobs.submit([shared = m_shared, island] { shared->settle(island); });
+    }
+    while (wait) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        std::scoped_lock lock(m_shared->mutex);
+        if (const auto& life = m_shared->lives[island.id()]) return life;
+    }
+    return nullptr;
 }
 
 void WorldColliders::prefetch(glm::vec2 p, bool wait) {

@@ -43,6 +43,7 @@ struct Cell {
 // Works on a wall with its windows, doors and gable cut out.
 class WallBuilder {
 public:
+    MeshMaterial coat = kStd; // what the slabs are finished with
     WallBuilder(Painter& b, const HouseType& h, const Wall& w) : m_b(b), m_h(h), m_w(w) {
         for (const HouseOpening& o : h.openings)
             if (o.side == w.side) m_holes.push_back({o.at - 0.5f * o.width, o.at + 0.5f * o.width, h.level(o.storey) + o.sill, h.level(o.storey) + o.sill + o.height});
@@ -80,12 +81,12 @@ public:
         if (a - c.y0 < 1e-3f && z - c.y0 < 1e-3f) return;
         const vec3 lo0 = m_w.at(c.t0, c.y0, d0), lo1 = m_w.at(c.t0, c.y0, d1), hi0 = m_w.at(c.t0, a, d0), hi1 = m_w.at(c.t0, a, d1);
         const vec3 ro0 = m_w.at(c.t1, c.y0, d0), ro1 = m_w.at(c.t1, c.y0, d1), rh0 = m_w.at(c.t1, z, d0), rh1 = m_w.at(c.t1, z, d1);
-        face(m_b, lo1, ro1, rh1, hi1, m_w.out, color);
+        face(m_b, lo1, ro1, rh1, hi1, m_w.out, color, coat);
         face(m_b, lo0, ro0, rh0, hi0, -m_w.out, color);
         if (d1 - d0 < 0.075f) { // boards and stones: their edges take the light of the wall, or a lamp round the corner would pick them all out
             auto edge = [&](vec3 p, vec3 q, vec3 r, vec3 s) {
                 const vec3 n = d1 > -0.5f * kWall + 1e-3f ? m_w.out : -m_w.out, dark = color * 0.6f;
-                m_b.quad(m_b.vertex(p, n, dark, kStd), m_b.vertex(q, n, dark, kStd), m_b.vertex(r, n, dark, kStd), m_b.vertex(s, n, dark, kStd));
+                m_b.quad(m_b.vertex(p, n, dark, coat), m_b.vertex(q, n, dark, coat), m_b.vertex(r, n, dark, coat), m_b.vertex(s, n, dark, coat));
             };
             const bool turned = glm::dot(glm::cross(m_w.along, kUp), m_w.out) < 0.0f; // which way round shows its front
             auto wound = [&](vec3 p, vec3 q, vec3 r, vec3 s) { if (turned) edge(s, r, q, p); else edge(p, q, r, s); };
@@ -120,6 +121,8 @@ void outerWall(Painter& b, const HouseType& h, const Wall& w, bool detailed) {
     const float base = h.floor - 0.12f, peak = wall.peak(), reach = w.reach;
     constexpr float kCore = -0.5f * kWall; // the lining takes the inner half
     const Cell whole{-reach, reach, base, peak};
+    const bool painted = h.finish == WallFinish::Timbered || h.finish == WallFinish::Plaster || h.finish == WallFinish::Clapboard;
+    if (painted) wall.coat = MeshMaterial::HouseWall;
     if (!detailed) {
         wall.piece(whole, kCore, 0.0f, h.wall);
         if (h.finish == WallFinish::Timbered)
@@ -176,6 +179,58 @@ void outerWall(Painter& b, const HouseType& h, const Wall& w, bool detailed) {
         }
         break;
     }
+    case WallFinish::Logs: { // round, with moss in between
+        wall.piece(whole, kCore, -0.04f, vec3(0.17f, 0.15f, 0.085f));
+        constexpr float kLog = 0.27f;
+        const float shift = w.side == Side::Front || w.side == Side::Back ? 0.0f : 0.5f * kLog; // laid crosswise, one on the other
+        for (float y = base - shift; y < peak; y += kLog) {
+            const vec3 log = jitterColor(b.rng(), h.wall, 0.16f);
+            const std::array<glm::vec3, 5> bands{{{0.012f, 0.05f, 0.62f}, {0.05f, 0.10f, 0.85f}, {0.10f, 0.18f, 1.08f}, {0.18f, 0.225f, 0.95f}, {0.225f, 0.258f, 0.72f}}};
+            const std::array<float, 5> out{0.005f, 0.045f, 0.065f, 0.045f, 0.005f};
+            for (size_t i = 0; i < bands.size(); ++i) wall.piece({-reach, reach, std::max(y + bands[i].x, base), std::min(y + bands[i].y, peak)}, -0.04f, out[i], log * bands[i].z);
+            const float mid = y + 0.5f * kLog;
+            if (mid > base && mid < h.eaves() - 0.1f)
+                for (const float s : {-1.0f, 1.0f}) {
+                    const float end = reach + b.rng().range(0.20f, 0.30f);
+                    rod(b, w.at(s * (reach - 0.10f), mid, -0.065f), w.at(s * end, mid, -0.065f), 0.125f, 0.120f, log, 9);
+                    b.cone(w.at(s * end, mid, -0.065f), w.at(s * (end + 0.004f), mid, -0.065f), 0.119f, 9, h.wall * 1.7f, kStd);
+                }
+        }
+        break;
+    }
+    case WallFinish::Shakes: { // split by hand, gone silver here and there
+        wall.piece(whole, kCore, -0.03f, h.wall * 0.5f);
+        int row = 0;
+        for (float y = base - 0.06f; y < peak; y += 0.26f, ++row)
+            for (float t = -reach; t < reach - 0.01f;) {
+                float e = b.rng().range(0.11f, 0.24f);
+                if (reach - t - e < 0.09f) e = reach - t;
+                const float age = b.rng().range(0.0f, 0.5f);
+                const vec3 shake = glm::mix(jitterColor(b.rng(), h.wall, 0.18f), vec3(dot(h.wall, vec3(0.4f))) * vec3(1.12f, 1.0f, 0.88f), age);
+                wall.piece({t + 0.004f, t + e - 0.004f, y + b.rng().range(-0.025f, 0.02f), std::min(y + 0.26f, peak)}, -0.03f, b.rng().range(0.004f, 0.026f), shake);
+                t += e;
+            }
+        break;
+    }
+    case WallFinish::Plaster: {
+        wall.piece(whole, kCore, 0.0f, h.wall);
+        wall.coat = kStd; // where it has come off, the stones show
+        const vec3 stone{0.36f, 0.32f, 0.26f};
+        for (int patch = 0; patch < 3; ++patch) {
+            const float at = b.rng().range(-reach + 0.6f, reach - 0.6f), up = base + (patch ? b.rng().range(0.1f, 0.35f) : b.rng().range(1.0f, h.eaves() - base - 0.6f));
+            for (int i = 0; i < 7; ++i) {
+                const float t = at + b.rng().range(-0.5f, 0.5f), y = up + 0.15f * static_cast<float>(i % 3), e = b.rng().range(0.10f, 0.18f);
+                if (std::ranges::any_of(h.openings, [&](const HouseOpening& o) { return o.side == w.side && std::abs(t - o.at) < 0.5f * o.width + 0.75f; })) continue;
+                wall.piece({t - e, t + e, y, y + 0.135f}, 0.0f, 0.012f, jitterColor(b.rng(), stone, 0.15f));
+            }
+        }
+        for (float t = -reach; t < reach - 0.01f;) { // a plinth of stones
+            const float e = std::min(b.rng().range(0.3f, 0.55f), reach - t);
+            wall.piece({t + 0.008f, t + e - 0.008f, base, base + 0.24f}, 0.0f, b.rng().range(0.03f, 0.05f), jitterColor(b.rng(), stone, 0.14f));
+            t += e;
+        }
+        break;
+    }
     case WallFinish::Timbered: {
         wall.piece(whole, kCore, 0.0f, h.wall);
         const vec3 beam = h.trim;
@@ -208,11 +263,13 @@ void outerWall(Painter& b, const HouseType& h, const Wall& w, bool detailed) {
         break;
     }
     }
+    wall.coat = kStd;
     if (h.finish != WallFinish::Timbered) { // corner posts, or dressed stones
         for (const float s : {-1.0f, 1.0f}) {
-            if (h.finish == WallFinish::Stone) {
+            if (h.finish == WallFinish::Logs) continue;
+            if (h.finish == WallFinish::Stone || h.finish == WallFinish::Plaster) {
                 int i = 0;
-                for (float y = base; y < h.eaves() - 0.2f; y += 0.34f, ++i) wall.piece({s > 0 ? reach - (i % 2 ? 0.42f : 0.26f) : -reach, s > 0 ? reach : -reach + (i % 2 ? 0.42f : 0.26f), y + 0.008f, y + 0.332f}, 0.0f, 0.045f, jitterColor(b.rng(), h.wall * 1.35f, 0.08f));
+                for (float y = base; y < h.eaves() - 0.2f; y += 0.34f, ++i) wall.piece({s > 0 ? reach - (i % 2 ? 0.42f : 0.26f) : -reach, s > 0 ? reach : -reach + (i % 2 ? 0.42f : 0.26f), y + 0.008f, y + 0.332f}, 0.0f, 0.045f, jitterColor(b.rng(), h.finish == WallFinish::Stone ? h.wall * 1.35f : vec3(0.44f, 0.39f, 0.31f), 0.08f));
             } else wall.piece({s > 0 ? reach - 0.13f : -reach, s > 0 ? reach : -reach + 0.13f, base - 0.05f, h.eaves()}, 0.0f, 0.04f, h.finish == WallFinish::Clapboard ? h.trim : h.trim * 1.5f);
         }
         if (w.gable) for (const float s : {-1.0f, 1.0f}) wall.timber(s * reach, h.eaves() - 0.02f, s * 0.02f, h.eaves() + h.roof.rise - 0.05f, 0.07f, h.trim);
@@ -221,9 +278,9 @@ void outerWall(Painter& b, const HouseType& h, const Wall& w, bool detailed) {
 
 void openingTrim(Painter& b, const HouseType& h, const Wall& w, const HouseOpening& o, bool detailed) {
     const float y0 = h.level(o.storey) + o.sill, y1 = y0 + o.height, hw = 0.5f * o.width;
-    const vec3 frame = h.finish == WallFinish::Stone || h.finish == WallFinish::Timbered ? vec3(0.50f, 0.45f, 0.35f) : h.finish == WallFinish::Clapboard ? h.trim : h.trim * 1.9f;
+    const vec3 frame = h.finish == WallFinish::Stone || h.finish == WallFinish::Timbered || h.finish == WallFinish::Plaster ? vec3(0.50f, 0.45f, 0.35f) : h.finish == WallFinish::Clapboard ? h.trim : h.trim * 1.9f;
     if (!detailed) { // from afar: shut, and lit by night
-        if (o.door) b.box(w.at(o.at, 0.5f * (y0 + y1), -0.03f), {hw, 0.5f * o.height, 0.02f}, h.door, kStd, w.along);
+        if (o.door) b.box(w.at(o.at, 0.5f * (y0 + y1), -0.03f), {hw, 0.5f * o.height, 0.02f}, h.door, MeshMaterial::HouseTrim, w.along);
         else b.box(w.at(o.at, 0.5f * (y0 + y1), -0.03f), {hw, 0.5f * o.height, 0.02f}, {0.95f, 0.52f, 0.20f}, MeshMaterial::Lamp, w.along);
         return;
     }
@@ -241,7 +298,7 @@ void openingTrim(Painter& b, const HouseType& h, const Wall& w, const HouseOpeni
             const int planks = static_cast<int>(width / 0.17f);
             for (int i = 0; i < planks; ++i) {
                 const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(planks) - 0.5f;
-                b.box(mid + leaf * (t * width), {0.5f * width / static_cast<float>(planks) - 0.004f, 0.5f * o.height - 0.03f, 0.024f}, jitterColor(b.rng(), h.door, 0.10f), kStd, leaf);
+                b.box(mid + leaf * (t * width), {0.5f * width / static_cast<float>(planks) - 0.004f, 0.5f * o.height - 0.03f, 0.024f}, jitterColor(b.rng(), h.door, 0.10f), MeshMaterial::HouseTrim, leaf);
             }
             for (const float y : {-0.62f, 0.62f}) for (const float side : {-1.0f, 1.0f}) {
                 b.box(mid + kUp * y + thin * (side * 0.030f), {0.46f * width, 0.055f, 0.012f}, h.door * 0.62f, kStd, leaf);
@@ -262,16 +319,16 @@ void openingTrim(Painter& b, const HouseType& h, const Wall& w, const HouseOpeni
         for (const float s : {-1.0f, 1.0f}) {
             const float width = 0.46f * std::min(o.width, 1.0f), t = o.at + s * (hw + 0.10f + 0.5f * width);
             if (std::abs(t) + 0.5f * width > w.reach + 0.02f) continue;
-            b.box(w.at(t, 0.5f * (y0 + y1), 0.055f), {0.5f * width, 0.5f * o.height + 0.02f, 0.016f}, h.door * 1.15f, kStd, w.along);
-            for (int i = 0; i < 6; ++i) b.box(w.at(t, y0 + o.height * (static_cast<float>(i) + 0.5f) / 6.0f, 0.075f), {0.5f * width - 0.05f, 0.42f * o.height / 6.0f, 0.010f}, h.door * (i % 2 ? 0.85f : 1.0f), kStd, w.along);
+            b.box(w.at(t, 0.5f * (y0 + y1), 0.055f), {0.5f * width, 0.5f * o.height + 0.02f, 0.016f}, h.door * 1.15f, MeshMaterial::HouseTrim, w.along);
+            for (int i = 0; i < 6; ++i) b.box(w.at(t, y0 + o.height * (static_cast<float>(i) + 0.5f) / 6.0f, 0.075f), {0.5f * width - 0.05f, 0.42f * o.height / 6.0f, 0.010f}, h.door * (i % 2 ? 0.85f : 1.0f), MeshMaterial::HouseTrim, w.along);
         }
-    if (h.flowerBoxes && w.side != Side::Back) {
+    if (h.flowerBoxes && w.side != Side::Back && o.sill > 0.5f) {
         b.box(w.at(o.at, y0 - 0.17f, 0.17f), {hw + 0.02f, 0.10f, 0.11f}, h.trim * 2.1f, kStd, w.along);
         const int n = static_cast<int>(o.width / 0.17f);
         for (int i = 0; i < n; ++i) blossoms(b, w.at(o.at + (static_cast<float>(i) + 0.5f) * o.width / static_cast<float>(n) - hw, y0 - 0.02f, 0.17f), 0.09f, 3, 0.055f);
         for (int i = 0; i < n; ++i) ball(b, w.at(o.at + (static_cast<float>(i) + 0.3f) * o.width / static_cast<float>(n) - hw, y0 - 0.12f, 0.29f), {0.06f, 0.09f, 0.04f}, kLeaf * b.rng().range(0.7f, 1.2f), 1);
     }
-    if (h.awning && w.side == Side::Front) {
+    if (h.awning && w.side == Side::Front && o.storey == 0) {
         const float lip = 0.95f;
         for (int i = 0; i < 8; ++i) {
             const float a = o.at - hw - 0.15f + (o.width + 0.3f) * static_cast<float>(i) / 8.0f, z = a + (o.width + 0.3f) / 8.0f;
@@ -308,7 +365,7 @@ std::vector<Slope> slopesOf(const HouseType& h) {
 
 void roof(Painter& b, const HouseType& h, bool detailed) {
     const vec3 color = h.roof.color;
-    const bool thatch = h.roof.cover == RoofCover::Thatch;
+    const bool turf = h.roof.cover == RoofCover::Turf, thatch = turf || h.roof.cover == RoofCover::Thatch; // both thick and soft
     const float thick = thatch ? 0.26f : 0.10f;
     for (const Slope& s : slopesOf(h)) {
         const vec3 n = glm::normalize(glm::cross(s.b - s.a, s.d - s.a)), along = glm::normalize(s.b - s.a), up = glm::normalize(glm::cross(n, along));
@@ -328,18 +385,28 @@ void roof(Painter& b, const HouseType& h, bool detailed) {
                 const float shift = !detailed || thatch ? 0.0f : 0.5f * static_cast<float>(i % 2);
                 const float u0 = std::clamp((static_cast<float>(k) + shift) / static_cast<float>(n0), 0.0f, 1.0f), u1 = std::clamp((static_cast<float>(k + 1) + shift) / static_cast<float>(n0), 0.0f, 1.0f);
                 if (u1 - u0 < 1e-3f) continue;
-                const float lift = thick + (detailed ? (thatch ? b.rng().range(0.055f, 0.085f) : b.rng().range(0.03f, 0.055f)) : 0.05f), gap = detailed && !thatch ? 0.006f : 0.0f;
-                const float droop = detailed ? b.rng().range(0.0f, thatch ? 0.10f : 0.03f) : 0.05f;
+                const float lift = thick + (turf && i > 0 ? 0.0f : detailed ? (thatch ? b.rng().range(0.055f, 0.085f) : b.rng().range(0.03f, 0.055f)) : 0.05f), gap = detailed && !thatch ? 0.006f : 0.0f;
+                const float droop = !detailed || (turf && i > 0) ? (turf ? 0.0f : 0.05f) : b.rng().range(0.0f, thatch ? 0.10f : 0.03f);
                 vec3 tint = jitterColor(b.rng(), color, detailed ? (thatch ? 0.10f : 0.17f) : 0.0f) * (i % 2 ? 0.96f : 1.03f);
                 if (detailed && !thatch && b.rng().chance(0.05f)) tint = glm::mix(tint, vec3(0.13f, 0.17f, 0.07f), 0.5f); // moss
                 const vec3 p = glm::mix(l0, r0, u0) + along * gap - up * droop + n * lift, q = glm::mix(l0, r0, u1) - along * gap - up * droop + n * lift;
                 const vec3 r = glm::mix(l1, r1, u1) - along * gap + n * (thick * 0.96f), t = glm::mix(l1, r1, u0) + along * gap + n * (thick * 0.96f);
                 b.flatQuad(p, q, r, t, tint, kStd);
+                if (turf && i > 0) continue;
                 const vec3 drop = n * (i == 0 ? lift : 0.075f);
                 b.flatQuad(p - drop, q - drop, q, p, tint * 0.62f, kStd); // butt end
                 if (i == 0) face(b, p - drop, q - drop, glm::mix(l0, r0, u1), glm::mix(l0, r0, u0), -n, tint * 0.5f);
             }
         }
+        if (turf && detailed) // it is a meadow up there
+            for (int i = 0; i < 900; ++i) {
+                const float v = b.rng().range(0.0f, 0.97f), u = b.rng().range(0.01f, 0.99f);
+                const vec3 p = glm::mix(edge(v, false), edge(v, true), u) + n * (thick + 0.02f);
+                const vec3 lean = glm::normalize(kUp + along * b.rng().range(-0.4f, 0.4f) + n * b.rng().range(0.0f, 0.5f)), side = along * b.rng().range(0.018f, 0.032f);
+                const float tall = b.rng().range(0.12f, 0.30f);
+                b.flatTri(p - side, p + side, p + lean * tall, color * b.rng().range(0.8f, 1.35f), MeshMaterial::Foliage, n * 12.0f); // takes the light of the roof
+                if (i % 11 == 0) ball(b, p + kUp * 0.17f, vec3(0.034f), i % 3 == 0 ? vec3(0.55f, 0.36f, 0.08f) : i % 3 == 1 ? vec3(0.62f, 0.56f, 0.45f) : vec3(0.42f, 0.16f, 0.15f), 0);
+            }
         if (h.roof.shape != RoofShape::Hip) // barge boards close the ends
             for (const bool right : {false, true}) {
                 const vec3 lo = edge(0.0f, right), hi = edge(1.0f, right), side = right ? along : -along;
@@ -355,6 +422,7 @@ void roof(Painter& b, const HouseType& h, bool detailed) {
     }
     const float ridge = h.eaves() + h.roof.rise + thick;
     if (h.roof.shape == RoofShape::Hip) {
+        if (h.cupola) return;
         lathe(b, {0, ridge - 0.12f, 0}, {{0.34f, 0.0f}, {0.24f, 0.18f}, {0.10f, 0.36f}, {0.12f, 0.46f}, {0.02f, 0.62f}}, color * 0.85f, 10);
         return;
     }
@@ -402,6 +470,26 @@ void signBoard(Painter& b, const HouseType& h) { // hangs from a bracket over th
             b.cone(p + vec3(0, 0, -0.20f), p + vec3(0, 0, -0.08f), 0.075f, 4, gold, kStd, true);
             ball(b, p + vec3(s * 0.014f, 0.02f, 0.11f), vec3(0.014f), kDark, 0);
             break;
+        case HouseSign::Book:
+            for (const float k : {-1.0f, 1.0f}) {
+                b.box(p + vec3(0, 0, k * 0.075f), {0.012f, 0.10f, 0.070f}, kCream, kStd, {1, 0, 0}, {0, 1, k * 0.12f});
+                for (const float up : {-0.05f, 0.0f, 0.05f}) b.box(p + vec3(s * 0.012f, up, k * 0.075f), {0.003f, 0.006f, 0.048f}, kDark, kStd);
+            }
+            b.box(p, {0.014f, 0.11f, 0.010f}, gold, kStd);
+            break;
+        case HouseSign::Horseshoe:
+            for (int i = 0; i < 13; ++i) { const float a = kPi * (-0.25f + 1.5f * static_cast<float>(i) / 12.0f); ball(b, p + vec3(0, 0.01f + std::sin(a) * 0.12f, std::cos(a) * 0.10f), {0.012f, 0.026f, 0.026f}, gold, 0); }
+            break;
+        case HouseSign::Wheat:
+            for (const float k : {-0.5f, 0.0f, 0.5f}) {
+                rod(b, p + vec3(0, -0.15f, 0), p + vec3(0, 0.05f, k * 0.20f), 0.007f, 0.006f, gold, 5);
+                for (int i = 0; i < 4; ++i) for (const float e : {-0.018f, 0.018f}) ball(b, p + vec3(0, 0.05f + 0.030f * static_cast<float>(i), k * (0.20f + 0.05f * static_cast<float>(i)) + e), {0.010f, 0.022f, 0.012f}, gold, 0);
+            }
+            break;
+        case HouseSign::Spool:
+            for (const float up : {-0.12f, 0.12f}) b.box(p + vec3(0, up, 0), {0.012f, 0.022f, 0.10f}, gold, kStd);
+            for (int i = 0; i < 6; ++i) b.box(p + vec3(0, -0.08f + 0.032f * static_cast<float>(i), 0), {0.012f, 0.014f, 0.068f}, vec3(0.42f, 0.13f, 0.09f) * (i % 2 ? 0.8f : 1.05f), kStd);
+            break;
         case HouseSign::None: break;
         }
     }
@@ -425,7 +513,7 @@ void veranda(Painter& b, const HouseType& h, bool detailed) {
     const HouseOpening& door = h.mainDoor();
     for (int i = 0; i < static_cast<int>(h.porch / 0.2f); ++i) b.box({0, h.floor - 0.03f, z0 + 0.1f + 0.2f * static_cast<float>(i)}, {hx, 0.03f, 0.094f}, jitterColor(b.rng(), deck, 0.12f), kStd);
     b.box({0, h.floor - 0.15f, z1 - 0.05f}, {hx, 0.09f, 0.05f}, h.trim * 1.5f, kStd);
-    const float gap = 0.5f * door.width + 0.2f, high = h.eaves() - 0.55f, pitch = 0.32f;
+    const float gap = 0.5f * door.width + 0.2f, high = h.storeys > 1 ? h.level(1) - 0.25f : h.eaves() - 0.55f, pitch = 0.32f;
     std::vector<float> posts{-hx + 0.07f, door.at - gap, door.at + gap, hx - 0.07f};
     for (const float x : posts) b.box({x, 0.5f * (h.floor + high), z1 - 0.07f}, {0.065f, 0.5f * (high - h.floor), 0.065f}, h.trim * 1.6f, kStd);
     b.box({0, high + 0.05f, z1 - 0.07f}, {hx + 0.1f, 0.07f, 0.07f}, h.trim * 1.6f, kStd);
@@ -460,6 +548,119 @@ void veranda(Painter& b, const HouseType& h, bool detailed) {
     b.box(seat + vec3(0, 0.74f, -0.20f), {0.62f, 0.14f, 0.020f}, vec3(0.42f, 0.256f, 0.148f), kStd);
     for (const float x : {-0.52f, 0.52f}) b.box(seat + vec3(x, 0.40f, -0.01f), {0.03f, 0.40f, 0.19f}, h.trim * 1.6f, kStd);
     cushion(b, seat + vec3(-0.30f, 0.60f, -0.08f), {0.17f, 0.15f, 0.07f}, b.c.coral, 3.0f, 2);
+}
+
+// --- Ornaments
+void weathervane(Painter& b, vec3 at) {
+    rod(b, at, at + kUp * 0.95f, 0.020f, 0.012f, kIron * 1.7f, 6);
+    for (const vec3 d : {vec3(1, 0, 0), vec3(0, 0, 1)}) rod(b, at + kUp * 0.42f - d * 0.24f, at + kUp * 0.42f + d * 0.24f, 0.008f, 0.008f, kIron * 1.7f, 4);
+    const vec3 way = glm::normalize(vec3(0.8f, 0, 0.6f)), p = at + kUp * 0.72f, gold{0.45f, 0.31f, 0.11f};
+    rod(b, p - way * 0.38f, p + way * 0.38f, 0.010f, 0.010f, gold, 5);
+    b.cone(p + way * 0.36f, p + way * 0.52f, 0.055f, 5, gold, kStd, true);
+    ball(b, p + kUp * 0.13f, vec3(0.17f, 0.07f, 0.15f) * 0.8f + vec3(0, 0.02f, 0), gold); // a whale, more or less
+    for (const float s : {-1.0f, 1.0f}) b.flatTri(p - way * 0.14f + kUp * 0.14f, p - way * 0.30f + kUp * (0.14f + 0.12f * s), p - way * 0.24f + kUp * 0.14f, gold, kStd), b.flatTri(p - way * 0.24f + kUp * 0.14f, p - way * 0.30f + kUp * (0.14f + 0.12f * s), p - way * 0.14f + kUp * 0.14f, gold, kStd);
+}
+
+void lampPane(Painter& b, vec3 c, vec3 half, vec3 frame) { // a lit window that nobody can look through
+    b.box(c, half, {0.95f, 0.52f, 0.20f}, MeshMaterial::Lamp);
+    b.box(c, {0.016f, half.y, half.z + 0.012f}, frame, kStd), b.box(c, {half.x, 0.016f, half.z + 0.012f}, frame, kStd);
+}
+
+void dormer(Painter& b, const HouseType& h, float x, bool detailed) {
+    const float hz = h.half.y, thick = h.roof.cover == RoofCover::Thatch || h.roof.cover == RoofCover::Turf ? 0.26f : 0.10f, rise = h.roof.rise;
+    auto slopeY = [&](float z) { return h.eaves() + rise * (1.0f - z / hz) + thick; };
+    auto slopeZ = [&](float y) { return hz * (1.0f - (y - thick - h.eaves()) / rise); };
+    const float hw = 0.56f, zf = 0.80f * hz, y0 = slopeY(zf) - 0.05f, y1 = y0 + 0.92f, yr = y1 + 0.52f, zb = slopeZ(y1), zr = slopeZ(yr);
+    const vec3 wall = h.finish == WallFinish::Stone ? vec3(0.60f, 0.54f, 0.42f) : h.wall, frame{0.50f, 0.45f, 0.35f};
+    const vec3 out{0, 0, 1};
+    face(b, {x - hw, y0, zf}, {x + hw, y0, zf}, {x + hw, y1, zf}, {x - hw, y1, zf}, out, wall, MeshMaterial::HouseWall);
+    b.flatTri({x - hw, y1, zf}, {x + hw, y1, zf}, {x, yr, zf}, wall, MeshMaterial::HouseWall);
+    for (const float s : {-1.0f, 1.0f}) {
+        const vec3 p{x + s * hw, y0, zf}, q{x + s * hw, y1, zf}, r{x + s * hw, y1, zb};
+        s > 0 ? b.flatTri(p, r, q, wall, MeshMaterial::HouseWall) : b.flatTri(p, q, r, wall, MeshMaterial::HouseWall);
+        // Its roof: two slopes running back into the big one
+        const float over = 0.20f, lip = zf + 0.24f, drop = over * (yr - y1) / hw, t = 0.12f;
+        const vec3 a{x + s * (hw + over), y1 - drop, lip}, d{x, yr, lip}, c{x, yr, zr}, e{x + s * (hw + over), y1 - drop, slopeZ(y1 - drop)}, up{0, t, 0};
+        const int rows = detailed ? 4 : 1;
+        for (int i = 0; i < rows; ++i) {
+            const float v0 = static_cast<float>(i) / static_cast<float>(rows), v1 = static_cast<float>(i + 1) / static_cast<float>(rows);
+            face(b, glm::mix(a, d, v0) + up * 1.25f, glm::mix(e, c, v0) + up * 1.25f, glm::mix(e, c, v1) + up, glm::mix(a, d, v1) + up, kUp, jitterColor(b.rng(), h.roof.color, 0.08f) * (i % 2 ? 0.95f : 1.04f));
+        }
+        face(b, a, d, c, e, -kUp, h.trim);
+        face(b, a, d, d + up, a + up * 1.25f, out, h.roof.color * 0.65f);
+        face(b, a, e, e + up, a + up * 1.25f, {s, 0, 0}, h.roof.color * 0.6f);
+        b.box({x + s * (hw + 0.02f), 0.5f * (y0 + y1), zf + 0.01f}, {0.05f, 0.5f * (y1 - y0), 0.03f}, h.trim * 1.4f, kStd);
+    }
+    lampPane(b, {x, y0 + 0.52f, zf + 0.012f}, {0.34f, 0.34f, 0.012f}, frame);
+    b.box({x, y0 + 0.14f, zf + 0.05f}, {0.44f, 0.03f, 0.07f}, frame, kStd), b.box({x, y0 + 0.89f, zf + 0.02f}, {0.42f, 0.035f, 0.03f}, frame, kStd);
+    for (const float s : {-1.0f, 1.0f}) b.box({x + s * 0.37f, y0 + 0.52f, zf + 0.02f}, {0.032f, 0.37f, 0.03f}, frame, kStd);
+}
+
+void cupola(Painter& b, const HouseType& h, bool detailed) { // a little room of glass, to look out for ships
+    constexpr float r = 0.62f;
+    const float y0 = h.eaves() + h.roof.rise * (1.0f - r / h.half.y) + 0.06f, y1 = h.eaves() + h.roof.rise + 0.95f;
+    b.box({0, h.eaves() + h.roof.rise + 0.02f, 0}, {r + 0.10f, 0.05f, r + 0.10f}, h.trim, kStd);
+    for (const float x : {-1.0f, 1.0f}) for (const float z : {-1.0f, 1.0f}) b.box({x * r, 0.5f * (y0 + y1), z * r}, {0.06f, 0.5f * (y1 - y0), 0.06f}, h.trim, kStd);
+    for (const vec3 d : {vec3(0, 0, 1), vec3(0, 0, -1), vec3(1, 0, 0), vec3(-1, 0, 0)}) {
+        const vec3 side = glm::cross(kUp, d);
+        b.box(d * r + kUp * (0.5f * (y0 + h.eaves() + h.roof.rise + 0.28f)), {r, 0.5f * (h.eaves() + h.roof.rise + 0.28f - y0), 0.03f}, h.wall, MeshMaterial::HouseWall, side);
+        b.box(d * r + kUp * (y1 - 0.34f), {r - 0.05f, 0.30f, 0.012f}, {0.95f, 0.52f, 0.20f}, MeshMaterial::Lamp, side);
+        for (const float t : {-0.2f, 0.2f}) b.box(d * r + side * t + kUp * (y1 - 0.34f), {0.016f, 0.32f, 0.026f}, h.trim, kStd, side);
+        const vec3 a = d * (r + 0.24f) - side * (r + 0.24f) + kUp * y1, q = d * (r + 0.24f) + side * (r + 0.24f) + kUp * y1;
+        face(b, a, q, kUp * (y1 + 0.75f), kUp * (y1 + 0.75f), d + kUp, h.roof.color);
+        face(b, a, q, q + kUp * 0.02f - d * r, a + kUp * 0.02f - d * r, -kUp, h.trim);
+    }
+    if (detailed) weathervane(b, {0, y1 + 0.68f, 0});
+}
+
+void balcony(Painter& b, const HouseType& h, bool detailed) {
+    const float y = h.level(1), z0 = h.half.y, z1 = z0 + h.balcony, hx = std::min(h.half.x - 0.1f, 2.0f);
+    const vec3 deck{0.40f, 0.246f, 0.142f};
+    const int boards = static_cast<int>(h.balcony / 0.19f);
+    for (int i = 0; i < boards; ++i) b.box({0, y - 0.03f, z0 + 0.10f + 0.19f * static_cast<float>(i)}, {hx, 0.028f, 0.088f}, jitterColor(b.rng(), deck, 0.12f), kStd);
+    b.box({0, y - 0.13f, z1 - 0.04f}, {hx, 0.07f, 0.045f}, h.trim * 1.6f, kStd);
+    for (const float x : {-hx + 0.08f, hx - 0.08f}) {
+        b.box({x, y - 0.13f, 0.5f * (z0 + z1)}, {0.05f, 0.07f, 0.5f * h.balcony}, h.trim * 1.6f, kStd);
+        rod(b, {x, y - 0.95f, z0}, {x, y - 0.16f, z1 - 0.15f}, 0.055f, 0.050f, h.trim * 1.6f, 6);
+        b.box({x, y + 0.48f, z1 - 0.06f}, {0.05f, 0.50f, 0.05f}, h.trim * 1.8f, kStd);
+        rod(b, {x, y + 0.92f, z0}, {x, y + 0.92f, z1 - 0.06f}, 0.035f, 0.035f, h.trim * 2.0f, 6);
+    }
+    rod(b, {-hx, y + 0.92f, z1 - 0.06f}, {hx, y + 0.92f, z1 - 0.06f}, 0.038f, 0.038f, h.trim * 2.0f, 6);
+    if (!detailed) return;
+    for (float x = -hx + 0.25f; x < hx - 0.1f; x += 0.17f) rod(b, {x, y, z1 - 0.06f}, {x, y + 0.92f, z1 - 0.06f}, 0.016f, 0.016f, h.trim * 2.3f, 5);
+    for (const float x : {-hx + 0.08f, hx - 0.08f}) for (float z = z0 + 0.15f; z < z1 - 0.1f; z += 0.17f) rod(b, {x, y, z}, {x, y + 0.92f, z}, 0.016f, 0.016f, h.trim * 2.3f, 5);
+    for (const float x : {-hx + 0.34f, hx - 0.34f}) { planter(b, {x, y, z1 - 0.30f}, 0.15f, b.c.coral); blossoms(b, {x, y + 0.30f, z1 - 0.30f}, 0.18f, 9, 0.055f); }
+}
+
+void millSails(Painter& b, const HouseType& h) {
+    const float hub = h.eaves() - 0.05f, z = h.half.y + 0.62f;
+    const vec3 oak{0.30f, 0.185f, 0.108f}, cloth{0.62f, 0.55f, 0.42f};
+    rod(b, {0, hub, h.half.y - 0.1f}, {0, hub, z + 0.14f}, 0.13f, 0.11f, oak, 10);
+    auto turning = [&](vec3 c, vec3 half, vec3 color, vec3 ax, vec3 ay) {
+        const uint32_t first = b.vertexCount();
+        b.box(c, half, color, MeshMaterial::Turning, ax, ay);
+        b.setSway(first, hub);
+    };
+    turning({0, hub, z + 0.05f}, {0.20f, 0.20f, 0.10f}, oak * 0.8f, {1, 0, 0}, kUp);
+    for (int i = 0; i < 4; ++i) {
+        const float a = 0.5f * kPi * static_cast<float>(i);
+        const vec3 u{std::cos(a), std::sin(a), 0}, v{-u.y, u.x, 0}, tilt = glm::normalize(v + vec3(0, 0, 0.22f)), c{0, hub, z};
+        auto at = [&](float along, float across) { return c + u * along + tilt * across; };
+        turning(at(0.5f * h.sails, 0), {0.5f * h.sails, 0.055f, 0.045f}, oak, u, v);
+        turning(at(0.58f * h.sails, 0.34f), {0.40f * h.sails, 0.27f, 0.008f}, cloth * (i % 2 ? 0.93f : 1.0f), u, tilt);
+        turning(at(0.58f * h.sails, 0.63f), {0.40f * h.sails, 0.022f, 0.020f}, oak * 1.2f, u, tilt);
+        for (int k = 0; k < 7; ++k) turning(at(h.sails * (0.18f + 0.80f * static_cast<float>(k) / 6.0f), 0.30f), {0.018f, 0.34f, 0.022f}, oak * 1.2f, u, tilt);
+    }
+}
+
+void hoist(Painter& b, const HouseType& h) { // a beam in the gable with a block and tackle
+    const float y = h.eaves() + 0.62f * h.roof.rise, z = h.half.y, end = z + h.roof.overhang + 0.75f;
+    b.box({0, y, 0.5f * (z + end)}, {0.07f, 0.08f, 0.5f * (end - z)}, h.trim * 1.6f, kStd);
+    rod(b, {0, y - 0.65f, z}, {0, y - 0.06f, z + 0.6f}, 0.045f, 0.045f, h.trim * 1.6f, 6);
+    ball(b, {0, y - 0.20f, end - 0.12f}, {0.05f, 0.11f, 0.08f}, kIron * 2.2f, 1);
+    for (const float x : {-0.035f, 0.035f}) rod(b, {x, y - 0.22f, end - 0.12f}, {x, h.level(1) + 0.75f, end - 0.12f}, 0.011f, 0.011f, kRope, 4);
+    ball(b, {0, h.level(1) + 0.45f, end - 0.12f}, {0.30f, 0.34f, 0.30f}, vec3(0.42f, 0.30f, 0.17f)); // a bundle on its way up
+    for (const float t : {-0.1f, 0.1f}) ring(b, {0, h.level(1) + 0.45f + t, end - 0.12f}, kUp, 0.295f, 0.014f, kRope);
 }
 
 } // namespace
@@ -507,6 +708,12 @@ void meshHouse(MeshBuilder& builder, PropKind kind, int lod) {
         for (const float s : {-0.45f, 0.45f}) lathe(b, c.top + (c.half.x > c.half.y ? vec3(s * c.half.x, 0.06f, 0) : vec3(0, 0.06f, s * c.half.y)), {{0.13f, 0.0f}, {0.11f, 0.26f}, {0.14f, 0.28f}, {0.13f, 0.33f}, {0.09f, 0.33f}}, {0.36f, 0.15f, 0.085f}, 10); // pots
     }
     if (h.porch > 0.0f) veranda(b, h, detailed);
+    if (h.balcony > 0.0f) balcony(b, h, detailed);
+    for (const float x : h.dormers) dormer(b, h, x, detailed);
+    if (h.cupola) cupola(b, h, detailed);
+    if (h.sails > 0.0f) millSails(b, h);
+    if (h.hoist) hoist(b, h);
+    if (h.weathervane && detailed) weathervane(b, {0, h.eaves() + h.roof.rise + 0.15f, h.roof.shape == RoofShape::GableZ ? 0.6f * h.half.y : 0.0f});
     if (detailed) {
         signBoard(b, h);
         const vec3 lamp = houseLights(h).back().position; // on a bracket by the door

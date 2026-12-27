@@ -3,6 +3,7 @@
 #include "engine/world/Heightfield.hpp"
 #include "engine/world/IslandType.hpp"
 #include "engine/world/Noise.hpp"
+#include "engine/world/Settlement.hpp"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -28,7 +29,10 @@ struct WorldParams {
     std::vector<IslandType> types = defaultIslandTypes();
     std::array<float, kIslandCoverCount> coverWeights{0.15f, 0.2f, 0.35f, 0.3f};
     float villageChance = 0.45f; // on islands that aren't barren
-    IntRange villageHouses{5, 12};
+    IntRange villageHouses{4, 50}; // limits; how many there are depends on the settlement (Settlement.cpp)
+    // Now and then there is a huge island with a harbour town on it, and only islets next to it.
+    float giantChance = 0.5f;      // in every block of 4 x 4 cells
+    Range giantRadius{520.0f, 740.0f};
     float featureChance = 1.0f;  // multiplies the chance of every landmark
     float treeDensity = 1.0f, plantDensity = 1.0f, rockDensity = 1.0f, marineDensity = 1.0f;
     float coastDetail = 1.0f;    // multiplies the number of bays, coves and peninsulas
@@ -64,9 +68,22 @@ struct Island {
     bool village = false;
     glm::vec2 villageDir{1.0f, 0.0f}; // from the square out to sea
     glm::vec2 square{0.0f};           // world position of its centre
-    float squareRadius = 0.0f;        // level ground around it
+    float squareRadius = 0.0f;
+    uint8_t settlement = 0;           // index into settlementTypes()
+    StreetPlan plan = StreetPlan::Ring;
+    int houses = 0;                   // as many as there is room for, up to this
+    float rise = 0.0f, channel = 17.0f;
+    glm::vec2 townCentre{0.0f}, townHalf{0.0f}; // level ground: a box (along the shore, inland) with round corners
+    float townRound = 0.0f;
+    std::array<Street, kMaxStreets> streets{};
+    uint32_t streetCount = 0;
     glm::vec2 bay{0.0f};
     float bayRadius = 0.0f;
+
+    float townDistance(glm::vec2 p) const;   // to the level ground of the village, < 0 on it
+    float streetDistance(glm::vec2 p) const; // to the edge of the nearest street, < 0 on it
+    const SettlementType& town() const;
+    bool giant() const { return radius > 480.0f; }
 
     // Beyond this distance from the centre the island no longer affects the terrain.
     float influenceRadius(const WorldParams& p) const { return radius * 1.6f + p.shelfWidth + p.slopeWidth + 15.0f; }
@@ -87,6 +104,9 @@ public:
     // Islands whose influence circle touches the box [min, max].
     void islandsInBox(glm::vec2 min, glm::vec2 max, std::vector<Island>& out) const;
     std::optional<Island> nearestIsland(glm::vec2 p, float searchRadius) const;
+
+    // The nearest huge island, wherever it is within `cells` cells.
+    std::optional<Island> nearestGiant(glm::vec2 p, int cells = 14) const;
 
     float height(glm::vec2 p) const;
     glm::vec3 normal(glm::vec2 p, float eps = 0.5f) const;
@@ -110,12 +130,15 @@ public:
 
 private:
     void shapeCoast(Island& island) const;
-    void placeVillage(Island& island) const;
+    std::optional<Island> makeIsland(int32_t cx, int32_t cz) const;
+    const std::optional<Island>& cell(int32_t cx, int32_t cz) const; // remembered; valid until the thread has looked at many others
+    std::optional<std::array<int32_t, 2>> giantNear(int32_t cx, int32_t cz) const; // the huge island in this cell or next to it
     float coastDistance(const Island& island, glm::vec2 p) const; // metres, > 0 on land
     float islandHeight(const Island& island, glm::vec2 p) const;
     float seabed(glm::vec2 p) const;
 
     WorldParams m_params;
+    uint64_t m_id; // of this world, for cell()
     Noise2D m_noise, m_warpNoise, m_detailNoise, m_forestNoise;
 };
 

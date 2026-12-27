@@ -32,6 +32,7 @@ public:
     glm::vec3 forward() const;
     float nearPlane() const { return m_near; }
     float fovY() const { return m_fovY; }
+    float& fovY() { return m_fovY; }
     float speed() const { return m_speed; }
     float& speed() { return m_speed; }
 

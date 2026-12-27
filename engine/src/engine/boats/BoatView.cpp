@@ -1,5 +1,6 @@
 #include "engine/boats/BoatView.hpp"
 
+#include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
 
 #include <glm/common.hpp>
@@ -28,7 +29,16 @@ void BoatView::update(std::span<const BoatState> boats, std::span<const VisibleS
     m_lights.clear();
     m_hulls.clear();
     for (const BoatState& boat : boats) {
+        const auto [bell, first] = m_bells.try_emplace(boat.id, Bell{.strokes = boat.bell});
+        Bell& b = bell->second;
+        if (b.strokes != boat.bell) b.strokes = boat.bell, b.speed = std::min(b.speed + 3.6f, 4.5f);
+        for (int i = 0; i < 4; ++i) { // a pendulum
+            b.speed += (-34.0f * std::sin(b.angle) - 1.1f * b.speed) * 0.25f * std::min(dt, 0.05f);
+            b.angle += b.speed * 0.25f * std::min(dt, 0.05f);
+        }
         addBoat(boat, wind);
+        addDamage(boat, time, dt);
+        if (boat.awash()) continue; // nothing keeps the sea out any more
         if (m_hulls.size() >= kMaxHulls) continue;
         addWater(boat, time);
         if (sea) disturb(boat, time, *sea, m_hulls.back());
@@ -50,13 +60,27 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         case PartMotion::Fixed: break;
         case PartMotion::Wheel: rotation = rotation * turn(boat.wheel * 7.0f, kZ); break; // clockwise = starboard
         case PartMotion::Rudder: rotation = rotation * turn(boat.wheel * 0.6f, kY); break;
+        case PartMotion::Pump: rotation = rotation * turn(0.38f * std::sin(boat.pump), kX); break;
+        case PartMotion::Bell:
+            if (const auto it = m_bells.find(boat.id); it != m_bells.end()) rotation = rotation * turn(it->second.angle, kX);
+            break;
+        case PartMotion::Compass: // the card swings in its bowl: it turns with the world, not with the ship
+            rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading(), kY);
+            m_lights.push_back({.position = position + boat.rotation * glm::vec3(0.0f, 0.30f, -0.10f), .radius = 1.3f, .color = {1.0f, 0.72f, 0.40f}, .intensity = 0.22f, .flicker = 0.1f, .seed = part.pivot.z});
+            break;
+        case PartMotion::Course: { // rides on the card
+            if (!m_course) continue;
+            const glm::vec2 way = *m_course - glm::vec2(boat.position.x, boat.position.z);
+            rotation = boat.rotation * turn(-part.tilt, kX) * turn(-boat.heading() - std::atan2(way.x, -way.y), kY);
+            break;
+        }
         case PartMotion::Capstan: rotation = rotation * turn(boat.cable * 0.9f, kY); break;
         case PartMotion::Yard: rotation = rotation * turn(sail.angle, kY); break;
         case PartMotion::SailCloth: {
             rotation = rotation * turn(sail.angle, kY);
             const float yaw = boat.heading() + sail.angle;
             const float filled = std::max(glm::dot(wind, glm::vec2(std::sin(yaw), std::cos(yaw))), 0.0f);
-            params = {0.5f, sail.lowered, 0.25f + 0.85f * filled, 0.0f};
+            params = {0.5f, sail.lowered, 0.25f + 0.85f * filled, 1.0f - glm::smoothstep(0.1f, 0.6f, filled)}; // w: it flutters
             break;
         }
         case PartMotion::Flag: rotation = turn(std::atan2(wind.x, wind.y), kY); params.w = 1.7f; break;
@@ -82,6 +106,18 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         }
         // Unfurled cloth only: the yard mesh carries the furled part.
         if (part.motion != PartMotion::SailCloth || sail.lowered > 0.02f) add(part.mesh, position, rotation, params, part.scale);
+    }
+    for (size_t i = 0; i < type.sails.size(); ++i) { // the ropes that turn the yards
+        const SailSpec& spec = type.sails[i];
+        if (spec.yardHalf <= 0.0f) continue;
+        const glm::quat swing = turn(boat.sails[i].angle, kY);
+        for (const float side : {1.0f, -1.0f}) {
+            const glm::vec3 from = boat.toWorld(spec.brace * glm::vec3(side, 1.0f, 1.0f)), to = boat.toWorld(spec.mast + swing * glm::vec3(side * spec.yardHalf, 0.0f, 0.0f));
+            const float length = glm::length(to - from);
+            const glm::vec3 dir = (to - from) / length;
+            const glm::quat along = glm::rotation(kZ, dir);
+            for (int k = 0; k < static_cast<int>(std::ceil(length)); ++k) add(PropKind::Brace, from + dir * std::min(static_cast<float>(k), length - 1.0f), along, still);
+        }
     }
     for (const glm::vec3& lantern : type.lanterns)
         m_lights.push_back({.position = boat.toWorld(lantern), .radius = 8.0f, .color = {1.0f, 0.60f, 0.28f}, .intensity = 1.5f, .flicker = 0.25f, .seed = lantern.z});
@@ -210,13 +246,14 @@ void BoatView::addSailor(const VisibleSailor& sailor, std::span<const BoatState>
         const LadderSpec& l = boat ? boat->spec().ladders[p.ladder % boat->spec().ladders.size()] : LadderSpec{};
         rotation = (boat ? boat->rotation : glm::quat(1, 0, 0, 0)) * turn(std::atan2(l.inward.x, l.inward.y), kY);
         stride = 0.45f;
-        rate = 7.0f;
+        rate = l.rigging ? 3.0f * std::abs(p.velocity.y) : 7.0f;
+        if (l.rigging) rotation = rotation * turn(std::atan(glm::length(l.lean)), kX);
     } else if (!p.grounded) {
         stride = 0.4f;
         rate = 0.0f;
     }
     float reach = 0.0f;
-    if (p.mode == PlayerMode::Climb) reach = 1.0f;
+    if (p.mode == PlayerMode::Climb || p.carrying || ((p.tool == Tool::Shovel || p.tool == Tool::Map || p.tool == Tool::Bucket || p.tool == Tool::Spyglass || (p.tool == Tool::Hammer && p.acting)) && p.mode == PlayerMode::Walk)) reach = 1.0f;
     if (boat && p.station >= 0) { // faces the work, not where they look
         const StationSpec& s = boat->spec().stations[static_cast<size_t>(p.station) % boat->spec().stations.size()];
         rotation = boat->rotation * turn(s.facing, kY);

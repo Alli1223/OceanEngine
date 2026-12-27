@@ -50,7 +50,7 @@ const std::vector<Fauna::Group>& Fauna::population(const Island& is) {
 
     std::vector<Group> groups;
     const IslandType& type = m_world->type(is);
-    const float area = std::clamp(is.radius * is.radius / (150.0f * 150.0f), 0.35f, 2.5f) * m_settings.density;
+    const float area = std::clamp(is.radius * is.radius / (150.0f * 150.0f), 0.35f, is.giant() ? 6.0f : 2.5f) * m_settings.density;
     for (uint32_t s = 0; s < type.wildlife.size(); ++s) {
         const WildlifeSpec& spec = type.wildlife[s];
         if (spec.needsPlants && is.cover == IslandCover::Barren) continue;
@@ -68,7 +68,7 @@ const std::vector<Fauna::Group>& Fauna::population(const Island& is) {
             auto walkable = [&](glm::vec2 q) {
                 const float h = m_world->height(is, q);
                 return h > spec.height.min && h < spec.height.max && m_world->normal(is, q).y > 0.8f &&
-                       !(is.village && glm::length(q - is.square) < is.squareRadius * 1.1f);
+                       !(is.village && is.townDistance(q) < 5.0f);
             };
             if (spec.behaviour == Behaviour::Walk && !walkable(p)) continue;
 

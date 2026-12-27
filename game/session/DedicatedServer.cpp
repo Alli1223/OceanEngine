@@ -17,7 +17,8 @@ volatile std::sig_atomic_t stopRequested = 0;
 int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions& conditions) {
     std::signal(SIGINT, [](int) { stopRequested = 1; });
     std::signal(SIGTERM, [](int) { stopRequested = 1; });
-    const ocean::SessionConfig config = makeSessionConfig(options);
+    ocean::SessionConfig config = makeSessionConfig(options);
+    config.docked = true; // as in a game hosted at home
     ocean::GameServer server(config);
     server.setConditions(conditions);
     server.setPauseWhenEmpty(true);

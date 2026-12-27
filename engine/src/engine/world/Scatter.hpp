@@ -20,17 +20,33 @@ struct PlacedProp {
     PropInstance instance;
 };
 
+// Somebody who lives in a village and can be talked to.
+enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller, Merchant };
+struct Townsperson {
+    TownRole role = TownRole::TreasureTrader;
+    glm::vec3 position{0.0f}; // of the feet
+    float yaw = 0.0f;
+    uint32_t seed = 0; // name and looks
+};
+
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
 struct IslandLayout {
     std::optional<Berth> berth; // at the head of the village pier
+    struct Pier {
+        glm::vec3 root;  // on the deck
+        glm::vec2 way;   // out
+        float length, half; // width
+    };
+    std::vector<Pier> piers; // the main one first, then its arms
+    std::vector<Townsperson> people;
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here
 };
 
 struct ChunkScatter {
-    std::array<std::vector<PropInstance>, kPropKindCount> instances;
+    std::array<std::vector<PropInstance>, kWorldKindCount> instances;
     std::vector<PointLight> lights;
     size_t totalInstances() const {
         size_t n = 0;

@@ -1,5 +1,7 @@
 #include "engine/boats/BoatType.hpp"
 
+#include <glm/geometric.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -67,6 +69,15 @@ void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const st
     // Transom
     const HullSection stern = hull.at(hull.zMin());
     type.solids.push_back({{0.0f, 0.5f * (stern.rim + stern.keel), hull.zMin()}, {stern.halfBeam, 0.5f * (stern.rim - stern.keel), kSkin}});
+}
+
+LeakSite leakInSide(const HullShape& hull, float z, float y, float side) {
+    constexpr float kLining = 0.21f, kStep = 0.2f;
+    const float width = hull.halfWidth(z, y);
+    const glm::vec3 up{side * (hull.halfWidth(z, y + kStep) - hull.halfWidth(z, y - kStep)), 2.0f * kStep, 0.0f}, along{side * (hull.halfWidth(z + kStep, y) - hull.halfWidth(z - kStep, y)), 0.0f, 2.0f * kStep};
+    glm::vec3 n = glm::normalize(glm::cross(up, along));
+    if (n.x * side > 0.0f) n = -n;
+    return {{side * (width - kLining), y, z}, n};
 }
 
 } // namespace ocean

@@ -22,7 +22,11 @@ enum class MeshMaterial : uint8_t {
     Sail = 8,    // hangs from local y = 0: params.y = how far it is lowered, params.z = how full of wind
     Cloth = 9,   // dyed with params.z
     Smoke = 11,  // puffs climbing from a chimney (sway = where in the climb)
+    Bilge = 12,  // water inside a ship: a unit sheet that mesh.vert fits into her hull
     Wood = 10,   // grain runs along one axis (sway = 0 x, 1 y, 2 z, plus a fraction that varies it)
+    HouseWall = 13, // limewash or paint, another one for every house (PropInstance::params.y)
+    HouseTrim = 14, // doors and shutters, likewise
+    Turning = 15,   // sails of a mill: turns about the Z axis (sway = height of the axle)
 };
 
 // GPU layout: shaders/include/mesh.glsl (MeshVertex). 32 bytes.

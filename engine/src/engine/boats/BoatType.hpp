@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/world/Furniture.hpp"
 #include "engine/physics/Solids.hpp"
 #include "engine/world/Props.hpp"
 
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,7 @@ namespace ocean {
 
 inline constexpr size_t kMaxSails = 4;
 inline constexpr size_t kMaxLines = 4; // mooring lines
+inline constexpr size_t kMaxLeaks = 8;
 
 struct HullSection {
     float z;
@@ -45,9 +48,12 @@ struct SailSpec {
     float share = 1.0f;          // of the boat's total sail power
     float maxAngle = 1.05f;      // the yard swings this far either way, radians
     float hoistSpeed = 0.28f, turnSpeed = 0.7f; // per second
+    // The ropes that turn it: from the ends of the yard to the rail, port side (starboard is the mirror image)
+    float yardHalf = 0.0f; // 0 = none to be seen
+    glm::vec3 brace{0.0f};
 };
 
-enum class StationKind : uint8_t { Helm, Sail, Anchor };
+enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump };
 struct StationSpec {
     StationKind kind = StationKind::Helm;
     glm::vec3 stand{0.0f}; // feet of the person using it
@@ -59,16 +65,29 @@ struct LadderSpec {
     glm::vec3 foot{0.0f}; // just outside the hull, under water
     float top = 1.0f;     // height of the deck it leads to
     glm::vec2 inward{1.0f, 0.0f}; // direction to step off at the top
+    // Up the rigging, from the rail to a crow's nest: taken with "use", and one can stop half way.
+    bool rigging = false;
+    glm::vec2 lean{0.0f}; // it is not upright: x and z per metre climbed
+    float step = 0.95f;   // how far inwards the top step goes
+
+    glm::vec3 at(float y) const { return {foot.x + lean.x * (y - foot.y), y, foot.z + lean.y * (y - foot.y)}; }
+};
+// Round a mast, high up. The best place to look out from (items/Lookout.hpp).
+struct CrowsNest {
+    glm::vec3 floor{0.0f}; // its centre, where one stands
+    float radius = 1.0f, rail = 0.85f, mast = 0.12f; // mast: radius there
+    std::vector<float> shrouds{}; // z of their feet along the rail, relative to the mast; one climbs the middle one
 };
 
 // Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
     glm::vec3 pivot{0.0f};
     uint32_t index = 0; // which sail
     float yaw = 0.0f, scale = 1.0f;
+    float tilt = 0.0f; // towards the stern, for things to be read from the helm
 };
 
 // Enclosed space the whole width of the hull: dry, dim, and out of the rain.
@@ -78,6 +97,20 @@ struct Room {
 struct CabinLight { // burns by day too
     glm::vec3 position{0.0f};
     float intensity = 1.0f, radius = 6.5f, flicker = 0.2f;
+};
+
+// A place where the planks can give way, seen from inside. normal: into the ship.
+struct LeakSite {
+    glm::vec3 position{0.0f}, normal{0.0f, 1.0f, 0.0f};
+};
+// Where the water that comes in gathers, and what it does to her (boats/Damage.hpp).
+struct Flood {
+    float zMin = 0.0f, zMax = 0.0f;
+    float floor = 0.0f, depth = 1.0f; // y when dry, and how deep it gets before she founders. Keep heads above it.
+    float seconds = 240.0f;           // for the smallest hole to fill her
+    float buckets = 14.0f;            // to empty her
+    float pumpSeconds = 60.0f;        // the same for one person at the pump, if she has one
+    float settle = 0.6f;              // weight of the water when full, as metres of draught at the waterline
 };
 
 // How a ship is painted and furnished. Same ship underneath.
@@ -102,6 +135,7 @@ struct BoatType {
     float drift = 0.35f;        // share of the speed the sails give without any help from the wind
     float turnRate = 0.36f;     // rad/s at speed
     float wheelSpeed = 0.65f;   // full lock per second
+    float trimBonus = 0.18f;    // extra drive from a sail that is set just right (sailTrim)
     float heel = 0.12f;         // sideways push of the wind relative to the drive
 
     std::vector<SailSpec> sails;
@@ -112,12 +146,17 @@ struct BoatType {
 
     std::vector<Solid> solids;  // decks, bulwarks, masts
     std::vector<LadderSpec> ladders;
+    std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
+    std::optional<glm::vec3> bell; // what it swings from: rung with "use" (addBell)
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
     std::vector<glm::vec3> lanterns;
     std::vector<CabinLight> cabinLights;
+    std::vector<Furnishing> furnishings; // what she is delivered with; people move it about
     std::vector<Room> rooms;    // at most kHullRooms
+    std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
+    Flood flood;
 };
 
 struct DeckHole { // for stairs
@@ -155,6 +194,21 @@ struct HullGate { // opening in the bulwark on both sides
 // Collision for a hull: decks filling it at the given levels (lowest first where they lie
 // above each other), and its skin up to the rim.
 void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates);
+
+// The nest, its floor and rail to stand in, and the way up on both sides.
+void addCrowsNest(BoatType& type, const CrowsNest& nest);
+// A shroud of hers: from the rail to the edge of the nest. offset: z of its foot relative to the mast.
+struct Shroud {
+    glm::vec3 foot, head;
+};
+Shroud shroudOf(const HullShape& hull, const CrowsNest& nest, float side, float offset);
+// The compass on its stand, to starboard of a wheel at z.
+void addCompass(BoatType& type, float deck, float wheelZ);
+// A bell in its little belfry, across the deck at `foot`.
+void addBell(BoatType& type, glm::vec3 foot);
+
+// On the inside of the skin.
+LeakSite leakInSide(const HullShape& hull, float z, float y, float side);
 
 BoatType sloop();
 BoatType galleon(ShipStyle style = ShipStyle::Wooden);

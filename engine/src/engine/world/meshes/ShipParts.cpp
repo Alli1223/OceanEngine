@@ -154,4 +154,38 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
     b.box({0, 0.5f * (stem.keel + stem.rim) + 0.1f, stem.z + 0.03f}, {0.09f, 0.5f * (stem.rim - stem.keel) + 0.2f, 0.12f}, kDark, kStd);
 }
 
+void crowsNest(MeshBuilder& b, const HullShape& hull, const CrowsNest& nest, vec3 wood, vec3 rail, vec3 rope) {
+    const vec3 c = nest.floor;
+    const float r = nest.radius;
+    constexpr int kStaves = 16;
+    auto out = [](int i, float radius) { const float a = 2.0f * kPi * static_cast<float>(i) / kStaves; return vec3(std::sin(a) * radius, 0.0f, std::cos(a) * radius); };
+    // Brackets below, boards, staves, and a hoop to hold on to
+    b.tube({c - vec3(0, 0.75f, 0), c - vec3(0, 0.13f, 0)}, {nest.mast + 0.05f, 0.62f * r}, 10, [&](int, int k) { return wood * (k % 2 ? 0.75f : 0.85f); }, kStd, false);
+    for (int i = 0; i < kStaves; ++i) {
+        const vec3 p = out(i, r), q = out(i + 1, r), up{0, 0.02f, 0}, down{0, -0.12f, 0}, tone = wood * (i % 3 == 0 ? 0.9f : i % 3 == 1 ? 1.05f : 1.0f);
+        b.flatTri(c + up, c + p + up, c + q + up, tone, kStd);
+        b.flatTri(c + down, c + q + down, c + p + down, tone * 0.6f, kStd);
+        b.flatQuad(c + p + down, c + q + down, c + q + up, c + p + up, tone * 0.8f, kStd);
+        rod(b, c + p * 0.97f, c + p * 0.97f + vec3(0, nest.rail, 0), 0.028f, 0.024f, tone, 6);
+    }
+    for (const auto& [y, thick, tone] : {std::tuple(nest.rail, 0.045f, 1.0f), std::tuple(0.45f * nest.rail, 0.022f, 0.8f)}) {
+        std::vector<vec3> hoop;
+        for (int i = 0; i <= 2 * kStaves; ++i) { const float a = kPi * static_cast<float>(i) / kStaves; hoop.push_back(c + vec3(std::sin(a) * r * 0.97f, y, std::cos(a) * r * 0.97f)); }
+        b.tube(hoop, std::vector<float>(hoop.size(), thick), 7, [&](int, int k) { return rail * tone * (k % 2 ? 0.92f : 1.05f); }, kStd, false);
+    }
+    for (const float side : {1.0f, -1.0f}) {
+        std::vector<Shroud> lines;
+        for (const float z : nest.shrouds) lines.push_back(shroudOf(hull, nest, side, z));
+        for (const Shroud& s : lines) {
+            rod(b, s.foot, s.head, 0.026f, 0.020f, rope, 5);
+            b.box(s.foot + 0.02f * (s.head - s.foot), {0.06f, 0.10f, 0.06f}, wood * 0.5f, kStd);
+        }
+        const int rungs = static_cast<int>((lines[0].head.y - lines[0].foot.y) / 0.42f);
+        for (int i = 1; i < rungs; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(rungs);
+            for (size_t k = 0; k + 1 < lines.size(); ++k) rod(b, glm::mix(lines[k].foot, lines[k].head, t), glm::mix(lines[k + 1].foot, lines[k + 1].head, t), 0.015f, 0.015f, rope * 1.25f, 4);
+        }
+    }
+}
+
 } // namespace ocean::ship

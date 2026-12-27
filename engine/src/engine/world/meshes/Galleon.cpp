@@ -3,6 +3,8 @@
 #include "engine/world/meshes/Decor.hpp"
 #include "engine/world/meshes/ShipParts.hpp"
 
+#include <tuple>
+
 namespace ocean {
 
 using namespace decor;
@@ -56,17 +58,42 @@ std::pair<vec3, vec3> onSkin(const HullShape& hull, float z, float y, float side
     return {vec3(side * w, y, z) - n * inset, n};
 }
 
-void porthole(Painter& b, const HullShape& hull, float z, float y, float r) {
+struct Porthole {
+    float z, y, radius;
+};
+constexpr std::array kPortholes{
+    Porthole{-9.9f, 1.42f, 0.28f}, Porthole{-8.0f, 1.42f, 0.28f}, Porthole{-3.6f, 1.42f, 0.28f}, Porthole{-1.7f, 1.42f, 0.28f}, Porthole{2.0f, 1.42f, 0.28f}, Porthole{4.3f, 1.42f, 0.28f}, Porthole{6.6f, 1.42f, 0.28f},
+    Porthole{-12.2f, 3.85f, 0.35f}, Porthole{-10.7f, 3.85f, 0.35f}, Porthole{-7.9f, 3.85f, 0.35f}, Porthole{-6.2f, 3.85f, 0.35f}, // captain's cabin
+    Porthole{10.2f, 3.85f, 0.29f}, Porthole{11.9f, 3.85f, 0.29f}, // the head
+};
+constexpr int kRound = 20;
+
+// Through both the planking and the lining. To be called on the bare shell, from index `shell` on.
+void cutPortholes(Painter& b, const HullShape& hull, uint32_t shell) {
+    for (const Porthole& p : kPortholes)
+        for (const float side : {1.0f, -1.0f}) {
+            const auto [at, n] = onSkin(hull, p.z, p.y, side, 0.06f);
+            b.cutHole(shell, at, n, p.radius, 0.30f, kRound);
+        }
+}
+// What goes into the hole: a wooden reveal, brass on both sides, bars, and a glint where the glass is.
+void porthole(Painter& b, const HullShape& hull, const Porthole& p) {
     for (const float side : {1.0f, -1.0f}) {
-        const auto [out, n] = onSkin(hull, z, y, side, -0.03f);
-        disc(b, out, n, 0.0f, r, {1.0f, 0.70f, 0.36f}, MeshMaterial::Lamp);
-        ring(b, out + n * 0.01f, n, r * 1.08f, 0.045f, b.c.gold, 22);
-        const auto [in, m] = onSkin(hull, z, y, side, 0.18f);
-        disc(b, in, -m, 0.0f, r, b.c.sky * 1.4f);
-        disc(b, in - m * 0.004f, -m, 0.0f, r * 0.45f, b.c.sky * 1.7f);
-        ring(b, in, m, r * 1.08f, 0.04f, b.c.gold, 22);
-        const vec3 across = glm::normalize(glm::cross(m, vec3(0, 1, 0)));
-        for (const vec3 bar : {glm::cross(across, m), across}) rod(b, in - bar * r - m * 0.01f, in + bar * r - m * 0.01f, 0.012f, 0.012f, b.c.gold, 5);
+        const auto [out, n] = onSkin(hull, p.z, p.y, side, 0.0f);
+        const vec3 across = glm::normalize(glm::cross(n, vec3(0, 1, 0))), up = glm::cross(across, n);
+        const float r = p.radius, outer = 0.035f, inner = -0.16f;
+        auto rim = [&](int k, float along) { const float a = 2.0f * kPi * static_cast<float>(k) / kRound; return out + n * along + r * (across * std::cos(a) + up * std::sin(a)); };
+        for (int k = 0; k < kRound; ++k) b.flatQuad(rim(k, outer), rim(k + 1, outer), rim(k + 1, inner), rim(k, inner), b.c.honey * (k % 2 ? 0.46f : 0.40f), MeshMaterial::Lamp); // lamplight on the wood at night
+        ring(b, out + n * outer, n, r * 1.10f, 0.045f, b.c.gold, 22);
+        ring(b, out + n * inner, n, r * 1.10f, 0.040f, b.c.gold, 22);
+        const vec3 pane = out - n * 0.06f;
+        ring(b, pane, n, r * 0.97f, 0.018f, b.c.gold * 0.9f, 22);
+        for (const vec3 bar : {across, up}) rod(b, pane - bar * r, pane + bar * r, 0.011f, 0.011f, b.c.gold, 5);
+        const vec3 slant = glm::normalize(across * 0.55f + up), beside = glm::cross(slant, n);
+        for (const auto& [off, half, wide] : {std::tuple(0.44f, 0.20f, 0.040f), std::tuple(0.58f, 0.11f, 0.018f)}) {
+            const vec3 c = pane + (up * 0.40f - across * off) * r, l = slant * half * r, w = beside * wide * r;
+            b.flatQuad(c - l - w, c + l - w, c + l + w, c - l + w, vec3(0.72f, 0.84f, 0.88f), kStd);
+        }
     }
 }
 
@@ -230,6 +257,7 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
     style.ceiling = [&](const DeckLevel& d, float z) { return !b.c.tiles ? b.c.honey * 0.9f : d.y == kUpper || (z > kPantry && d.y == kMain) ? b.c.cream * 1.1f : b.c.honey; };
     const uint32_t shell = b.indexCount();
     hullShell(b, hull, decks(), gates(), style);
+    cutPortholes(b, hull, shell);
     if (!b.c.tiles) b.grainWood(shell, {1.0f, 1.0f, 3.0f}); // planks run fore and aft
     const uint32_t rest = b.indexCount();
     walls(b, hull);
@@ -253,9 +281,7 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
         }
     for (const Rail& r : kRails) railing(b, r);
 
-    for (const float z : {-9.9f, -8.0f, -3.6f, -1.7f, 2.0f, 4.3f, 6.6f}) porthole(b, hull, z, 1.42f, 0.25f);
-    for (const float z : {-12.2f, -10.7f, -7.9f, -6.2f}) porthole(b, hull, z, 3.85f, 0.32f);
-    for (const float z : {10.2f, 11.9f}) porthole(b, hull, z, 3.85f, 0.27f);
+    for (const Porthole& p : kPortholes) porthole(b, hull, p);
     // Hearts and rosettes along the raised sides, ladder rungs under the gates
     for (const float side : {1.0f, -1.0f}) {
         for (const float z : {-12.8f, -11.2f, -9.6f, -8.0f, -6.4f, 10.4f, 12.0f}) {
@@ -269,17 +295,16 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
         for (const float z : {-1.85f, -0.65f}) { const HullSection s = hull.at(z); lathe(b, {side * (s.halfBeam - 0.05f), kMain - 0.05f, z}, {{0.09f, 0.0f}, {0.09f, s.rim - kMain + 0.12f}}, b.c.honey, 9); ball(b, {side * (s.halfBeam - 0.05f), s.rim + 0.17f, z}, vec3(0.12f), b.c.gold, 1); }
     }
 
-    mast(b, kMainMast, kHold, 20.6f, 0.26f, 14.0f, {-0.35f, 0.45f, 1.25f}, hull);
+    mast(b, kMainMast, kHold, 23.4f, 0.26f, 14.0f, {}, hull); // her shrouds lead up to the crow's nest
     mast(b, kForeMast, kMain, 19.0f, 0.23f, 13.6f, {-1.3f, -0.6f, 0.1f}, hull);
     mast(b, kMizzen, kMain, 16.6f, 0.20f, 12.9f, {-1.6f, -0.8f, 0.0f}, hull);
-    // Crow's nest
-    lathe(b, {0, 19.0f, kMainMast}, {{0.25f, 0.0f}, {0.55f, 0.12f}, {0.62f, 0.75f}, {0.68f, 0.76f}, {0.68f, 0.84f}, {0.55f, 0.85f}}, b.c.rail, 16);
+    for (const CrowsNest& nest : type.nests) crowsNest(b, hull, nest, b.c.honey, b.c.rail, kRope * 0.6f);
     // Bowsprit and stays
     const vec3 sprit{0, 8.5f, 20.2f};
     rod(b, {0, 5.7f, 13.6f}, sprit, 0.20f, 0.09f, b.c.honey, 10);
     ball(b, sprit, vec3(0.13f), b.c.gold);
     const vec3 rope = kRope * 0.55f;
-    for (const auto& [p, q] : std::initializer_list<std::pair<vec3, vec3>>{{sprit, {0, 18.6f, kForeMast}}, {{0, 7.6f, 18.0f}, {0, 13.2f, kForeMast}}, {{0, 18.2f, kForeMast}, {0, 20.2f, kMainMast}}, {{0, 18.0f, kMainMast}, {0, 16.2f, kMizzen}}, {{0, 16.2f, kMizzen}, {0, 6.5f, -13.9f}}})
+    for (const auto& [p, q] : std::initializer_list<std::pair<vec3, vec3>>{{sprit, {0, 18.6f, kForeMast}}, {{0, 7.6f, 18.0f}, {0, 13.2f, kForeMast}}, {{0, 18.2f, kForeMast}, {0, 18.3f, kMainMast}}, {{0, 18.0f, kMainMast}, {0, 16.2f, kMizzen}}, {{0, 16.2f, kMizzen}, {0, 6.5f, -13.9f}}})
         rod(b, p, q, 0.018f, 0.018f, rope, 5);
     // Flags for a party, clear of everybody's head
     for (const float side : {1.0f, -1.0f}) {
@@ -307,19 +332,11 @@ void meshGalleonInterior(MeshBuilder& builder, ShipStyle look) {
     Painter b(builder, look);
     const BoatType type = galleon(look);
     const uint32_t first = b.indexCount();
-    for (const Furnishing& f : furnishings()) furnish(b, f);
     for (const CabinLight& l : type.cabinLights) {
-        if (l.radius <= 4.0f) continue; // the stove
         const float y = l.position.y;
         cabinLantern(b, l.position, (y > kMain ? kUpper : y > kBerth ? kMain : kBerth) - kSlab);
     }
-    // Pictures and garlands
-    painting(b, {-1.9f, 3.85f, kCabin - 0.10f}, 0.42f, 0.30f, kPi, 0);
-    painting(b, {1.9f, 3.85f, kCabin - 0.10f}, 0.42f, 0.30f, kPi, 1);
-    painting(b, {-0.55f, 1.50f, kBerthFore - 0.10f}, 0.40f, 0.28f, kPi, 1);
-    painting(b, {0.95f, 1.45f, kBerthFore - 0.10f}, 0.28f, 0.28f, kPi, 0);
-    painting(b, {-1.75f, 1.50f, kCrew + 0.10f}, 0.36f, 0.28f, 0.0f, 0);
-    painting(b, {1.05f, 1.55f, kPantry + 0.10f}, 0.34f, 0.26f, 0.0f, 0);
+    // Garlands
     bunting(b, {-3.0f, 2.28f, 1.0f}, {-2.5f, 2.28f, 9.2f}, 0.12f, 18, 0.20f);
     bunting(b, {3.0f, 2.28f, 1.0f}, {2.5f, 2.28f, 9.2f}, 0.12f, 18, 0.20f);
     bunting(b, {-3.4f, 4.66f, -5.25f}, {3.4f, 4.66f, -5.25f}, 0.14f, 16, 0.18f);

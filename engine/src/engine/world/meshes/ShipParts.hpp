@@ -25,6 +25,8 @@ struct ShellStyle {
 void rod(MeshBuilder& b, vec3 from, vec3 to, float r0, float r1, vec3 color, int segments = 6);
 // Planked skin from the hull's shape, its lining, bulwarks with a cap rail, decks and their undersides.
 void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates, const ShellStyle& style);
+// Shrouds with their ratlines, the nest's floor and its rail.
+void crowsNest(MeshBuilder& b, const HullShape& hull, const CrowsNest& nest, vec3 wood, vec3 rail, vec3 rope);
 void shipLantern(MeshBuilder& b, vec3 at, float scale = 1.0f, vec3 metal = kIron);
 
 } // namespace ocean::ship

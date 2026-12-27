@@ -56,6 +56,14 @@ struct WorldStreamerSettings {
     int maxJobsInFlight = 16;
 };
 
+// Where more is wanted than usual: through a spyglass, or from high up.
+struct WorldFocus {
+    glm::vec2 direction{0.0f, 1.0f};
+    float halfAngle = 0.0f; // of the cone that is magnified; 0 = none
+    float zoom = 1.0f, furthest = 0.0f; // detail as if that much nearer, and terrain up to this distance
+    float reach = 1.0f;     // factor on the distance terrain is seen at, all round
+};
+
 // Streams the unbounded world around the camera: decides which chunks are
 // needed at which level of detail, generates them on worker threads (terrain
 // mesh + scatter) and hands finished chunks to the main thread for upload.
@@ -65,7 +73,7 @@ public:
     WorldStreamer(std::shared_ptr<const WorldGenerator> world, JobSystem& jobs, WorldStreamerSettings settings = {});
     ~WorldStreamer();
 
-    void update(glm::vec3 camera);
+    void update(glm::vec3 camera, const WorldFocus& focus = {});
     std::vector<ChunkData> takeCompleted(size_t maxCount);
     std::vector<ChunkKey> takeRemoved();
 

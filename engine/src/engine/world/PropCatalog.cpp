@@ -2,6 +2,8 @@
 #include "engine/boats/BoatType.hpp"
 #include "engine/world/meshes/Meshes.hpp"
 
+#include <utility>
+
 namespace ocean {
 
 namespace {
@@ -21,7 +23,7 @@ constexpr PropDef houseInside(const char* name) {
 }
 
 // clang-format off
-constexpr std::array<PropDef, kPropKindCount> kCatalog{{
+constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     // kind             name              draw    shadow  lod1   lod2   mesh
     {K::Palm0,          "palm A",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 0); }},
     {K::Palm1,          "palm B",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 1); }},
@@ -72,6 +74,19 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     houseOutside<K::House>("town house"), houseInside<K::HouseInside>("inside of the town house"),
     houseOutside<K::Tavern>("tavern"), houseInside<K::TavernInside>("inside of the tavern"),
     houseOutside<K::GeneralStore>("general store"), houseInside<K::GeneralStoreInside>("inside of the general store"),
+    houseOutside<K::LogCabin>("log cabin"), houseInside<K::LogCabinInside>("inside of the log cabin"),
+    houseOutside<K::Farmhouse>("farmhouse"), houseInside<K::FarmhouseInside>("inside of the farmhouse"),
+    houseOutside<K::CaptainsHouse>("captain's house"), houseInside<K::CaptainsHouseInside>("inside of the captain's house"),
+    houseOutside<K::Longhouse>("longhouse"), houseInside<K::LonghouseInside>("inside of the longhouse"),
+    houseOutside<K::WhiteHouse>("whitewashed house"), houseInside<K::WhiteHouseInside>("inside of the whitewashed house"),
+    houseOutside<K::BeachHouse>("beach house"), houseInside<K::BeachHouseInside>("inside of the beach house"),
+    houseOutside<K::TallHut>("tall hut"), houseInside<K::TallHutInside>("inside of the tall hut"),
+    houseOutside<K::Bookshop>("bookshop"), houseInside<K::BookshopInside>("inside of the bookshop"),
+    houseOutside<K::Smithy>("smithy"), houseInside<K::SmithyInside>("inside of the smithy"),
+    houseOutside<K::Windmill>("windmill"), houseInside<K::WindmillInside>("inside of the windmill"),
+    houseOutside<K::WeaversHouse>("weaver's house"), houseInside<K::WeaversHouseInside>("inside of the weaver's house"),
+    houseOutside<K::NetLoft>("net loft"), houseInside<K::NetLoftInside>("inside of the net loft"),
+    houseOutside<K::TradingPost>("trading post"), houseInside<K::TradingPostInside>("inside of the trading post"),
 
     {K::FestoonPole,     "festoon pole",     300,    60,     0,     0,     [](B& b, int) { meshFestoonPole(b); }, true},
     {K::StringLights,    "string of lights", 350,    0,      0,     0,     [](B& b, int) { meshStringLights(b); }},
@@ -97,7 +112,11 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::FishRack,       "fish rack",      300,    60,     0,     0,     [](B& b, int) { meshFishRack(b); }},
     {K::Tent,           "tent",           700,    120,    0,     0,     [](B& b, int) { meshTent(b); }},
     {K::Dock,           "dock",           1200,   200,    0,     0,     [](B& b, int) { meshDock(b); }},
+    {K::PierDeck,       "wide pier",      1200,   200,    0,     0,     [](B& b, int) { meshPierDeck(b); }},
+    {K::PierGate,       "pier gate",      900,    200,    0,     0,     [](B& b, int) { meshPierGate(b); }},
+    {K::HarbourCrane,   "harbour crane",  900,    200,    0,     0,     [](B& b, int) { meshHarbourCrane(b); }},
     {K::Bollard,        "bollard",        250,    60,     0,     0,     [](B& b, int) { meshBollard(b); }},
+    {K::NoticeBoard,    "notice board",   250,    50,     0,     0,     [](B& b, int) { meshNoticeBoard(b); }},
     {K::Rowboat,        "rowing boat",    700,    120,    0,     0,     [](B& b, int) { meshRowboat(b); }},
     {K::Sailboat,       "sailing boat",   1400,   250,    0,     0,     [](B& b, int) { meshSailboat(b); }},
     {K::Lighthouse,     "lighthouse",     1900,   500,    0,     0,     [](B& b, int) { meshLighthouse(b); }},
@@ -124,10 +143,68 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::GalleonInterior80s, "cabins (80s)",        90,     0,      0,     0,     [](B& b, int) { meshGalleonInterior(b, ShipStyle::Cute80s); }},
     {K::GalleonSail80s, "galleon's sail (80s)", 2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Cute80s, true); }},
     {K::GalleonTopsail80s, "topsail (80s)",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Cute80s, false); }},
+    {K::Binnacle,       "compass stand",  200,    50,     0,     0,     [](B& b, int) { meshBinnacle(b); }},
+    {K::CompassCard,    "compass card",   60,     0,      0,     0,     [](B& b, int) { meshCompassCard(b); }},
+    {K::CoursePointer,  "course pointer", 60,     0,      0,     0,     [](B& b, int) { meshCoursePointer(b); }},
+    {K::Belfry,         "belfry",         250,    60,     0,     0,     [](B& b, int) { meshBelfry(b); }},
+    {K::ShipBell,       "ship's bell",    250,    60,     0,     0,     [](B& b, int) { meshShipBell(b); }},
+    {K::Brace,          "brace",          200,    0,      0,     0,     [](B& b, int) { meshBrace(b); }},
+    {K::ChartInk, "coast on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartInk); }},
+    {K::ChartLand, "island on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartLand); }},
+    {K::ChartPaper, "blank on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartPaper); }},
+    {K::ChartHouse, "village on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartHouse); }},
+    {K::ChartShip, "ship on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartShip); }},
+    {K::ChartPin, "mark on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartPin); }},
+    {K::ChartDot, "course on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartDot); }},
     {K::Sailor,         "captain",        600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 0); }},
     {K::SailorBandana,  "deckhand",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 1); }},
     {K::SailorStraw,    "gardener",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 2); }},
     {K::SailorBeard,    "old salt",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 3); }},
+    {K::VillagerFarmer, "farmer", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Farmer); }},
+    {K::VillagerMatron, "villager in an apron", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Matron); }},
+    {K::VillagerElder, "old villager", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Elder); }},
+    {K::VillagerGranny, "villager in a shawl", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Granny); }},
+    {K::VillagerFisher, "villager in oilskins", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Fisher); }},
+    {K::VillagerCook, "cook", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Cook); }},
+    {K::VillagerWeaver, "weaver", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Weaver); }},
+    {K::VillagerBoy, "child in a cap", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Boy); }},
+    {K::VillagerGirl, "child in a pinafore", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Girl); }},
+    {K::Broom, "broom", 120, 30, 0, 0, [](B& b, int) { meshBroom(b); }},
+    {K::WateringCan, "watering can", 120, 30, 0, 0, [](B& b, int) { meshWateringCan(b); }},
+    {K::FishingRod, "fishing rod", 120, 30, 0, 0, [](B& b, int) { meshFishingRod(b); }},
+    {K::Basket, "basket", 120, 30, 0, 0, [](B& b, int) { meshBasket(b); }},
+    {K::Mug, "mug", 120, 30, 0, 0, [](B& b, int) { meshMug(b); }},
+    {K::HandLantern, "hand lantern", 120, 30, 0, 0, [](B& b, int) { meshHandLantern(b); }},
+    {K::Blanket, "blanket", 60, 0, 0, 0, [](B& b, int) { meshBlanket(b); }},
+
+    {K::ChestSmall,     "castaway's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 0); }},
+    {K::Chest,          "seafarer's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 1); }},
+    {K::ChestGrand,     "captain's chest", 250,   60,     0,     0,     [](B& b, int) { meshChest(b, 2); }},
+    {K::Bottle,         "bottle",         150,    25,     0,     0,     [](B& b, int) { meshBottle(b); }},
+    {K::Shovel,         "shovel",         150,    40,     0,     0,     [](B& b, int) { meshShovel(b); }},
+    {K::MapScroll,      "map",            100,    25,     0,     0,     [](B& b, int) { meshMapScroll(b); }},
+    {K::DugHole,        "hole",           150,    0,      0,     0,     [](B& b, int) { meshDugHole(b); }},
+    {K::LeakHole,       "leak",           60,     0,      0,     0,     [](B& b, int) { meshLeakHole(b); }},
+    {K::LeakPatch,      "patch",          60,     0,      0,     0,     [](B& b, int) { meshLeakPatch(b); }},
+    {K::WaterDrop,      "water",          80,     0,      0,     0,     [](B& b, int) { meshWaterDrop(b); }},
+    {K::BilgeWater,     "water in the hold", 90,  0,      0,     0,     [](B& b, int) { meshBilgeWater(b); }},
+    {K::BilgePump,      "bilge pump",     200,    50,     0,     0,     [](B& b, int) { meshBilgePump(b); }},
+    {K::PumpHandle,     "pump handle",    200,    50,     0,     0,     [](B& b, int) { meshPumpHandle(b); }},
+    {K::Bucket,         "bucket",         150,    30,     0,     0,     [](B& b, int) { meshBucket(b, false); }},
+    {K::BucketFull,     "full bucket",    150,    30,     0,     0,     [](B& b, int) { meshBucket(b, true); }},
+    {K::Hammer,         "hammer",         150,    30,     0,     0,     [](B& b, int) { meshHammer(b); }},
+    {K::Spyglass,       "spyglass",       150,    30,     0,     0,     [](B& b, int) { meshSpyglass(b); }},
+    {K::RumKeg, "rumkeg", 150, 45, 0, 0, [](B& b, int) { meshRumKeg(b); }},
+    {K::FruitCrate, "fruitcrate", 150, 45, 0, 0, [](B& b, int) { meshFruitCrate(b); }},
+    {K::SpiceBox, "spicebox", 150, 45, 0, 0, [](B& b, int) { meshSpiceBox(b); }},
+    {K::WoolBale, "woolbale", 150, 45, 0, 0, [](B& b, int) { meshWoolBale(b); }},
+    {K::CheeseBox, "cheesebox", 150, 45, 0, 0, [](B& b, int) { meshCheeseBox(b); }},
+    {K::HoneyCrate, "honeycrate", 150, 45, 0, 0, [](B& b, int) { meshHoneyCrate(b); }},
+    {K::FishBarrel, "fishbarrel", 150, 45, 0, 0, [](B& b, int) { meshFishBarrel(b); }},
+    {K::Sailcloth, "sailcloth", 150, 45, 0, 0, [](B& b, int) { meshSailcloth(b); }},
+    {K::MailSack, "mailsack", 150, 45, 0, 0, [](B& b, int) { meshMailSack(b); }},
+    {K::HenCrate, "hencrate", 150, 45, 0, 0, [](B& b, int) { meshHenCrate(b); }},
+    {K::GlassCrate, "glasscrate", 150, 45, 0, 0, [](B& b, int) { meshGlassCrate(b); }},
 
     {K::Seagull,        "seagull",        600,    0,      0,     0,     [](B& b, int) { meshSeagull(b); }},
     {K::Parrot,         "parrot",         500,    0,      0,     0,     [](B& b, int) { meshParrot(b); }},
@@ -141,6 +218,7 @@ constexpr std::array<PropDef, kPropKindCount> kCatalog{{
     {K::Rabbit,         "rabbit",         120,    30,     0,     0,     [](B& b, int) { meshRabbit(b); }},
     {K::Sheep,          "sheep",          350,    80,     0,     0,     [](B& b, int) { meshSheep(b); }},
     {K::Firefly,        "firefly",        120,    0,      0,     0,     [](B& b, int) { meshFirefly(b); }},
+    {K::Hen,            "hen in the yard", 120,  30,     0,     0,     [](B& b, int) { meshHen(b); }},
 }};
 // clang-format on
 
@@ -151,8 +229,20 @@ constexpr bool inEnumOrder() {
 }
 static_assert(inEnumOrder(), "PropCatalog: one row per PropKind, in the order of the enum");
 
+template <size_t I>
+constexpr PropDef furniture() {
+    constexpr size_t piece = I / kFurnitureStyles;
+    return {pieceMesh(piece, I % kFurnitureStyles), kPieces[piece].name, 90, 40, 0, 0, [](B& b, int) { meshPiece(b, piece, I % kFurnitureStyles ? ShipStyle::Cute80s : ShipStyle::Wooden); }};
+}
+template <size_t... I>
+constexpr std::array<PropDef, sizeof...(I)> allFurniture(std::index_sequence<I...>) { return {furniture<I>()...}; }
+constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * kFurnitureStyles>{});
+
 } // namespace
 
-const PropDef& propDef(PropKind kind) { return kCatalog[static_cast<size_t>(kind)]; }
+const PropDef& propDef(PropKind kind) {
+    const auto k = static_cast<size_t>(kind);
+    return k < kWorldKindCount ? kCatalog[k] : kFurniture[k - kWorldKindCount];
+}
 
 } // namespace ocean

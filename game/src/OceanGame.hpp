@@ -1,5 +1,11 @@
 #pragma once
 
+#include "AdventureHud.hpp"
+#include "LookoutHud.hpp"
+#include "SpeechBubbles.hpp"
+#include "FurniturePanel.hpp"
+#include "ChartPanel.hpp"
+#include "TradePanel.hpp"
 #include "Menu.hpp"
 #include "PlayerControl.hpp"
 #include "SessionOptions.hpp"
@@ -10,6 +16,7 @@
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
 #include <engine/boats/BoatView.hpp>
+#include <engine/items/ItemView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/physics/ocean/OceanSimulation.hpp>
@@ -60,8 +67,15 @@ struct LaunchOptions : SessionOptions {
     bool mute = false;   // no sound card at all
     std::optional<std::filesystem::path> recordAudio; // write the sound to a WAV file instead of playing it
     bool autosail = false;    // host: weigh anchor and set sail at once (tests, demos)
-    bool moored = false;      // host: start alongside the village pier
+    bool atAnchor = false;    // host: start at anchor off the island instead of at the pier
     std::optional<glm::vec2> shipAt; // host: start the ship here (tests)
+    int tool = 0;             // in hand at the start
+    std::string give;         // host: an item of this kind on the deck in front of the first player
+    bool treasureMap = false; // host: start with a map of the home island and one of another
+    int gold = 0;             // host: to start with
+    int holes = 0;            // host: start with this many in the hull
+    float flood = 0.0f;       // host: and this full of water, 0..1
+    bool fullStore = false;   // host: one of every piece of furniture in the ship's store
     int crew = 0;             // extra clients that just stand there (tests)
 };
 
@@ -115,6 +129,10 @@ private:
     void drawStatsWindow();
     void drawSettingsWindow();
     void drawSoundSettings();
+    void drawAdventureSettings();
+    void fillStore();
+    void holeShip(int size);
+    void handOut(uint8_t type); // host: an item at the feet of our player
 
     LaunchOptions m_options;
     ocean::FlyCamera m_camera;
@@ -122,6 +140,23 @@ private:
     std::unique_ptr<ocean::GameClient> m_client;
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
+    ocean::ItemView m_itemView;
+    AdventureHud m_adventureHud;
+    SpeechBubbles m_speech;
+    LookoutHud m_lookoutHud;
+    Spyglass m_glass;
+    float m_fovY = 1.0f; // of the naked eye
+    FurniturePanel m_furniture;
+    TradePanel m_trade;
+    ChartPanel m_chart;
+    uint16_t m_order = 0; // for the server, with the next step
+    glm::vec2 m_mark{0.0f};
+    int m_turn = 0;       // of what is about to be put down
+    uint8_t m_carried = 0;
+    bool m_panelOpen = false; // and the mouse is free for it
+    ocean::Tool m_tool{};
+    bool m_clickSpent = false; // the click that caught the mouse does nothing else
+    std::vector<ocean::ItemView::Person> m_holders; // scratch
     std::vector<ocean::PropInstance> m_instances; // scratch
     ocean::SessionConfig m_config; // in force
     uint32_t m_configSeen = 0, m_worldSeen = 0;

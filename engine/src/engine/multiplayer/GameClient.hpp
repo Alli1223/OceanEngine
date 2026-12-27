@@ -21,6 +21,11 @@ struct PlayerControls {
     glm::vec2 move{0.0f}; // right, forward
     bool jump = false, run = false;
     bool use = false, returnAboard = false, refloat = false; // pressed this frame
+    bool act = false; // held: dig, or throw what is carried
+    Tool tool{};
+    int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
+    uint16_t order = 0; // this frame: orderFor(...)
+    glm::vec2 mark{0.0f}; // that goes with it
 };
 
 // One player's connection. Shows the world a few hundredths of a second in the
@@ -60,6 +65,15 @@ public:
     float lookPitch() const { return m_pitch; }
     std::optional<MooringAction> mooring() const; // what "use" would do to a mooring line right now
     bool pierWithinReach() const;                 // from the ship they are on
+    std::optional<Interaction> interaction() const; // what "use" would do with things and people nearby; nothing if it is for the ship's gear
+    // Things, maps and gold. Items are shown at the same moment as the boats.
+    const AdventureState& adventure() const { return m_adventure; }
+    const ItemState* item(uint16_t id) const;
+    const SeaChart& chart() const { return m_chart; } // revision 0: not heard of yet
+    std::span<const FittedBoat> ships() const { return m_fitted; } // furniture and other things in their place
+    const Fitting* fitting(uint16_t id) const;                     // on the ship they are on
+    std::optional<Placement> placement() const;                    // of what they carry, aboard
+    const SimulationWorld* simulation() const { return m_sim.get(); }
     bool stationTaken(uint16_t boat, int station) const;
     const SeaSurface* sea() const { return m_sim ? m_sim->sea.get() : nullptr; } // at the time of the last step
     const WorldColliders* colliders() const { return m_sim ? m_sim->colliders.get() : nullptr; }
@@ -92,6 +106,7 @@ private:
     void predict(PlayerState& state, const PlayerInput& input);
     void interpolateOthers(float dt);
     void sendHello();
+    void updateAdventure();
     void sendInputs();
     double now() const;
 
@@ -128,6 +143,21 @@ private:
     };
     std::map<uint8_t, Glide> m_glides;
 
+    std::vector<FittedBoat> m_fitted;
+    SeaChart m_chart;
+    struct Fitted {
+        uint32_t revision = 0;
+        uint16_t type = 0xffff;
+        std::shared_ptr<const std::vector<Solid>> solids;
+    };
+    std::map<uint16_t, Fitted> m_solids; // by boat
+    void fitOut(std::vector<BoatState>& boats);
+    int m_turn = 0;
+    uint16_t m_order = 0;
+    glm::vec2 m_mark{0.0f};
+    std::deque<AdventureState> m_adventures; // received
+    AdventureState m_adventure;               // shown
+
     uint8_t m_id = 0;
     bool m_haveSelf = false;
     PlayerState m_state, m_previous, m_shown;
@@ -135,7 +165,8 @@ private:
     uint32_t m_sequence = 0;
     float m_accumulator = 0.0f;
     float m_yaw = 0.0f, m_pitch = 0.0f;
-    uint8_t m_oneShot = 0; // buttons waiting for the next step
+    uint16_t m_target = 0;   // goes with buttons::Grab
+    uint16_t m_oneShot = 0; // buttons waiting for the next step
     glm::vec3 m_error{0.0f}; // of the shown position, fading out after a correction
     Stats m_stats;
 };

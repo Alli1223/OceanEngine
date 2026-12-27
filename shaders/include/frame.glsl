@@ -17,6 +17,12 @@ struct PointLight {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LightBuffer { PointLight l[]; };
 
+// Which lamps and rooms are near a place: a grid on the ground around the camera with a bit for each
+// of them (WorldRenderer.cpp, fillNearGrid). Outside it there is neither.
+const uint kNearCells = 100u, kNearWords = 9u; // eight words of lamps, one of rooms
+const float kNearCell = 8.0;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer NearBuffer { uint w[]; };
+
 // Sky irradiance, integrated from the sky-view LUT every frame (sky_ambient.comp).
 struct AmbientData {
     vec4 skyUp;      // irradiance on an upward-facing surface
@@ -105,9 +111,18 @@ struct FrameData {
     vec2 rainDrift; // how far the wind has carried the rain
     RoomBuffer rooms;
     uint roomCount, roomPad;
+    NearBuffer near;
+    vec2 nearOrigin;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer FrameRef { FrameData f; };
+
+// Where the words of a place begin in FrameData::near; -1: too far away.
+int nearCell(vec2 p, FrameData f) {
+    vec2 c = floor((p - f.nearOrigin) / kNearCell);
+    if (any(lessThan(c, vec2(0.0))) || any(greaterThanEqual(c, vec2(float(kNearCells))))) return -1;
+    return int((uint(c.y) * kNearCells + uint(c.x)) * kNearWords);
+}
 
 // Counterpart of WeatherField::at().
 vec4 weatherAt(vec2 p, FrameData f) {

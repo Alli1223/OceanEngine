@@ -65,13 +65,14 @@ float HouseType::hinge() const {
 }
 
 const std::vector<HouseType>& houseTypes() {
-    static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore()};
+    static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore(),
+                                              logCabin(), farmhouse(), captainsHouse(), longhouse(), whitewashedHouse(), beachHouse(), tallHut(), bookshop(), smithy(), windmill(), weaversHouse(), netLoft(), tradingPost()};
     return types;
 }
 
 const HouseType* houseType(PropKind outside) {
-    static const std::array<const HouseType*, kPropKindCount> byKind = [] {
-        std::array<const HouseType*, kPropKindCount> a{};
+    static const std::array<const HouseType*, kWorldKindCount> byKind = [] {
+        std::array<const HouseType*, kWorldKindCount> a{};
         for (const HouseType& h : houseTypes()) a[static_cast<size_t>(h.outside)] = &h;
         return a;
     }();

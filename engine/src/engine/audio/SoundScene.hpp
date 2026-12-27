@@ -17,6 +17,8 @@
 
 namespace ocean {
 
+struct ItemState;
+struct FittedBoat;
 class Fauna;
 class SeaSurface;
 class WorldColliders;
@@ -44,6 +46,8 @@ struct SoundScene {
     std::span<const BoatState> boats;
     std::span<const HullWater> hulls;
     std::span<const SoundPerson> people;
+    std::span<const ItemState> items;
+    std::span<const FittedBoat> ships; // the furniture aboard
     const Fauna* fauna = nullptr;
     WeatherAmounts weather{0.0f};
     float windSpeed = 7.5f;
@@ -86,6 +90,7 @@ public:
     void end();
 
     // Once. boat: the position is in that boat's space and moves along with it. delay in seconds.
+    // May be called at any time; between updates it is heard with the next one.
     void play(Sound id, glm::vec3 position, float gain = 1.0f, float pitch = 1.0f, uint16_t boat = 0, float delay = 0.0f);
     // All around the listener, outdoors; balance -1..1 leans it to one side. Call every frame.
     void ambience(Loop& loop, float gain, float pitch = 1.0f, float balance = 0.0f, bool indoors = false);

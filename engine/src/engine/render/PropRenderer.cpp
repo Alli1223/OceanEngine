@@ -86,7 +86,7 @@ void PropRenderer::setChunk(ChunkKey key, const ChunkScatter& scatter) {
     all.reserve(total);
     gpu.min = glm::vec3(1e9f);
     gpu.max = glm::vec3(-1e9f);
-    for (size_t k = 0; k < kPropKindCount; ++k) {
+    for (size_t k = 0; k < kWorldKindCount; ++k) {
         const auto& list = scatter.instances[k];
         gpu.ranges[k] = {static_cast<uint32_t>(all.size()), static_cast<uint32_t>(list.size())};
         const float r = m_meshes[k][0].radius;
@@ -124,11 +124,12 @@ void PropRenderer::clear() {
     m_chunks.clear();
 }
 
-void PropRenderer::setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances) {
+void PropRenderer::setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances, size_t shadowCasters) {
     DynamicSlot& slot = m_dynamic[frameIndex];
     const auto k = static_cast<size_t>(kind);
     const uint32_t count = std::min(static_cast<uint32_t>(instances.size()), kMaxDynamicInstances - slot.used);
     slot.ranges[k] = {slot.used, count};
+    slot.casters[k] = static_cast<uint32_t>(std::min<size_t>(count, shadowCasters));
     std::memcpy(static_cast<PropInstance*>(slot.buffer.mapped()) + slot.used, instances.data(),
                 count * sizeof(PropInstance));
     slot.used += count;
@@ -140,9 +141,9 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
     for (const auto& [key, chunk] : m_chunks) {
         if (!chunk.instances || !frustum.intersectsBox(chunk.min, chunk.max)) continue;
         const glm::vec3 closest = glm::clamp(camera, chunk.min, chunk.max);
-        const float dist = glm::length(closest - camera);
+        const float dist = glm::length(closest - camera) / (shadow ? 1.0f : m_magnification);
         bool pushed = false;
-        for (size_t k = 0; k < kPropKindCount; ++k) {
+        for (size_t k = 0; k < kWorldKindCount; ++k) {
             const auto [first, count] = chunk.ranges[k];
             if (count == 0) continue;
             const PropDef& def = propDef(static_cast<PropKind>(k));
@@ -158,7 +159,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
                 for (uint32_t i = 0; i < count; ++i) {
                     const glm::vec4 sphere = chunk.spheres[chunk.firstSphere[k] + i];
                     const glm::vec3 at{sphere};
-                    const float away = glm::length(at - camera);
+                    const float away = glm::length(at - camera) / (shadow ? 1.0f : m_magnification);
                     if (away > limit || !frustum.intersectsBox(at - sphere.w, at + sphere.w)) continue;
                     const MeshRange& m = m_meshes[k][shadow && def.openings ? 2 : def.lod1 > 0.0f && away > def.lod1 ? 1 : 0];
                     vkCmdDrawIndexed(cmd, m.indexCount, 1, m.firstIndex, m.vertexOffset, first + i);
@@ -179,7 +180,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
     const DynamicSlot& slot = m_dynamic[frameIndex];
     bool pushed = false;
     for (size_t k = 0; k < kPropKindCount; ++k) {
-        const auto [first, count] = slot.ranges[k];
+        const uint32_t first = slot.ranges[k].first, count = shadow ? slot.casters[k] : slot.ranges[k].second;
         if (count == 0 || (shadow && propDef(static_cast<PropKind>(k)).shadowDistance <= 0.0f)) continue;
         if (!pushed) {
             pipeline.push(cmd, MeshPush{frame, m_vertices.address(), slot.buffer.address(), cascade, 0});

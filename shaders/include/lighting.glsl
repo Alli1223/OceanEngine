@@ -132,11 +132,12 @@ int gRoom = 0; // where the point being lit is: 0 = outdoors, 1 = a ship's cabin
 
 vec3 pointLightsDiffuse(vec3 P, vec3 N, FrameData f, float wrap) {
     vec3 sum = vec3(0.0);
-    uint count = f.counts.x;
-    float away = length(P - f.cameraPos.xyz);
-    for (uint i = 0u; i < count; ++i) {
+    int cell = nearCell(P.xz, f);
+    if (cell < 0) return sum;
+    for (int word = 0; word < 8; ++word)
+    for (uint bits = f.near.w[cell + word]; bits != 0u; bits &= bits - 1u) {
+        int i = word * 32 + findLSB(bits);
         vec4 where = vec4(f.lights.l[i].position, f.lights.l[i].radius);
-        if (length(where.xyz - f.cameraPos.xyz) - where.w > away) break; // sorted by how near to the camera they shine
         vec3 d = where.xyz - P;
         float dist = length(d);
         if (dist >= where.w) continue;

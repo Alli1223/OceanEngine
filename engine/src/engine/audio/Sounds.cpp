@@ -42,6 +42,11 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::HullCrash, "hull striking something", G::Ships, -13, 5, false, 8, 240, 0.35f, sounds::hullCrash},
     {S::HullScrape, "hull scraping", G::Ships, -20, 1, true, 6, 120, 0.2f, sounds::hullScrape},
     {S::RopeTie, "mooring line", G::Ships, -24, 4, false, 3, 50, 0.15f, sounds::ropeTie},
+    {S::LeakGush, "water spouting in", G::Ships, -23, 1, true, 1.5f, 26, 0.3f, sounds::leakGush},
+    {S::NailBlow, "hammer on a nail", G::Ships, -20, 6, false, 2.5f, 60, 0.35f, sounds::nailBlow},
+    {S::PumpStroke, "stroke of the pump", G::Ships, -23, 4, false, 3, 45, 0.2f, sounds::pumpStroke},
+    {S::ShipBell, "ship's bell", G::Ships, -19, 1, false, 7, 160, 0.4f, sounds::shipBell},
+    {S::BellStroke, "stroke of the ship's bell", G::Ships, -19, 3, false, 9, 250, 0.4f, sounds::bellStroke},
 
     {S::StepWood, "step on wood", G::People, -26, 9, false, 2, 45, 0.35f, sounds::stepWood},
     {S::StepSand, "step on sand", G::People, -29, 9, false, 2, 30, 0.02f, sounds::stepSand},
@@ -52,6 +57,15 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Bump, "bumping into something", G::People, -25, 4, false, 2, 30, 0.25f, sounds::bump},
     {S::Swim, "swimming", G::People, -27, 6, false, 2, 45, 0.05f, sounds::swim},
     {S::Ladder, "climbing", G::People, -26, 5, false, 2, 40, 0.2f, sounds::ladder},
+
+    {S::Dig, "digging", G::People, -23, 6, false, 2.5f, 60, 0.05f, sounds::dig},
+    {S::Paper, "unrolling a map", G::People, -30, 4, false, 1.5f, 20, 0.05f, sounds::paper},
+    {S::Cluck, "hen", G::People, -27, 5, false, 2, 35, 0.08f, sounds::cluck},
+    {S::Mumble, "somebody talking", G::People, -27, 9, false, 2, 32, 0.15f, sounds::mumble},
+    {S::Coins, "coins", G::People, -25, 4, false, 2, 40, 0.15f, sounds::coins},
+    {S::ChestThud, "chest set down", G::People, -20, 5, false, 3, 70, 0.3f, sounds::chestThud},
+    {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},
+    {S::Hail, "shout from a lookout", G::People, -19, 5, false, 6, 170, 0.35f, sounds::hail},
 
     {S::Gull, "seagull", G::Wildlife, -19, 9, false, 12, 330, 0.35f, sounds::gull},
     {S::Songbird, "songbird", G::Wildlife, -24, 12, false, 8, 150, 0.35f, sounds::songbird},

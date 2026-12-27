@@ -1,5 +1,6 @@
 #include "engine/multiplayer/GameServer.hpp"
 
+#include "engine/items/Trade.hpp"
 #include "engine/core/Log.hpp"
 #include "engine/core/Time.hpp"
 #include "engine/boats/Mooring.hpp"
@@ -18,12 +19,13 @@ namespace ocean {
 
 namespace {
 constexpr double kClientTimeout = 8.0;
+constexpr double kBellQuiet = 8.0; // after this long the next stroke is news again
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets; a flood must not stop the clock
 constexpr double kRefloatInterval = 2.0; // seconds; finding a berth is expensive
 }
 
-GameServer::GameServer(const SessionConfig& config) : m_config(config), m_time(config.startTime) {}
+GameServer::GameServer(const SessionConfig& config) : m_config(config), m_adventure(config.world.seed), m_time(config.startTime) {}
 GameServer::~GameServer() {
     if (m_thread.joinable()) {
         m_thread.request_stop();
@@ -64,18 +66,47 @@ std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
     return m_history.at(time);
 }
+void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
+    std::scoped_lock lock(m_mutex);
+    for (auto& [address, c] : m_clients)
+        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f);
+}
 void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>& change) {
     std::scoped_lock lock(m_mutex);
     change(m_boats);
 }
 void GameServer::moorAtPier() {
     std::scoped_lock lock(m_mutex);
-    const auto island = m_sim->world->islandInCell(0, 0);
-    if (!island || m_boats.empty()) return;
-    const auto berth = m_sim->colliders->layout(*island)->berth;
-    if (!berth) return;
-    m_sim->prefetch(berth->edge, true);
-    moorAlongside(m_boats.front(), *berth, *m_sim->colliders);
+    if (!m_boats.empty()) dock(m_boats.front());
+}
+
+// Alongside the pier nearest to where she lies, unless another ship has it.
+bool GameServer::dock(BoatState& boat) const {
+    const glm::vec2 here{boat.position.x, boat.position.z};
+    for (const Island& island : villagesAround(*m_sim->world, here)) {
+        const auto berth = m_sim->colliders->layout(island)->berth;
+        if (!berth) continue;
+        m_sim->prefetch(berth->edge, true);
+        BoatState moored = boat;
+        moorAlongside(moored, *berth, *m_sim->colliders);
+        const bool taken = std::ranges::any_of(m_boats, [&](const BoatState& o) {
+            return o.id != boat.id && glm::length(o.position - moored.position) < boatModel(o.type).halfLength + boatModel(boat.type).halfLength;
+        });
+        if (taken || linesTied(moored) == 0) continue;
+        moored.fitted = boat.fitted;
+        boat = moored;
+        return true;
+    }
+    return false;
+}
+
+void GameServer::modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change) {
+    std::scoped_lock lock(m_mutex);
+    change(m_adventure, m_boats, *m_sim);
+}
+AdventureState GameServer::adventure() const {
+    std::scoped_lock lock(m_mutex);
+    return m_adventure.state();
 }
 float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
@@ -86,6 +117,7 @@ void GameServer::buildWorld() {
     m_encodedConfig = encodeConfig(m_config);
     m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
     m_history.clear();
+    m_adventure.newWorld();
     launchBoats();
 }
 
@@ -99,6 +131,7 @@ void GameServer::launchBoats() {
     for (const uint16_t type : types) {
         BoatState boat = spawnBoat(type, m_boats.size());
         boat.id = static_cast<uint16_t>(m_boats.size() + 1);
+        if (m_config.docked && m_boats.empty()) dock(boat);
         m_sim->prefetch(boat.position, true);
         m_boats.push_back(boat);
     }
@@ -141,6 +174,15 @@ BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
     boat.cable = hawse.y - boat.anchor.y + 1.5f;
     boat.holding = true;
     return boat;
+}
+
+// Back at her berth, as good as new. The furniture is still in its place.
+void GameServer::refloat(size_t which) {
+    BoatState fresh = spawnBoat(m_boats[which].type, which);
+    fresh.id = m_boats[which].id;
+    fresh.fitted = m_boats[which].fitted;
+    if (m_config.docked && which == 0) dock(fresh);
+    m_boats[which] = fresh;
 }
 
 void GameServer::run(std::stop_token stop) {
@@ -224,17 +266,22 @@ void GameServer::receivePackets() {
                 serialize(r, in);
                 if (!r.ok()) break;
                 if (std::abs(in.yaw) > 100.0f) in.yaw = 0.0f; // no client sends that; it would overflow for everybody
+                if (std::max(std::abs(in.mark.x), std::abs(in.mark.y)) > 1e6f) in.mark = glm::vec2(0.0f);
                 const uint32_t newest = known->queue.empty() ? known->lastSequence : known->queue.back().sequence;
                 if (in.sequence > newest && known->queue.size() < 120) known->queue.push_back(in);
             }
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
+            m_adventure.leave(known->id);
             m_clients.erase(it);
         }
     }
     std::erase_if(m_clients, [&](const auto& e) {
         const bool gone = m_time - e.second.lastHeard > kClientTimeout;
-        if (gone) log::info("Server: lost the connection to {}", e.second.name);
+        if (gone) {
+            log::info("Server: lost the connection to {}", e.second.name);
+            m_adventure.leave(e.second.id);
+        }
         return gone;
     });
 }
@@ -257,6 +304,7 @@ void GameServer::sendConfig(const Client& client) {
 void GameServer::stepClient(Client& c) {
     c.budget = std::min(c.budget + 1.0f, kMaxBudget);
     if (!c.spawned) {
+        m_adventure.leave(c.id);
         placeOnBoat(c.state, m_boats.front(), static_cast<size_t>(c.id - 1));
         c.spawned = true;
     }
@@ -279,11 +327,23 @@ void GameServer::stepClient(Client& c) {
                                         });
                                     }};
         const auto mooring = (in.buttons & buttons::Use) ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
+        if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
+        const bool free = c.state.station < 0 && c.state.mode == PlayerMode::Walk;
         stepPlayer(c.state, in, env, kPlayerStep);
+        m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
             for (BoatState& boat : m_boats)
                 if (boat.id == mooring->boat) applyMooring(boat, *mooring);
+        if ((in.buttons & buttons::Use) && free && !mooring)
+            for (BoatState& boat : m_boats)
+                if (reachableBell(c.state, boat)) {
+                    ++boat.bell;
+                    if (m_time - boat.rung > kBellQuiet) m_adventure.announce(EventKind::BellRung, boat.id, c.id); // once, however long they go on
+                    boat.rung = m_time;
+                }
         // Hands on the ship's gear act on the ship as it is now.
+        const auto under = std::ranges::find(m_boats, c.state.boat, &BoatState::id);
+        workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep);
         if (c.state.station >= 0)
             for (BoatState& boat : m_boats)
                 if (boat.id == c.state.boat)
@@ -294,9 +354,7 @@ void GameServer::stepClient(Client& c) {
             size_t which = 0; // the one they are on, or the flagship
             for (size_t i = 0; i < m_boats.size(); ++i)
                 if (m_boats[i].id == c.state.boat) which = i;
-            BoatState fresh = spawnBoat(m_boats[which].type, which);
-            fresh.id = m_boats[which].id;
-            m_boats[which] = fresh;
+            refloat(which);
         }
     }
     c.queue.erase(c.queue.begin(), c.queue.begin() + static_cast<std::ptrdiff_t>(done));
@@ -313,7 +371,7 @@ void GameServer::step() {
             buildWorld();
         } else {
             m_encodedConfig = encodeConfig(m_config);
-            m_sim->sea->configure(m_config.sea);
+            m_sim->configure(m_config);
             const uint16_t ship = m_config.ship;
             if (relaunch && m_config.fleet == (m_boats.size() > 1) && boatTypes()[m_boats.front().type].family == boatTypes()[ship].family) m_boats.front().type = ship; // only the style changes: sail on
             else if (relaunch) launchBoats();
@@ -321,7 +379,9 @@ void GameServer::step() {
     }
     receivePackets();
     if (m_pauseWhenEmpty && m_clients.empty()) return;
+    m_adventure.fitOut(m_boats);
     for (auto& [address, client] : m_clients) stepClient(client);
+    m_adventure.fitOut(m_boats);
 
     std::vector<Solid> solids;
     const int substeps = static_cast<int>(std::lround(kServerStep / static_cast<double>(kBoatStep)));
@@ -336,8 +396,28 @@ void GameServer::step() {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
             stepBoat(boat, {*m_sim->sea, *m_sim->world, solids}, kBoatStep);
         }
+        if (!m_config.damage) {
+            boat.leaks = {};
+            boat.water = 0.0f;
+            boat.blow = {};
+            continue;
+        }
+        const bool manned = std::ranges::any_of(m_clients, [&](const auto& e) { return e.second.state.boat == boat.id; });
+        const DamageEvent event = stepDamage(boat, m_sim->sea->weather({boat.position.x, boat.position.z}).x, manned, m_rng, static_cast<float>(kServerStep));
+        if (event == DamageEvent::Lost) {
+            for (auto& [address, client] : m_clients) // up in the rigging
+                if (client.state.boat == boat.id) client.state.station = -1, changeFrame(client.state, 0, m_boats);
+            m_adventure.shipLost(boat, *m_sim);
+            refloat(static_cast<size_t>(&boat - m_boats.data()));
+        }
+        if (event != DamageEvent::None && (manned || &boat == &m_boats.front()))
+            m_adventure.announce(event == DamageEvent::Holed ? EventKind::Holed : event == DamageEvent::Foundering ? EventKind::Foundering : EventKind::ShipLost, boat.id);
     }
     m_time += kServerStep;
+    m_sim->sea->setTime(m_time);
+    std::vector<Adventure::Person> people;
+    for (auto& [address, client] : m_clients) people.push_back({client.id, &client.state});
+    m_adventure.step(people, m_boats, *m_sim, static_cast<float>(kServerStep));
     m_history.push(m_time, m_boats);
     if (++m_tick % kStepsPerSnapshot == 0) sendSnapshots();
 }
@@ -357,6 +437,41 @@ void GameServer::sendSnapshots() {
         serialize(w, s);
         m_socket.send(address, w.data());
     }
+    AdventureState a = m_adventure.state();
+    a.time = m_time;
+    for (const auto& [address, c] : m_clients) {
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Adventure, .session = c.session};
+        serialize(w, h);
+        serialize(w, a);
+        m_socket.send(address, w.data());
+    }
+    SeaChart chart = m_adventure.chart(); // as with the furniture below
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.charted;
+        if (revision != chart.revision) revision = chart.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 11) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Chart, .session = c.session};
+        serialize(w, h);
+        serialize(w, chart);
+        m_socket.send(address, w.data());
+    }
+    // Furniture seldom changes: three times when it does, then every second in case all were lost.
+    for (auto& [address, c] : m_clients)
+        for (size_t i = 0; i < m_adventure.ships().size(); ++i) {
+            FittedBoat ship = m_adventure.ships()[i];
+            auto& [revision, times] = c.fitted[ship.boat];
+            if (revision != ship.revision) revision = ship.revision, times = 0;
+            if (times >= 3 && (m_tick / kStepsPerSnapshot + i * 7) % 30 != 0) continue;
+            ++times;
+            ByteWriter w;
+            MessageHeader h{.type = MessageType::Fittings, .session = c.session};
+            serialize(w, h);
+            serialize(w, ship);
+            m_socket.send(address, w.data());
+        }
 }
 
 } // namespace ocean

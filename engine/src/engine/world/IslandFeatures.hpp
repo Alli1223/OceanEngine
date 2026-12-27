@@ -46,7 +46,7 @@ struct LayoutContext {
 
 float yawFacing(glm::vec2 direction);
 
-void buildVillage(LayoutContext& ctx, const VillageStyle& style, int houses);
+void buildVillage(LayoutContext& ctx, const VillageStyle& style); // Village.cpp
 
 void buildLighthouse(LayoutContext& ctx);
 void buildStoneCircle(LayoutContext& ctx);

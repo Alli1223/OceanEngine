@@ -45,7 +45,7 @@ ocean::SessionConfig makeSessionConfig(const SessionOptions& options);
 //   home=temperate  cover=forest  village=1  size=200     the island at the start
 //   barren=1 sparse=0 wooded=2 forest=5                   how common each cover is
 //   tropical=1 temperate=0                                how common each type is
-//   villages houses-min houses-max trees plants rocks marine landmarks coast chance spacing size-min size-max
+//   villages houses-min houses-max trees plants rocks marine landmarks coast chance spacing giants size-min size-max
 bool setWorldParam(ocean::WorldParams& params, std::string_view name, std::string_view value);
 
 } // namespace game

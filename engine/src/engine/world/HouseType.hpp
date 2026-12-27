@@ -19,16 +19,18 @@
 //   2. write a function returning a HouseType (see houses/),
 //   3. list it in houseTypes() (HouseType.cpp),
 //   4. add X to the villages of an island type (islands/).
-// The walls, roof, furniture, collision, lamps, rooms (what is lit by which lamp,
+// Every house built gets its own limewash (wall) and colour of door and shutters
+// (shaders/mesh.frag). The walls, roof, furniture, collision, lamps, rooms (what is lit by which lamp,
 // and kept dry) and the light falling out of the windows all follow from the data.
 namespace ocean {
 
 // House space: y = 0 is the ground, the front faces +Z.
 enum class Side : uint8_t { Front, Back, Left, Right }; // +Z, -Z, -X, +X
-enum class WallFinish : uint8_t { Planks, Clapboard, Timbered, Stone, Bamboo };
+enum class WallFinish : uint8_t { Planks, Clapboard, Timbered, Stone, Bamboo, Logs, Shakes, Plaster };
 enum class RoofShape : uint8_t { GableX, GableZ, Hip }; // the axis the ridge runs along
-enum class RoofCover : uint8_t { Thatch, Shingles, Slate, Tiles };
-enum class HouseSign : uint8_t { None, Mug, Bread, Anchor, Fish };
+enum class RoofCover : uint8_t { Thatch, Shingles, Slate, Tiles, Turf };
+enum class HouseSign : uint8_t { None, Mug, Bread, Anchor, Fish, Book, Horseshoe, Wheat, Spool };
+enum class HouseUse : uint8_t { Home, Inn, Shop, Bakery, Workshop }; // what people do there (VillageLife.cpp)
 
 struct HouseOpening {
     Side side = Side::Front;
@@ -57,6 +59,7 @@ struct HouseType {
 
     std::string id;
     PropKind outside = PropKind::Cottage; // the inside is the kind after it
+    HouseUse use = HouseUse::Home;
     glm::vec2 half{3.0f, 2.5f};           // to the outer faces of the walls
     float floor = 0.45f, storey = 2.45f;
     int storeys = 1;
@@ -66,6 +69,11 @@ struct HouseType {
     HouseRoof roof;
     float porch = 0.0f; // depth of a roofed veranda along the front
     bool shutters = false, flowerBoxes = false, ivy = false, bunting = false, awning = false;
+    // Ornaments, all of them out of reach
+    std::vector<float> dormers; // along the front of a GableX roof
+    float balcony = 0.0f;       // depth of one in front of the upper storey
+    float sails = 0.0f;         // length of a windmill's sails
+    bool cupola = false, weathervane = false, hoist = false;
     HouseSign sign = HouseSign::None;
     std::vector<HouseOpening> openings;
     std::optional<HouseStairs> stairs;
@@ -127,5 +135,18 @@ HouseType bakery();
 HouseType townHouse();
 HouseType tavern();
 HouseType generalStore();
+HouseType logCabin();
+HouseType farmhouse();
+HouseType captainsHouse();
+HouseType longhouse();
+HouseType whitewashedHouse();
+HouseType beachHouse();
+HouseType tallHut();
+HouseType bookshop();
+HouseType smithy();
+HouseType windmill();
+HouseType weaversHouse();
+HouseType netLoft();
+HouseType tradingPost();
 
 } // namespace ocean

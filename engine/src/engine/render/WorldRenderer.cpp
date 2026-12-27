@@ -42,6 +42,8 @@ constexpr float kCausticsSize = 64.0f;
 constexpr uint32_t kBloomLevels = 6;
 constexpr uint32_t kMaxLights = 256;
 constexpr size_t kMaxRooms = 32;
+constexpr int kNearCells = 100, kNearWords = kMaxLights / 32 + 1; // see frame.glsl
+constexpr float kNearCell = 8.0f;
 
 // Open-ocean polar grid: ring i at radius a * (g^i - 1); ~0.06 m spacing at the
 // centre growing to ~440 m at the horizon (~24 km).
@@ -67,8 +69,25 @@ struct FrameDataGPU {
     glm::vec2 rainDrift;
     VkDeviceAddress rooms;
     uint32_t roomCount, roomPad;
+    VkDeviceAddress near;
+    glm::vec2 nearOrigin;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 64);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 80);
+
+// One bit for every lamp and room in each cell of the ground it reaches.
+void fillNearGrid(std::vector<uint32_t>& grid, glm::vec2 origin, std::span<const PointLight> lights, std::span<const HouseRoom> rooms) {
+    grid.assign(static_cast<size_t>(kNearCells * kNearCells * kNearWords), 0u);
+    auto mark = [&](glm::vec2 centre, float reach, size_t word, uint32_t bit) {
+        const glm::ivec2 lo = glm::max(glm::ivec2(glm::floor((centre - reach - origin) / kNearCell)), 0), hi = glm::min(glm::ivec2(glm::floor((centre + reach - origin) / kNearCell)), kNearCells - 1);
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const glm::vec2 corner = origin + glm::vec2(x, z) * kNearCell, d = centre - glm::clamp(centre, corner, corner + kNearCell);
+                if (glm::dot(d, d) <= reach * reach) grid[static_cast<size_t>((z * kNearCells + x) * kNearWords) + word] |= bit;
+            }
+    };
+    for (size_t i = 0; i < lights.size(); ++i) mark({lights[i].position.x, lights[i].position.z}, lights[i].radius, i / 32, 1u << (i % 32));
+    for (size_t i = 0; i < rooms.size(); ++i) mark({rooms[i].origin.x, rooms[i].origin.z}, rooms[i].origin.w, kNearWords - 1, 1u << i);
+}
 
 struct FramePush {
     VkDeviceAddress frame;
@@ -197,6 +216,8 @@ WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& upload
         buffer = rhi::Buffer(device, kMaxWeatherSystems * sizeof(WeatherSystem), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "weather");
     for (auto& buffer : m_rooms)
         buffer = rhi::Buffer(device, kMaxRooms * sizeof(HouseRoom), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "rooms");
+    for (auto& buffer : m_near)
+        buffer = rhi::Buffer(device, static_cast<size_t>(kNearCells * kNearCells * kNearWords) * sizeof(uint32_t), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "nearGrid");
     for (auto& buffer : m_hulls)
         buffer = rhi::Buffer(device, kMaxHulls * sizeof(HullWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, rhi::MemoryUsage::CpuToGpu, "hulls");
     for (auto& buffer : m_lights)
@@ -435,12 +456,17 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     assignRooms(m_lightScratch, m_roomScratch);
     // Lamps switch off by day: don't make every lit pixel loop over dark lights.
     std::erase_if(m_lightScratch, [&](const PointLight& l) { return l.dayFactor + sky.lampFactor < 0.02f; });
-    std::ranges::sort(m_lightScratch, {}, [&](const PointLight& l) { return glm::length(l.position - view.cameraPosition) - l.radius; }); // lighting.glsl relies on it
     m_lightCount = static_cast<uint32_t>(m_lightScratch.size());
     if (m_lightCount > 0)
         std::memcpy(m_lights[frame.frameIndex].mapped(), m_lightScratch.data(), m_lightCount * sizeof(PointLight));
 
+    const glm::vec2 nearOrigin = glm::floor(glm::vec2(view.cameraPosition.x, view.cameraPosition.z) / kNearCell) * kNearCell - 0.5f * kNearCell * static_cast<float>(kNearCells);
+    fillNearGrid(m_nearScratch, nearOrigin, m_lightScratch, m_roomScratch);
+    std::memcpy(m_near[frame.frameIndex].mapped(), m_nearScratch.data(), m_nearScratch.size() * sizeof(uint32_t));
+
     FrameDataGPU d{};
+    d.near = m_near[frame.frameIndex].address();
+    d.nearOrigin = nearOrigin;
     d.view = view.view;
     d.proj = view.projection;
     d.viewProj = view.projection * view.view;

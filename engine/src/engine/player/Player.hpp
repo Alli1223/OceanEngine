@@ -10,16 +10,20 @@
 
 namespace ocean {
 
+enum class Tool : uint8_t; // engine/items/ItemType.hpp
 class SeaSurface;
 class WorldColliders;
 class WorldGenerator;
 
 namespace buttons {
-inline constexpr uint8_t Jump = 1, Run = 2;
+inline constexpr uint16_t Jump = 1, Run = 2;
 // One-shot: set in a single input when the key goes down.
-inline constexpr uint8_t Use = 4;     // take or leave the nearest station
-inline constexpr uint8_t Return = 8;  // back aboard the boat
-inline constexpr uint8_t Refloat = 16; // put a stranded boat back where it started
+inline constexpr uint16_t Use = 4;     // take or leave the nearest station
+inline constexpr uint16_t Return = 8;  // back aboard the boat
+inline constexpr uint16_t Refloat = 16; // put a stranded boat back where it started
+inline constexpr uint16_t Grab = 32;  // act on PlayerInput::target: pick up, talk to; 0 = put down what is carried
+inline constexpr uint16_t Order = 128; // PlayerInput::target says what: buy, take out of the store, ... (items/Adventure.hpp)
+inline constexpr uint16_t Act = 64;    // held: use the tool in hand, or throw what is carried
 } // namespace buttons
 
 inline constexpr float kPlayerStep = 1.0f / 60.0f;
@@ -32,8 +36,15 @@ struct PlayerInput {
     uint16_t frame = 0;    // boat that yaw is relative to, 0 = the world
     float yaw = 0.0f, pitch = 0.0f; // yaw 0 looks along +Z (or the bow)
     float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
-    uint8_t buttons = 0;
+    uint16_t buttons = 0;
+    uint8_t tool = 0;    // Tool the player wants in their hands
+    uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
+    uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
+    glm::vec2 mark{0.0f}; // with an Order about the chart: where
 };
+
+inline constexpr uint16_t kTownsperson = 0x8000;
+inline constexpr uint16_t kVillager = 0xc000; // the same for those who go about their day
 
 enum class PlayerMode : uint8_t { Walk, Swim, Climb };
 
@@ -48,6 +59,10 @@ struct PlayerState {
     bool grounded = false;
     int8_t station = -1; // index into BoatType::stations
     uint8_t ladder = 0;
+    uint8_t carrying = 0; // index into itemTypes() + 1; 0 = nothing. The server decides.
+    Tool tool{};
+    bool acting = false; // digging, for example
+    bool bucketFull = false; // the server decides
 };
 
 struct PlayerEnvironment {
@@ -64,6 +79,10 @@ void placeOnBoat(PlayerState& player, const BoatState& boat, size_t spawn);
 const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);
 // Station within reach, or -1.
 int reachableStation(const PlayerState& player, const BoatState& boat);
+// Rigging to climb that they stand at and look towards, or the way down from a crow's nest: index into BoatType::ladders, or -1.
+int reachableRigging(const PlayerState& player, const BoatState& boat);
+// Standing at the ship's bell, looking at it, hands free?
+bool reachableBell(const PlayerState& player, const BoatState& boat);
 
 // Feet position and heading in world space.
 struct PlayerPose {

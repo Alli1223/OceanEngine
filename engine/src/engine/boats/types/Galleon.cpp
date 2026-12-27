@@ -73,15 +73,17 @@ BoatType galleon(ShipStyle style) {
     b.solids.push_back({{0.0f, 6.0f, kMizzen}, {0.20f, 6.0f, 0.20f}});
     b.solids.push_back({{0.0f, kUpper + 0.6f, kWheelZ}, {0.35f, 0.6f, 0.15f}});
     b.solids.push_back({{0.0f, kMain + 0.5f, 6.5f}, {0.38f, 0.5f, 0.38f}}); // capstan
-    for (const Furnishing& f : furnishings()) {
-        const glm::vec3 size = furnitureSize(f.kind);
-        if (size.y > 0.0f) b.solids.push_back({f.at + glm::vec3(0.0f, 0.5f * size.y, 0.0f), {size.x, 0.5f * size.y, size.z}, f.yaw});
-    }
+    b.furnishings = furnishings();
+    b.solids.push_back({{0.0f, kMain + 0.45f, kPumpZ}, {0.2f, 0.45f, 0.24f}});
+    for (const auto& [side, z] : {std::pair(1.0f, -8.3f), std::pair(1.0f, -1.5f), std::pair(1.0f, 0.3f), std::pair(1.0f, 4.0f), std::pair(-1.0f, -7.9f), std::pair(-1.0f, -0.6f), std::pair(-1.0f, 2.4f), std::pair(-1.0f, 4.6f)})
+        b.leakSites.push_back(leakInSide(b.hull, z, kHold + 0.85f, side));
+    b.flood = {.zMin = kHoldAft + 0.05f, .zMax = kHoldFore - 0.05f, .floor = kHold, .depth = 1.3f, .seconds = 260.0f, .buckets = 26.0f, .pumpSeconds = 55.0f, .settle = 1.7f};
 
+    const auto atRail = [&](float z) { return glm::vec3(b.hull.at(z).halfBeam - 0.05f, b.hull.at(z).rim, z); };
     // Three masts, each with a course and a topsail that move together
-    b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f},
-               {.mast = {0.0f, 12.7f, kForeMast + 0.32f}, .share = 0.33f, .hoistSpeed = 0.25f, .turnSpeed = 0.55f},
-               {.mast = {0.0f, 12.3f, kMizzen + 0.30f}, .share = 0.22f, .hoistSpeed = 0.3f, .turnSpeed = 0.6f}};
+    b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f, .yardHalf = 3.5f * 1.32f, .brace = atRail(-5.3f)},
+               {.mast = {0.0f, 12.7f, kForeMast + 0.32f}, .share = 0.33f, .hoistSpeed = 0.25f, .turnSpeed = 0.55f, .yardHalf = 3.5f * 1.12f, .brace = atRail(4.6f)},
+               {.mast = {0.0f, 12.3f, kMizzen + 0.30f}, .share = 0.22f, .hoistSpeed = 0.3f, .turnSpeed = 0.6f, .yardHalf = 3.5f * 0.84f, .brace = atRail(-13.4f)}};
     b.hawse = {-2.75f, 2.0f, 12.2f};
     b.raiseSpeed = 2.0f;
 
@@ -100,9 +102,11 @@ BoatType galleon(ShipStyle style) {
         {StationKind::Anchor, {0.0f, kMain, 7.25f}, 3.14159f, 0},
         {StationKind::Anchor, {0.78f, kMain, 6.5f}, -1.5708f, 0},
         {StationKind::Anchor, {-0.78f, kMain, 6.5f}, 1.5708f, 0},
+        {StationKind::Pump, {0.0f, kMain, kPumpZ - 0.72f}, 0.0f, 0},
     };
     for (const float side : {1.0f, -1.0f})
         b.ladders.push_back({{side * (b.hull.halfWidth(-1.25f, kMain) + 0.42f), -1.6f, -1.25f}, kMain, {-side, 0.0f}});
+    addCrowsNest(b, {.floor = {0.0f, 19.1f, kMainMast}, .radius = 1.0f, .rail = 0.85f, .mast = 0.13f, .shrouds = {-0.45f, 0.05f, 0.55f}});
     b.spawns = {{1.6f, kMain, -2.6f}, {-1.6f, kMain, -2.6f}, {2.0f, kMain, 1.2f}, {-2.0f, kMain, 1.2f},
                 {1.9f, kMain, 3.4f},  {-1.9f, kMain, 3.4f},  {1.8f, kMain, 5.6f}, {-1.8f, kMain, 5.6f}};
 
@@ -112,11 +116,15 @@ BoatType galleon(ShipStyle style) {
         {K::ShipWheel, M::Wheel, {0.0f, kUpper + 1.05f, kWheelZ}, 0, 0.0f, 1.25f},
         {K::Rudder, M::Rudder, {0.0f, 0.2f, -14.1f}, 0, 0.0f, 1.8f},
         {K::Capstan, M::Capstan, {0.0f, kMain, 6.5f}, 0, 0.0f, 1.15f},
+        {K::BilgePump, M::Fixed, {0.0f, kMain, kPumpZ}},
+        {K::PumpHandle, M::Pump, {0.0f, kMain + 0.98f, kPumpZ + 0.10f}},
         {K::Anchor, M::Anchor, b.hawse, 0, 0.0f, 1.3f},
-        {K::ShipFlag, M::Flag, {0.0f, 20.6f, kMainMast}, 0, 0.0f, 1.5f},
+        {K::ShipFlag, M::Flag, {0.0f, 23.4f, kMainMast}, 0, 0.0f, 1.5f},
         {K::ShipFlag, M::Flag, {0.0f, 19.0f, kForeMast}, 0, 0.0f, 1.1f},
         {K::ShipFlag, M::Flag, {0.0f, 16.6f, kMizzen}, 0, 0.0f, 1.1f},
     };
+    addCompass(b, kUpper, kWheelZ);
+    addBell(b, {1.5f, kUpper, kCabin - 0.32f}); // at the break of the quarterdeck
     auto rig = [&](uint32_t i, float course, float topsail, float above) {
         const glm::vec3 low = b.sails[i].mast, high = low + glm::vec3(0.0f, above, -0.05f);
         b.parts.push_back({K::Yard, M::Yard, low, i, 0.0f, course});
@@ -133,7 +141,7 @@ BoatType galleon(ShipStyle style) {
         {{1.0f, 4.30f, -7.4f}, 1.5f}, {{-1.0f, 4.30f, -11.2f}, 1.5f},                   // cabin
         {{1.35f, 4.30f, 11.3f}, 1.1f, 5.0f}, {{-1.35f, 4.30f, 11.3f}, 1.1f, 5.0f},      // head, washroom
         {{1.75f, 2.02f, 3.2f}, 1.2f}, {{-1.75f, 2.02f, 3.2f}, 1.2f}, {{0.0f, 2.02f, 7.0f}, 1.4f}, // crew
-        {{-1.9f, 2.02f, -2.1f}, 1.5f}, {{1.6f, 2.02f, -3.2f}, 1.3f}, {{2.3f, 0.75f, -5.3f}, 1.2f, 4.0f, 0.8f}, // galley, and the fire in its stove
+        {{-1.9f, 2.02f, -2.1f}, 1.5f}, {{1.6f, 2.02f, -3.2f}, 1.3f}, // galley
         {{-1.2f, 2.02f, -8.8f}, 1.2f}, {{0.6f, -0.35f, -3.6f}, 1.9f, 8.0f}, {{0.0f, -0.35f, 3.0f}, 2.2f, 8.0f},       // pantry, hold
     };
     b.rooms = {{kBerthAft, kBerthFore, -3.2f, kMain - 0.08f}, {kAft - 0.05f, kCabin, kMain - 0.05f, kUpper - 0.08f}, {kFore, kForeEnd, kMain - 0.05f, kUpper - 0.08f}};
