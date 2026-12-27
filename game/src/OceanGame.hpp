@@ -50,7 +50,7 @@ struct LaunchOptions : SessionOptions {
     int screenshotInterval = 45; // frames between shots of a sequence
     bool hideUI = false;
     std::optional<int> cameraPreset; // start with the free camera; none = play
-    std::string watch; // follow an animal of this species
+    std::string watch; // follow an animal of this species, or a ship of the islanders: trader, trader-at-pier, trader-at-sea, trader-waiting
     int debugView = 0;
     bool probe = false; // print simulation statistics periodically
     // Multiplayer
@@ -133,6 +133,7 @@ private:
     void applyCameraPreset(int preset);
     void teleportToIsland(const ocean::Island& island);
     void teleportToNextIsland();
+    const ocean::BoatState& watchedShip();
     void watchWildlife(); // keeps the camera on an animal of the species m_watch
     void splashAtCursor();
     void printProbe();
@@ -224,6 +225,7 @@ private:
     ocean::PbfSettings m_pendingSettings; // resolution changes apply on reset
     ocean::Island m_homeIsland;
 
+    uint16_t m_watchedShip = 0;
     std::string m_watch;         // species the camera follows; empty = none
     bool m_rebuildWorld = false; // world settings changed
     bool m_showUI = true;

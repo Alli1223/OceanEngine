@@ -60,7 +60,7 @@ int reachableStation(const PlayerState& player, const BoatState& boat) {
 
 bool reachableBell(const PlayerState& p, const BoatState& boat) {
     const auto& bell = boat.spec().bell;
-    if (!bell || p.boat != boat.id || p.mode != PlayerMode::Walk || p.station >= 0 || p.carrying) return false;
+    if (!bell || isTrader(boat.id) || p.boat != boat.id || p.mode != PlayerMode::Walk || p.station >= 0 || p.carrying) return false;
     const glm::vec3 to = *bell - p.position;
     const float d = glm::length(glm::vec2(to.x, to.z));
     return to.y > 0.7f && to.y < 2.3f && d < 1.5f && (d < 0.35f || glm::dot(glm::vec2(to.x, to.z) / d, glm::vec2(std::sin(p.yaw), std::cos(p.yaw))) > 0.7f);
@@ -119,7 +119,7 @@ void placeOnBoat(PlayerState& p, const BoatState& boat, size_t spawn) {
 void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& env, float dt) {
     const BoatState* aboardOf = p.boat ? findBoat(env.boats, p.boat) : nullptr;
     if (!aboardOf) p.boat = 0;
-    if ((in.buttons & buttons::Return) && !env.boats.empty() && !p.boat && !env.boats.front().awash()) {
+    if ((in.buttons & buttons::Return) && !env.boats.empty() && (!p.boat || isTrader(p.boat)) && !env.boats.front().awash()) {
         placeOnBoat(p, env.boats.front(), in.sequence);
         return;
     }

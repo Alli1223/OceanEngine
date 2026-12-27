@@ -58,6 +58,9 @@ BoatType sloop() {
         {K::ShipFlag, M::Flag, {0.0f, 13.3f, 1.0f}},
         {K::Barrels, M::Fixed, {-1.65f, kDeck, 2.95f}, 0, 0.0f, 0.75f},
     };
+    for (const float y : {0.0f, 0.45f})
+        for (const float z : {1.95f, 2.70f})
+            for (const float x : {0.55f, 1.30f}) b.cargo.push_back({x, kDeck + y, z});
     b.furnishings = {{Furniture::ChartStand, {1.45f, kQuarter, -5.95f}, -1.5707963f}}; // to port of the helm, with one's back to the wheel
     addCompass(b, kQuarter, -4.75f);
     addBell(b, {-1.55f, kQuarter, -3.35f});

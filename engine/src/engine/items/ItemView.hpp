@@ -34,6 +34,8 @@ public:
     void clear();
     // Those who live in the village, and their hens. After update().
     void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
+    // Those who sail the islanders' ships, and the goods they carry aboard and ashore (CrewView.cpp). After update().
+    void crews(std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;

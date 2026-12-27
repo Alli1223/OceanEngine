@@ -36,6 +36,8 @@ const char* sightCall(ocean::SightKind kind);
 const char* relativeBearing(float angle);
 // "Alli: "Land ho!" ..." for everybody on board.
 std::string sightMessage(const ocean::GameClient& client, const ocean::Sighting& sighting, const std::string& who);
+// A ship of the islanders: what she is, what she is doing, and what she carries.
+std::vector<std::string> traderReport(const ocean::GameClient& client, const ocean::BoatState& boat);
 
 // Marks what has been called out, and shows what the spyglass is pointed at.
 class LookoutHud {

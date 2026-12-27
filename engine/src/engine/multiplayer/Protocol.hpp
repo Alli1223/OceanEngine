@@ -33,10 +33,11 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f11; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f13; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
+inline constexpr size_t kMaxTraders = 12;
 inline constexpr size_t kMaxNameLength = 15;
 inline constexpr size_t kConfigPartSize = 1000;
 inline constexpr size_t kInputsPerPacket = 36;
@@ -64,6 +65,7 @@ struct SessionConfig {
     float dayLengthMinutes = 24.0f;
     bool clockPaused = false;
     double startTime = 0.0; // of the server's clock; not sent
+    int traders = 0;        // ships of the islanders that sail between the villages around the crew; not sent
     bool docked = false;    // the first ship starts alongside the nearest pier, not at anchor; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
@@ -91,7 +93,7 @@ struct Snapshot {
     uint32_t configRevision = 0;
     uint32_t acknowledged = 0; // last input processed
     uint8_t you = 0;
-    std::vector<BoatState> boats;
+    std::vector<BoatState> boats; // the crew's own first, then the traders
     std::vector<PlayerSnapshot> players;
 };
 
@@ -140,6 +142,41 @@ template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.pump);
     s.value(m.bell);
     for (size_t i = 0; i < std::min(kMaxLeaks, m.spec().leakSites.size()); ++i) s.value(m.leaks[i]);
+    for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
+        s.value(m.lines[i].tied);
+        if (!m.lines[i].tied) continue;
+        s.vec(m.lines[i].post);
+        s.value(m.lines[i].length);
+    }
+}
+
+// A trader: no leaks, no bell, and all her sails are set alike.
+template <class S> void serializeTrader(S& s, BoatState& m) {
+    s.value(m.id);
+    s.value(m.type);
+    s.value(m.trading.task);
+    s.value(m.trading.good);
+    if constexpr (S::kReading)
+        if (!isTrader(m.id) || m.type >= boatTypes().size() || m.trading.task >= TradeTask::Count || m.trading.good > itemTypes().size()) m.type = 0, m.trading = {}, s.fail();
+    s.value(m.trading.aboard);
+    s.value(m.trading.ashore);
+    s.value(m.trading.side);
+    s.value(m.trading.cellX);
+    s.value(m.trading.cellZ);
+    s.vec(m.position);
+    s.quat(m.rotation);
+    s.halfVec(m.velocity);
+    s.halfVec(m.spin);
+    s.value(m.wheel);
+    s.value(m.sails[0].lowered);
+    s.value(m.sails[0].angle);
+    if constexpr (S::kReading) {
+        const float angle = m.sails[0].angle;
+        for (size_t i = 0; i < std::min(kMaxSails, m.spec().sails.size()); ++i) m.sails[i] = {m.sails[0].lowered, std::clamp(angle, -m.spec().sails[i].maxAngle, m.spec().sails[i].maxAngle)};
+    }
+    s.value(m.cable);
+    s.value(m.holding);
+    if (m.holding) s.vec(m.anchor);
     for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
         s.value(m.lines[i].tied);
         if (!m.lines[i].tied) continue;
@@ -326,7 +363,16 @@ template <class S> void serialize(S& s, Snapshot& m) {
     s.value(m.configRevision);
     s.value(m.acknowledged);
     s.value(m.you);
-    serializeList(s, m.boats, kMaxBoats);
+    const auto own = static_cast<size_t>(std::ranges::count_if(m.boats, [](const BoatState& b) { return !isTrader(b.id); }));
+    auto ships = static_cast<uint8_t>(std::min(own, kMaxBoats)), traders = static_cast<uint8_t>(std::min(m.boats.size() - own, kMaxTraders));
+    s.value(ships);
+    s.value(traders);
+    if constexpr (S::kReading) {
+        if (ships > kMaxBoats || traders > kMaxTraders) return s.fail();
+        m.boats.resize(size_t{ships} + traders);
+    }
+    for (size_t i = 0; i < ships; ++i) serialize(s, m.boats[i]);
+    for (size_t i = 0; i < traders; ++i) serializeTrader(s, m.boats[(S::kReading ? size_t{ships} : own) + i]);
     serializeList(s, m.players, kMaxPlayers);
 }
 

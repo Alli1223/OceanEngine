@@ -644,6 +644,17 @@ void Adventure::shipLost(const BoatState& boat, const SimulationWorld& sim) {
     }
 }
 
+void Adventure::shipGone(uint16_t boat) {
+    std::vector<uint8_t> left;
+    std::erase_if(m_state.items, [&](const ItemState& i) {
+        if (i.boat != boat || i.holder) return false;
+        left.push_back(i.type);
+        return true;
+    });
+    for (const uint8_t type : left) stow(type); // only takes furniture
+    m_boats.erase(boat);
+}
+
 ItemState* Adventure::spawn(uint8_t type, glm::vec3 position, uint16_t boat, uint16_t worth) {
     if (m_state.items.size() >= kMaxItems) { // the oldest thing lying ashore or adrift makes room, then the oldest of all
         auto old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.boat; });

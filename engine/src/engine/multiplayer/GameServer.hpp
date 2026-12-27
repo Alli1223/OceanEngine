@@ -6,6 +6,7 @@
 #include "engine/multiplayer/WorldSave.hpp"
 #include "engine/net/AddressToken.hpp"
 #include "engine/net/UdpSocket.hpp"
+#include "engine/traffic/TradeFleet.hpp"
 
 #include <map>
 #include <memory>
@@ -45,6 +46,7 @@ public:
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
+    std::vector<std::pair<BoatState, TradeFleet::Report>> traders() const; // tests and tools
     float stepMilliseconds() const;
     struct Stats {
         uint64_t steps = 0;        // since the start, also while paused
@@ -82,6 +84,8 @@ private:
     void refloat(size_t which);
     BoatState spawnBoat(uint16_t type, size_t berth) const;
     bool dock(BoatState& boat) const;
+    void stepTraders();
+    std::vector<BoatState> allShips() const; // the crew's own first
     void launchBoats();
     void unpack(WorldSave save);
     void receivePackets();
@@ -99,7 +103,8 @@ private:
     uint32_t m_revision = 1;
     std::unique_ptr<SimulationWorld> m_sim;
     std::vector<BoatState> m_boats;
-    BoatHistory m_history;
+    TradeFleet m_traders{m_jobs};
+    BoatHistory m_history; // of all ships
     Rng m_rng{0x5ea5u}; // accidents
     Adventure m_adventure;
     std::map<NetAddress, Client> m_clients;

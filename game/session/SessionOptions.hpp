@@ -22,6 +22,7 @@ struct SessionOptions {
     bool freezeTime = false;
     uint16_t port = ocean::kDefaultPort;
     std::string ship = "galleon"; // boat type to start on
+    int traders = 6;              // trading ships that sail between the villages near the crew
     std::string statusFile;       // the dedicated server writes its state here every second, as JSON
     std::string saveFile;         // the dedicated server keeps its world here; empty = nowhere
     float saveInterval = 30.0f;   // seconds

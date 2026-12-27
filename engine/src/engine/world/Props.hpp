@@ -35,7 +35,7 @@ enum class PropKind : uint16_t {
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
     // Ships and people (always drawn as moving instances)
-    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop,
+    SloopHull, ShipWheel, Rudder, Yard, SailCloth, Capstan, Anchor, AnchorCable, ShipFlag, Cleat, Rope, RopeLoop, Gangplank,
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,

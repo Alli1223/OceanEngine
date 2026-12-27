@@ -156,6 +156,7 @@ public:
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
+    void shipGone(uint16_t boat); // over the horizon, with whatever people have left aboard
     bool stow(uint8_t type, int count = 1); // into the store
     // For tests and tools
     uint16_t fit(uint16_t boat, uint8_t type, glm::vec3 position, float yaw); // furniture, just like that
