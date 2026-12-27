@@ -4,6 +4,7 @@
 #include "scene.glsl"
 #include "underwater.glsl"
 #include "hull.glsl"
+#include "surface.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec3 inNormal;
@@ -57,12 +58,6 @@ void main() {
         albedo = paint * clamp(shade / 0.15, 0.6, 1.2);
     }
     if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
-    if (inMaterial == kMatCloth) {
-        // Players: bright, so that crews can be told apart. Villagers (1 and up): what madder, woad, weld and walnut give.
-        const vec3 kDyes[7] = vec3[](vec3(0.38, 0.13, 0.09), vec3(0.12, 0.20, 0.29), vec3(0.48, 0.34, 0.12), vec3(0.17, 0.23, 0.12), vec3(0.55, 0.47, 0.34), vec3(0.24, 0.15, 0.10), vec3(0.15, 0.27, 0.27));
-        albedo *= inParams.z >= 1.0 ? kDyes[int(fract(inParams.z) * 6.999)] : 0.56 + 0.42 * cos(6.2831853 * (inParams.z + vec3(0.0, 0.33, 0.67)));
-    }
-
     if (inMaterial == kMatBilge) { // like the sea outside: dark, with drifting lines of foam
         float t = f.cameraPos.w;
         float pattern = foamPattern(1.1 * inLocalPos.xz + vec2(0.12 * t, 0.07 * t));
@@ -84,42 +79,7 @@ void main() {
     if (foliage && dot(N, V) < 0.0) N = -N; // two-sided leaves
     if (!gl_FrontFacing && !foliage) N = -N;
 
-    float viewDepth = -(f.view * vec4(P, 1.0)).z;
-    vec3 L = f.lightDir.xyz;
-    float shadow = shadowFactor(pc.frame, f, P, N, viewDepth);
-    float wrap = foliage ? 0.35 : 0.0;
-    float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
-    float direct = NoL * shadow;
-    if (foliage) {
-        // Light through thin leaves.
-        float trans = pow(clamp(dot(-V, L), 0.0, 1.0), 3.0) * 0.6 + 0.15;
-        direct += shadow * trans * max(-dot(N, L), 0.0) * 1.2;
-    }
-    vec3 sun = mainLight(f) * celLight(direct, f);
-    vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);
-    float depth = waterDepth(P, f);
-    if (depth > 0.0) {
-        sun *= underwaterLight(P, depth, f);
-        ambient *= underwaterAmbient(depth, f);
-    }
-    gRoom = indoors(P, f) ? 1 : inMaterial == kMatFoliage ? 0 : houseRoom(P, f);
-    vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, wrap), f);
-    ambient += mainLight(f) * (depth > 0.0 ? 0.0 : 0.05 + 0.02 * N.y); // sunlight scattered back by the surroundings
-    // Light bounces between leaves instead of leaving their undersides black.
-    if (foliage) ambient = max(ambient, 0.55 * ambientLight(vec3(0.0, 1.0, 0.0), f) * (depth > 0.0 ? 0.0 : 1.0));
-    if (gRoom == 1) ambient *= 0.30;
-    if (gRoom >= 2) ambient *= 0.42; // daylight from the windows
-    vec3 color = albedo * (sun + ambient + lamps);
-
-    // Simple specular for non-foliage (wet rocks, glossy feathers).
-    if (!foliage) {
-        vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 40.0);
-        color += mainLight(f) * shadow * mix(spec, 0.7 * smoothstep(0.5, 0.6, spec), f.style.x) * 0.08;
-        // A bright rim on the lit side lifts shapes off the background.
-        float rim = smoothstep(0.62, 0.70, (1.0 - max(dot(N, V), 0.0)) * (0.5 + 0.5 * dot(N, L)));
-        color += albedo * mainLight(f) * shadow * rim * 0.30 * f.style.x * (depth > 0.0 ? 0.0 : 1.0);
-    }
+    vec3 color = litSurface(pc.frame, f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, 0.08, 40.0, 0.0);
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
     outColor = vec4(color, 1.0);
 }

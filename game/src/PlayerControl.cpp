@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "FishingHud.hpp"
+
 #include "Wayfinding.hpp"
 
 #include "HudText.hpp"
@@ -11,6 +13,8 @@
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
@@ -28,9 +32,8 @@ glm::vec3 direction(float yaw, float pitch) {
     return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
 }
 
-// How far the camera can back off before it runs into a boat.
 // How far back the camera can go before something solid is in the way.
-float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted) {
+float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted, bool pastFurniture = false) {
     constexpr float kMargin = 0.2f;
     auto walk = [&](std::span<const Solid> solids, glm::vec3 a, glm::vec3 d) {
         for (float t = 0.0f; t < wanted; t += 0.1f) {
@@ -46,7 +49,7 @@ float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, flo
     };
     for (const BoatState& boat : client.boats()) {
         if (glm::length(boat.position - from) > boatModel(boat.type).halfLength + wanted + 4.0f) continue;
-        walk(boat.solids(), boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
+        walk(pastFurniture ? std::span<const Solid>(boat.spec().solids) : boat.solids(), boat.toLocal(from), glm::conjugate(boat.rotation) * dir);
     }
     if (const WorldColliders* colliders = client.colliders()) { // houses above all; thin things don't hide anybody
         std::vector<Solid> solids;
@@ -70,6 +73,35 @@ float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, flo
 }
 } // namespace
 
+float roomBeyond(const GameClient& client, glm::vec3 from, glm::vec3 direction, float wanted, bool pastFurniture) { return clearDistance(client, from, direction, wanted, pastFurniture); }
+
+void UseView::update(const GameClient& client, ViewMode& mode, PlayerControls& controls, float dt) {
+    const PlayerState& p = client.predicted();
+    if (p.use != m_use) {
+        if (!m_use) m_before = mode;
+        mode = p.use ? m_liked : m_before;
+        m_use = p.use;
+        m_left = kTurn;
+    }
+    if (m_left <= 0.0f) return;
+    m_left -= dt;
+    if (glm::length(controls.look) > 0.02f) m_left = 0.0f; // they look round themselves
+    float turn = 0.0f, pitch = -0.12f;
+    if (m_use) {
+        const FurnitureUse& u = uses()[m_use - 1u];
+        m_yaw = p.useYaw;
+        if (mode == ViewMode::ThirdPerson) { // from the front, or beside what they stand at
+            const PlayerPose pose = worldPose(p, client.boats());
+            const float round = u.stance == Stance::Lie ? 1.9f : restful(u) && !u.stool ? 2.5f : 1.25f;
+            const auto room = [&](float side) { return clearDistance(client, pose.position + glm::vec3(0.0f, useEye(u).y, 0.0f), -direction(pose.yaw - p.yaw + p.useYaw + side * round, -0.3f), 2.7f, true); };
+            turn = room(1.0f) + 0.2f >= room(-1.0f) ? round : -round;
+            pitch = -0.3f;
+        } else pitch = u.stance == Stance::Lie ? 0.25f : u.stool && u.hands != Motion::Admire ? -0.5f : -0.12f;
+    }
+    const float ease = 1.0f - std::exp(-9.0f * dt);
+    controls.look = ease * glm::vec2(std::remainder(m_yaw + turn - client.lookYaw(), 2.0f * glm::pi<float>()), pitch - client.lookPitch());
+}
+
 PlayerControls readControls(const Input& input, bool captured, float sensitivity) {
     PlayerControls c;
     if (!captured) return c;
@@ -85,22 +117,29 @@ PlayerControls readControls(const Input& input, bool captured, float sensitivity
     return c;
 }
 
-void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenerator& world, ViewMode mode) {
+void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenerator& world, ViewMode mode, glm::vec3& eyes, float dt) {
     const PlayerState& self = client.self();
     const PlayerPose pose = worldPose(self, client.boats());
     const glm::vec3 forward = direction(pose.yaw, self.pitch);
-    glm::vec3 up{0.0f, 1.0f, 0.0f}, eye = pose.position + up * kEyeHeight;
+    glm::vec3 up{0.0f, 1.0f, 0.0f}, wanted = up * kEyeHeight;
+    if (self.use) { // sitting, lying, bathing
+        const FurnitureUse& u = uses()[self.use - 1u];
+        wanted = glm::angleAxis(self.useYaw, up) * useEye(u);
+        if (self.boat && u.kind == Furniture::Hammock && client.sea()) wanted += glm::angleAxis(self.useYaw, up) * glm::vec3(1.9f * std::sin(hammockSwing(self.position, self.useYaw, client.viewTime()).angle), 0.0f, 0.0f);
+    }
+    eyes += (wanted - eyes) * (1.0f - std::exp(-9.0f * dt));
+    glm::vec3 eye = pose.position + eyes;
     if (const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr) {
         const glm::vec3 mast = boat->rotation * up;
-        eye = boat->toWorld(self.position + up * kEyeHeight);
+        eye = boat->toWorld(self.position + eyes);
         up = glm::normalize(glm::mix(up, mast, 0.5f)); // part of the roll: enough to feel, not to get seasick
     }
     if (mode == ViewMode::ThirdPerson) {
         const BoatState* ship = self.station >= 0 ? findBoat(client.boats(), self.boat) : nullptr;
         const float size = ship ? boatModel(ship->type).halfLength : 0.0f;
-        float distance = ship ? 2.25f * size : 4.5f; // at a station: the whole ship
-        const glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : 0.35f, 0.0f);
-        if (self.station < 0) distance = clearDistance(client, pivot, -forward, distance);
+        float distance = ship ? 2.25f * size : self.use ? 2.7f : 4.5f; // at a station: the whole ship
+        const glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : self.use ? 0.05f : 0.35f, 0.0f);
+        if (self.station < 0) distance = clearDistance(client, pivot, -forward, distance, self.use != 0); // close to it, what they use must not push the camera into their head
         eye = pivot - forward * distance;
         eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);
     }
@@ -124,6 +163,15 @@ std::string sailReport(const GameClient& client, const BoatState& boat) {
 }
 } // namespace
 
+namespace {
+glm::vec3 tagOver(const GameClient& client, const PlayerSnapshot& p, glm::vec3 feet) {
+    if (!p.state.use) return feet + glm::vec3(0.0f, 2.04f * heightOf(p.look), 0.0f);
+    const BoatState* boat = p.state.boat ? findBoat(client.boats(), p.state.boat) : nullptr;
+    const glm::vec3 eyes = glm::angleAxis(p.state.useYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * useEye(uses()[p.state.use - 1u]) + glm::vec3(0.0f, 0.42f, 0.0f);
+    return feet + (boat ? boat->rotation * eyes : eyes);
+}
+} // namespace
+
 void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
     Canvas& draw = ui.canvas;
     const glm::vec2 size = ui.screen();
@@ -143,7 +191,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     for (const PlayerSnapshot& p : client.others()) {
         const PlayerPose pose = worldPose(p.state, client.boats());
         const float distance = glm::length(pose.position - camera.position());
-        const glm::vec4 clip = viewProj * glm::vec4(pose.position + glm::vec3(0.0f, 1.98f, 0.0f), 1.0f);
+        const glm::vec4 clip = viewProj * glm::vec4(tagOver(client, p, pose.position), 1.0f);
         if (clip.w < 0.3f || distance > 120.0f) continue;
         const glm::vec2 at{(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y};
         draw.text(at, p.name, {.size = 19.0f, .color = {255, 246, 224, static_cast<int>(230.0f * glm::clamp(1.2f - distance / 120.0f, 0.2f, 1.0f))}, .align = 0.5f, .outline = 1.5f, .outlineColor = kIron});
@@ -198,7 +246,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
                      boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
             break;
         }
-    } else if (boat) {
+    } else if (boat && !self.use) {
         const int s = reachableStation(self, *boat);
         const size_t tied = linesTied(*boat);
         const bool pier = client.pierWithinReach();
@@ -228,7 +276,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         }
     } else if (self.mode == PlayerMode::Swim) {
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
-    } else {
+    } else if (!boat) {
         if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
         if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, "H  back to the ship", {.size = 17.0f, .color = soft});
     }
@@ -240,7 +288,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         const auto person = townspersonFor(what->target, here, *client.simulation());
         const std::string name = person ? townspersonName(*person) : "the trader";
         switch (what->kind) {
-        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
+        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? itemName(item->type, item->worth) : client.fitting(what->target) && client.fitting(what->target)->spec().isFish() ? itemName(client.fitting(what->target)->type, client.fitting(what->target)->worth) : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
         case Interaction::Kind::Place: {
             const auto where = client.placement();
             const ItemType& type = itemTypes()[self.carrying ? self.carrying - 1u : 0u];
@@ -250,7 +298,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
             break;
         }
-        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : std::format("F  see what {} sells", name)}; break;
         case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
         case Interaction::Kind::Talk:
         case Interaction::Kind::Give:
@@ -266,10 +314,19 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             if (held != client.adventure().items.end())
                 if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};
             break;
+        case Interaction::Kind::Use: lines = {std::format("F  {}", uses()[what->target & 0xffu].verb)}; break;
         case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
+        case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
+        case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
+        case Interaction::Kind::Stow: lines = {std::format("F  put {} away     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it")}; break;
+        case Interaction::Kind::Cook: lines = {std::format("F  cook {}", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it"), "Click  throw it"}; break;
         case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
         case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
         case Interaction::Kind::Sell:
+            if (held != client.adventure().items.end() && held->spec().isFish()) {
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", itemName(held->type, held->worth), fishOffer(*held, *island, client.adventure().gluts))};
+                break;
+            }
             if (held != client.adventure().items.end() && held->spec().goods()) {
                 if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts).sell)};
                 break;
@@ -295,6 +352,8 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     }
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
+    if (self.use) lines = {std::format("F  {}", restful(uses()[self.use - 1u]) ? uses()[self.use - 1u].leave : "stop"), "V  through your own eyes, or from outside"};
+    fishingPrompts(client, lines);
     if (panelOpen) lines.clear(); // its keys do nothing now
     if (self.tool == Tool::Map && self.station < 0 && client.adventure().hunts.size() + client.adventure().deliveries.size() > 0) lines.clear(); // the map is in front, with prompts of its own
     for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});

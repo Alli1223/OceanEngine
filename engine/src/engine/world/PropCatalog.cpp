@@ -87,6 +87,8 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     houseOutside<K::WeaversHouse>("weaver's house"), houseInside<K::WeaversHouseInside>("inside of the weaver's house"),
     houseOutside<K::NetLoft>("net loft"), houseInside<K::NetLoftInside>("inside of the net loft"),
     houseOutside<K::TradingPost>("trading post"), houseInside<K::TradingPostInside>("inside of the trading post"),
+    houseOutside<K::BarberShop>("barber's shop"), houseInside<K::BarberShopInside>("inside of the barber's shop"),
+    houseOutside<K::BarberHut>("barber's hut"), houseInside<K::BarberHutInside>("inside of the barber's hut"),
 
     {K::FestoonPole,     "festoon pole",     300,    60,     0,     0,     [](B& b, int) { meshFestoonPole(b); }, true},
     {K::StringLights,    "string of lights", 350,    0,      0,     0,     [](B& b, int) { meshStringLights(b); }},
@@ -156,19 +158,6 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::ChartShip, "ship on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartShip); }},
     {K::ChartPin, "mark on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartPin); }},
     {K::ChartDot, "course on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartDot); }},
-    {K::Sailor,         "captain",        600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 0); }},
-    {K::SailorBandana,  "deckhand",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 1); }},
-    {K::SailorStraw,    "gardener",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 2); }},
-    {K::SailorBeard,    "old salt",       600,    150,    0,     0,     [](B& b, int) { meshSailor(b, 3); }},
-    {K::VillagerFarmer, "farmer", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Farmer); }},
-    {K::VillagerMatron, "villager in an apron", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Matron); }},
-    {K::VillagerElder, "old villager", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Elder); }},
-    {K::VillagerGranny, "villager in a shawl", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Granny); }},
-    {K::VillagerFisher, "villager in oilskins", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Fisher); }},
-    {K::VillagerCook, "cook", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Cook); }},
-    {K::VillagerWeaver, "weaver", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Weaver); }},
-    {K::VillagerBoy, "child in a cap", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Boy); }},
-    {K::VillagerGirl, "child in a pinafore", 250, 70, 0, 0, [](B& b, int) { meshVillager(b, VillagerLook::Girl); }},
     {K::Broom, "broom", 120, 30, 0, 0, [](B& b, int) { meshBroom(b); }},
     {K::WateringCan, "watering can", 120, 30, 0, 0, [](B& b, int) { meshWateringCan(b); }},
     {K::FishingRod, "fishing rod", 120, 30, 0, 0, [](B& b, int) { meshFishingRod(b); }},
@@ -176,6 +165,9 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Mug, "mug", 120, 30, 0, 0, [](B& b, int) { meshMug(b); }},
     {K::HandLantern, "hand lantern", 120, 30, 0, 0, [](B& b, int) { meshHandLantern(b); }},
     {K::Blanket, "blanket", 60, 0, 0, 0, [](B& b, int) { meshBlanket(b); }},
+    {K::Apple, "apple", 60, 0, 0, 0, [](B& b, int) { meshApple(b); }},
+    {K::OpenBook, "open book", 60, 0, 0, 0, [](B& b, int) { meshOpenBook(b); }},
+    {K::FishingLine, "fishing line", 200, 0, 0, 0, [](B& b, int) { meshFishingLine(b); }},
 
     {K::ChestSmall,     "castaway's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 0); }},
     {K::Chest,          "seafarer's chest", 250,  60,     0,     0,     [](B& b, int) { meshChest(b, 1); }},
@@ -238,11 +230,22 @@ template <size_t... I>
 constexpr std::array<PropDef, sizeof...(I)> allFurniture(std::index_sequence<I...>) { return {furniture<I>()...}; }
 constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * kFurnitureStyles>{});
 
+template <size_t I>
+constexpr PropDef fishy() {
+    constexpr size_t rod = I + kFirstFish - kFirstRod, bobber = I + kFirstFish - kFirstBobber;
+    if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
+    else if constexpr (I + kFirstFish >= kFirstRod) return {static_cast<PropKind>(kFirstFish + I), "rod", 90, 25, 0, 0, [](B& b, int) { meshRod(b, static_cast<RodKind>(rod)); }};
+    else return {static_cast<PropKind>(kFirstFish + I), "caught fish", 90, 25, 0, 0, [](B& b, int) { meshFishKind(b, static_cast<FishKind>(I / kDonenessCount), static_cast<Doneness>(I % kDonenessCount)); }};
+}
+template <size_t... I>
+constexpr std::array<PropDef, sizeof...(I)> allFishy(std::index_sequence<I...>) { return {fishy<I>()...}; }
+constexpr auto kFishy = allFishy(std::make_index_sequence<kPropKindCount - kFirstFish>{});
+
 } // namespace
 
 const PropDef& propDef(PropKind kind) {
     const auto k = static_cast<size_t>(kind);
-    return k < kWorldKindCount ? kCatalog[k] : kFurniture[k - kWorldKindCount];
+    return k < kWorldKindCount ? kCatalog[k] : k < kFirstFish ? kFurniture[k - kWorldKindCount] : kFishy[k - kFirstFish];
 }
 
 } // namespace ocean

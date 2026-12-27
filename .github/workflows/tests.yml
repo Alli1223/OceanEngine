@@ -1,0 +1,105 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call: # release.yml
+
+env:
+  PACKAGE: ocean-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it; every commit on main is tested.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server and simulation tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Build
+        run: cmake --preset server && cmake --build --preset server
+      # One at a time: many tests run a server in real time, and would slow each other down.
+      - name: Test
+        run: ctest --test-dir build/server --output-on-failure
+
+  linux:
+    name: Linux game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # Vulkan to link with, and what GLFW needs to build for X11 and Wayland.
+      - name: Install Ninja, Vulkan and window system headers
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          ninja-build libvulkan-dev xorg-dev libwayland-dev wayland-protocols libxkbcommon-dev
+      - name: Build
+        run: cmake --preset release && cmake --build --preset release
+      # The other tests are the same as in the server job.
+      - name: Test
+        run: ctest --test-dir build/release --output-on-failure --no-tests=error -R '^ui_'
+      - name: Package
+        run: |
+          cmake --install build/release --component ocean --strip --prefix "$PACKAGE-linux-x86_64"
+          tar czf "$PACKAGE-linux-x86_64.tar.gz" "$PACKAGE-linux-x86_64"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: ocean-*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    name: Windows game and tests
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git zip
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-vulkan-headers mingw-w64-ucrt-x86_64-vulkan-loader
+      - name: Build
+        run: cmake --preset release && cmake --build --preset release
+      # Players have what comes with Windows and vulkan-1.dll from their graphics driver, and nothing of MSYS2.
+      - name: Check which DLLs the programs need
+        run: |
+          for program in ocean ocean_server; do
+            needed=$(objdump -p build/release/bin/$program.exe | sed -n 's/.*DLL Name: //p')
+            echo "$program.exe:" $needed
+            for dll in $needed; do
+              case "${dll,,}" in
+                vulkan-1.dll|api-ms-win-*) ;;
+                *) [ -e "/c/Windows/System32/$dll" ] || { echo "::error::$program.exe needs $dll"; exit 1; } ;;
+              esac
+            done
+          done
+      - name: Test
+        run: ctest --test-dir build/release --output-on-failure
+      - name: Package
+        run: |
+          cmake --install build/release --component ocean --strip --prefix "$PACKAGE-windows-x86_64"
+          zip -qr "$PACKAGE-windows-x86_64.zip" "$PACKAGE-windows-x86_64"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: ocean-*.zip
+          if-no-files-found: error
+          retention-days: 14

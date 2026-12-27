@@ -1,6 +1,8 @@
 #pragma once
 
+#include "engine/fishing/FishingView.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/PeopleView.hpp"
 #include "engine/world/Props.hpp"
 
 #include <glm/gtc/quaternion.hpp>
@@ -15,41 +17,58 @@ namespace ocean {
 
 class WorldGenerator;
 
-// Turns items, holes, what people have in their hands, and the people of the
-// village into mesh instances.
+// Turns items, holes, people and what they have in their hands into things to draw.
 class ItemView {
 public:
     struct Person {
         uint8_t id = 0;
         PlayerState state;
+        Appearance look;
         bool throughTheirEyes = false; // the camera is their head
         bool placing = false;          // what they carry is shown where it would go
+        bool talking = false;
+        bool eating = false;
     };
     struct Eye {
         glm::vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f}, up{0.0f, 1.0f, 0.0f};
     };
     void update(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     void clear();
-    // The people of the village, and their hens. After update().
+    // Those who live in the village, and their hens. After update().
+    const FishingView& fishing() const { return m_fishing; }
     void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;
         uint16_t boat = 0;
         Placement where;
+        uint16_t worth = 0;
     };
-    void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held);
+    void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack);
     // The crew's chart on the tables that have one. After furnish().
     void chart(const SeaChart& chart, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const WorldGenerator& world, const Eye& eye);
     void show(uint8_t type, const Eye& eye, double time); // turning in front of the camera, as in a shop
     const std::vector<PointLight>& lights() const { return m_lights; }
     size_t shadowCasters(PropKind kind) const { return m_casters[static_cast<size_t>(kind)]; }
+    PeopleView& people() { return m_people; }
+    void display(PropKind kind, float reach, const Eye& eye, double time, float roll = 0.0f); // likewise, anything
     std::span<const PropInstance> instances(PropKind kind) const { return m_instances[static_cast<size_t>(kind)]; }
 
 private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params = {0.5f, 0.0f, 1.0f, 0.0f}, float scale = 1.0f);
-    void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const Eye& eye, double time, float dt);
+    void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
+    void add(PropKind kind, const Held& at, float scale = 1.0f) { add(kind, at.position, at.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, scale); }
 
+    PeopleView m_people;
+    FishingView m_fishing;
+    void addFish(const ItemType& type, uint16_t worth, glm::vec3 position, const glm::quat& rotation, float struggle, double time);
+    void atUse(const PlayerState& p, const Actor& body, std::span<const BoatState> boats, bool own, double time); // what goes with what they are doing at a piece of furniture
+    struct Swinging {
+        uint16_t boat;
+        glm::vec3 pivot;
+        float angle;
+    };
+    std::vector<Swinging> m_swinging; // hammocks with somebody in them
     std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
     std::array<size_t, kPropKindCount> m_casters{}; // the first so many of each kind stand in the open
     std::vector<PointLight> m_lights;
@@ -64,7 +83,6 @@ private:
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
     std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart
     const WorldGenerator* m_coastsOf = nullptr;
-    std::map<uint32_t, float> m_turned; // which way townspeople face, and by how much villagers have turned towards somebody
 };
 
 } // namespace ocean

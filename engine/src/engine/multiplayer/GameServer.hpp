@@ -3,6 +3,7 @@
 #include "engine/core/JobSystem.hpp"
 #include "engine/boats/Damage.hpp"
 #include "engine/multiplayer/Protocol.hpp"
+#include "engine/multiplayer/WorldSave.hpp"
 #include "engine/net/AddressToken.hpp"
 #include "engine/net/UdpSocket.hpp"
 
@@ -28,8 +29,12 @@ public:
     uint16_t port() const { return m_socket.port(); }
     void setConditions(const NetConditions& c) { m_socket.setConditions(c); } // before start()
     void setPauseWhenEmpty(bool pause) { m_pauseWhenEmpty = pause; }             // before start(): time stands still while nobody is there
+    // Before start(): go on where that server stopped. If its world was a different one, only the
+    // gold and the furniture come along; returns whether it was the same.
+    bool resume(WorldSave save);
 
     // Thread-safe.
+    WorldSave save() const; // after start()
     double time() const;
     void setConfig(const SessionConfig& config); // takes effect for everybody at the next step
     SessionConfig config() const;
@@ -37,6 +42,7 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void movePlayer(uint8_t id, glm::vec3 position); // where they are aboard, or on land; tests and tools
+    void giveRod(uint8_t id, RodKind rod); // tests and tools
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
@@ -60,6 +66,7 @@ private:
         uint8_t id = 0;
         std::string name;
         PlayerState state;
+        Appearance look;
         std::vector<PlayerInput> queue; // in order, not yet applied
         uint32_t lastSequence = 0;      // applied
         double lastViewTime = 0.0;
@@ -68,7 +75,7 @@ private:
         bool spawned = false;
         HullWork work;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted;                   // and of the chart
+        std::pair<uint32_t, int> charted, tackled;          // and of the chart, and the tackle
     };
 
     void run(std::stop_token stop);
@@ -77,6 +84,7 @@ private:
     BoatState spawnBoat(uint16_t type, size_t berth) const;
     bool dock(BoatState& boat) const;
     void launchBoats();
+    void unpack(WorldSave save);
     void receivePackets();
     void step();
     void stepClient(Client& client);
@@ -87,6 +95,7 @@ private:
     JobSystem m_jobs{2};
     SessionConfig m_config;
     std::optional<SessionConfig> m_pendingConfig;
+    std::optional<WorldSave> m_saved; // until start()
     std::vector<uint8_t> m_encodedConfig;
     uint32_t m_revision = 1;
     std::unique_ptr<SimulationWorld> m_sim;

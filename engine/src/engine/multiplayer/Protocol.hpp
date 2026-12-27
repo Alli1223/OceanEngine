@@ -1,8 +1,10 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/characters/Appearance.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/world/VillageLife.hpp"
@@ -22,7 +24,9 @@
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
 //   server -> client  Adventure  30 / s, items, maps and gold: complete state too
+//   client -> server  Look       what they want to look like: only heard at a barber's, repeated until the snapshots show it
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
+//   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
 //   both              Bye
 //
 // Nothing needs a reliable channel: lost packets are covered by the next one.
@@ -30,7 +34,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0f; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f12; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -40,7 +44,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Tackle };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -74,12 +78,14 @@ struct SessionConfig {
 };
 std::vector<uint8_t> encodeConfig(const SessionConfig& config);
 bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out);
+std::vector<uint8_t> encodeWorld(const WorldParams& world); // the part of it that islands are made from
 bool sameWorld(const SessionConfig& a, const SessionConfig& b);
 
 struct PlayerSnapshot {
     uint8_t id = 0;
     std::string name;
     PlayerState state;
+    Appearance look;
 };
 struct Snapshot {
     double time = 0.0;
@@ -143,9 +149,17 @@ template <class S> void serialize(S& s, BoatState& m) {
     }
 }
 
+template <class S> void serialize(S& s, Appearance& m) {
+    std::array<uint8_t, kLookBytes> bytes{};
+    if constexpr (!S::kReading) bytes = packed(m);
+    for (uint8_t& b : bytes) s.value(b);
+    if constexpr (S::kReading) m = unpacked(bytes);
+}
+
 template <class S> void serialize(S& s, PlayerSnapshot& m) {
     s.value(m.id);
     s.text(m.name, kMaxNameLength);
+    serialize(s, m.look);
     PlayerState& p = m.state;
     s.value(p.boat);
     s.vec(p.position);
@@ -163,6 +177,16 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
     s.value(p.acting);
     s.value(p.bucketFull);
+    s.value(p.use);
+    if (p.use) s.value(p.useYaw), s.vec(p.rise);
+    if (p.use > uses().size()) p.use = 0;
+    s.value(p.rod);
+    s.value(p.bobber);
+    s.value(p.lineOut);
+    s.value(p.charge);
+    s.value(p.fed);
+    if (p.rod > kRodCount) p.rod = 0;
+    if (p.bobber >= kBobberCount) p.bobber = 0;
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
@@ -247,6 +271,41 @@ template <class S> void serialize(S& s, Sighting& m) {
     s.value(m.until);
     if constexpr (S::kReading) if (m.kind >= SightKind::Count) s.fail();
 }
+template <class S> void serializeShare(S& s, float& v) { // 0..2 in steps of a 127th
+    auto n = static_cast<uint8_t>(std::clamp(std::lround(v * 127.0f), 0l, 255l));
+    s.value(n);
+    v = static_cast<float>(n) / 127.0f;
+}
+template <class S> void serialize(S& s, FishingLine& m) {
+    s.value(m.player);
+    s.value(m.phase);
+    s.vec(m.bobber);
+    s.halfVec(m.velocity);
+    s.value(m.length);
+    serializeShare(s, m.tension);
+    if constexpr (S::kReading) if (m.phase >= LinePhase::Count) return s.fail();
+    if (!m.hasFish()) return;
+    serializeShare(s, m.strain);
+    serializeShare(s, m.stamina);
+    s.value(m.kind);
+    s.value(m.weight);
+    s.value(m.key);
+    s.vec(m.fish);
+    if constexpr (S::kReading) if (m.kind >= FishKind::Count) s.fail();
+}
+template <class S> void serialize(S& s, Stowed& m) {
+    s.value(m.chest);
+    s.value(m.type);
+    s.value(m.worth);
+    if constexpr (S::kReading) if (m.type >= itemTypes().size()) s.fail();
+}
+template <class S> void serialize(S& s, TackleBox& m) {
+    s.value(m.revision);
+    for (uint8_t& n : m.rods) s.value(n);
+    s.value(m.bobbers);
+    serializeList(s, m.larder, kMaxStowed);
+    for (CatchRecord& r : m.book) s.value(r.count), s.value(r.best);
+}
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -260,6 +319,8 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.taken, kMaxTaken);
     serializeList(s, m.chats, kMaxChats);
     serializeList(s, m.sightings, kMaxSightings);
+    serializeList(s, m.lines, kMaxFishingLines);
+    serializeList(s, m.strays, kMaxStrays);
 }
 template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
     s.value(m.id);

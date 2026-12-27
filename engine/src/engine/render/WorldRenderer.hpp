@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/render/CharacterRenderer.hpp"
 #include "engine/render/HullWater.hpp"
 #include "engine/core/NonCopyable.hpp"
 #include "engine/physics/fluid/PbfSolver.hpp"
@@ -163,6 +164,7 @@ public:
 
     TerrainRenderer& terrain() { return *m_terrain; }
     PropRenderer& props() { return *m_props; }
+    CharacterRenderer& characters() { return *m_characters; }
 
     void render(const FrameContext& frame, rhi::GpuProfiler& profiler, const WorldView& view, const Environment& env,
                 const WaterState& water);
@@ -207,6 +209,7 @@ private:
 
     std::unique_ptr<TerrainRenderer> m_terrain;
     std::unique_ptr<PropRenderer> m_props;
+    std::unique_ptr<CharacterRenderer> m_characters;
 
     // Per frame slot (CPU written)
     std::array<rhi::Buffer, rhi::kFramesInFlight> m_frameData, m_lights, m_hulls, m_rooms, m_weather, m_near;

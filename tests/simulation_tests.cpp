@@ -4,6 +4,8 @@
 #include <DedicatedServer.hpp>
 #include <Preferences.hpp>
 
+#include <engine/characters/Actor.hpp>
+#include <engine/characters/Outfits.hpp>
 #include <engine/audio/Mixer.hpp>
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
@@ -12,6 +14,7 @@
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
+#include <engine/multiplayer/WorldSave.hpp>
 #include <engine/net/UdpSocket.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
@@ -24,15 +27,21 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
+#include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 using namespace ocean;
 
@@ -160,8 +169,8 @@ void bigShip() {
     std::printf("  mass %.0f t, half length %.1f m\n", d(model.mass) / 1000.0, d(model.halfLength));
     auto sails = [](Tank& t) { for (auto& s : t.boat.sails) s.lowered = 1.0f; };
     auto nothing = [](Tank&) {};
+    std::mutex mutex; // outlives the threads
     std::vector<std::jthread> threads;
-    std::mutex mutex;
     auto start = [&](auto... args) { threads.emplace_back([=, &run] { run(args...); }); };
     auto expect = [&](bool ok, const char* what) { std::scoped_lock lock(mutex); check(ok, what); };
     start("calm", openSea(0.0f), 0.0f, 40.0f, nothing, [=](Tank& t, float, float) { expect(std::abs(t.boat.position.y) < 0.12f && t.tilt() < 1.0f, "the galleon floats level at her waterline"); });
@@ -1497,6 +1506,8 @@ struct Stranger {
         w.value(uint32_t{0});
         w.value(proof);
         w.text("", kMaxNameLength);
+        Appearance look = Appearance::ordinary();
+        serialize(w, look);
         socket.send(server, w.data());
         return w.size();
     }
@@ -1631,15 +1642,321 @@ void preferences() {
     for (int i = 0; i < 9; ++i) p.remember("10.0.0." + std::to_string(i));
     p.remember("10.0.0.5");
     p.settings = {{"volume", 0.35f}, {"vsync", 0.0f}};
+    p.look = Appearance::random(3);
     check(p.servers.size() == game::Preferences::kMaxServers && p.servers[0] == "10.0.0.5" && p.servers[1] == "10.0.0.8", "the latest first, each once, not too many");
     check(p.save(path), "saves, making the folder");
     const game::Preferences q = game::Preferences::load(path);
-    check(q.name == p.name && q.servers == p.servers && q.settings == p.settings, "comes back the same");
-    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\nset-volume = loud\nset-vsync = nan\nset-mouse-speed = 2\n";
+    check(q.name == p.name && q.servers == p.servers && q.settings == p.settings && q.look == p.look, "comes back the same");
+    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\nlook = 12zz\nset-volume = loud\nset-vsync = nan\nset-mouse-speed = 2\n";
     const game::Preferences r = game::Preferences::load(path);
-    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}}, "survives a damaged file");
+    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}} && !r.look, "survives a damaged file");
     check(game::trimmed(" \t x y \n") == "x y" && game::trimmed("  ").empty(), "trims");
     std::filesystem::remove_all(directory);
+}
+
+struct TestFolder {
+    std::filesystem::path path = std::filesystem::temp_directory_path() / ("ocean_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    ~TestFolder() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+};
+std::vector<uint8_t> contents(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+void overwrite(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc).write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+}
+size_t filesIn(const std::filesystem::path& folder) { return static_cast<size_t>(std::distance(std::filesystem::directory_iterator(folder), {})); }
+
+// The file a server keeps its world in: comes back the same, or is refused as a whole.
+void worldFile() {
+    WorldSave a;
+    a.seed = 99;
+    a.world = encodeWorld({});
+    a.time = 12345.678;
+    a.hours = 100.25;
+    BoatState boat = makeBoat(1, 2, {1200.5f, 0.3f, -800.25f}, 1.2f);
+    boat.velocity = {1.0f, 0.1f, 2.0f};
+    boat.sails[1] = {0.7f, -0.3f};
+    boat.cable = 12.0f, boat.holding = true, boat.anchor = {1201.0f, -9.0f, -801.0f};
+    boat.lines[0] = {true, {1190.0f, 2.0f, -800.0f}, 6.5f};
+    boat.leaks[2] = 3, boat.water = 0.4f;
+    a.boats = {boat};
+    AdventureSave& s = a.adventure;
+    s.state.gold = 4321;
+    s.state.store = {{itemType("table-lantern"), 2}};
+    s.fitted = {{"galleon", {{7, itemType("coffee-pot"), 0, {1.0f, 2.0f, 3.0f}, 0.5f}, {8, itemType("captain-chest"), 400, {0.5f, 2.0f, 1.0f}, 0.0f}}}};
+    s.state.items = {{.id = 9, .type = itemType("rum-keg"), .boat = 2, .worth = 5, .position = {0.1f, 0.2f, 0.3f}}};
+    s.state.hunts = {{3, -4, 5, {10.0f, 20.0f}, 2}};
+    s.state.holes = {{{1.0f, 2.0f, 3.0f}, 2}};
+    s.state.deliveries = {{4, itemType("mail-sack"), 1, -1, 90, 13000.0, 80}};
+    s.state.gluts = {{1, 2, itemType("rum-keg"), -3}};
+    s.state.taken = {11, 22};
+    s.chart = {.revision = 6, .islands = {{1, 2, Known::Seen}}, .course = {{500.0f, 600.0f}}};
+    s.visited = {77};
+    s.nextItem = 10, s.nextHunt = 4, s.nextEvent = 40, s.nextDelivery = 5, s.revision = 8, s.luck = 123;
+
+    const std::vector<uint8_t> bytes = encodeWorldSave(a);
+    std::printf("  %zu bytes\n", bytes.size());
+    WorldSave b;
+    check(decodeWorldSave(bytes, b) == LoadResult::Loaded, "comes back");
+    check(encodeWorldSave(b) == bytes && b.time == a.time && b.adventure.state.gold == 4321 && b.boats.size() == 1 && b.boats[0].position == boat.position && b.boats[0].leaks == boat.leaks &&
+              b.adventure.fitted[0].fittings[1].worth == 400 && b.adventure.state.items[0].type == itemType("rum-keg"),
+          "exactly the same");
+
+    WorldSave untouched;
+    untouched.seed = 5;
+    bool refused = true;
+    for (size_t n = 0; n < bytes.size(); ++n) refused &= decodeWorldSave(std::span(bytes).first(n), untouched) == LoadResult::Damaged;
+    check(refused, "cut short anywhere, it is refused");
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        std::vector<uint8_t> broken = bytes;
+        broken[i] ^= 0x10;
+        refused &= decodeWorldSave(broken, untouched) != LoadResult::Loaded;
+    }
+    check(refused && untouched.seed == 5 && untouched.boats.empty(), "with any byte wrong, too, and nothing of it is used");
+    std::vector<uint8_t> longer = bytes, newer = bytes;
+    longer.push_back(0);
+    newer[8] = kWorldSaveVersion + 1;
+    check(decodeWorldSave(longer, b) == LoadResult::Damaged && decodeWorldSave(newer, b) == LoadResult::OtherVersion, "so are extra bytes and a newer version");
+
+    const TestFolder folder;
+    const auto path = folder.path / "deeper" / "world.sav";
+    check(readWorldSave(path, b) == LoadResult::Missing, "no file is no error");
+    check(writeWorldSave(path, bytes) && contents(path) == bytes && readWorldSave(path, b) == LoadResult::Loaded, "is written, making the folder");
+    WorldSave later = a;
+    later.time += 60.0;
+    overwrite(folder.path / "deeper" / "world.sav.new", std::vector<uint8_t>(100000, 1)); // left by a crash
+    check(writeWorldSave(path, encodeWorldSave(later)) && readWorldSave(path, b) == LoadResult::Loaded && b.time == later.time && filesIn(path.parent_path()) == 1, "and replaced, leaving nothing behind");
+    later.boats[0].position.x = std::numeric_limits<float>::quiet_NaN();
+    check(!writeWorldSave(path, encodeWorldSave(later)) && readWorldSave(path, b) == LoadResult::Loaded, "a world that could not be read back does not replace a good one");
+    std::filesystem::create_directory(folder.path / "deeper" / "world.sav.new");
+    check(!writeWorldSave(path, bytes) && readWorldSave(path, b) == LoadResult::Loaded, "nor does one that cannot be written");
+    const auto first = keepCopy(path, "damaged"), second = keepCopy(path, "damaged");
+    check(first && second && *first != *second && contents(*first) == contents(path) && contents(*second) == contents(path), "copies don't replace each other");
+    check(readWorldSave(folder.path, b) == LoadResult::Unreadable, "what cannot be read is not called missing");
+}
+
+// What belongs to fishing outlives a restart, too, and ships from before there was any get it.
+void savedTackle() {
+    std::vector<BoatState> boats{makeBoat(1, 1, {4000.0f, 0.0f, 4000.0f}, 0.0f)};
+    Adventure a(3);
+    a.fitOut(boats);
+    a.giveTackle(), a.fillBook();
+    AdventureSave s = a.save();
+    const uint8_t cod = fishItem(FishKind::Cod), chest = itemType("fish-chest");
+    for (Fitting& f : s.fitted[0].fittings)
+        if (f.type == chest) f.worth = 5;
+    s.nextChest = 6;
+    s.tackle->larder = {{5, cod, packFish(3.0f)}, {4, cod, packFish(2.0f)}}; // there is no chest 4
+    WorldSave w, back;
+    w.adventure = s;
+    const auto bytes = encodeWorldSave(w);
+    check(decodeWorldSave(bytes, back) == LoadResult::Loaded && back.adventure.tackle && encodeWorldSave(back) == bytes, "tackle comes back from the file");
+    for (const bool same : {true, false}) {
+        Adventure b(4);
+        b.restore(back.adventure, same);
+        const TackleBox& t = b.tackle();
+        check(t.rods == a.tackle().rods && t.bobbers == a.tackle().bobbers && t.book[3].count == a.tackle().book[3].count && t.book[3].best == a.tackle().book[3].best, "the rods, the bobbers and the book");
+        check(t.larder.size() == 1 && stowedIn(t, 5) == 1 && t.revision > a.tackle().revision && b.save().nextChest == 6, "and the fish, if their chest is there");
+    }
+    // From a server that knew no fishing
+    std::erase_if(w.adventure.fitted[0].fittings, [&](const Fitting& f) { return f.type == chest || f.type == itemType("rod-rack"); });
+    WorldSave old;
+    check(decodeWorldSave(encodeWorldSave(w, 1), old) == LoadResult::Loaded && !old.adventure.tackle, "an older file is still read");
+    Adventure c(5);
+    c.restore(old.adventure, true);
+    check(c.tackle().rods == firstTackle().rods && std::ranges::contains(c.state().store, itemType("rod-rack"), &Stored::type) && std::ranges::contains(c.state().store, chest, &Stored::type), "and finds a rack and a chest in the store");
+}
+
+// One server stops, the next goes on: with the same things in the same places.
+void savedWorld() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.ship = 1;
+    c.fleet = c.docked = true;
+    c.damage = false;
+    auto server = std::make_unique<GameServer>(c);
+    server->setPauseWhenEmpty(true);
+    if (!server->start(0)) return check(false, "server starts");
+    const uint16_t port = server->port();
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, port}, "Tester");
+    auto run = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(3.0f);
+    if (!client.playing()) return check(false, "somebody plays");
+    const uint8_t lantern = itemType("table-lantern"), chest = itemType("captain-chest"), me = client.id();
+    glm::vec3 pier{0.0f};
+    server->modifyBoats([&](std::vector<BoatState>& boats) {
+        pier = boats[0].position;
+        boats[0].lines = {}; // out at sea
+        boats[0].position += glm::vec3(900.0f, 0.0f, 700.0f);
+        boats[0].wheel = 0.4f;
+    });
+    server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        a.earn(777);
+        a.stow(lantern, 5);
+        a.giveMap(1, me, {boats[1].position.x, boats[1].position.z}, sim);
+        a.spawn(chest, {0.0f, 3.0f, 0.0f}, boats[0].id, 350)->holder = me; // in somebody's arms
+        a.spawn(itemType("rum-keg"), {pier.x, 3.0f, pier.z});
+    });
+    // The furniture: one piece less than she was delivered with
+    server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld&) {
+        AdventureSave s = a.save();
+        for (FamilyFittings& f : s.fitted)
+            if (f.family == boats[0].spec().family) f.fittings.pop_back();
+        std::ranges::find(s.state.items, chest, &ItemState::type)->holder = 0;
+        a.restore(s, true);
+    });
+    run(1.5f);
+
+    const WorldSave before = server->save();
+    server.reset();
+    const AdventureState& old = before.adventure.state;
+    check(old.gold == 777 && before.adventure.visited.size() + old.hunts.size() > 0 && before.time > 2.0, "something has happened");
+    check(std::ranges::all_of(old.items, [](const ItemState& i) { return i.holder == 0; }), "nobody holds anything in a save");
+
+    // Through the file and back, in other weather
+    WorldSave loaded;
+    if (decodeWorldSave(encodeWorldSave(before), loaded) != LoadResult::Loaded) return check(false, "the save can be read");
+    SessionConfig foggy = c;
+    foggy.sea.weather.mode = foggy.sea.weather.previous = WeatherMode::Fog;
+    server = std::make_unique<GameServer>(foggy);
+    server->setPauseWhenEmpty(true);
+    check(server->resume(loaded), "it is the same world");
+    if (!server->start(port)) return check(false, "server starts again");
+    const WorldSave after = server->save();
+    const AdventureState& now = after.adventure.state;
+    const auto same = [](const auto& x, const auto& y, const auto& equal) { return std::ranges::equal(x, y, equal); };
+    check(now.gold == 777 && same(now.store, old.store, [](const Stored& x, const Stored& y) { return x.type == y.type && x.count == y.count; }), "the gold and the store are there");
+    check(same(after.adventure.fitted, before.adventure.fitted, [&](const FamilyFittings& x, const FamilyFittings& y) {
+              return x.family == y.family && same(x.fittings, y.fittings, [](const Fitting& f, const Fitting& g) { return f.id == g.id && f.type == g.type && f.position == g.position && f.yaw == g.yaw; });
+          }), "the furniture stands where it stood");
+    check(same(now.items, old.items, [](const ItemState& x, const ItemState& y) { return x.id == y.id && x.type == y.type && x.boat == y.boat && x.worth == y.worth && x.position == y.position; }) && now.items.size() >= 2, "so does what lay about");
+    check(same(now.hunts, old.hunts, [](const Hunt& x, const Hunt& y) { return x.id == y.id && x.spot == y.spot; }) && after.adventure.visited == before.adventure.visited && after.adventure.chart.islands.size() == before.adventure.chart.islands.size(), "the maps, the bottles and the chart");
+    check(same(after.boats, before.boats, [](const BoatState& x, const BoatState& y) { return x.id == y.id && x.type == y.type && x.position == y.position && x.rotation == y.rotation && x.wheel == y.wheel; }) && glm::length(after.boats[0].position - pier) > 500.0f, "the ships are where they were, not at the pier");
+    check(after.time == before.time && std::abs(after.hours - before.hours) < 1e-6, "and it is the same time");
+
+    // Whoever kept waiting is let in again, and told what is new.
+    run(4.0f);
+    check(client.playing() && client.config().sea.weather.mode == WeatherMode::Fog, "a client that waited learns of the new weather");
+    check(client.adventure().gold == 777 && client.viewTime() > before.time, "and sees the crew's gold, later than before");
+    check(!client.boats().empty() && glm::length(client.boats()[0].position - before.boats[0].position) < 60.0f, "and the ship out at sea");
+    server.reset();
+
+    // Another flagship: she is still where she lay, and things are still on the ship they were on.
+    SessionConfig sloop = c;
+    sloop.ship = 0;
+    {
+        GameServer other(sloop);
+        other.resume(before);
+        if (!other.start(0)) return check(false, "server starts with another flagship");
+        const WorldSave s = other.save();
+        const auto item = std::ranges::find(s.adventure.state.items, chest, &ItemState::type);
+        const auto galleon = std::ranges::find(s.boats, uint16_t{1}, &BoatState::type);
+        check(s.boats[0].type == 0 && galleon != s.boats.end() && glm::length(galleon->position - before.boats[0].position) < 10.0f && item != s.adventure.state.items.end() && item->boat == galleon->id, "another flagship changes nothing else");
+    }
+    // Another hour is only for a new world, or for a clock that stands still.
+    SessionConfig late = c;
+    late.hoursAtBase = 22.0;
+    GameServer running(late);
+    running.resume(before);
+    late.clockPaused = true;
+    GameServer frozen(late);
+    frozen.resume(before);
+    check(std::abs(running.config().hoursAt(before.time) - before.hours) < 1e-6 && frozen.config().hoursAt(before.time) == 22.0, "the clock goes on, unless it is frozen");
+    // Another world
+    SessionConfig elsewhere = c;
+    elsewhere.world.seed = 4242;
+    GameServer other(elsewhere);
+    check(!other.resume(before), "another seed is another world");
+    if (!other.start(0)) return check(false, "server starts in another world");
+    const WorldSave s = other.save();
+    check(s.adventure.state.gold == 777 && s.adventure.fitted.size() == before.adventure.fitted.size() && s.time < 1.0 && s.adventure.state.hunts.empty() && s.adventure.state.items.empty(), "where only the gold and the furniture come along");
+}
+
+// The whole program, stopped and started as systemd does it.
+void dedicated() {
+    const TestFolder folder;
+    std::filesystem::create_directories(folder.path);
+    const auto path = folder.path / "world.sav";
+    game::SessionOptions options;
+    options.seed = 31;
+    options.saveFile = path.string();
+    options.saveInterval = 0.25f;
+    {
+        UdpSocket probe; // a port that is free
+        if (!probe.bind(0)) return check(false, "there is a free port");
+        options.port = probe.port();
+    }
+    JobSystem jobs{2};
+    const auto wait = [](float seconds) { std::this_thread::sleep_for(std::chrono::duration<float>(seconds)); };
+    // Runs it until `during` is over, then stops it with a signal.
+    const auto serve = [&](const std::function<void()>& during) {
+        int code = -1;
+        std::thread server([&] { code = game::runDedicatedServer(options); });
+        WorldSave s;
+        for (int i = 0; i < 600 && (readWorldSave(path, s) != LoadResult::Loaded || s.seed != *options.seed); ++i) wait(0.05f); // it runs, and has saved
+        wait(0.3f);
+        during();
+        std::raise(SIGTERM);
+        server.join();
+        return code;
+    };
+    const auto play = [&](float seconds) {
+        GameClient client(jobs);
+        client.connect({0x7f000001, options.port}, "Tester");
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            wait(0.01f);
+        }
+        return client.playing() ? client.adventure().gold : 0u;
+    };
+
+    WorldSave s;
+    double during = 0.0;
+    check(serve([&] {
+        play(3.0f);
+        if (readWorldSave(path, s) == LoadResult::Loaded) during = s.time;
+    }) == EXIT_SUCCESS, "runs, and stops when told to");
+    check(during > 0.5, "it saves now and then, not only at the end: a crash costs little");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.time >= during && filesIn(folder.path) == 1, "and once more when it stops");
+
+    s.adventure.state.gold = 555;
+    const double stopped = s.time;
+    writeWorldSave(path, encodeWorldSave(s));
+    uint32_t seen = 0;
+    serve([&] { seen = play(3.0f); });
+    check(seen == 555 && readWorldSave(path, s) == LoadResult::Loaded && s.adventure.state.gold == 555 && s.time > stopped + 0.5, "the next one goes on from there");
+
+    // A server that cannot start leaves everything as it is.
+    const std::vector<uint8_t> good = contents(path);
+    std::vector<uint8_t> broken = good;
+    broken.resize(broken.size() / 2);
+    overwrite(path, broken);
+    {
+        UdpSocket taken;
+        check(taken.bind(options.port) && game::runDedicatedServer(options) == EXIT_FAILURE && filesIn(folder.path) == 1 && contents(path) == broken, "one that cannot start touches nothing");
+    }
+    check(serve([] {}) == EXIT_SUCCESS && contents(folder.path / "world.sav.damaged") == broken, "a damaged file is kept under another name");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.adventure.state.gold == 0 && s.time == 0.0, "and the world begins again");
+
+    overwrite(path, good);
+    options.seed = 32;
+    check(serve([] {}) == EXIT_SUCCESS && contents(folder.path / "world.sav.seed-31") == good, "so is the save of another world");
+    check(readWorldSave(path, s) == LoadResult::Loaded && s.seed == 32 && s.adventure.state.gold == 555, "whose gold comes along");
+
+    std::filesystem::remove(path);
+    std::filesystem::create_directory(path);
+    check(game::runDedicatedServer(options) == EXIT_FAILURE, "with a save it cannot read, it does not start");
 }
 
 // A dedicated server stands still while nobody is there.
@@ -3263,10 +3580,726 @@ void sharedTrade() {
     check(a.deliveries.size() == 1 && b.deliveries.size() == 1 && a.deliveries[0].id == b.deliveries[0].id && a.deliveries[0].due == b.deliveries[0].due && a.taken == b.taken, "both know the same job");
 }
 
+// People move without a jerk, and stand on their feet.
+void characters() {
+    const auto finite = [](const Actor& a) {
+        return std::ranges::all_of(a.bones().bones, [](const Bone& b) { return std::isfinite(glm::dot(b.position, b.position) + glm::dot(b.rotation, b.rotation)); });
+    };
+    // A planted foot stays where it is, at any speed and in any direction
+    for (const auto& [speed, sideways] : {std::pair(0.8f, 0.0f), std::pair(1.4f, 0.0f), std::pair(3.2f, 0.0f), std::pair(5.6f, 0.0f), std::pair(2.0f, 1.0f), std::pair(2.0f, 3.1f)}) {
+        Actor actor;
+        Act act;
+        act.velocity = speed * glm::vec3(std::sin(sideways), 0.0f, std::cos(sideways));
+        std::array<glm::vec3, 2> last{};
+        float slid = 0.0f, stretch = 0.0f, lowest = 1.0f;
+        int planted = 0, frames = 0;
+        for (int i = 0; i < 600; ++i) {
+            act.position += act.velocity / 60.0f;
+            actor.update(act, 1.0f / 60.0f);
+            for (const BodySide side : kBothSides) {
+                // of the sole, whichever end of it is lower
+                const glm::vec3 ankle = bindOf(sided(Joint::FootL, side)), ball = bindOf(sided(Joint::ToesL, side));
+                const glm::vec3 a = actor.world(actor.bones().on(sided(Joint::FootL, side), {ankle.x, 0.0f, ankle.z})), b = actor.world(actor.bones().on(sided(Joint::ToesL, side), {ball.x, 0.0f, ball.z}));
+                lowest = std::min(lowest, std::min(a.y, b.y));
+                const glm::vec3 now = b;
+                glm::vec3& before = last[static_cast<size_t>(side)];
+                if (i > 120 && b.y < 0.006f && before.y < 0.006f) slid += glm::length(glm::vec2(now.x - before.x, now.z - before.z)), ++planted;
+                before = now;
+            }
+            if (i > 120) ++frames, stretch = std::max(stretch, actor.bones().stretch);
+            if (!finite(actor)) return check(false, "every bone is somewhere");
+        }
+        const float share = static_cast<float>(planted) / static_cast<float>(2 * frames), slide = planted ? slid / static_cast<float>(planted) * 60.0f : 0.0f;
+        std::printf("  at %.1f m/s, %.0f degrees: a foot is down %.0f %% of the time and slides at %.2f m/s, falls %.3f m short of its place, %.3f m into the ground\n", d(speed), d(glm::degrees(sideways)), 100.0 * d(share), d(slide), d(stretch), d(-lowest));
+        check(share > 0.08f && slide < 0.12f * speed, "feet do not slide");
+        check(lowest > -0.03f, "nor sink in");
+    }
+    // Everything one after the other: no joint may jump
+    float worst = 0.0f;
+    std::string at;
+    Actor actor;
+    Act act;
+    std::array<glm::vec3, kJointCount> last{};
+    bool first = true, whole = true;
+    auto play = [&](float seconds, const std::string& what) {
+        for (int i = 0; i < static_cast<int>(seconds * 60.0f); ++i) {
+            actor.update(act, 1.0f / 60.0f);
+            whole &= finite(actor);
+            for (size_t j = 0; j < kJointCount; ++j) {
+                const glm::vec3 p = actor.bones().bones[j].position;
+                if (const float step = glm::length(p - last[j]); !first && step > worst) worst = step, at = what + ", " + skeleton()[j].name + " after " + std::to_string(i) + " frames";
+                last[j] = p;
+            }
+            first = false;
+        }
+    };
+    for (const Stance stance : {Stance::Foot, Stance::Air, Stance::Swim, Stance::Climb, Stance::Sit, Stance::Dangle, Stance::Lie, Stance::Foot}) {
+        act.stance = stance;
+        for (const float speed : {0.0f, 1.5f, 5.0f, 0.0f}) act.velocity = {0.0f, 0.0f, speed}, play(1.2f, "stance " + std::to_string(static_cast<int>(stance)) + " at " + std::to_string(speed));
+    }
+    for (int m = 0; m < static_cast<int>(Motion::Count); ++m) {
+        act.hands = static_cast<Motion>(m);
+        if (m >= static_cast<int>(Motion::Stand) && m <= static_cast<int>(Motion::Lie)) continue; // of the whole body: by their stance
+        play(1.5f, clip(act.hands).name);
+        check(m == 0 || (clip(act.hands).length > 0.0f && !clip(act.hands).keys.empty()), "every motion has its key poses");
+    }
+    std::printf("  the fastest a joint moved: %.1f m/s, %s\n", d(worst * 60.0f), at.c_str());
+    check(whole && worst * 60.0f < 22.0f, "motions run into each other");
+}
+
+// What people look like: every choice shows, and nothing broken comes in from outside.
+void looks() {
+    bool same = true, text = true, valid = true;
+    for (uint32_t i = 0; i < 400; ++i) {
+        const Appearance a = Appearance::random(i);
+        const auto bytes = packed(a);
+        same &= unpacked(bytes) == a;
+        text &= fromText(toText(a)) == a;
+        std::array<uint8_t, kLookBytes> noise{};
+        for (size_t k = 0; k < noise.size(); ++k) noise[k] = static_cast<uint8_t>(hashCombine(i, static_cast<uint32_t>(k)));
+        const Appearance b = unpacked(noise);
+        for (size_t f = 0; f < kFeatureCount; ++f) valid &= b.chosen[f] < featureInfo(static_cast<Feature>(f)).count();
+    }
+    check(same && text, "a look comes back the same from the wire and from a file");
+    check(valid, "whatever arrives is something one can choose");
+    check(!fromText("") && !fromText("xyz") && !fromText(std::string(2 * kLookBytes, 'g')) && unpacked({}).chosen[0] == 0, "rubbish is no look");
+    size_t choices = 0;
+    for (size_t f = 0; f < kFeatureCount; ++f)
+        for (size_t c = 0; c < featureInfo(static_cast<Feature>(f)).count(); ++c, ++choices) {
+            Appearance a = Appearance::ordinary();
+            a[Feature::Hat] = a[Feature::Neck] = a[Feature::Beard] = 1; // so that their colours show
+            Appearance b = a;
+            b.chosen[f] = static_cast<uint8_t>(c);
+            if (a == b) continue;
+            const Dressed x(a), y(b);
+            check(x.parts != y.parts || x.paints != y.paints || x.height != y.height || std::memcmp(&x.build, &y.build, sizeof(Build)) != 0, std::string("one can see ") + featureInfo(static_cast<Feature>(f)).name + " " + std::to_string(c));
+        }
+    size_t triangles = 0;
+    bool sound = true;
+    for (size_t p = 0; p < characterParts().size(); ++p) {
+        const CharacterMesh mesh = buildPart(p, kCharacterLods - 1);
+        triangles += mesh.indices.size() / 3;
+        sound &= !mesh.indices.empty() && std::ranges::all_of(mesh.indices, [&](uint32_t i) { return i < mesh.vertices.size(); });
+    }
+    std::printf("  %zu choices, %zu parts, %zu triangles from afar\n", choices, characterParts().size(), triangles);
+    check(sound, "every part has a mesh");
+    for (int o = 0; o < static_cast<int>(Outfit::Count); ++o)
+        for (uint32_t s = 0; s < 40; ++s) {
+            const Appearance a = dress(static_cast<Outfit>(o), s);
+            for (size_t f = 0; f < kFeatureCount; ++f) valid &= a.chosen[f] < featureInfo(static_cast<Feature>(f)).count();
+        }
+    check(valid, "villagers wear what there is");
+}
+
+// Everybody arrives with their own look, and a barber changes it. Nobody else does.
+void barber() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    {
+        JobSystem jobs{3};
+        SimulationWorld sim(c, jobs);
+        int towns = 0, with = 0;
+        for (const Island& v : villagesAround(*sim.world, sim.world->islandInCell(0, 0)->square)) {
+            const auto town = sim.colliders->layout(v);
+            ++towns, with += std::ranges::any_of(town->people, [](const Townsperson& t) { return t.role == TownRole::Barber; });
+        }
+        std::printf("  %d of %d villages have a barber\n", with, towns);
+        check(towns > 3 && with * 10 >= towns * 9, "nearly every village has a barber");
+    }
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.1f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    const Appearance mine = Appearance::random(11), other = Appearance::random(12), wish = Appearance::random(13);
+    clients[0].setLook(mine), clients[1].setLook(other);
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {.latency = 0.02f, .jitter = 0.0f, .loss = 0.1f});
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (auto& cl : clients) cl.update(0.0102f, {});
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing() || clients[1].others().empty()) return check(false, "both get in");
+    check(clients[1].others()[0].look == mine && clients[0].others()[0].look == other && clients[0].look() == mine, "they see each other as they chose to look");
+    clients[0].setLook(wish);
+    run(2.6);
+    check(clients[0].look() == mine && clients[1].others()[0].look == mine, "on deck nobody cuts their hair");
+    const auto town = clients[0].colliders()->layout(*clients[0].world()->islandInCell(0, 0));
+    const auto barber = std::ranges::find(town->people, TownRole::Barber, &Townsperson::role);
+    if (barber == town->people.end()) return check(false, "there is a barber at home");
+    const glm::vec3 there = barber->position - 1.2f * glm::vec3(std::sin(barber->yaw), 0.0f, std::cos(barber->yaw)) + glm::vec3(0.0f, 0.1f, 0.0f);
+    server.movePlayer(clients[0].id(), clients[0].boats().front().toLocal(there));
+    run(1.5);
+    check(clients[0].look() == mine, "what was asked for elsewhere is forgotten");
+    check(nearTownsperson(clients[0].predicted(), TownRole::Barber, clients[0].boats(), *clients[0].simulation()), "one can walk up to the barber");
+    clients[0].setLook(wish);
+    run(1.0);
+    check(clients[0].look() == wish && clients[1].others()[0].look == wish, "at the barber's they come out changed, for everybody");
+}
+
+// Sitting, sleeping, bathing: every piece of furniture that is good for something can be got at,
+// aboard and in the villages, for one at a time, and one gets up again on one's own feet.
+bool freeSpot(glm::vec3 at, std::span<const Solid> solids, float land = -100.0f) { // could somebody stand there?
+    Body b{at + glm::vec3(0.0f, 0.02f, 0.0f), {}};
+    const float floor = std::max(resolveSolids(solids, {}, b), land);
+    return glm::length(glm::vec2(b.position.x - at.x, b.position.z - at.z)) < 0.03f && std::abs(floor - at.y) < 0.12f;
+}
+std::optional<PlayerState> reachUse(size_t use, uint16_t boat, glm::vec3 origin, float yaw, glm::vec3 size, float floor, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Solid> solids) {
+    const FurnitureUse& u = uses()[use];
+    const auto turned = [&](glm::vec3 v) { return glm::vec3(std::cos(yaw) * v.x + std::sin(yaw) * v.z, v.y, -std::sin(yaw) * v.x + std::cos(yaw) * v.z); };
+    const glm::vec3 focus = origin + turned(useFocus(u, size)), place = origin + turned(u.at);
+    for (const float r : {1.0f, 0.7f, 1.3f, 1.6f, 1.9f})
+        for (int k = 0; k < 24; ++k) {
+            const float a = glm::radians(15.0f * static_cast<float>(k));
+            const glm::vec3 at{focus.x + r * std::sin(a), floor, focus.z + r * std::cos(a)};
+            if (!freeSpot(at, solids, boat ? -100.0f : sim.world->height({at.x, at.z}))) continue;
+            PlayerState p;
+            p.boat = boat, p.position = at, p.grounded = true;
+            if (boat) lookAt(p, boats[0], focus);
+            else {
+                const glm::vec3 d = focus - at - glm::vec3(0.0f, kEyeHeight, 0.0f);
+                p.yaw = std::atan2(d.x, d.z), p.pitch = std::atan2(d.y, glm::length(glm::vec2(d.x, d.z)));
+            }
+            const auto found = findUse(p, ships, boats, sim, {});
+            if (found && found->use == use && (u.round || glm::length(found->position - place) < 0.05f)) return p;
+        }
+    return std::nullopt;
+}
+void usingFurniture() {
+    std::vector<int> places(uses().size(), 0), reached(uses().size(), 0);
+    for (const FurnitureUse& u : uses()) check(u.verb[0] != 0 && glm::length(glm::vec2(u.at.x, u.at.z)) < 1.6f, "every use makes sense");
+    { // Everything the galleon is delivered with
+        Tank t(openSea(1.0f));
+        const auto ships = boatTypes();
+        std::vector<BoatState> boats{makeBoat(static_cast<uint16_t>(std::ranges::find(ships, "galleon", &BoatType::id) - ships.begin()), 1, {4000.0f, 0.0f, 4000.0f}, 0.7f)};
+        Adventure a(3);
+        a.fitOut(boats);
+        const auto fittings = a.ships()[0].fittings;
+        PlayerState p, q;
+        std::vector<Adventure::Person> people{{1, &p}, {2, &q}};
+        const PlayerEnvironment env{boats, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}};
+        auto step = [&](uint8_t id, PlayerState& who, uint16_t pressed, uint16_t target, float walk = 0.0f) {
+            PlayerInput in;
+            in.yaw = who.yaw, in.pitch = who.pitch, in.buttons = pressed, in.target = target, in.moveY = walk, in.frame = who.boat;
+            stepPlayer(who, in, env, kPlayerStep);
+            a.act(id, who, in, boats, t.sim);
+        };
+        int stuck = 0, wrong = 0, shared = 0, robbed = 0;
+        for (const Fitting& f : fittings) {
+            const auto kind = kPieces[static_cast<size_t>(f.spec().piece)].kind;
+            const int variant = kPieces[static_cast<size_t>(f.spec().piece)].variant;
+            for (size_t i = 0; i < uses().size(); ++i) {
+                const FurnitureUse& u = uses()[i];
+                if (u.kind != kind || (u.variant >= 0 && u.variant != variant)) continue;
+                ++places[i];
+                const auto from = reachUse(i, 1, f.position, f.yaw, furnitureExtent(kind, 0), f.position.y, a.ships(), boats, t.sim, boats[0].solids());
+                if (!from) {
+                    std::printf("  out of reach aboard: %s (%s) at %.1f %.1f %.1f\n", f.spec().id.c_str(), u.verb, d(f.position.x), d(f.position.y), d(f.position.z));
+                    continue;
+                }
+                ++reached[i];
+                p = q = *from;
+                step(1, p, 0, 0), step(2, q, 0, 0);
+                const glm::vec3 stood = p.position;
+                const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+                if (!what || what->kind != Interaction::Kind::Use) { std::printf("  %s: offered %d instead of %s\n", f.spec().id.c_str(), what ? static_cast<int>(what->kind) : -1, u.verb), ++wrong; continue; }
+                step(1, p, buttons::Grab, what->target);
+                if (p.use != i + 1) { std::printf("  %s: got %d instead of %zu\n", f.spec().id.c_str(), p.use, i + 1), ++wrong; continue; }
+                step(2, q, buttons::Grab, what->target);
+                if (q.use && glm::length(q.position - p.position) < 0.4f) ++shared;
+                PlayerState thief = *from;
+                thief.tool = Tool::Hammer;
+                if (const auto tempting = findInteraction(3, thief, a.state().items, a.ships(), boats, t.sim); tempting && tempting->target == f.id) {
+                    PlayerInput in;
+                    in.yaw = thief.yaw, in.pitch = thief.pitch, in.tool = static_cast<uint8_t>(Tool::Hammer), in.buttons = buttons::Grab, in.target = f.id;
+                    a.act(3, thief, in, boats, t.sim);
+                    robbed += thief.carrying != 0;
+                }
+                for (int k = 0; k < 30; ++k) step(1, p, 0, 0);
+                wrong += p.use != i + 1;
+                for (int k = 0; k < 2; ++k) step(1, p, 0, 0, restful(u) ? 1.0f : 0.0f); // the keys do not push them off a chair
+                wrong += p.use != i + 1;
+                if (restful(u)) step(1, p, buttons::Jump, 0);
+                else step(1, p, 0, 0, 1.0f);
+                stuck += p.use != 0 || glm::length(p.position - stood) > 0.15f || !freeSpot({p.position.x, stood.y, p.position.z}, boats[0].solids());
+                if (q.use) step(2, q, buttons::Use, 0);
+                a.leave(1), a.leave(2), a.leave(3);
+            }
+        }
+        std::printf("  %d wrong, %d two in one place, %d taken from under them, %d stuck\n", wrong, shared, robbed, stuck);
+        check(wrong == 0, "what is offered is what they do, until they get up");
+        check(shared == 0, "one place, one person");
+        check(robbed == 0, "nobody takes the bed away from under them");
+        check(stuck == 0, "they get up where they stood");
+        // A ship going down turns everybody out
+        const auto bath = std::ranges::find_if(fittings, [](const Fitting& f) { return f.spec().id == "bathtub"; });
+        const auto tub = static_cast<size_t>(std::ranges::find(uses(), std::optional(Furniture::Bathtub), &FurnitureUse::kind) - uses().begin());
+        if (const auto from = reachUse(tub, 1, bath->position, bath->yaw, furnitureExtent(Furniture::Bathtub, 0), bath->position.y, a.ships(), boats, t.sim, boats[0].solids())) {
+            p = *from;
+            step(1, p, buttons::Grab, static_cast<uint16_t>(kUsable | tub));
+            check(p.use == tub + 1, "into the bath");
+            boats[0].water = 1.2f, boats[0].position.y -= 12.0f;
+            step(1, p, 0, 0);
+            check(p.use == 0 && p.mode == PlayerMode::Swim, "a sinking ship floats them out of it");
+        } else check(false, "the bath can be got into");
+        PlayerState mad;
+        mad.use = 255;
+        step(1, mad, 0, 0);
+        check(mad.use == 0, "nonsense is not used");
+    }
+    { // In the villages
+        SessionConfig c;
+        c.world.homeVillage = true;
+        JobSystem jobs{4};
+        SimulationWorld sim(c, jobs);
+        std::vector<Solid> solids;
+        int all = 0, good = 0, villages = 0;
+        for (const Island& v : villagesAround(*sim.world, sim.world->islandInCell(0, 0)->square)) {
+            if (++villages > 5) break;
+            const auto town = sim.colliders->layout(v);
+            for (const PlacedProp& prop : town->props) {
+                const glm::vec3 at{prop.instance.positionScale};
+                if (prop.kind != PropKind::TownBench && !houseType(prop.kind)) continue;
+                sim.prefetch(at, true);
+                const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
+                const auto attempt = [&](size_t i, glm::vec3 origin, float facing, glm::vec3 size) {
+                    solids.clear();
+                    sim.colliders->gather({origin.x, origin.z}, 4.0f, solids);
+                    ++places[i], ++all;
+                    if (!reachUse(i, 0, origin, facing, size, origin.y, {}, {}, sim, solids)) return;
+                    ++reached[i], ++good;
+                };
+                const HouseType* house = houseType(prop.kind);
+                for (size_t i = 0; i < uses().size(); ++i) {
+                    const FurnitureUse& u = uses()[i];
+                    if (!u.kind && u.prop == prop.kind) attempt(i, at, yaw, {0.80f, 0.90f, 0.25f});
+                    if (!u.kind || !house) continue;
+                    for (const Furnishing& f : house->furniture)
+                        if (f.kind == *u.kind && (u.variant < 0 || u.variant == f.variant)) attempt(i, at + glm::vec3(std::cos(yaw) * f.at.x + std::sin(yaw) * f.at.z, f.at.y, -std::sin(yaw) * f.at.x + std::cos(yaw) * f.at.z), yaw + f.yaw, furnitureExtent(f.kind, f.variant));
+                }
+            }
+        }
+        std::printf("  %d of %d places in %d villages can be used right now\n", good, all, villages - 1);
+        check(all > 100 && good * 100 > all * 80, "most furniture in the villages is good for something");
+    }
+    for (size_t i = 0; i < uses().size(); ++i) {
+        std::printf("  %-40s %3d of %3d\n", uses()[i].verb, reached[i], places[i]);
+        check(places[i] == 0 || reached[i] > 0, uses()[i].verb);
+    }
+}
+
+// Over the network: everybody sees who sits where, and two do not get the same chair.
+void sharedUse() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    std::array<PlayerControls, 2> controls;
+    auto last = std::chrono::steady_clock::now();
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - std::exchange(last, now)).count(); // sleeping takes longer on some systems
+            for (size_t k = 0; k < 2; ++k) clients[k].update(dt, controls[k]), controls[k].use = false, controls[k].look = {};
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const glm::vec3 deck = clients[0].boats().front().spec().spawns[0];
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld&) { a.fit(boats.front().id, pieceType("armchair"), deck, 0.0f); });
+    for (size_t k = 0; k < 2; ++k) server.movePlayer(clients[k].id(), deck + glm::vec3(k ? 0.45f : -0.45f, 0.0f, 0.95f));
+    run(0.8);
+    const auto u = std::ranges::find(uses(), std::optional(Furniture::ArmChair), &FurnitureUse::kind);
+    const auto index = static_cast<uint8_t>(u - uses().begin() + 1);
+    auto aim = [&](size_t k) {
+        PlayerState p = clients[k].predicted();
+        lookAt(p, clients[k].boats().front(), deck + useFocus(*u, furnitureExtent(Furniture::ArmChair, 0)));
+        controls[k].look = {std::remainder(p.yaw - clients[k].lookYaw(), glm::two_pi<float>()), p.pitch - clients[k].lookPitch()};
+    };
+    aim(0), aim(1);
+    run(0.2);
+    check(clients[0].interaction() && clients[0].interaction()->kind == Interaction::Kind::Use && clients[1].interaction() && clients[1].interaction()->kind == Interaction::Kind::Use, "both are offered the chair");
+    aim(0);
+    controls[0].move = {0.0f, 0.3f}; // still on their way
+    controls[0].use = true;
+    run(0.6);
+    const PlayerState sitting = clients[0].predicted();
+    check(sitting.use == index && glm::length(sitting.position - deck - u->at) < 0.05f, "one sits down, and stays with the key still held");
+    controls[0].move = {};
+    check(!clients[1].others().empty() && clients[1].others()[0].state.use == index && glm::length(clients[1].others()[0].state.position - deck - u->at) < 0.06f, "the other sees them in it");
+    aim(1);
+    run(0.1);
+    check(!clients[1].interaction() || clients[1].interaction()->kind != Interaction::Kind::Use, "it is taken");
+    controls[0].use = true;
+    run(0.6);
+    check(clients[0].predicted().use == 0 && clients[0].predicted().position.z > deck.z + 0.7f, "up again");
+    aim(1);
+    controls[1].use = true;
+    run(0.6);
+    check(clients[1].predicted().use == index && clients[0].others()[0].state.use == index, "now it is the other's turn");
+}
+
+// --- Fishing
+
+struct Angling { // somebody at the rail with a rod, on a ship that is wherever `way` takes her
+    Angling(RodKind rod, float depthSea = 0.4f, uint32_t seed = 5) : t(openSea(depthSea)), fishing(seed) {
+        boats = {makeBoat(0, 1, {4000.0f, 0.0f, 4000.0f}, 0.0f)};
+        p.boat = 1, p.grounded = true, p.tool = Tool::Rod, p.rod = static_cast<uint8_t>(static_cast<int>(rod) + 1);
+        p.position = {0.4f, 1.6f, boats[0].spec().hull.zMin() + 0.9f}, p.yaw = glm::pi<float>(); // at the stern, looking aft
+    }
+    void step(glm::vec3 way = {}) {
+        t.time += static_cast<double>(kPlayerStep);
+        t.sim.sea->setTime(t.time);
+        boats[0].velocity = way, boats[0].position += way * kPlayerStep;
+        const std::array<Fishing::Angler, 1> anglers{{{1, &p}}};
+        fishing.step(anglers, boats, t.sim, kPlayerStep);
+        for (const auto& n : fishing.news) told.push_back(n.what);
+        for (const auto& l : fishing.landed) caught.push_back(l);
+    }
+    void run(float seconds, glm::vec3 way = {}) {
+        for (int i = 0; i < static_cast<int>(seconds / kPlayerStep); ++i) step(way);
+    }
+    const FishingLine* line() const { return fishing.lines().empty() ? nullptr : &fishing.lines()[0]; }
+    // Strikes, winds while the line can take it, and looks against the pull if they know how to. Seconds it took, or -1
+    float fight(FishKind kind, float kg, bool wise, float limit = 150.0f, glm::vec3 way = {}) {
+        told.clear(), caught.clear(), p.acting = false;
+        fishing.cast(1, p, 0.7f, boats);
+        fishing.tempt(kind, kg);
+        float hooked = 0.0f;
+        for (float time = 0.0f; time < limit + 60.0f; time += kPlayerStep) {
+            step(way);
+            if (!line()) break;
+            const FishingLine& l = *line();
+            p.acting = l.phase == LinePhase::Bite;
+            if (l.phase != LinePhase::Fight) continue;
+            hooked += kPlayerStep;
+            p.acting = !wise || (p.acting ? l.tension < 0.80f : l.tension < 0.6f);
+            const glm::vec2 out = glm::normalize(glm::vec2(l.fish.x - boats[0].position.x, l.fish.z - boats[0].position.z));
+            const float across = glm::dot(glm::vec2(l.velocity.x, l.velocity.z), glm::vec2(out.y, -out.x));
+            if (wise) p.yaw = std::atan2(out.x, out.y) - (across > 0.3f ? 0.5f : across < -0.3f ? -0.5f : 0.0f);
+        }
+        p.acting = false, p.yaw = glm::pi<float>();
+        fishing.bringIn(1);
+        return caught.empty() ? -1.0f : hooked;
+    }
+    Tank t;
+    Fishing fishing;
+    std::vector<BoatState> boats;
+    PlayerState p;
+    std::vector<LineNews> told;
+    std::vector<Fishing::Landed> caught;
+};
+
+void fishing() {
+    { // A bobber on the waves, and behind a ship under way
+        Angling a(RodKind::Ash, 0.6f);
+        a.boats[0].spin = {0.05f, 0.0f, 0.05f}; // she rolls a little, and the cast must not mind
+        a.fishing.cast(1, a.p, 1.0f, a.boats);
+        a.step();
+        check(a.p.lineOut && a.line() && a.line()->phase == LinePhase::Flight, "the bobber flies");
+        const glm::vec3 from = a.line()->bobber;
+        a.run(4.0f);
+        const FishingLine* l = a.line();
+        if (!l) return check(false, "it lands in the water");
+        const float off = l->bobber.y - a.t.sim.sea->height({l->bobber.x, l->bobber.z}), out = glm::length(l->bobber - from);
+        std::printf("  cast %.1f m out, %.2f m off the surface\n", d(out), d(off));
+        check(std::abs(off) < 0.25f && out > 14.0f && out < 26.0f, "it floats, as far out as the rod can cast");
+        for (int i = 0; i < 12 * 60 && a.line(); ++i) a.step({0.0f, 0.0f, 6.0f});
+        l = a.line();
+        if (!l) return check(false, "it can be towed");
+        const glm::vec3 behind = a.boats[0].toLocal(l->bobber);
+        std::printf("  towed at 6 m/s: %.1f m astern, %.1f m to the side, %.1f m of line\n", d(a.boats[0].spec().hull.zMin() - behind.z), d(behind.x), d(l->length));
+        check(behind.z < a.boats[0].spec().hull.zMin() - 6.0f && std::abs(behind.x) < 3.0f, "it drags along behind her");
+        check(glm::length(l->bobber - rodTip(a.p, a.boats)) < l->length + 0.3f, "the line doesn't stretch");
+    }
+    { // Over the bow of a ship under way the line gets under her
+        Angling a(RodKind::Ash);
+        a.p.position = {0.0f, 1.6f, a.boats[0].spec().hull.zMax() - 1.2f}, a.p.yaw = 0.0f;
+        a.fishing.cast(1, a.p, 0.8f, a.boats);
+        a.run(14.0f, {0.0f, 0.0f, 6.0f});
+        check(!a.line() && !a.told.empty() && a.told.back() == LineNews::Fouled && !a.p.lineOut, "in motion one has to fish from the stern");
+        a.told.clear();
+        a.p.yaw = glm::pi<float>(), a.p.pitch = -0.2f;
+        a.fishing.cast(1, a.p, 0.0f, a.boats);
+        a.run(3.0f);
+        check(!a.told.empty() && a.told.back() == LineNews::OnDeck, "a cast that stays aboard comes back");
+    }
+    // Who lands what: small fish are easy, big ones need a rod to match, and some sense
+    const std::array fish{FishKind::Sardine, FishKind::Clownfish, FishKind::Mackerel, FishKind::Cod, FishKind::Salmon, FishKind::Barracuda, FishKind::Dolphinfish, FishKind::Grouper, FishKind::Tuna, FishKind::Swordfish, FishKind::GoldenSailfish};
+    const std::array rods{RodKind::Stick, RodKind::Bamboo, RodKind::Ash, RodKind::Sea, RodKind::Clockwork, RodKind::Whalebone, RodKind::Admiral};
+    constexpr int kTries = 6;
+    struct Score {
+        int wise = 0, rash = 0;
+        float seconds = 0.0f;
+    };
+    std::vector<std::array<Score, rods.size()>> table(fish.size());
+    std::vector<std::jthread> threads;
+    for (size_t r = 0; r < rods.size(); ++r)
+        threads.emplace_back([&, r] {
+            Angling a(rods[r], 0.4f, 11u + static_cast<uint32_t>(r));
+            for (size_t f = 0; f < fish.size(); ++f)
+                for (int i = 0; i < kTries; ++i) {
+                    if (const float s = a.fight(fish[f], middlingWeight(fish[f]), true); s >= 0.0f) ++table[f][r].wise, table[f][r].seconds += s;
+                    if (a.fight(fish[f], middlingWeight(fish[f]), false) >= 0.0f) ++table[f][r].rash;
+                }
+        });
+    threads.clear();
+    std::printf("  landed of %d by the wise / the rash, seconds:\n  %-16s", kTries, "");
+    for (const RodKind r : rods) std::printf("%-13s", rodType(r).id);
+    for (size_t f = 0; f < fish.size(); ++f) {
+        const float kg = middlingWeight(fish[f]);
+        std::printf("\n  %-16s", (std::string(fishType(fish[f]).id) + " " + std::to_string(std::lround(fishStrength(fish[f], kg))) + "N").c_str());
+        for (const Score& s : table[f]) std::printf("%d/%d %4.0fs    ", s.wise, s.rash, d(s.wise ? s.seconds / static_cast<float>(s.wise) : 0.0f));
+    }
+    std::printf("\n");
+    const auto at = [&](FishKind f, RodKind r) { return table[static_cast<size_t>(std::ranges::find(fish, f) - fish.begin())][static_cast<size_t>(std::ranges::find(rods, r) - rods.begin())]; };
+    check(at(FishKind::Sardine, RodKind::Stick).wise == kTries && at(FishKind::Sardine, RodKind::Stick).rash >= kTries - 1, "anybody can land a sardine with a stick");
+    check(at(FishKind::Tuna, RodKind::Stick).wise <= 1 && at(FishKind::Swordfish, RodKind::Bamboo).wise <= 1, "but not a tuna");
+    check(at(FishKind::Cod, RodKind::Ash).wise >= kTries - 1, "an ash rod lands a cod");
+    check(at(FishKind::Tuna, RodKind::Whalebone).wise >= kTries - 1 && at(FishKind::Swordfish, RodKind::Admiral).wise >= kTries - 1, "the great ones need a great rod");
+    check(at(FishKind::Tuna, RodKind::Whalebone).seconds / kTries > 1.7f * at(FishKind::Sardine, RodKind::Whalebone).seconds / kTries, "and take longer");
+    { // from a ship under way
+        Angling a(RodKind::Whalebone);
+        const float s = a.fight(FishKind::Tuna, 30.0f, true, 150.0f, {0.0f, 0.0f, 4.0f});
+        std::printf("  a tuna while under way: %.0f s\n", d(s));
+        check(s > 0.0f, "trolling works");
+    }
+    { // Left to itself, in the open sea: how long until a bite, and what bites?
+        float waited = 0.0f;
+        int bites = 0;
+        std::map<std::string, int> kinds;
+        Angling a(RodKind::Ash);
+        for (int i = 0; i < 40; ++i) {
+            a.p.acting = false;
+            a.fishing.cast(1, a.p, 0.2f + 0.02f * static_cast<float>(i), a.boats);
+            a.step();
+            float time = 0.0f;
+            while (time < 90.0f && a.line() && a.line()->phase != LinePhase::Bite) a.step(), time += kPlayerStep;
+            waited += time;
+            if (a.line() && a.line()->phase == LinePhase::Bite) ++bites, ++kinds[fishType(a.line()->kind).id];
+            a.fishing.bringIn(1), a.p.lineOut = false;
+            a.t.time += 47.0;
+        }
+        std::printf("  a bite every %.0f s:", d(waited / static_cast<float>(std::max(bites, 1))));
+        for (const auto& [name, n] : kinds) std::printf(" %d %s", n, name.c_str());
+        std::printf("\n");
+        check(bites >= 36 && waited / static_cast<float>(bites) < 25.0f && kinds.size() >= 5, "nobody waits for long, and never knows what for");
+    }
+}
+
+// The rack, the fire, the chest and the merchant
+void fishKeeping() {
+    Tank t(openSea(0.2f));
+    const auto ships = boatTypes();
+    for (const BoatType& ship : ships)
+        for (const Furniture f : {Furniture::RodRack, Furniture::FishChest}) check(std::ranges::count(ship.furnishings, f, &Furnishing::kind) == 1, "every ship has a rack of rods and a fish chest");
+    const auto galleon = static_cast<uint16_t>(std::ranges::find(ships, "galleon", &BoatType::id) - ships.begin());
+    std::vector<BoatState> boats{makeBoat(galleon, 1, {4000.0f, 0.0f, 4000.0f}, 0.4f)};
+    Adventure a(3);
+    a.fitOut(boats);
+    PlayerState p, mate;
+    p.boat = mate.boat = 1, p.grounded = mate.grounded = true, mate.position = boats[0].spec().spawns[0];
+    std::vector<Adventure::Person> people{{1, &p}, {2, &mate}};
+    std::vector<AdventureEvent> events;
+    uint16_t seen = 0;
+    auto step = [&](PlayerInput in) {
+        in.frame = 1;
+        a.act(1, p, in, boats, t.sim);
+        a.step(people, boats, t.sim, kPlayerStep);
+        a.fitOut(boats);
+        for (const AdventureEvent& e : a.state().events)
+            if (static_cast<int16_t>(e.sequence - seen) > 0) events.push_back(e), seen = e.sequence;
+    };
+    auto order = [&](Order what, uint8_t which = 0) {
+        PlayerInput in;
+        in.buttons = buttons::Order, in.target = orderFor(what, which);
+        step(in), step({});
+    };
+    auto told = [&](EventKind kind) { return std::ranges::contains(events, kind, &AdventureEvent::kind); };
+    auto fitting = [&](Furniture kind) -> const Fitting& { return *std::ranges::find_if(a.ships()[0].fittings, [&](const Fitting& f) { return f.spec().furniture() && kPieces[static_cast<size_t>(f.spec().piece)].kind == kind; }); };
+    auto standBefore = [&](const Fitting& f, float away = 1.1f) {
+        p.position = f.position + away * glm::vec3(std::sin(f.yaw), 0.0f, std::cos(f.yaw));
+        lookAt(p, boats[0], f.position + glm::vec3(0.0f, 0.45f, 0.0f));
+    };
+    auto offered = [&] { return findInteraction(1, p, a.state().items, a.ships(), boats, t.sim); };
+    auto press = [&] {
+        const auto what = offered();
+        PlayerInput in;
+        in.buttons = buttons::Grab, in.target = what ? what->target : uint16_t{0};
+        step(in), step({});
+    };
+    auto give = [&](FishKind kind, float kg) {
+        ItemState* item = a.spawn(fishItem(kind), p.position, 1, packFish(kg));
+        item->holder = 1, p.carrying = static_cast<uint8_t>(item->type + 1), p.tool = Tool::Hands;
+    };
+
+    order(Order::TakeRod, 0);
+    check(!p.rod, "not from anywhere");
+    standBefore(fitting(Furniture::RodRack));
+    check(offered() && offered()->kind == Interaction::Kind::Rack, "the rack is offered");
+    order(Order::TakeRod, static_cast<uint8_t>(RodKind::Ash));
+    check(p.rod == static_cast<int>(RodKind::Ash) + 1, "a rod from the rack");
+    mate.position = p.position;
+    std::array<uint8_t, 2> hands{p.rod, 0};
+    check(rodsInRack(a.tackle(), hands)[static_cast<size_t>(RodKind::Ash)] == 0, "which is then gone from it");
+    order(Order::TakeRod, static_cast<uint8_t>(RodKind::Admiral));
+    check(p.rod == static_cast<int>(RodKind::Ash) + 1 && told(EventKind::RodsAllOut), "nobody gets what isn't there");
+    order(Order::ChooseBobber, static_cast<uint8_t>(BobberKind::Red));
+    check(p.bobber == static_cast<uint8_t>(BobberKind::Red), "another bobber");
+    order(Order::ChooseBobber, static_cast<uint8_t>(BobberKind::Skull));
+    check(p.bobber == static_cast<uint8_t>(BobberKind::Red), "only one they have");
+    p.tool = Tool::Hands;
+    press();
+    check(!p.rod, "the rod goes back");
+
+    { // Cast, strike and land, through the buttons
+        order(Order::TakeRod, static_cast<uint8_t>(RodKind::Ash));
+        p.tool = Tool::Rod, p.yaw = glm::pi<float>(), p.pitch = 0.0f, p.position = {0.0f, p.position.y, boats[0].spec().hull.zMin() + 1.0f};
+        p.acting = true, p.charge = 0.8f, step({.buttons = buttons::Act});
+        p.acting = false, p.charge = 0.0f, step({});
+        check(p.lineOut && a.state().lines.size() == 1, "letting go of the button casts");
+        a.fishing().tempt(FishKind::Mackerel, 1.0f);
+        for (int i = 0; i < 90 * 60 && !p.carrying && p.lineOut; ++i) {
+            const auto& lines = a.state().lines;
+            const bool act = !lines.empty() && (lines[0].phase == LinePhase::Bite || (lines[0].phase == LinePhase::Fight && lines[0].tension < 0.7f));
+            p.acting = act;
+            step(act ? PlayerInput{.buttons = buttons::Act} : PlayerInput{});
+        }
+        p.acting = false;
+        check(told(EventKind::Caught) && p.carrying == fishItem(FishKind::Mackerel) + 1 && !p.lineOut, "and the fish ends up in their arms");
+        check(a.tackle().book[static_cast<size_t>(FishKind::Mackerel)].count == 1, "and in the book");
+    }
+    { // The chest keeps it, also when it is moved
+        const uint8_t type = fishItem(FishKind::Mackerel);
+        standBefore(fitting(Furniture::FishChest));
+        check(offered() && offered()->kind == Interaction::Kind::Stow, "the chest takes fish");
+        press();
+        const uint16_t chest = fitting(Furniture::FishChest).worth;
+        check(!p.carrying && chest && stowedIn(a.tackle(), chest) == 1, "stowed");
+        p.tool = Tool::Hammer;
+        press();
+        check(p.carrying == pieceType("fish-chest") + 1, "the hammer takes up a full chest");
+        order(Order::PutAway, static_cast<uint8_t>(p.carrying - 1));
+        check(p.carrying && told(EventKind::ChestNotEmpty), "but not into the store");
+        press();
+        check(!p.carrying && fitting(Furniture::FishChest).worth == chest, "the fish stay with it");
+        p.tool = Tool::Hands;
+        standBefore(fitting(Furniture::FishChest));
+        check(offered() && offered()->kind == Interaction::Kind::OpenChest, "it can be looked into");
+        order(Order::TakeStowed, 0);
+        check(p.carrying == type + 1 && stowedIn(a.tackle(), chest) == 0, "and out it comes");
+    }
+    { // The galley
+        const auto cookFor = [&](float share) {
+            const auto fish = std::ranges::find(a.state().items, uint8_t{1}, &ItemState::holder);
+            const float whole = cookingSeconds(fishWeight(fish->worth));
+            standBefore(fitting(Furniture::Stove), 1.2f);
+            if (!offered() || offered()->kind != Interaction::Kind::Cook) return false;
+            press();
+            if (!p.use) return false;
+            for (int i = 0; i < static_cast<int>(share * whole / kPlayerStep); ++i) step({});
+            p.use = 0;
+            step({});
+            return true;
+        };
+        const auto done = [&] { return fishDone(std::ranges::find(a.state().items, uint8_t{1}, &ItemState::holder)->worth); };
+        check(cookFor(0.5f) && done() == Doneness::Raw && told(EventKind::StillRaw), "half the time is not enough");
+        order(Order::Eat);
+        check(p.carrying, "nobody eats raw fish");
+        check(cookFor(1.2f) && done() == Doneness::Cooked, "done to a turn");
+        order(Order::Eat);
+        check(!p.carrying && p.fed > 100.0f && mate.fed == 0.0f, "and eaten");
+        give(FishKind::Cod, 8.0f);
+        check(cookFor(2.0f) && done() == Doneness::Burnt, "forgotten on the fire it burns");
+        a.modifyHeld(1, packFish(8.0f, Doneness::Cooked));
+        mate.position = p.position + glm::vec3(1.0f, 0.0f, 0.0f);
+        order(Order::Eat);
+        check(mate.fed > 100.0f && told(EventKind::SharedMeal), "a big one feeds everybody");
+    }
+    { // Overboard
+        const size_t before = a.state().items.size();
+        a.spawn(fishItem(FishKind::Tuna), boats[0].position + glm::vec3(20.0f, 0.5f, 0.0f), 0, packFish(30.0f));
+        for (int i = 0; i < 180; ++i) step({});
+        check(a.state().items.size() == before && told(EventKind::Released), "a fish in the sea swims away");
+    }
+    ItemState tuna;
+    tuna.type = fishItem(FishKind::Tuna), tuna.worth = packFish(40.0f);
+    const std::array<Glut, 1> many{Glut{.cellX = 0, .cellZ = 0, .type = tuna.type, .count = -4}};
+    check(fishOffer(tuna, Island{}, {}) > 60 && fishOffer(tuna, Island{}, many) < fishOffer(tuna, Island{}, {}), "big fish are worth something, less when everybody brings them");
+}
+
+// Two at once, over a poor connection
+void sharedFishing() {
+    SessionConfig c = openSea(0.5f);
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.04f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    std::array<PlayerControls, 2> controls;
+    auto run = [&](double seconds, const std::function<bool()>& until = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {}, controls[k].order = 0;
+            if (until && until()) return true;
+        }
+        return false;
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const FittedBoat& ship = clients[0].ships()[0];
+    const Fitting rack = *std::ranges::find(ship.fittings, pieceType("rod-rack"), &Fitting::type);
+    server.movePlayer(clients[0].id(), rack.position + glm::vec3(std::sin(rack.yaw), 0.0f, std::cos(rack.yaw)));
+    run(0.6);
+    const uint8_t before = clients[1].rack()[static_cast<size_t>(RodKind::Ash)];
+    controls[0].order = orderFor(Order::TakeRod, static_cast<uint8_t>(RodKind::Ash));
+    run(0.6);
+    check(clients[0].predicted().rod == static_cast<int>(RodKind::Ash) + 1, "one takes a rod");
+    check(before == 1 && clients[1].rack()[static_cast<size_t>(RodKind::Ash)] == 0, "the other sees it gone from the rack");
+    controls[0].tool = Tool::Rod;
+    const float stern = clients[0].boats().front().spec().hull.zMin();
+    server.movePlayer(clients[0].id(), {0.0f, rack.position.y + 0.02f, stern + 1.3f});
+    run(0.4);
+    controls[0].look = {std::remainder(glm::pi<float>() - clients[0].lookYaw(), glm::two_pi<float>()), -clients[0].lookPitch()};
+    run(0.1);
+    controls[0].act = true;
+    run(0.8);
+    const float charge = clients[0].predicted().charge;
+    controls[0].act = false;
+    check(run(4.0, [&] { return clients[0].line() && clients[0].line()->phase >= LinePhase::Adrift && !clients[1].adventure().lines.empty(); }) && charge > 0.4f, "a cast");
+    check(clients[0].line() && glm::length(clients[0].line()->bobber - rodTip(clients[0].predicted(), clients[0].boats())) > 8.0f, "well clear of the ship");
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.fishing().tempt(FishKind::Salmon, 3.0f); });
+    const uint32_t corrections = clients[0].stats().corrections;
+    float apart = 0.0f;
+    const bool landed = run(60.0, [&] {
+        const auto l = clients[0].line();
+        controls[0].act = l && (l->phase == LinePhase::Bite || (l->phase == LinePhase::Fight && l->tension < 0.7f));
+        if (l && !clients[1].adventure().lines.empty()) apart = std::max(apart, glm::length(l->bobber - clients[1].adventure().lines[0].bobber));
+        return clients[0].predicted().carrying != 0 || !clients[0].predicted().lineOut;
+    });
+    controls[0].act = false;
+    std::printf("  %u corrections, bobbers up to %.2f m apart\n", clients[0].stats().corrections - corrections, d(apart));
+    check(landed && clients[0].predicted().carrying == fishItem(FishKind::Salmon) + 1, "a salmon is landed");
+    run(0.6);
+    check(!clients[1].others().empty() && clients[1].others()[0].state.carrying == fishItem(FishKind::Salmon) + 1, "the other sees it too");
+    check(clients[0].stats().corrections - corrections < 12, "without jerking about");
+    run(1.0);
+    check(clients[1].tackle().book[static_cast<size_t>(FishKind::Salmon)].count == 1, "everybody has it in the book");
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"preferences", preferences}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

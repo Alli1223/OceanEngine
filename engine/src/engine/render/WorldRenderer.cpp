@@ -247,6 +247,7 @@ WorldRenderer::WorldRenderer(const rhi::Device& device, rhi::UploadQueue& upload
       m_samplers(device) {
     m_terrain = std::make_unique<TerrainRenderer>(device, uploads, deletions);
     m_props = std::make_unique<PropRenderer>(device, uploads, deletions);
+    m_characters = std::make_unique<CharacterRenderer>(device);
     m_regionJob = std::make_unique<AsyncHeightfield>(jobs);
 
     for (auto& buffer : m_frameData)
@@ -421,6 +422,7 @@ void WorldRenderer::createPipelines() {
                               .build(m_device, "tonemap");
     m_terrain->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
     m_props->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
+    m_characters->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
 }
 
 void WorldRenderer::resize(VkExtent2D extent) {
@@ -748,6 +750,7 @@ void WorldRenderer::causticsPass(VkCommandBuffer cmd, const WaterState& water) {
 }
 
 void WorldRenderer::shadowPass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view) {
+    m_characters->prepare(frame.frameIndex, view.cameraPosition, Frustum::fromMatrix(view.projection * view.view));
     m_shadowMap.discard();
     m_shadowMap.transition(cmd, rhi::states::DepthAttachment);
     const VkExtent2D extent{m_shadowResolution, m_shadowResolution};
@@ -759,6 +762,7 @@ void WorldRenderer::shadowPass(VkCommandBuffer cmd, const FrameContext& frame, c
         m_terrain->drawShadow(cmd, m_currentFrameData, c, frustum);
         m_props->drawShadow(cmd, frame.frameIndex, m_currentFrameData, c, view.cameraPosition, frustum,
                             m_cascades.splits[static_cast<int>(c)]);
+        m_characters->drawShadow(cmd, frame.frameIndex, m_currentFrameData, c);
         vkCmdEndRendering(cmd);
     }
     m_shadowMap.transition(cmd, kShadowRead);
@@ -788,6 +792,7 @@ void WorldRenderer::scenePass(VkCommandBuffer cmd, const FrameContext& frame, co
     const Frustum frustum = Frustum::fromMatrix(view.projection * view.view);
     m_terrain->draw(cmd, m_currentFrameData, frustum, textures);
     m_props->draw(cmd, frame.frameIndex, m_currentFrameData, view.cameraPosition, frustum, textures);
+    m_characters->draw(cmd, frame.frameIndex, m_currentFrameData, textures);
 
     if (m_settings.debugView == DebugView::Particles && water.fluid.active()) {
         m_pipelines.particleDebug.bind(cmd);

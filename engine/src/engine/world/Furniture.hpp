@@ -23,9 +23,11 @@ enum class Furniture : uint8_t {
     FourPoster, NightStand, DressingTable,
     TableLantern, FlowerVase, ShipModel, WallChart,
     // Of a trade
-    Anvil, Loom, Millstone,
+    Anvil, Loom, Millstone, BarberChair, BarberMirror,
     // With the crew's chart on it (items/SeaChart.hpp)
     ChartTable, ChartStand,
+    // For fishing (fishing/Fishing.hpp)
+    RodRack, FishChest, FishingStep,
 };
 struct Furnishing {
     Furniture kind;
@@ -96,8 +98,13 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::Anvil: return {0.42f, 0.85f, 0.26f};
     case F::Loom: return {0.80f, 1.60f, 0.52f};
     case F::Millstone: return {0.62f, 0.90f, 0.62f};
+    case F::BarberChair: return {0.34f, 0.56f, 0.42f};
+    case F::BarberMirror: return {0.68f, 0.86f, 0.23f};
     case F::ChartTable: return {0.86f, 0.86f, 0.58f};
     case F::ChartStand: return {0.42f, 1.02f, 0.30f};
+    case F::RodRack: return {0.62f, 1.00f, 0.17f};
+    case F::FishChest: return {0.46f, 0.62f, 0.29f};
+    case F::FishingStep: return {0.75f, 0.34f, 0.42f}; // low enough to walk onto
     default: return {0.0f, 0.0f, 0.0f};
     }
 }
@@ -226,9 +233,17 @@ inline constexpr auto kPieces = std::to_array<FurniturePiece>({
     {Furniture::Crate, 0, "crate", "a crate", Area::Cargo, 10},
     {Furniture::Crate, 1, "marked-crate", "a marked crate", Area::Cargo, 10},
     {Furniture::Sacks, 0, "sacks", "some sacks of flour", Area::Cargo, 10},
+    {Furniture::RodRack, 0, "rod-rack", "a rack of fishing rods", Area::Cargo, 60},
+    {Furniture::FishChest, 0, "fish-chest", "a fish chest", Area::Cargo, 35},
+    {Furniture::FishingStep, 0, "fishing-step", "a step to see over the rail", Area::Cargo, 20},
     {Furniture::Treasure, 0, "treasure-heap", "a heap of treasure", Area::Cargo, 0},
 });
 inline constexpr size_t kPieceCount = kPieces.size();
+// Where the butt of the so manieth rod stands in a RodRack, as seen from the rack.
+inline constexpr int kRackSlots = 10;
+constexpr glm::vec3 rackSlot(int i) { return {0.115f * (static_cast<float>(i) - 0.5f * static_cast<float>(kRackSlots - 1)), 0.165f, 0.055f}; }
+// Fish can be stowed in these.
+constexpr bool holdsFish(Furniture kind) { return kind == Furniture::FishChest || kind == Furniture::IceBox || kind == Furniture::SeaChest; }
 constexpr size_t pieceIndex(Furniture kind, int variant) {
     for (size_t i = 0; i < kPieceCount; ++i)
         if (kPieces[i].kind == kind && kPieces[i].variant == variant) return i;

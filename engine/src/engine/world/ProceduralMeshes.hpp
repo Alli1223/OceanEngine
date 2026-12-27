@@ -20,12 +20,14 @@ enum class MeshMaterial : uint8_t {
     Glow = 6,    // fireflies
     Leg = 7,     // walks (sway = distance below the hip, sign = which diagonal pair)
     Sail = 8,    // hangs from local y = 0: params.y = how far it is lowered, params.z = how full of wind
-    Cloth = 9,   // dyed with params.z
     Smoke = 11,  // puffs climbing from a chimney (sway = where in the climb)
     Bilge = 12,  // water inside a ship: a unit sheet that mesh.vert fits into her hull
     Wood = 10,   // grain runs along one axis (sway = 0 x, 1 y, 2 z, plus a fraction that varies it)
     HouseWall = 13, // limewash or paint, another one for every house (PropInstance::params.y)
     HouseTrim = 14, // doors and shutters, likewise
+    Creature = 16,  // swims as hard as params.y says (sway = distance from the head), params.w = phase
+    Bending = 17,   // a rod: the tip (sway = 1) is params.y metres lower than the butt
+    Strand = 18,    // params.z times as long as it is made
     Turning = 15,   // sails of a mill: turns about the Z axis (sway = height of the axle)
 };
 

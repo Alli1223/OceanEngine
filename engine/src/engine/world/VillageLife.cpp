@@ -18,6 +18,7 @@ namespace {
 
 using K = PropKind;
 using D = Doing;
+using O = Outfit;
 constexpr float kTau = glm::two_pi<float>(), kHalfTurn = glm::pi<float>();
 constexpr float kHip = 0.55f; // of somebody sitting: from their feet, were they standing
 
@@ -96,6 +97,7 @@ struct Settling {
             case Furniture::Hammock: add(D::Sleep, by({size.x + 0.35f, 0.0f, 0.0f}), yaw, 1.4f, by({0.0f, 0.78f, 0.72f}), index); break;
             case Furniture::ArmChair: seat({0.0f, 0.0f, 0.10f}, 0.47f, yaw); break;
             case Furniture::Chair: seat({0.0f, 0.0f, 0.0f}, 0.46f, yaw); break;
+            case Furniture::BarberChair: add(D::Rest, by({0.75f, 0.0f, 0.1f}), yaw, 1.0f, by({0.0f, 0.54f - kHip, 0.04f}), index, table); break;
             case Furniture::Stool: { // towards the nearest table
                 float nearest = 1.6f, facing = yaw;
                 for (const Furnishing& t : h.type->furniture) {
@@ -387,24 +389,24 @@ const DoingInfo& doingInfo(Doing doing) {
 
 const std::vector<Calling>& callings() {
     static const std::vector<Calling> list{
-        {"the innkeeper", {{8.0f, D::Sweep}, {9.5f, D::Browse}, {11.0f, D::Keep}, {23.6f, D::Sleep}}, {K::VillagerCook, K::VillagerMatron}, 1.1f, 1.0f, K::Tavern},
-        {"the barkeeper", {{8.0f, D::Sweep}, {9.5f, D::Browse}, {11.0f, D::Keep}, {23.6f, D::Sleep}}, {K::VillagerCook, K::VillagerMatron}, 1.1f, 1.0f, K::BeachBar},
-        {"the shopkeeper", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerElder, K::VillagerWeaver}, 1.05f, 1.0f, K::GeneralStore},
-        {"the baker", {{4.5f, D::Keep}, {12.0f, D::Bench}, {14.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {20.5f, D::Sleep}}, {K::VillagerCook}, 1.1f, 1.0f, K::StoneCottage},
-        {"the trader", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerFisher, K::VillagerWeaver}, 1.05f, 1.0f, K::TradingPost},
-        {"the bookseller", {{8.0f, D::Sweep}, {9.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Rest}, {23.0f, D::Sleep}}, {K::VillagerGranny, K::VillagerElder}, 0.9f, 1.0f, K::Bookshop},
-        {"the smith", {{7.0f, D::Keep}, {12.0f, D::Bench}, {13.0f, D::Keep}, {17.5f, D::Drink}, {21.5f, D::Sleep}}, {K::VillagerFarmer, K::VillagerFisher}, 1.15f, 1.0f, K::Smithy},
-        {"the miller", {{6.0f, D::Keep}, {11.5f, D::Browse}, {13.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {21.0f, D::Sleep}}, {K::VillagerCook, K::VillagerFarmer}, 1.1f, 1.0f, K::Windmill},
-        {"the weaver", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {12.0f, D::Rest}, {13.5f, D::Keep}, {17.0f, D::Browse}, {18.5f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerWeaver}, 1.05f, 1.0f, K::WeaversHouse},
-        {"who has the stall", {{8.0f, D::Keep}, {17.5f, D::Chat}, {19.0f, D::Drink}, {22.0f, D::Sleep}}, {K::VillagerMatron, K::VillagerFarmer}, 1.1f, 1.0f, K::MarketStall},
-        {"the fishmonger", {{6.0f, D::Look}, {7.5f, D::Keep}, {16.5f, D::Tend}, {18.5f, D::Drink}, {21.5f, D::Sleep}}, {K::VillagerFisher}, 1.15f, 1.0f, K::FishStall},
-        {"who fishes", {{5.5f, D::Fish}, {11.0f, D::Tend}, {12.5f, D::Rest}, {14.0f, D::Fish}, {18.5f, D::Drink}, {21.8f, D::Sleep}}, {K::VillagerFisher}, 1.1f, 1.3f},
-        {"the gardener", {{7.0f, D::Garden}, {10.0f, D::Browse}, {11.2f, D::Garden}, {12.8f, D::Rest}, {14.2f, D::Garden}, {16.8f, D::Bench}, {19.0f, D::Rest}, {21.5f, D::Sleep}}, {K::VillagerFarmer, K::VillagerWeaver}, 1.05f, 1.2f},
-        {"who keeps house", {{7.0f, D::Sweep}, {8.6f, D::Browse}, {10.0f, D::Chat}, {11.5f, D::Cook}, {13.0f, D::Tend}, {15.0f, D::Chat}, {17.0f, D::Cook}, {18.5f, D::Rest}, {22.0f, D::Sleep}}, {K::VillagerMatron, K::VillagerWeaver, K::VillagerFarmer}, 1.1f, 1.2f},
-        {"the carpenter", {{7.4f, D::Tend}, {10.2f, D::Chat}, {11.2f, D::Tend}, {13.0f, D::Bench}, {14.0f, D::Tend}, {17.6f, D::Drink}, {22.4f, D::Sleep}}, {K::VillagerFarmer, K::VillagerFisher}, 1.15f, 1.0f},
-        {"who has seen it all", {{8.4f, D::Bench}, {11.4f, D::Chat}, {12.6f, D::Rest}, {14.6f, D::Look}, {16.0f, D::Bench}, {18.4f, D::Drink}, {20.8f, D::Sleep}}, {K::VillagerElder, K::VillagerGranny}, 0.8f, 1.1f},
-        {"aged nearly nine", {{8.0f, D::Play}, {12.2f, D::Rest}, {13.6f, D::Play}, {17.0f, D::Look}, {18.4f, D::Rest}, {20.0f, D::Sleep}}, {K::VillagerBoy, K::VillagerGirl}, 1.5f, 1.8f, K::Count, true},
-        {"the night watch", {{13.0f, D::Bench}, {15.0f, D::Browse}, {17.0f, D::Drink}, {19.6f, D::Look}, {21.6f, D::Look}, {23.4f, D::Look}, {1.4f, D::Look}, {3.4f, D::Look}, {5.4f, D::Sleep}}, {K::VillagerElder, K::VillagerFisher}, 0.95f, 0.8f, K::Count, false, true},
+        {"the innkeeper", {{8.0f, D::Sweep}, {9.5f, D::Browse}, {11.0f, D::Keep}, {23.6f, D::Sleep}}, {O::Cook, O::Matron}, 1.1f, 1.0f, K::Tavern},
+        {"the barkeeper", {{8.0f, D::Sweep}, {9.5f, D::Browse}, {11.0f, D::Keep}, {23.6f, D::Sleep}}, {O::Cook, O::Matron}, 1.1f, 1.0f, K::BeachBar},
+        {"the shopkeeper", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {O::Elder, O::Weaver}, 1.05f, 1.0f, K::GeneralStore},
+        {"the baker", {{4.5f, D::Keep}, {12.0f, D::Bench}, {14.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {20.5f, D::Sleep}}, {O::Cook}, 1.1f, 1.0f, K::StoneCottage},
+        {"the trader", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {18.0f, D::Drink}, {20.0f, D::Rest}, {22.0f, D::Sleep}}, {O::Fisher, O::Weaver}, 1.05f, 1.0f, K::TradingPost},
+        {"the bookseller", {{8.0f, D::Sweep}, {9.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Rest}, {23.0f, D::Sleep}}, {O::Granny, O::Elder}, 0.9f, 1.0f, K::Bookshop},
+        {"the smith", {{7.0f, D::Keep}, {12.0f, D::Bench}, {13.0f, D::Keep}, {17.5f, D::Drink}, {21.5f, D::Sleep}}, {O::Smith}, 1.15f, 1.0f, K::Smithy},
+        {"the miller", {{6.0f, D::Keep}, {11.5f, D::Browse}, {13.0f, D::Keep}, {17.0f, D::Chat}, {18.5f, D::Drink}, {21.0f, D::Sleep}}, {O::Cook, O::Farmer}, 1.1f, 1.0f, K::Windmill},
+        {"the weaver", {{7.5f, D::Sweep}, {8.5f, D::Keep}, {12.0f, D::Rest}, {13.5f, D::Keep}, {17.0f, D::Browse}, {18.5f, D::Rest}, {22.0f, D::Sleep}}, {O::Weaver}, 1.05f, 1.0f, K::WeaversHouse},
+        {"who has the stall", {{8.0f, D::Keep}, {17.5f, D::Chat}, {19.0f, D::Drink}, {22.0f, D::Sleep}}, {O::Matron, O::Farmer}, 1.1f, 1.0f, K::MarketStall},
+        {"the fishmonger", {{6.0f, D::Look}, {7.5f, D::Keep}, {16.5f, D::Tend}, {18.5f, D::Drink}, {21.5f, D::Sleep}}, {O::Fisher}, 1.15f, 1.0f, K::FishStall},
+        {"who fishes", {{5.5f, D::Fish}, {11.0f, D::Tend}, {12.5f, D::Rest}, {14.0f, D::Fish}, {18.5f, D::Drink}, {21.8f, D::Sleep}}, {O::Fisher}, 1.1f, 1.3f},
+        {"the gardener", {{7.0f, D::Garden}, {10.0f, D::Browse}, {11.2f, D::Garden}, {12.8f, D::Rest}, {14.2f, D::Garden}, {16.8f, D::Bench}, {19.0f, D::Rest}, {21.5f, D::Sleep}}, {O::Farmer, O::Weaver}, 1.05f, 1.2f},
+        {"who keeps house", {{7.0f, D::Sweep}, {8.6f, D::Browse}, {10.0f, D::Chat}, {11.5f, D::Cook}, {13.0f, D::Tend}, {15.0f, D::Chat}, {17.0f, D::Cook}, {18.5f, D::Rest}, {22.0f, D::Sleep}}, {O::Matron, O::Weaver, O::Farmer}, 1.1f, 1.2f},
+        {"the carpenter", {{7.4f, D::Tend}, {10.2f, D::Chat}, {11.2f, D::Tend}, {13.0f, D::Bench}, {14.0f, D::Tend}, {17.6f, D::Drink}, {22.4f, D::Sleep}}, {O::Farmer, O::Fisher}, 1.15f, 1.0f},
+        {"who has seen it all", {{8.4f, D::Bench}, {11.4f, D::Chat}, {12.6f, D::Rest}, {14.6f, D::Look}, {16.0f, D::Bench}, {18.4f, D::Drink}, {20.8f, D::Sleep}}, {O::Elder, O::Granny}, 0.8f, 1.1f},
+        {"aged nearly nine", {{8.0f, D::Play}, {12.2f, D::Rest}, {13.6f, D::Play}, {17.0f, D::Look}, {18.4f, D::Rest}, {20.0f, D::Sleep}}, {O::Boy, O::Girl}, 1.5f, 1.8f, K::Count, true},
+        {"the night watch", {{13.0f, D::Bench}, {15.0f, D::Browse}, {17.0f, D::Drink}, {19.6f, D::Look}, {21.6f, D::Look}, {23.4f, D::Look}, {1.4f, D::Look}, {3.4f, D::Look}, {5.4f, D::Sleep}}, {O::Watch}, 0.95f, 0.8f, K::Count, false, true},
     };
     return list;
 }

@@ -63,6 +63,17 @@ struct PlayerState {
     Tool tool{};
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
+    // Sitting, lying or busy at a piece of furniture: index into uses() + 1 (items/Uses.hpp). The
+    // server says who gets the place; getting up again needs nobody's leave.
+    uint8_t use = 0;
+    float useYaw = 0.0f;   // of the body: they can look around
+    glm::vec3 rise{0.0f};  // where they stood before, and will again
+    // Fishing (fishing/Fishing.hpp). The server decides about all but the charge.
+    uint8_t rod = 0;       // RodKind + 1; 0 = none. It hangs on their back while Tool::Rod is not in hand
+    uint8_t bobber = 0;    // BobberKind
+    bool lineOut = false;
+    float charge = 0.0f;   // of a cast, 0..1; -1 = the button has to be let go of first. At a stove: 1 = done
+    float fed = 0.0f;      // seconds a good meal still lasts: quicker on their feet, and stronger
 };
 
 struct PlayerEnvironment {

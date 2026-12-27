@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <random>
 #include <span>
 #include <utility>
 
@@ -91,11 +92,15 @@ Rect middleOf(const Ui& ui, glm::vec2 size) { return Rect::around(0.5f * ui.scre
 
 Menu::Menu() : preferences(Preferences::load()) {
     setName(preferences.name);
-    if (!preferences.servers.empty()) setAddress(preferences.servers.front());
+    setAddress(preferences.servers.empty() ? kDefaultServer : preferences.servers.front());
 }
 
 void Menu::open(Page page) {
     if (page == Page::Settings) m_back = m_page == Page::Closed ? Page::Pause : m_page;
+    if (page == Page::Look) {
+        m_back = m_page == Page::Closed ? Page::Title : m_page;
+        look.open(preferences.look.value_or(ocean::Appearance::random(std::random_device{}())));
+    } else look.close();
     m_page = page;
     m_openFor = 0.0;
     m_appearing = true;
@@ -109,7 +114,7 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     ui.claimMouse();
     m_openFor += static_cast<double>(ui.dt());
     // The world goes on behind it, a little darker and most of all at the edges
-    ui.canvas.rect({0.0f, 0.0f}, ui.screen(), {6, 14, 22, 84});
+    if (m_page != Page::Look) ui.canvas.rect({0.0f, 0.0f}, ui.screen(), {6, 14, 22, 84});
     const Page shown = m_page;
     const bool fresh = m_appearing;
     const Ui::Scope scope(ui, static_cast<size_t>(m_page));
@@ -120,7 +125,12 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     case Page::Connecting: action = drawConnecting(ui, info); break;
     case Page::Pause: action = drawPause(ui, info); break;
     case Page::Settings: drawSettings(ui, settings); break;
+    case Page::Look: action = drawLook(ui); break;
     case Page::Closed: break;
+    }
+    if ((action == Action::Host || action == Action::Join) && !preferences.look) { // nobody goes aboard without a face
+        m_after = std::exchange(action, Action::None);
+        open(Page::Look);
     }
     if (m_page == shown) m_appearing = false; // else open() has just been called
 
@@ -139,14 +149,32 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
 
 Menu::Action Menu::drawTitle(Ui& ui, const Info& info) {
     Action action = Action::None;
-    Signpost post(ui, 4, true);
+    Signpost post(ui, 5, true);
     post.sign("Ocean");
     if (post.button("Host a game")) action = Action::Host;
     if (post.button("Join a server")) open(Page::Join);
+    if (post.button("Your sailor")) m_after = Action::None, open(Page::Look);
     if (post.button("Settings")) open(Page::Settings);
     if (post.button("Quit")) action = Action::Quit;
     post.note(info.message.empty() ? "Hosting starts a game on this computer. You can play alone, and others can join you." : info.message, !info.message.empty());
     return action;
+}
+
+Menu::Action Menu::drawLook(Ui& ui) {
+    switch (look.draw(ui, "Your sailor")) {
+    case LookEditor::Result::Open: return Action::None;
+    case LookEditor::Result::Done: {
+        preferences.look = look.look();
+        preferences.save();
+        const Action next = std::exchange(m_after, Action::None);
+        open(m_back);
+        return next;
+    }
+    case LookEditor::Result::Cancelled: break;
+    }
+    m_after = Action::None;
+    open(m_back);
+    return Action::None;
 }
 
 Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
@@ -166,12 +194,13 @@ Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
 Menu::Action Menu::drawJoin(Ui& ui) {
     const size_t recent = preferences.servers.size();
     const float list = recent ? 44.0f + 42.0f * static_cast<float>(recent) : 0.0f;
-    Rect r = panel(ui, middleOf(ui, {580.0f, 402.0f + list}), "Join a server", 1.0f);
+    Rect r = panel(ui, middleOf(ui, {580.0f, 460.0f + list}), "Join a server", 1.0f);
     Canvas& draw = ui.canvas;
     const TextStyle label{.size = 20.0f, .color = kInk};
     draw.text({r.lo.x, r.cutTop(28.0f).centre().y}, "Your name", label);
     textField(ui, "name", r.cutTop(44.0f), m_name, ocean::kMaxNameLength, "Sailor");
-    r.cutTop(14.0f);
+    if (smallButton(ui, "look", r.cutTop(52.0f).inset(0.0f, 8.0f), "What you look like")) m_after = Action::None, open(Page::Look);
+    r.cutTop(8.0f);
     draw.text({r.lo.x, r.cutTop(28.0f).centre().y}, "Server address", label);
     if (m_appearing) ui.focusText(ui.id("address"));
     bool go = textField(ui, "address", r.cutTop(44.0f), m_address, kMaxAddress, "203.0.113.5 or play.example.com:27500").submitted;

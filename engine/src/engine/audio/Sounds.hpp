@@ -25,6 +25,10 @@ enum class Sound : uint8_t {
     HullWash, BowSlam, HullCreak, TimberGroan, RopeCreak, SailFlap, Halyard, WheelCreak, CapstanClank, ChainRun, AnchorThud, HullCrash, HullScrape, RopeTie, LeakGush, NailBlow, PumpStroke, ShipBell, BellStroke,
     // People
     StepWood, StepSand, StepGrass, StepStone, StepWater, Land, Bump, Swim, Ladder, Dig, Paper, Cluck, Mumble, Coins, ChestThud, Discovery, Hail,
+    // People at a piece of furniture
+    Flush, Snore, Bite, Gulp, Clack, Piano, Gramophone,
+    // Fishing
+    RodSwish, Plop, ReelClicks, LineSnap, CatchTune, Sizzle,
     // Wildlife
     Gull, Songbird, Parrot, Crickets, Cicadas, Frog, Owl, Sheep,
     // Villages
@@ -63,6 +67,10 @@ Clip leakGush(Rng&, int), nailBlow(Rng&, int), pumpStroke(Rng&, int), shipBell(R
 // sounds/PeopleSounds.cpp
 Clip stepWood(Rng&, int), stepSand(Rng&, int), stepGrass(Rng&, int), stepStone(Rng&, int), stepWater(Rng&, int), land(Rng&, int), bump(Rng&, int), swim(Rng&, int), ladder(Rng&, int);
 Clip dig(Rng&, int), paper(Rng&, int), cluck(Rng&, int), mumble(Rng&, int), hail(Rng&, int), coins(Rng&, int), chestThud(Rng&, int), discovery(Rng&, int);
+// sounds/HouseSounds.cpp
+Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack(Rng&, int), piano(Rng&, int), gramophone(Rng&, int);
+// sounds/FishingSounds.cpp
+Clip rodSwish(Rng&, int), plop(Rng&, int), reelClicks(Rng&, int), lineSnap(Rng&, int), catchTune(Rng&, int), sizzle(Rng&, int);
 // sounds/NatureSounds.cpp
 Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), fire(Rng&, int), catPurr(Rng&, int);
 } // namespace sounds

@@ -50,7 +50,7 @@ void main() {
 
     int slot = id / kSplashDroplets;
     if (slot < 4) {
-        vec4 s = slot == 0 ? f.splashes[0] : slot == 1 ? f.splashes[1] : slot == 2 ? f.splashes[2] : f.splashes[3]; // constant indices: see shadowMatrix()
+        vec4 s = slot == 0 ? f.splashes[0] : slot == 1 ? f.splashes[1] : slot == 2 ? f.splashes[2] : f.splashes[3]; // constant indices: a copy indexed at run time would sit in slow local memory (see shadowFactor)
         const float life = 1.4;
         if (s.z < 0.0 || s.z > life) return;
         // A crown thrown outwards around a taller, thinner central jet.

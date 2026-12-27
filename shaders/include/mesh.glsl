@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatCloth = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u;
 
 layout(push_constant) uniform Push {
     FrameRef frame;
@@ -31,23 +31,6 @@ layout(push_constant) uniform Push {
 } pc;
 
 vec3 quatRotate(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
-
-// How far forward an arm is raised; side = -1 is the right one. Postures: VillageLife.hpp
-float armAngle(int posture, float side, float phase, float stride) {
-    bool right = side < 0.0;
-    switch (posture) {
-    case 0: return -side * sin(phase) * stride * 0.9;
-    case 1: return 1.25 + 0.10 * side * sin(phase); // both hands at work, or carrying
-    case 2: return 0.62; // in the lap
-    case 3: return right ? mix(0.95, 1.75, smoothstep(0.75, 1.0, sin(phase * 0.5))) : 0.60; // a sip now and then
-    case 4: return right ? 2.75 + 0.22 * sin(phase * 4.0) : 0.05;
-    case 5: return 0.95 + 0.22 * sin(phase * 1.5); // sweeping
-    case 6: return right ? 1.05 + 0.03 * sin(phase) : 0.12 - sin(phase) * stride * 0.6;
-    case 8: return 0.08; // asleep
-    default: return 0.35 + 0.55 * max(sin(phase * 0.7 + 1.9 * side), 0.0); // talking with their hands
-    }
-}
-bool isSeated(int posture, float stride) { return posture == 2 || posture == 3 || (posture == 6 && stride < 0.0); }
 
 // Animated world-space vertex. Local-space animation (wings, fins, flames)
 // happens before the instance transform; wind is applied in world space.
@@ -60,29 +43,6 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         float flap = sin(phase) * inst.params.y + 0.15; // the CPU advances the phase
         p.y += sin(flap) * abs(vtx.sway) * 1.1;
         p.x *= 1.0 - 0.2 * abs(sin(flap));
-    } else if (abs(vtx.sway) > 5.0 && (material == kMatLeg || material == kMatCloth)) {
-        // Arms: sway = +-(10 + distance below the shoulder). They swing against the legs, or are
-        // held the way the posture (floor of params.x) wants it.
-        float below = abs(vtx.sway) - 10.0, side = sign(vtx.sway);
-        float angle = armAngle(int(inst.params.x), side, phase, inst.params.y);
-        float c = cos(angle), s = sin(angle);
-        p.yz = vec2(p.y + below - below * c + p.z * s, below * s + p.z * c);
-        n.yz = vec2(n.y * c + n.z * s, n.z * c - n.y * s);
-    } else if (material == kMatLeg && vtx.sway == 3.0) { // eyes: shut, or blinking now and then
-        const float kEye = 1.357;
-        float blink = fract(t * 0.21 + inst.params.z * 7.31) < 0.028 ? 0.12 : 1.0;
-        p.y = kEye + (p.y - kEye) * (int(inst.params.x) == 8 ? 0.12 : blink);
-    } else if (material == kMatLeg && isSeated(int(inst.params.x), inst.params.y)) {
-        // Sitting: thighs forward from the hip, shins hanging from the knee
-        const float kHip = 0.62, kKnee = 0.36;
-        if (p.y > kKnee) {
-            float bend = smoothstep(kHip + 0.04, kHip - 0.08, p.y);
-            vec3 along = vec3(p.x, kHip - 0.02 + p.z, kHip - p.y);
-            p = mix(p, along, bend);
-            n = normalize(mix(n, vec3(n.x, n.z, -n.y), bend));
-        } else {
-            p.yz += vec2(kHip - 0.02 - kKnee, kHip - kKnee);
-        }
     } else if (material == kMatLeg) {
         p.z += sin(phase) * vtx.sway * inst.params.y;
     } else if (material == kMatSail) {
@@ -94,6 +54,14 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         n.xy = vec2(c * n.x - s * n.y, s * n.x + c * n.y);
     } else if (material == kMatFish) {
         p.x += sin(t * 11.0 + phase - p.z * 14.0) * vtx.sway * vtx.sway * 0.09;
+    } else if (material == kMatCreature) { // hangs still, swims or flops
+        p.x += sin(phase - p.z * 7.0) * vtx.sway * vtx.sway * 0.16 * inst.params.y;
+    } else if (material == kMatBending) { // rodTip() in fishing/FishingView.cpp does the same
+        float bend = inst.params.y, s = vtx.sway * vtx.sway;
+        p.y -= bend * s;
+        p.z -= 0.25 * bend * bend * s;
+    } else if (material == kMatStrand) {
+        p.z *= inst.params.z;
     } else if (material == kMatFlame) {
         float flick = sin(t * 13.0 + phase + p.y * 6.0) * 0.5 + sin(t * 21.0 + phase * 1.7) * 0.5;
         p.xz *= 1.0 + 0.18 * flick * vtx.sway;

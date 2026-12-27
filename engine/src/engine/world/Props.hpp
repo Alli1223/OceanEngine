@@ -1,5 +1,7 @@
 #pragma once
 
+#include "engine/fishing/FishType.hpp"
+#include "engine/fishing/Tackle.hpp"
 #include "engine/world/Furniture.hpp"
 
 #include <glm/vec3.hpp>
@@ -30,7 +32,7 @@ enum class PropKind : uint16_t {
     LogCabin, LogCabinInside, Farmhouse, FarmhouseInside, CaptainsHouse, CaptainsHouseInside, Longhouse, LonghouseInside,
     WhiteHouse, WhiteHouseInside, BeachHouse, BeachHouseInside, TallHut, TallHutInside, Bookshop, BookshopInside,
     Smithy, SmithyInside, Windmill, WindmillInside, WeaversHouse, WeaversHouseInside, NetLoft, NetLoftInside,
-    TradingPost, TradingPostInside,
+    TradingPost, TradingPostInside, BarberShop, BarberShopInside, BarberHut, BarberHutInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
@@ -40,9 +42,8 @@ enum class PropKind : uint16_t {
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
-    Sailor, SailorBandana, SailorStraw, SailorBeard,
-    VillagerFarmer, VillagerMatron, VillagerElder, VillagerGranny, VillagerFisher, VillagerCook, VillagerWeaver, VillagerBoy, VillagerGirl,
-    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket,
+    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
+    FishingLine, // a length of it, along +Z: params.z = its length by its thickness
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer, Spyglass,
@@ -52,10 +53,16 @@ enum class PropKind : uint16_t {
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
-// kind for every piece in every style (kPieces, ShipStyle).
+// kind for every piece in every style (kPieces, ShipStyle), then fish, rods and bobbers (fishing/).
 inline constexpr size_t kWorldKindCount = static_cast<size_t>(PropKind::Count);
 inline constexpr size_t kFurnitureStyles = 2;
-inline constexpr size_t kPropKindCount = kWorldKindCount + kPieceCount * kFurnitureStyles;
+inline constexpr size_t kFirstFish = kWorldKindCount + kPieceCount * kFurnitureStyles;
+inline constexpr size_t kFirstRod = kFirstFish + kFishKindCount * kDonenessCount;
+inline constexpr size_t kFirstBobber = kFirstRod + kRodCount;
+inline constexpr size_t kPropKindCount = kFirstBobber + kBobberCount;
+constexpr PropKind fishMesh(FishKind kind, Doneness done) { return static_cast<PropKind>(kFirstFish + static_cast<size_t>(kind) * kDonenessCount + static_cast<size_t>(done)); } // one metre long
+constexpr PropKind rodMesh(RodKind kind) { return static_cast<PropKind>(kFirstRod + static_cast<size_t>(kind)); }
+constexpr PropKind bobberMesh(BobberKind kind) { return static_cast<PropKind>(kFirstBobber + static_cast<size_t>(kind)); }
 constexpr PropKind pieceMesh(size_t piece, size_t style) { return static_cast<PropKind>(kWorldKindCount + piece * kFurnitureStyles + style); }
 
 // GPU layout: shaders/include/mesh.glsl (Instance). 48 bytes.
