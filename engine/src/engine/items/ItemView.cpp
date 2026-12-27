@@ -49,6 +49,15 @@ void ItemView::clear() {
     m_people.begin();
 }
 
+// struggle: 0 = lies still
+void ItemView::addFish(const ItemType& type, uint16_t worth, glm::vec3 p, const glm::quat& q, float struggle, double time) {
+    const Doneness done = fishDone(worth);
+    const float length = fishLength(type.fishKind(), fishWeight(worth));
+    const auto seed = static_cast<double>(worth % 13u);
+    const float fit = done == Doneness::Raw && std::fmod(time + seed, 3.1) < 1.3 ? struggle : 0.12f * struggle; // it has its moments
+    add(fishMesh(type.fishKind(), done), p, q, {0.5f, 1.7f * fit, 1.0f, static_cast<float>(std::fmod((time + seed) * 23.0, glm::two_pi<double>()))}, length);
+}
+
 void ItemView::shine(const ItemType& type, glm::vec3 p, const glm::quat& q, bool indoors, float seed) {
     if (!type.furniture()) return;
     const Furniture kind = kPieces[static_cast<size_t>(type.piece)].kind;
@@ -56,15 +65,17 @@ void ItemView::shine(const ItemType& type, glm::vec3 p, const glm::quat& q, bool
         m_lights.push_back({.position = p + q * (l->at - glm::vec3(0.0f, furnitureLift(kind), 0.0f)), .radius = l->radius, .color = l->color, .intensity = l->intensity, .flicker = l->flicker, .seed = seed, .dayFactor = indoors ? l->dayFactor : 0.4f, .indoor = indoors ? 1.0f : 0.0f});
 }
 
-void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held) {
+void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack) {
     struct Placed {
         PropKind kind;
         glm::vec3 position;
         glm::quat rotation;
         bool open;
+        float scale = 1.0f;
     };
     std::vector<Placed> all;
-    auto put = [&](const ItemType& type, const BoatState& boat, glm::vec3 at, float yaw, float seed) {
+    std::vector<RodKind> rods; // still to be stood in a rack
+    auto put = [&](const ItemType& type, const BoatState& boat, glm::vec3 at, float yaw, float seed, uint16_t worth) {
         const auto inRoom = [&](const Room& r) { return at.z > r.zMin && at.z < r.zMax && at.y > r.yMin - 0.1f && at.y < r.yMax; };
         const bool open = std::ranges::none_of(boat.spec().rooms, inRoom);
         glm::vec3 p = boat.toWorld(at);
@@ -75,6 +86,15 @@ void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatSt
                     const glm::quat roll = turn(yaw, kY) * turn(s.angle, {0, 0, 1}) * turn(-yaw, kY);
                     p = boat.toWorld(s.pivot + roll * (at - s.pivot)), q = boat.rotation * roll * turn(yaw, kY);
                 }
+        if (type.isFish()) { // laid on its side
+            const float length = fishLength(type.fishKind(), fishWeight(worth));
+            all.push_back({fishMesh(type.fishKind(), fishDone(worth)), p + q * glm::vec3(0.0f, 0.07f * length, 0.0f), q * turn(fishLies(type.fishKind()), {0, 0, 1}), open, length});
+            return;
+        }
+        const Furniture piece = type.furniture() ? kPieces[static_cast<size_t>(type.piece)].kind : Furniture::Rug;
+        if (piece == Furniture::RodRack)
+            for (int i = 0; i < kRackSlots && !rods.empty(); ++i, rods.pop_back()) // the butt on the shelf, leaning back a little
+                all.push_back({rodMesh(rods.back()), p + q * (rackSlot(i) + glm::vec3(0.0f, 0.32f, -0.02f)), q * turn(-1.52f, kX), open});
         const bool cute = boat.spec().id.ends_with("80s");
         all.push_back({type.look(cute ? ShipStyle::Cute80s : ShipStyle::Wooden), p, q, open});
         shine(type, p, q, !open, seed);
@@ -82,16 +102,19 @@ void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatSt
     for (const FittedBoat& ship : ships) {
         const BoatState* boat = findBoat(boats, ship.boat);
         if (!boat || glm::length(boat->position - eye.position) > 90.0f) continue;
-        for (const Fitting& f : ship.fittings) put(f.spec(), *boat, f.position, f.yaw, static_cast<float>(f.id));
+        rods.clear();
+        for (size_t i = kRodCount; i-- > 0;) rods.insert(rods.end(), rack[i], static_cast<RodKind>(i));
+        for (const Fitting& f : ship.fittings) put(f.spec(), *boat, f.position, f.yaw, static_cast<float>(f.id), f.worth);
     }
+    rods.clear();
     if (held)
-        if (const BoatState* boat = findBoat(boats, held->boat)) put(*held->type, *boat, held->where.position, held->where.yaw, 0.5f);
+        if (const BoatState* boat = findBoat(boats, held->boat)) put(*held->type, *boat, held->where.position, held->where.yaw, 0.5f, held->worth);
     // Out in the open first: only that needs to be drawn into the shadow maps.
     std::ranges::stable_partition(all, &Placed::open);
     for (const Placed& p : all) {
         const auto k = static_cast<size_t>(p.kind);
         if (!p.open && m_casters[k] == ~size_t{0}) m_casters[k] = m_instances[k].size();
-        add(p.kind, p.position, p.rotation);
+        add(p.kind, p.position, p.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, p.scale);
     }
 }
 
@@ -165,8 +188,18 @@ void ItemView::show(uint8_t type, const Eye& eye, double time) {
     m_lights.push_back({.position = eye.position + 0.3f * up + 0.1f * right, .radius = 3.2f, .color = {1.0f, 0.86f, 0.70f}, .intensity = 0.22f, .seed = 1.0f, .dayFactor = 6.0f, .indoor = 1.0f});
 }
 
+void ItemView::display(PropKind kind, float reach, const Eye& eye, double time, float roll) {
+    const glm::vec3 right = glm::normalize(glm::cross(eye.forward, eye.up)), up = glm::cross(right, eye.forward);
+    const glm::quat q = glm::quat_cast(glm::mat3(-right, up, eye.forward)) * turn(-0.15f, kX) * turn(glm::half_pi<float>() + 0.7f * static_cast<float>(std::sin(time * 0.7)), kY) * turn(roll, kX);
+    m_casters[static_cast<size_t>(kind)] = 0;
+    add(kind, eye.position + 1.35f * eye.forward + 0.50f * right, q, {0.5f, 0.35f, 1.0f, static_cast<float>(std::fmod(time * 5.0, glm::two_pi<double>()))}, 0.42f / reach);
+    m_lights.push_back({.position = eye.position + 0.3f * up + 0.1f * right, .radius = 3.2f, .color = {1.0f, 0.90f, 0.78f}, .intensity = 0.22f, .seed = 1.0f, .dayFactor = 6.0f, .indoor = 1.0f});
+}
+
 void ItemView::update(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt) {
     clear();
+    m_fishing.begin();
+    const FishingView::Add draw = [&](PropKind kind, glm::vec3 at, const glm::quat& q, glm::vec4 params, float scale) { add(kind, at, q, params, scale); };
     const auto lean = [&](glm::vec2 p) { return glm::rotation(kY, sim.world->normal(p)); };
     for (const ItemState& item : adventure.items) {
         if (item.holder && std::ranges::any_of(people, [&](const Person& p) { return p.id == item.holder; })) continue; // drawn with them
@@ -174,6 +207,11 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         const glm::vec3 p = worldPosition(item, boats);
         const glm::vec2 xz{p.x, p.z};
         const glm::quat base = boat ? boat->rotation : std::abs(p.y - sim.world->height(xz)) < 0.05f ? lean(xz) : glm::quat(1, 0, 0, 0);
+        if (item.spec().isFish()) {
+            const float length = fishLength(item.spec().fishKind(), fishWeight(item.worth));
+            addFish(item.spec(), item.worth, p + glm::vec3(0.0f, 0.07f * length, 0.0f), base * turn(item.yaw, kY) * turn(fishLies(item.spec().fishKind()), {0, 0, 1}), 1.0f, time);
+            continue;
+        }
         add(item.spec().look(ShipStyle::Wooden), p + glm::vec3(0.0f, item.spec().mount() == Mount::Wall ? 0.5f * item.spec().extent().y : item.spec().mount() == Mount::Ceiling ? item.spec().extent().y : 0.0f, 0.0f), base * turn(item.yaw, kY));
         shine(item.spec(), p, base, false, static_cast<float>(item.id));
     }
@@ -182,6 +220,24 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         const auto held = std::ranges::find(adventure.items, person.id, &ItemState::holder);
         inHands(person, held != adventure.items.end() ? &*held : nullptr, boats, sim, eye, time, dt);
     }
+    for (const Person& person : people) {
+        const PlayerState& p = person.state;
+        if (!p.rod) continue;
+        const auto kind = static_cast<RodKind>(p.rod - 1);
+        const auto* body = m_people.find(PeopleView::kPlayers + person.id);
+        const bool own = person.throughTheirEyes, inHand = p.tool == Tool::Rod && !p.carrying && !p.use && p.station < 0 && p.mode == PlayerMode::Walk;
+        if (inHand && body) {
+            const glm::vec3 right = glm::normalize(glm::cross(eye.forward, eye.up)), up = glm::cross(right, eye.forward);
+            const auto line = std::ranges::find(adventure.lines, person.id, &FishingLine::player);
+            const glm::quat facing = own ? glm::quat_cast(glm::mat3(-right, up, eye.forward)) * turn(0.10f, kY) : body->actor.rotation();
+            m_fishing.rod({person.id, kind, static_cast<BobberKind>(p.bobber), own ? eye.position + facing * glm::vec3(-0.27f, -0.43f, 0.62f) : body->actor.grip(BodySide::Right).position, facing, own ? 1.0f : body->actor.scale(), p.charge, p.acting,
+                           line != adventure.lines.end() ? &*line : nullptr}, sim, eye.position, dt, draw);
+        } else if (body && !own && !p.use && p.mode != PlayerMode::Swim) // slung on the back
+            add(rodMesh(kind), body->actor.world({-0.10f, 0.95f, -0.17f}), body->actor.rotation() * turn(-0.22f, {0, 0, 1}) * turn(-1.62f, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.9f * body->actor.scale());
+    }
+    m_fishing.water(adventure.lines, adventure.strays, sim, eye.position, time, dt, draw);
+    m_fishing.end();
+    for (const FishingView::Glow& g : m_fishing.glows()) m_lights.push_back({.position = g.at, .radius = 4.0f, .color = {1.0f, 0.66f, 0.30f}, .intensity = 0.9f, .flicker = 0.1f, .seed = 3.0f, .dayFactor = 0.0f, .indoor = 0.0f});
     std::erase_if(m_splashes, [&](const Splash& s) { return time < s.when || time > s.when + 0.9; });
     for (const Splash& s : m_splashes)
         for (int i = 0; i < 26; ++i) {
@@ -243,9 +299,18 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         }
     }
     const bool digs = p.acting && p.tool == Tool::Shovel;
-    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time}, boats, sim, own, dt).actor;
+    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating}, boats, sim, own, dt).actor;
     constexpr BodySide kRight = BodySide::Right;
     const float size = body.scale();
+    if (p.use && held && held->spec().isFish()) { // on the fire
+        const FurnitureUse& u = uses()[p.use - 1u];
+        const bool stove = u.hands == Motion::Cook;
+        const uint16_t worth = p.charge > 1.65f ? packFish(fishWeight(held->worth), Doneness::Burnt) : p.charge > 0.92f ? packFish(fishWeight(held->worth), Doneness::Cooked) : held->worth;
+        const glm::quat there = (ship ? ship->rotation : glm::quat(1, 0, 0, 0)) * turn(p.useYaw, kY);
+        const glm::vec3 pan = worldPose(p, boats).position + there * (stove ? glm::vec3(0.0f, 0.94f, 0.49f) : glm::vec3(0.0f, 0.62f, 0.62f)); // on a stove before the pots
+        addFish(held->spec(), worth, pan + glm::vec3(0.0f, 0.004f * static_cast<float>(std::sin(time * 31.0)), 0.0f), there * turn(glm::half_pi<float>(), kY) * turn(fishLies(held->spec().fishKind()), {0, 0, 1}), 0.0f, time);
+        return;
+    }
     if (p.use) return atUse(p, body, boats, own, time);
     const bool free = p.station < 0 && p.mode == PlayerMode::Walk;
     if (held && held->spec().furniture()) {
@@ -257,6 +322,10 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         const glm::vec3 hands = at + q * (own ? glm::vec3(0.0f, -0.78f - scale * middle, 0.95f) : glm::vec3(0.0f, 0.98f - scale * middle, 0.22f + scale * extent.z));
         add(type.look(ShipStyle::Wooden), hands, q * turn(glm::pi<float>(), kY), {0.5f, 0.0f, 1.0f, 0.0f}, scale);
         shine(type, hands, q, false, 0.5f);
+    } else if (held && held->spec().isFish()) { // across the arms, and it doesn't care for that
+        if (person.placing) return;
+        const float length = fishLength(held->spec().fishKind(), fishWeight(held->worth));
+        addFish(held->spec(), held->worth, at + q * (own ? glm::vec3(0.0f, -0.34f - 0.05f * length, 0.62f + 0.12f * length) : glm::vec3(0.0f, 1.02f * size, 0.30f * size + 0.07f * length)), q * turn(glm::half_pi<float>(), kY) * turn(own ? 0.35f : 0.12f, {0, 0, 1}), 0.6f, time);
     } else if (held) {
         if (person.placing) return;
         const float half = 0.5f * held->spec().height;

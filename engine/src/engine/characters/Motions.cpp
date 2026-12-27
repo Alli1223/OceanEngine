@@ -408,6 +408,19 @@ std::array<Clip, static_cast<size_t>(Motion::Count)> makeClips() {
         .key(2.6f, [](C& c) { c.right.hand.y += 0.012f; })
         .key(3.1f, [](C& c) { c.right.hand.y += 0.05f, c.right.wrist.z = 4.0f, c.chest.x = -4.0f, c.face.brows = 0.6f; }) // a bite?
         .key(3.7f, [](C& c) { c.right.hand.y -= 0.062f, c.right.wrist.z = -12.0f, c.chest.x = 0.0f, c.face.brows = 0.0f; }));
+    const auto angling = [](C& c) { c.right.grip = c.left.grip = 1.0f, c.right.hand = {0.09f, 0.98f, 0.27f}, c.left.hand = {0.02f, 0.93f, 0.15f}, c.right.wrist = {0.0f, 0.0f, -12.0f}, c.left.elbow = 8.0f; };
+    put(Motion::Cast, Script("casting", 1.0f, upper, true, 0.12f) // drawn back until 0.55, then let go
+        .base(angling)
+        .key(0.0f, [](C&) {})
+        .key(0.55f, [](C& c) { c.right.hand = {0.24f, 1.40f, 0.02f}, c.left.hand = {-0.02f, 1.22f, 0.20f}, c.right.elbow = 40.0f, c.chest = {-7.0f, -16.0f, 0.0f}, c.spine.x = -5.0f, c.head.y = 12.0f, c.face.brows = 0.4f; })
+        .key(0.70f, [](C& c) { c.right.hand = {0.07f, 1.16f, 0.45f}, c.left.hand = {0.02f, 1.02f, 0.30f}, c.right.elbow = 5.0f, c.chest = {10.0f, 8.0f, 0.0f}, c.spine.x = 6.0f, c.head.y = -4.0f; }));
+    put(Motion::Reel, Script("winding the reel", 0.62f, upper)
+        .base(angling)
+        .base([](C& c) { c.right.hand = {0.07f, 1.04f, 0.25f}, c.chest.x = -5.0f, c.spine.x = -4.0f, c.left.elbow = 22.0f, c.face.brows = -0.2f, c.face.mouth = 0.1f; })
+        .key(0.0f, [](C& c) { c.left.hand = {0.02f, 1.06f, 0.35f}; })
+        .key(0.155f, [](C& c) { c.left.hand = {0.02f, 1.02f, 0.39f}; })
+        .key(0.31f, [](C& c) { c.left.hand = {0.02f, 0.98f, 0.35f}; })
+        .key(0.465f, [](C& c) { c.left.hand = {0.02f, 1.02f, 0.31f}; }));
     put(Motion::Drink, Script("drinking", 7.5f, rightAndHead)
         .base([](C& c) { c.right.grip = 0.95f, c.right.hand = {0.17f, 0.98f, 0.29f}, c.right.wrist = {0.0f, 0.0f, -4.0f}; })
         .key(0.0f, [](C&) {})

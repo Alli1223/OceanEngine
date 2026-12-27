@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace ocean {
 
@@ -77,7 +78,7 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
                 if (t.role == TownRole::Merchant) {
                     if (!full) return Interaction{Interaction::Kind::Browse, target, aim};
                     if (held == items.end()) continue;
-                    if (held->spec().goods()) return Interaction{Interaction::Kind::Sell, target, aim};
+                    if (held->spec().goods() || held->spec().isFish()) return Interaction{Interaction::Kind::Sell, target, aim};
                     const auto island = held->spec().parcel ? sim.world->nearestIsland(flat(pose.position), 100.0f) : std::nullopt;
                     const auto job = std::ranges::find(deliveries, held->worth, &Delivery::id);
                     if (island && job != deliveries.end() && job->cellX == island->cellX && job->cellZ == island->cellZ) return Interaction{Interaction::Kind::Deliver, target, aim};
@@ -102,6 +103,10 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
                 if (met) return met;
             }
     const BoatState* boat = state.boat ? findBoat(boats, state.boat) : nullptr;
+    const auto stands = std::ranges::find(ships, state.boat, &FittedBoat::boat);
+    const Fitting* before = boat && stands != ships.end() && state.tool != Tool::Hammer ? fittingInView(gazeAboard(state, *boat), boat->spec(), stands->fittings) : nullptr;
+    const auto isA = [&](auto what) { return before && before->spec().furniture() && what(kPieces[static_cast<size_t>(before->spec().piece)].kind); };
+    if (full && held != items.end() && held->spec().isFish() && isA(holdsFish)) return Interaction{Interaction::Kind::Stow, before->id, 1.0f};
     if (full) return Interaction{boat ? Interaction::Kind::Place : Interaction::Kind::PutDown, 0, 1.0f};
 
     std::optional<Interaction> best;
@@ -115,6 +120,10 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
         if (s < score) continue;
         score = s;
         best = Interaction{item.spec().use == ItemUse::Read ? Interaction::Kind::Read : Interaction::Kind::PickUp, item.id, aim};
+    }
+    if (!(best && best->aim > 0.985f)) {
+        if (isA([](Furniture k) { return k == Furniture::RodRack; })) return Interaction{Interaction::Kind::Rack, before->id, 1.0f};
+        if (isA([&](Furniture k) { return holdsFish(k) && (k != Furniture::SeaChest || before->worth); })) return Interaction{Interaction::Kind::OpenChest, before->id, 1.0f}; // an empty sea chest is for sitting on
     }
     // What has been put in its place: treasure for anybody, furniture for those who came to move it
     const auto ship = std::ranges::find(ships, state.boat, &FittedBoat::boat);
@@ -130,6 +139,10 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
 std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries, std::span<const Chat> chats, std::span<const uint32_t> taken, std::span<const Seat> seats) {
     if (state.use) return std::nullopt;
     const auto what = findCompany(player, state, items, ships, boats, sim, deliveries, chats, taken);
+    if (state.carrying && itemTypes()[state.carrying - 1u].isFish() && (!what || what->kind == Interaction::Kind::Place || what->kind == Interaction::Kind::PutDown))
+        if (const auto held = std::ranges::find(items, player, &ItemState::holder); held != items.end() && fishDone(held->worth) != Doneness::Burnt)
+            if (const auto fire = findUse(state, ships, boats, sim, seats, true)) return Interaction{Interaction::Kind::Cook, static_cast<uint16_t>(kUsable | fire->use), fire->aim};
+    if (what && (what->kind == Interaction::Kind::Rack || what->kind == Interaction::Kind::OpenChest)) return what;
     if (state.carrying || state.tool == Tool::Hammer || (what && (what->kind == Interaction::Kind::PickUp || what->kind == Interaction::Kind::Read || what->kind == Interaction::Kind::Chart))) return what;
     const auto place = findUse(state, ships, boats, sim, seats);
     if (!place || (what && place->aim < what->aim + 0.03f)) return what; // people first, unless it is the chair beside them that is looked at
@@ -158,7 +171,7 @@ bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const Bo
     return village && std::ranges::any_of(village->people, [&](const Townsperson& t) { return t.role == role && glm::length(t.position - p) < kTalkReach + 1.0f; });
 }
 
-Adventure::Adventure(uint32_t seed) : m_rng(hashCombine(seed, 0x7a11u)) {
+Adventure::Adventure(uint32_t seed) : m_fishing(seed), m_rng(hashCombine(seed, 0x7a11u)) {
     stow(itemType("table-lantern"), 2); // something to begin with
     stow(itemType("flower-vase"));
     stow(itemType("coffee-pot"));
@@ -171,6 +184,7 @@ void Adventure::newWorld() {
     m_state = std::move(fresh);
     m_chart = {.revision = m_chart.revision + 1, .islands = {}, .course = {}};
     m_hands.clear();
+    m_fishing.clear();
     m_visited.clear();
     m_boats.clear();
     m_sinceLook = 1e9f;
@@ -192,6 +206,8 @@ AdventureSave Adventure::save() const {
     s.nextDelivery = m_nextDelivery;
     s.revision = m_revision;
     s.luck = Rng(m_rng).next();
+    s.tackle = m_tackle;
+    s.nextChest = m_nextChest;
     return s;
 }
 
@@ -214,7 +230,19 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
         keepLast(own.fittings, kMaxFittings);
         own.revision = ++m_revision;
     }
-    if (!sameWorld) return;
+    m_tackle = s.tackle.value_or(firstTackle());
+    m_tackle.revision += kRevisionsPerRestart;
+    m_nextChest = std::max<uint16_t>(s.nextChest, 1);
+    if (!s.tackle) // her furniture was left without these, so they wait in the store
+        for (const char* id : {"rod-rack", "fish-chest", "fishing-step"}) stow(itemType(id));
+    const auto lostFish = [&] { // of chests that are no more
+        std::erase_if(m_tackle.larder, [&](const Stowed& fish) {
+            const auto holds = [&](const auto& chest) { return chest.worth == fish.chest && chest.spec().furniture() && holdsFish(kPieces[static_cast<size_t>(chest.spec().piece)].kind); };
+            return std::ranges::none_of(m_state.items, holds) && std::ranges::none_of(m_fitted, [&](const auto& own) { return std::ranges::any_of(own.second.fittings.fittings, holds); });
+        });
+        keepLast(m_tackle.larder, kMaxStowed);
+    };
+    if (!sameWorld) return lostFish();
 
     m_state.items = s.state.items;
     m_state.hunts = s.state.hunts;
@@ -236,6 +264,7 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_nextHunt = s.nextHunt;
     m_nextDelivery = s.nextDelivery;
     m_rng = Rng(s.luck);
+    lostFish();
 }
 
 void Adventure::tell(EventKind kind, uint8_t player, uint16_t value) {
@@ -351,7 +380,8 @@ std::vector<Seat> Adventure::seats() const {
 }
 
 void Adventure::sitDown(uint8_t id, PlayerState& p, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim) {
-    const auto place = findUse(p, m_ships, boats, sim, seats());
+    const bool cooking = p.carrying && itemTypes()[p.carrying - 1u].isFish();
+    const auto place = findUse(p, m_ships, boats, sim, seats(), cooking);
     if (!place || place->use != use) return;
     p.rise = p.position;
     p.position = place->position;
@@ -360,6 +390,8 @@ void Adventure::sitDown(uint8_t id, PlayerState& p, uint8_t use, std::span<const
     p.use = static_cast<uint8_t>(use + 1);
     p.tool = Tool::Hands;
     p.acting = false;
+    p.charge = 0.0f;
+    m_hands[id].cooking = cooking;
     m_seats[id] = {p.boat, p.position, useOrigin(uses()[use], p.position, p.useYaw)};
 }
 
@@ -435,6 +467,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::AddMark || what == Order::RemoveMark || what == Order::ClearCourse) return draw(p, what, type, in.mark, boats);
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
+    if (tackleOrder(id, p, what, type, boats, sim)) return;
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
     const bool have = stored != m_state.store.end() && stored->count > 0;
@@ -467,6 +500,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     case Order::PutAway:
         if (!p.boat || !p.carrying) return;
         if (const auto item = std::ranges::find(m_state.items, id, &ItemState::holder); item != m_state.items.end() && item->type == type) {
+            if (item->worth && stowedIn(m_tackle, item->worth)) return tell(EventKind::ChestNotEmpty, id, type);
             if (!stow(type)) return tell(EventKind::StoreFull, id, type);
             m_state.items.erase(item);
             p.carrying = 0;
@@ -693,6 +727,9 @@ void Adventure::leave(uint8_t id) {
         if (item.holder == id) item.holder = 0; // falls where they stood
     m_hands.erase(id);
     m_seats.erase(id);
+    m_rods.erase(id); // back in the rack
+    std::erase_if(m_crew, [&](const Person& c) { return c.id == id; });
+    m_fishing.bringIn(id);
 }
 
 void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats, SimulationWorld& sim) {
@@ -702,9 +739,17 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
 
     if (p.use) {
         if (!p.boat && in.sequence % 30 == 0 && villagerAt(p.position, sim)) p.use = 0, p.position = p.rise; // they have come home to their own bed
+        if (p.use && hands.cooking && p.carrying) {
+            const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
+            if (fish != m_state.items.end()) p.charge += kPlayerStep / cookingSeconds(fishWeight(fish->worth));
+        }
         if (p.use && !((in.buttons & buttons::Order) && in.target == orderFor(Order::CallOut, 0))) return;
     }
-    if (!p.use) m_seats.erase(id);
+    if (!p.use) {
+        m_seats.erase(id);
+        if (std::exchange(hands.cooking, false)) takeOffTheFire(id, p, std::exchange(p.charge, 0.0f));
+    }
+    if (angle(id, p, in, hands, boats)) return;
     if ((in.buttons & buttons::Grab) && in.target >= kUsable) return sitDown(id, p, static_cast<uint8_t>(in.target & 0xffu), boats, sim);
 
     if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in, boats, sim);
@@ -741,6 +786,13 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
             case Interaction::Kind::Place: // where there is no room, a chest is simply let go of
                 if (!place(id, p, in.turn, boats) && !itemTypes()[p.carrying - 1u].furniture()) drop(id, p, boats, sim);
                 break;
+            case Interaction::Kind::Rack: // to choose another: see Order
+                p.rod = 0;
+                m_rods.erase(id);
+                break;
+            case Interaction::Kind::Stow: stowFish(id, p, in.target); break;
+            case Interaction::Kind::OpenChest:
+            case Interaction::Kind::Cook:
             case Interaction::Kind::Browse:
             case Interaction::Kind::Chart: break; // see Order
             case Interaction::Kind::Use:
@@ -781,6 +833,17 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                     press(*island, goods->type, -1);
                     tell(EventKind::SoldGoods, id, price);
                     m_state.items.erase(goods);
+                    p.carrying = 0;
+                    break;
+                }
+                if (const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder); fish != m_state.items.end() && fish->spec().isFish()) {
+                    const auto island = sim.world->nearestIsland(here, 100.0f);
+                    if (!island) break;
+                    const uint16_t price = fishOffer(*fish, *island, m_state.gluts);
+                    m_state.gold += price;
+                    press(*island, fish->type, -1);
+                    tell(EventKind::SoldFish, id, price);
+                    m_state.items.erase(fish);
                     p.carrying = 0;
                     break;
                 }
@@ -958,6 +1021,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         tell(EventKind::Knocked, 0, job->condition);
     }
     separateItems(m_state.items);
+    stepFishing(people, boats, sim, dt);
 
     m_sinceCalm += dt;
     if (m_sinceCalm > 45.0f) { // markets recover

@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "FishingHud.hpp"
+
 #include "Wayfinding.hpp"
 
 #include "HudText.hpp"
@@ -288,7 +290,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         const auto person = townspersonFor(what->target, here, *client.simulation());
         const std::string name = person ? townspersonName(*person) : "the trader";
         switch (what->kind) {
-        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? item->spec().name : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
+        case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? itemName(item->type, item->worth) : client.fitting(what->target) && client.fitting(what->target)->spec().isFish() ? itemName(client.fitting(what->target)->type, client.fitting(what->target)->worth) : client.fitting(what->target) ? client.fitting(what->target)->spec().name : "it")}; break;
         case Interaction::Kind::Place: {
             const auto where = client.placement();
             const ItemType& type = itemTypes()[self.carrying ? self.carrying - 1u : 0u];
@@ -316,9 +318,17 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             break;
         case Interaction::Kind::Use: lines = {std::format("F  {}", uses()[what->target & 0xffu].verb)}; break;
         case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
+        case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
+        case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
+        case Interaction::Kind::Stow: lines = {std::format("F  put {} away     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it")}; break;
+        case Interaction::Kind::Cook: lines = {std::format("F  cook {}", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it"), "Click  throw it"}; break;
         case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
         case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
         case Interaction::Kind::Sell:
+            if (held != client.adventure().items.end() && held->spec().isFish()) {
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", itemName(held->type, held->worth), fishOffer(*held, *island, client.adventure().gluts))};
+                break;
+            }
             if (held != client.adventure().items.end() && held->spec().goods()) {
                 if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts).sell)};
                 break;
@@ -345,6 +355,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
     if (self.use) lines = {std::format("F  {}", restful(uses()[self.use - 1u]) ? uses()[self.use - 1u].leave : "stop"), "V  through your own eyes, or from outside"};
+    fishingPrompts(client, lines);
     if (panelOpen) lines.clear(); // its keys do nothing now
     if (self.tool == Tool::Map && self.station < 0 && client.adventure().hunts.size() + client.adventure().deliveries.size() > 0) lines.clear(); // the map is in front, with prompts of its own
     for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});

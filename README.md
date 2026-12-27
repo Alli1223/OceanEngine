@@ -1,5 +1,11 @@
 # OceanEngine
 
+## Playing
+
+Every [release](https://github.com/Alli1223/OceanEngine/releases) has the game and the
+dedicated server for Windows and Linux. Unpack it and run `ocean`. It needs a graphics driver
+with Vulkan 1.3, and on Linux glibc 2.38 or newer (such as Ubuntu 24.04).
+
 ## Building
 
 The game needs Vulkan 1.3 and a C++23 compiler:
@@ -9,12 +15,25 @@ The game needs Vulkan 1.3 and a C++23 compiler:
 
 It starts with a menu: join a server, or host a game on this computer (`--host` does that
 at once). Esc opens the menu while playing. The player's name, the latest servers and
-what is chosen under Settings are kept in `~/.config/ocean/menu.conf`.
+what is chosen under Settings are kept in `~/.config/ocean/menu.conf`, or on Windows in
+`%APPDATA%\Ocean\menu.conf`.
 
 The dedicated server and the tests need neither Vulkan nor a window:
 
     cmake --preset server && cmake --build --preset server
     ctest --test-dir build/server --output-on-failure
+
+On Windows the same commands work in the UCRT64 shell of [MSYS2](https://www.msys2.org); the
+packages to install are in `.github/workflows/tests.yml`.
+
+## Releasing
+
+Push a version tag. GitHub runs the tests, builds the game for Windows and Linux, and
+publishes the release if all of it passes:
+
+    git tag v0.2.0 && git push origin v0.2.0
+
+A tag with a hyphen, such as `v0.2.0-beta1`, makes a pre-release.
 
 ## Running a server
 
@@ -65,14 +84,14 @@ restart. The systemd service does so by itself; a server started by hand only if
 
 - Saved are the gold, the furniture in the store and aboard, the ships (where they are,
   sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the markets, the
-  chart and the clock. Players are not: they come back aboard the first ship, and what they
+  chart, the fishing tackle, the catch book, the fish in the chests and the clock. Players are not: they come back aboard the first ship, and what they
   carried lies where they stood.
 - It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
   crash costs half a minute at most. The old file is only replaced once the new one is
   complete.
 - `--time` sets the hour of a new world only, unless the clock is stopped with `--freeze-time`.
-- With another `--seed` or other `--world` settings it is another world: the gold and the
-  furniture come along, everything else begins again. The old file stays beside the new one, as
+- With another `--seed` or other `--world` settings it is another world: the gold, the
+  furniture and the fishing tackle come along, everything else begins again. The old file stays beside the new one, as
   `world.sav.seed-1234`. To go back, stop the server, rename it to `world.sav` and restore the
   settings.
 - A damaged file is kept as `world.sav.damaged` and the world begins again; one from a newer
@@ -147,3 +166,20 @@ To look at the work:
     ocean --stage hair                    # everything there is to choose
     ocean --meet fishing --time 8.5       # a villager who is busy with that
     ocean --host --post 0 --third-person  # at a station of the ship; 0 is the helm
+
+### Fishing
+
+Every ship has a rack of rods and a fish chest near the stern; both can be moved like other
+furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
+let go. When the bobber goes under, click to strike. Hold to wind the line in, let go before it
+snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
+fish from the stern: elsewhere the line gets under the hull.
+
+F puts a fish on a stove or campfire, or into a chest; X eats a cooked one. J opens the catch book.
+Merchants buy fish and sell better rods and bobbers. Fish, rods and bobbers are the tables in
+`engine/src/engine/fishing/` (`FishType.cpp`, `Tackle.cpp`).
+
+    ocean --host --fish tuna --rod admiral   # fishes by itself, at the stern; without --rod it takes one from the rack
+    ocean --host --rod all --fish all --show book  # or tackle, bobbers, tackle-shop
+    ocean --host --give salmon --use stove
+    ocean --camera 11 --watch fish

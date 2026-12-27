@@ -2,6 +2,7 @@
 
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Mooring.hpp"
+#include "engine/fishing/Fishing.hpp"
 #include "engine/items/ItemType.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
@@ -19,7 +20,7 @@ namespace ocean {
 namespace {
 
 constexpr BodyShape kBody{};
-constexpr float kWalk = 3.2f, kRun = 5.6f, kSwim = 2.4f, kFastSwim = 3.8f, kJump = 5.2f, kGravity = 14.0f, kClimb = 1.9f, kRigging = 2.6f;
+constexpr float kWalk = 3.2f, kRun = 5.6f, kSwim = 2.4f, kFastSwim = 3.8f, kJump = 5.2f, kGravity = 14.0f, kWellFed = 1.12f, kClimb = 1.9f, kRigging = 2.6f;
 constexpr float kFloatDepth = 1.38f; // of the feet when swimming
 constexpr float kReach = 1.5f;       // to a station
 
@@ -120,14 +121,23 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     const BoatState* aboardOf = p.boat ? findBoat(env.boats, p.boat) : nullptr;
     if (!aboardOf) p.boat = 0;
     if ((in.buttons & buttons::Return) && !env.boats.empty() && (!p.boat || isTrader(p.boat)) && !env.boats.front().awash()) {
+        const PlayerState before = p;
         placeOnBoat(p, env.boats.front(), in.sequence);
+        p.rod = before.rod, p.bobber = before.bobber, p.fed = before.fed;
         return;
     }
     p.pitch = std::clamp(in.pitch, -1.55f, 1.55f);
     p.yaw = in.yaw;
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     p.tool = p.carrying || in.tool >= static_cast<uint8_t>(Tool::Count) ? Tool::Hands : static_cast<Tool>(in.tool);
+    if (p.tool == Tool::Rod && !p.rod) p.tool = Tool::Hands;
     p.acting = (in.buttons & buttons::Act) && p.station < 0 && p.mode == PlayerMode::Walk && (p.grounded || p.tool != Tool::Shovel);
+    p.fed = std::max(p.fed - dt, 0.0f);
+    if (!p.use) {
+        if (p.tool != Tool::Rod || (!p.acting && !p.lineOut)) p.charge = 0.0f;
+        else if (p.lineOut) p.charge = -1.0f;
+        else if (p.charge >= 0.0f) p.charge = std::min(p.charge + dt / kChargeSeconds, 1.0f);
+    }
     if (in.frame != p.boat) { // the view was turned while this side already had the person elsewhere
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();
@@ -176,7 +186,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             }
             return;
         }
-        if ((in.buttons & buttons::Use) && !reachableMooring(p, env.boats, env.colliders)) { // the server sees to the lines
+        if ((in.buttons & buttons::Use) && !p.lineOut && !reachableMooring(p, env.boats, env.colliders)) { // the server sees to the lines
             if (const int r = reachableRigging(p, boat); r >= 0) {
                 p.mode = PlayerMode::Climb;
                 p.ladder = static_cast<uint8_t>(r);
@@ -249,9 +259,10 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     glm::vec3 wish = lookForward(p.yaw) * std::clamp(in.moveY, -1.0f, 1.0f) + lookRight(p.yaw) * std::clamp(in.moveX, -1.0f, 1.0f);
     if (const float l = glm::length(wish); l > 1.0f) wish /= l;
     // Something heavy in the arms: no running, and slower the heavier it is. Diggers stand still.
-    const bool run = (in.buttons & buttons::Run) && !p.carrying;
+    const bool run = (in.buttons & buttons::Run) && !p.carrying && !p.lineOut;
     const float load = p.carrying ? itemTypes()[p.carrying - 1u].carrySpeed : 1.0f, jump = kJump * std::sqrt(load);
-    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : load; // small steps with a glass at the eye
+    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : p.lineOut ? 0.7f : load; // small steps with a glass at the eye
+    if (p.fed > 0.0f) wish *= kWellFed;
 
     // --- Aboard: everything happens in the boat's space -------------------------------------------
     if (aboardOf) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/BoatType.hpp"
+#include "engine/fishing/FishType.hpp"
 #include "engine/world/Furniture.hpp"
 #include "engine/world/Props.hpp"
 
@@ -36,9 +37,12 @@ struct ItemType {
     bool parcel = false;   // something to deliver
     bool fragile = false;  // knocks cost money
     int piece = -1;        // furniture: the row in kPieces
+    int fish = -1;         // FishKind; ItemState::worth is then its weight, see packFish()
 
     bool goods() const { return price > 0; }
     bool furniture() const { return piece >= 0; }
+    bool isFish() const { return fish >= 0; }
+    FishKind fishKind() const { return static_cast<FishKind>(fish); }
     Mount mount() const { return piece >= 0 ? furnitureMount(kPieces[static_cast<size_t>(piece)].kind) : Mount::Floor; }
     glm::vec3 extent() const; // half width, height, half depth: how much room it needs
     glm::vec3 solid() const;  // the same for people to bump into; height 0 = nothing
@@ -47,8 +51,10 @@ struct ItemType {
 
 const std::vector<ItemType>& itemTypes();
 uint8_t itemType(const std::string& id); // index
+uint8_t fishItem(FishKind kind);
+std::string itemName(uint8_t type, uint16_t worth); // with its article; a fish as it is by now: "a grilled cod"
 
 // What somebody has out when their hands are not full.
-enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Count }; // Hammer: moving furniture about, and patching the hull
+enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Rod, Count }; // Hammer: moving furniture about, and patching the hull
 
 } // namespace ocean

@@ -46,6 +46,8 @@ public:
         bool placing = false; // what they carry is shown elsewhere
         bool talking = false;
         double time = 0.0;
+        float sinceCast = 9.0f; // of a fishing line
+        bool eating = false;
     };
     Person& sailor(uint32_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
 
