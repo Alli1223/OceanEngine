@@ -92,13 +92,14 @@ bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out) {
     return true;
 }
 
-bool sameWorld(const SessionConfig& a, const SessionConfig& b) {
-    ByteWriter wa, wb;
-    WorldParams pa = a.world, pb = b.world;
-    serializeWorld(wa, pa);
-    serializeWorld(wb, pb);
-    return std::ranges::equal(wa.data(), wb.data());
+std::vector<uint8_t> encodeWorld(const WorldParams& world) {
+    ByteWriter w;
+    WorldParams copy = world;
+    serializeWorld(w, copy);
+    return {w.data().begin(), w.data().end()};
 }
+
+bool sameWorld(const SessionConfig& a, const SessionConfig& b) { return encodeWorld(a.world) == encodeWorld(b.world); }
 
 SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
     : world(std::make_shared<const WorldGenerator>(config.world)),

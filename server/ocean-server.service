@@ -7,11 +7,11 @@ After=network-online.target
 [Service]
 # Options are in /etc/default/ocean-server
 EnvironmentFile=-/etc/default/ocean-server
-ExecStart=/usr/local/bin/ocean_server --status-file /run/ocean-server/status.json $OCEAN_SERVER_ARGS
+ExecStart=/usr/local/bin/ocean_server --status-file /run/ocean-server/status.json --save-file /var/lib/ocean-server/world.sav $OCEAN_SERVER_ARGS
 Restart=on-failure
 RestartSec=3
 
-# It is reachable from the internet and needs nothing but its socket.
+# It is reachable from the internet and needs nothing but its socket and its save.
 DynamicUser=yes
 CapabilityBoundingSet=
 NoNewPrivileges=yes
@@ -37,6 +37,8 @@ SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 # For the status page: status.json, readable by everybody
 RuntimeDirectory=ocean-server
+# For the world: world.sav. The only place on the disk it can write to
+StateDirectory=ocean-server
 UMask=0022
 MemoryMax=1200M
 TasksMax=64

@@ -25,6 +25,14 @@ constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets
 constexpr double kRefloatInterval = 2.0; // seconds; finding a berth is expensive
 }
 
+namespace {
+uint32_t firstRevision(std::span<const uint8_t> config) { // different configurations, different numbers
+    uint32_t h = 0;
+    for (const uint8_t b : config) h = hashCombine(h, b);
+    return std::max(h, 1u); // 0 = none yet
+}
+}
+
 GameServer::GameServer(const SessionConfig& config) : m_config(config), m_adventure(config.world.seed), m_time(config.startTime) {}
 GameServer::~GameServer() {
     if (m_thread.joinable()) {
@@ -41,9 +49,62 @@ bool GameServer::start(uint16_t port, bool anyFree) {
         return false;
     }
     buildWorld();
+    if (m_saved) unpack(*std::exchange(m_saved, std::nullopt));
+    // Clients who were here before a restart may still have revision 1 of the last server.
+    m_revision = firstRevision(m_encodedConfig);
     m_thread = std::jthread([this](std::stop_token stop) { run(stop); });
     log::info("Server: listening on port {}", m_socket.port());
     return true;
+}
+
+bool GameServer::resume(WorldSave save) {
+    const bool same = save.world == encodeWorld(m_config.world);
+    if (same) {
+        m_time = save.time;
+        if (!m_config.clockPaused) m_config.setHours(m_time, save.hours); // a clock that stands still shows what it was told to
+    }
+    m_saved = std::move(save);
+    return same;
+}
+
+WorldSave GameServer::save() const {
+    std::scoped_lock lock(m_mutex);
+    WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .adventure = m_adventure.save()};
+    for (BoatState& boat : s.boats) boat.fitted = nullptr;
+    return s;
+}
+
+// The ships are there already, where new ones start. A ship is known by her family, as in Adventure::fitOut.
+void GameServer::unpack(WorldSave save) {
+    const bool same = save.world == encodeWorld(m_config.world);
+    std::map<uint16_t, uint16_t> now; // her number then and now
+    if (same)
+        for (BoatState& boat : m_boats) {
+            const auto before = std::ranges::find_if(save.boats, [&](const BoatState& b) { return b.spec().family == boat.spec().family; });
+            if (before == save.boats.end()) continue;
+            now[before->id] = boat.id;
+            BoatState resumed = *before;
+            resumed.id = boat.id;
+            resumed.type = boat.type; // perhaps in another style
+            boat = resumed;
+            m_sim->prefetch(boat.position, true);
+        }
+    AdventureState& state = save.adventure.state;
+    std::vector<uint8_t> homeless; // furniture that lay about on a ship that is no longer here
+    std::erase_if(state.items, [&](ItemState& item) {
+        if (item.boat == 0) return false;
+        const auto ship = now.find(item.boat);
+        if (ship != now.end()) {
+            item.boat = ship->second;
+            return false;
+        }
+        homeless.push_back(item.type);
+        return true;
+    });
+    if (!same) // what lay about on land or in the water
+        for (const ItemState& item : state.items) homeless.push_back(item.type);
+    m_adventure.restore(save.adventure, same);
+    for (const uint8_t type : homeless) m_adventure.stow(type); // only takes furniture
 }
 
 double GameServer::time() const {
