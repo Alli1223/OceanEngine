@@ -470,9 +470,13 @@ void sharedTraders() {
     std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
     auto run = [&](double seconds) {
-        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        for (auto last = start; last - start < std::chrono::duration<double>(seconds);) { // by the clock: a sleep takes longer on some systems
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (auto& cl : clients) cl.update(0.0102f, {});
+            const auto now = Clock::now();
+            for (auto& cl : clients) cl.update(std::chrono::duration<float>(now - last).count(), {});
+            last = now;
         }
     };
     const auto seenBy = [](const GameClient& cl) { return std::ranges::count_if(cl.boats(), [](const BoatState& b) { return isTrader(b.id); }); };
