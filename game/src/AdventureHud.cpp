@@ -157,6 +157,13 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             text = "That is the mark on the chart!" + next;
             break;
         }
+        case EventKind::BellRung: {
+            text = who + (me ? " ring" : " rings") + " the ship's bell: all hands on deck!";
+            const glm::vec3 here = worldPose(client.self(), client.boats()).position;
+            if (const BoatState* ship = findBoat(client.boats(), e.value); ship && client.self().boat != e.value)
+                text += std::format("  It comes from {}, {}", compassPoint(bearing(flat(ship->position) - flat(here))), distanceText(glm::length(flat(ship->position) - flat(here))));
+            break;
+        }
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});

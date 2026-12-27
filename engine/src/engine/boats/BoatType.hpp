@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,9 @@ struct SailSpec {
     float share = 1.0f;          // of the boat's total sail power
     float maxAngle = 1.05f;      // the yard swings this far either way, radians
     float hoistSpeed = 0.28f, turnSpeed = 0.7f; // per second
+    // The ropes that turn it: from the ends of the yard to the rail, port side (starboard is the mirror image)
+    float yardHalf = 0.0f; // 0 = none to be seen
+    glm::vec3 brace{0.0f};
 };
 
 enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump };
@@ -76,7 +80,7 @@ struct CrowsNest {
 };
 
 // Visible pieces and what moves them.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
@@ -131,6 +135,7 @@ struct BoatType {
     float drift = 0.35f;        // share of the speed the sails give without any help from the wind
     float turnRate = 0.36f;     // rad/s at speed
     float wheelSpeed = 0.65f;   // full lock per second
+    float trimBonus = 0.18f;    // extra drive from a sail that is set just right (sailTrim)
     float heel = 0.12f;         // sideways push of the wind relative to the drive
 
     std::vector<SailSpec> sails;
@@ -143,6 +148,7 @@ struct BoatType {
     std::vector<LadderSpec> ladders;
     std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
+    std::optional<glm::vec3> bell; // what it swings from: rung with "use" (addBell)
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
     std::vector<glm::vec3> lanterns;
@@ -198,6 +204,8 @@ struct Shroud {
 Shroud shroudOf(const HullShape& hull, const CrowsNest& nest, float side, float offset);
 // The compass on its stand, to starboard of a wheel at z.
 void addCompass(BoatType& type, float deck, float wheelZ);
+// A bell in its little belfry, across the deck at `foot`.
+void addBell(BoatType& type, glm::vec3 foot);
 
 // On the inside of the skin.
 LeakSite leakInSide(const HullShape& hull, float z, float y, float side);

@@ -271,7 +271,7 @@ std::optional<Interaction> GameClient::interaction() const {
     state.pitch = m_pitch;
     const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken);
     const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
-    const bool gear = !m_state.carrying && (mooring() || (boat && reachableStation(m_state, *boat) >= 0));
+    const bool gear = !m_state.carrying && (mooring() || (boat && (reachableStation(m_state, *boat) >= 0 || reachableBell(state, *boat))));
     return what && gear && what->aim < 0.9f ? std::nullopt : what;
 }
 const ItemState* GameClient::item(uint16_t id) const {

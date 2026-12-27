@@ -29,7 +29,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0d; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0e; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -132,6 +132,7 @@ template <class S> void serialize(S& s, BoatState& m) {
     if (m.holding) s.vec(m.anchor);
     s.value(m.water);
     s.value(m.pump);
+    s.value(m.bell);
     for (size_t i = 0; i < std::min(kMaxLeaks, m.spec().leakSites.size()); ++i) s.value(m.leaks[i]);
     for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
         s.value(m.lines[i].tied);

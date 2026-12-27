@@ -244,7 +244,7 @@ void sailing() {
     t.run(50.0f);
     std::printf("  speed after 10 s %.1f, 60 s %.1f m/s\n", d(at10), d(t.speed()));
     check(at10 > 3.0f, "gathers way");
-    check(t.speed() > 7.0f && t.speed() < 11.5f, "reaches about its top speed");
+    check(t.speed() > 7.0f && t.speed() < 12.5f, "reaches about its top speed");
     const float before = t.boat.heading();
     t.boat.wheel = 1.0f;
     t.run(5.0f);
@@ -253,8 +253,8 @@ void sailing() {
     check(turned < -0.6f, "turns to starboard");
     t.boat.wheel = 0.0f;
     t.boat.sails[0].lowered = 0.0f;
-    t.run(40.0f);
-    std::printf("  40 s after furling: %.1f m/s\n", d(t.speed()));
+    t.run(45.0f);
+    std::printf("  45 s after furling: %.1f m/s\n", d(t.speed()));
     check(std::abs(t.speed()) < 2.0f, "slows down with the sails up");
     Tank up(openSea(0.4f));
     up.boat.rotation = glm::angleAxis(glm::radians(-110.0f), glm::vec3(0, 1, 0)); // into the wind
@@ -780,6 +780,80 @@ void lookout() {
     }
     std::printf("  %d storms and %d banks of fog\n", storms, fogs);
     check(storms > 0 && fogs > 0, "storms and fog are seen coming");
+}
+
+// Sails that are set right pull harder; the others still do.
+void trim() {
+    for (uint16_t type = 0; type < boatTypes().size(); ++type) {
+        std::array<float, 2> speed{};
+        for (const bool set : {false, true}) {
+            Tank t(openSea(0.4f));
+            const glm::vec2 wind = t.sim.sea->windDirection();
+            t.boat = makeBoat(type, 1, t.boat.position, std::atan2(wind.x, wind.y) + glm::radians(75.0f)); // wind from the side
+            const StationSpec* ropes = nullptr;
+            for (size_t i = 0; i < t.boat.spec().sails.size(); ++i) {
+                t.boat.sails[i].lowered = 1.0f;
+                for (const StationSpec& s : t.boat.spec().stations)
+                    if (s.kind == StationKind::Sail && s.index == i) ropes = &s;
+                const float best = bestSailAngle(t.boat, i, wind);
+                for (int k = 0; set && k < 600 && std::abs(t.boat.sails[i].angle - best) > 0.02f; ++k) operateStation(t.boat, *ropes, {best > t.boat.sails[i].angle ? -1.0f : 1.0f, 0.0f}, 1.0f / 60.0f);
+                check(set == (sailTrim(t.boat, i, wind).set > 0.85f), set ? "the ropes bring it to where the wind wants it" : "not set right as she is");
+            }
+            t.run(40.0f);
+            speed[set] = t.speed();
+        }
+        std::printf("  %s, wind on the beam: %.1f m/s, well trimmed %.1f\n", boatTypes()[type].name.c_str(), d(speed[0]), d(speed[1]));
+        check(speed[0] > 3.0f, "sails well enough as she is");
+        check(speed[1] > 1.2f * speed[0], "trimming pays");
+    }
+    BoatState b = makeBoat(0, 1, {}, 0.0f);
+    check(sailTrim(b, 0, {0.0f, -1.0f}).reach < 0.05f || std::abs(bestSailAngle(b, 0, {0.0f, -1.0f})) > 1.0f, "nothing to be had dead into the wind");
+    check(sailTrim(b, 0, {0.0f, -1.0f}).set == 0.0f && sailTrim(b, 0, {0.0f, 1.0f}).set == 1.0f, "straight for wind from astern");
+}
+
+// Every ship's bell can be reached and rung; the whole crew hears of it once.
+void bell() {
+    for (uint16_t type = 0; type < boatTypes().size(); ++type) {
+        const BoatType& spec = boatTypes()[type];
+        if (!spec.bell) continue;
+        SessionConfig c;
+        c.world.homeVillage = true;
+        c.ship = type;
+        GameServer server(c);
+        server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+        if (!server.start(0)) return check(false, "server starts");
+        JobSystem jobs{3};
+        std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+        for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+        PlayerControls controls;
+        auto run = [&](double seconds) {
+            for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                clients[0].update(0.0102f, controls);
+                clients[1].update(0.0102f, {});
+                controls.use = false;
+                controls.look = {};
+            }
+        };
+        run(2.5);
+        if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+        const uint16_t ship = clients[0].predicted().boat;
+        PlayerState at = clients[0].predicted();
+        at.position = {spec.bell->x, spec.bell->y - 1.5f, spec.bell->z - 0.6f}, at.yaw = 0.0f;
+        const auto mine = [&](GameClient& cl) -> const BoatState& { return *findBoat(cl.boats(), ship); };
+        check(reachableBell(at, mine(clients[0])), "in reach from behind");
+        at.yaw = 3.14159f;
+        check(!reachableBell(at, mine(clients[0])), "but not with one's back to it");
+        server.movePlayer(clients[0].id(), {spec.bell->x, spec.bell->y - 1.5f, spec.bell->z - 0.6f});
+        run(0.4);
+        controls.look = {std::remainder(-clients[0].predicted().yaw, glm::two_pi<float>()), 0.0f};
+        run(0.2);
+        for (int i = 0; i < 3; ++i) controls.use = true, run(0.4);
+        std::printf("  %s: %d strokes heard\n", spec.name.c_str(), mine(clients[1]).bell);
+        check(mine(clients[1]).bell == 3 && clients[0].predicted().station < 0, "three strokes reach the other");
+        const auto& events = clients[1].adventure().events;
+        check(std::ranges::count(events, EventKind::BellRung, &AdventureEvent::kind) == 1 && events.back().player == clients[0].id() && events.back().value == ship, "who hears once who rang it");
+    }
 }
 
 // One calls, everybody knows
@@ -2985,7 +3059,7 @@ void sharedTrade() {
 
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
-                                                        {"rigging", rigging}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
+                                                        {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

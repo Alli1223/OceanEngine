@@ -59,6 +59,9 @@ struct BoatState {
     Blow blow;                       // the hardest since the last look at the damage
     float sore = 0.0f, mend = 0.0f; // seconds
 
+    uint8_t bell = 0;    // counts the strokes
+    double rung = -1e9;  // when the last one was; server only
+
     std::shared_ptr<const std::vector<Solid>> fitted; // hull and furniture; none = just the hull
 
     const BoatType& spec() const { return boatTypes()[type]; }
@@ -103,6 +106,15 @@ struct BoatEnvironment {
 // Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);
 inline constexpr float kBoatStep = 1.0f / 120.0f;
+
+// How to set a sail. wind: where it blows to, x and z.
+float bestSailAngle(const BoatState& boat, size_t sail, glm::vec2 wind);
+struct SailTrim {
+    float fill = 0.0f;  // of the wind that a sail square to it would catch
+    float reach = 0.0f; // the same if it were set as well as it can be; about 0 = too close to the wind
+    float set = 0.0f;   // 1 = just right, 0 = far off: gives BoatType::trimBonus
+};
+SailTrim sailTrim(const BoatState& boat, size_t sail, glm::vec2 wind);
 
 // A person working a station. axes: x = right, y = forward, -1..1.
 // Helm: x turns the wheel. Sail: y raises (+) and lowers (-), x swings the yard.

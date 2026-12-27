@@ -99,6 +99,17 @@ float BoatState::heading() const {
     return std::atan2(f.x, f.z);
 }
 
+float bestSailAngle(const BoatState& boat, size_t sail, glm::vec2 wind) {
+    const float most = boat.spec().sails[sail].maxAngle;
+    return std::clamp(std::remainder(std::atan2(wind.x, wind.y) - boat.heading(), glm::two_pi<float>()), -most, most);
+}
+SailTrim sailTrim(const BoatState& boat, size_t sail, glm::vec2 wind) {
+    const float best = bestSailAngle(boat, sail, wind), angle = boat.sails[sail].angle, from = std::atan2(wind.x, wind.y) - boat.heading();
+    SailTrim t{.fill = std::max(std::cos(from - angle), 0.0f), .reach = std::max(std::cos(from - best), 0.0f)};
+    t.set = (1.0f - glm::smoothstep(0.10f, 0.45f, std::abs(angle - best))) * glm::smoothstep(0.05f, 0.30f, t.reach);
+    return t;
+}
+
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
     const BoatType& type = boat.spec();
     const BoatModel& model = boatModel(boat.type);
@@ -186,14 +197,15 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
     const float windPower = std::clamp(env.sea.windSpeed({boat.position.x, boat.position.z}) / 7.5f, 0.3f, 1.8f);
     force.y -= lost * model.mass * 1.5f * (boat.velocity.y + 1.8f); // down she goes, at her own pace
     const float maxDrive = model.mass * type.acceleration;
+    const glm::vec2 blowing{wind.x, wind.z};
     const float sluggish = 1.0f - 0.35f * flooded;
     float drive = 0.0f;
     for (size_t i = 0; i < type.sails.size(); ++i) {
         const SailState& sail = boat.sails[i];
-        const glm::vec3 normal = ahead * std::cos(sail.angle) + left * std::sin(sail.angle); // the way the sail pushes
-        const float filled = std::max(glm::dot(wind, normal), 0.0f);
+        const SailTrim trim = sailTrim(boat, i, blowing);
+        const float filled = trim.fill;
         const float power = sluggish * maxDrive * type.sails[i].share * sail.lowered;
-        const float forward = power * (type.drift + (1.0f - type.drift) * filled * windPower);
+        const float forward = power * (type.drift + (1.0f - type.drift) * filled * windPower) * (1.0f + type.trimBonus * trim.set);
         drive += forward;
         push(com + ahead * 0.5f, ahead * forward);
         push(boat.toWorld(type.sails[i].mast * glm::vec3(1.0f, 0.55f, 1.0f)),

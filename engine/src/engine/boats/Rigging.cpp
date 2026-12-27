@@ -47,4 +47,11 @@ void addCompass(BoatType& type, float deck, float wheelZ) {
     type.parts.push_back({PropKind::CoursePointer, PartMotion::Course, at + glm::vec3(0.0f, 1.13f * kScale, 0.0f), 0, 0.0f, kScale, 0.60f});
 }
 
+void addBell(BoatType& type, glm::vec3 foot) {
+    type.bell = foot + glm::vec3(0.0f, 1.52f, 0.0f);
+    type.solids.push_back({foot + glm::vec3(0.0f, 0.85f, 0.0f), {0.30f, 0.85f, 0.07f}});
+    type.parts.push_back({PropKind::Belfry, PartMotion::Fixed, foot});
+    type.parts.push_back({PropKind::ShipBell, PartMotion::Bell, *type.bell});
+}
+
 } // namespace ocean

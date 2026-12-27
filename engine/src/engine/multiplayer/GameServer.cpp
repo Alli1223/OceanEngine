@@ -19,6 +19,7 @@ namespace ocean {
 
 namespace {
 constexpr double kClientTimeout = 8.0;
+constexpr double kBellQuiet = 8.0; // after this long the next stroke is news again
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 }
 
@@ -62,6 +63,11 @@ size_t GameServer::playerCount() const {
 std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
     return m_history.at(time);
+}
+void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
+    std::scoped_lock lock(m_mutex);
+    for (auto& [address, c] : m_clients)
+        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f);
 }
 void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>& change) {
     std::scoped_lock lock(m_mutex);
@@ -306,11 +312,19 @@ void GameServer::stepClient(Client& c) {
                                     }};
         const auto mooring = (in.buttons & buttons::Use) ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
         if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
+        const bool free = c.state.station < 0 && c.state.mode == PlayerMode::Walk;
         stepPlayer(c.state, in, env, kPlayerStep);
         m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
             for (BoatState& boat : m_boats)
                 if (boat.id == mooring->boat) applyMooring(boat, *mooring);
+        if ((in.buttons & buttons::Use) && free && !mooring)
+            for (BoatState& boat : m_boats)
+                if (reachableBell(c.state, boat)) {
+                    ++boat.bell;
+                    if (m_time - boat.rung > kBellQuiet) m_adventure.announce(EventKind::BellRung, boat.id, c.id); // once, however long they go on
+                    boat.rung = m_time;
+                }
         // Hands on the ship's gear act on the ship as it is now.
         const auto under = std::ranges::find(m_boats, c.state.boat, &BoatState::id);
         workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep);

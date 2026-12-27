@@ -111,6 +111,21 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
     camera.lookAt(eye, eye + forward, up);
 }
 
+namespace {
+// For the helm: what the sails make of this course.
+std::string sailReport(const GameClient& client, const BoatState& boat) {
+    if (!client.sea()) return {};
+    float out = 0.0f, set = 0.0f, reach = 0.0f;
+    for (size_t i = 0; i < boat.spec().sails.size(); ++i) {
+        const SailTrim t = sailTrim(boat, i, client.sea()->windDirection());
+        const float cloth = boat.sails[i].lowered * boat.spec().sails[i].share;
+        out += cloth, set += cloth * t.set, reach += cloth * t.reach;
+    }
+    if (out < 0.05f) return "Sails furled";
+    return reach < 0.05f * out ? "Heading into the wind" : set > 0.85f * out ? "The sails are well trimmed" : "The sails could be trimmed better";
+}
+} // namespace
+
 void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
     ImDrawList& draw = *ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -152,6 +167,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         };
         switch (station.kind) {
         case StationKind::Helm:
+            if (const std::string sails = sailReport(client, *boat); !sails.empty()) centredText(draw, {centre.x, y - 26.0f}, soft, sails);
             gauge(0.0f, boat->wheel);
             draw.AddLine({centre.x, y - 8}, {centre.x, y + 8}, white, 2.0f);
             lines = {std::abs(boat->wheel) < 0.04f ? "Rudder amidships" : boat->wheel > 0.0f ? "Turning to starboard" : "Turning to port", "A / D  turn the wheel     F  let go"};
@@ -159,8 +175,21 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         case StationKind::Sail: {
             const SailState& sail = boat->sails[station.index];
             gauge(-1.0f, sail.lowered * 2.0f - 1.0f);
-            lines = {std::format("Sail {:.0f} %, turned {:.0f} deg to {}", static_cast<double>(sail.lowered * 100.0f), static_cast<double>(std::abs(glm::degrees(sail.angle))), sail.angle > 0.0f ? "port" : "starboard"),
-                     "S  lower   W  raise     A / D  turn into the wind     F  let go"};
+            // The yard from above, and where the wind would like it
+            const float most = boat->spec().sails[station.index].maxAngle;
+            const glm::vec2 wind = client.sea() ? client.sea()->windDirection() : glm::vec2(0.0f, 1.0f);
+            const SailTrim trim = sailTrim(*boat, station.index, wind);
+            const bool set = trim.set > 0.85f && sail.lowered > 0.05f;
+            const float best = bestSailAngle(*boat, station.index, wind), row = y - 26.0f;
+            const auto along = [&](float angle) { return centre.x - bar * angle / most; }; // port is to the left
+            draw.AddRectFilled({centre.x - bar, row - 4}, {centre.x + bar, row + 4}, IM_COL32(0, 0, 0, 110), 4.0f);
+            if (trim.reach > 0.05f) draw.AddRectFilled({std::max(along(best) - 13.0f, centre.x - bar), row - 4}, {std::min(along(best) + 13.0f, centre.x + bar), row + 4}, IM_COL32(120, 175, 110, 230), 4.0f);
+            draw.AddCircleFilled({along(sail.angle), row}, 7.0f, set ? IM_COL32(255, 222, 140, 250) : white);
+            lines = {sail.lowered <= 0.05f ? std::string("The sail is furled")
+                     : trim.reach <= 0.05f ? "Too close to the wind to fill it"
+                     : set ? "Well trimmed: she draws her best"
+                     : std::format("Turn the yard to {}", best > sail.angle ? "port (A)" : "starboard (D)"),
+                     "S  lower   W  raise     A / D  turn the yard     F  let go"};
             break;
         }
         case StationKind::Pump:
@@ -182,6 +211,8 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             const bool aloft = self.position.y > boat->spec().ladders[static_cast<size_t>(rigging)].top - 0.5f;
             lines = {aloft ? "F  climb down" : "F  climb to the crow's nest"};
             if (aloft) lines.push_back("G  call out what you see");
+        } else if (reachableBell(self, *boat)) {
+            lines = {"F  ring the bell"};
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
             const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : "man the capstan (anchor)";

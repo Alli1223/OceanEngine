@@ -24,7 +24,7 @@ BoatType sloop() {
     b.solids.push_back({{0.0f, kDeck + 0.45f, 4.1f}, {0.32f, 0.45f, 0.32f}});         // capstan
     b.solids.push_back({{-1.35f, kDeck + 0.45f, 2.75f}, {0.5f, 0.45f, 0.5f}});        // barrels
 
-    b.sails = {{.mast = {0.0f, 8.6f, 1.25f}}};
+    b.sails = {{.mast = {0.0f, 8.6f, 1.25f}, .yardHalf = 3.5f, .brace = {b.hull.at(-4.6f).halfBeam - 0.05f, b.hull.at(-4.6f).rim, -4.6f}}};
     b.hawse = {-0.75f, 1.0f, 6.2f};
 
     for (const float z : {-3.9f, 2.4f})
@@ -60,6 +60,7 @@ BoatType sloop() {
     };
     b.furnishings = {{Furniture::ChartStand, {1.45f, kQuarter, -5.95f}, -1.5707963f}}; // to port of the helm, with one's back to the wheel
     addCompass(b, kQuarter, -4.75f);
+    addBell(b, {-1.55f, kQuarter, -3.35f});
     b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};
     return b;
 }

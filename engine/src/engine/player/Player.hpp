@@ -81,6 +81,8 @@ const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);
 int reachableStation(const PlayerState& player, const BoatState& boat);
 // Rigging to climb that they stand at and look towards, or the way down from a crow's nest: index into BoatType::ladders, or -1.
 int reachableRigging(const PlayerState& player, const BoatState& boat);
+// Standing at the ship's bell, looking at it, hands free?
+bool reachableBell(const PlayerState& player, const BoatState& boat);
 
 // Feet position and heading in world space.
 struct PlayerPose {

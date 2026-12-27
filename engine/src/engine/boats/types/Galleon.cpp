@@ -79,10 +79,11 @@ BoatType galleon(ShipStyle style) {
         b.leakSites.push_back(leakInSide(b.hull, z, kHold + 0.85f, side));
     b.flood = {.zMin = kHoldAft + 0.05f, .zMax = kHoldFore - 0.05f, .floor = kHold, .depth = 1.3f, .seconds = 260.0f, .buckets = 26.0f, .pumpSeconds = 55.0f, .settle = 1.7f};
 
+    const auto atRail = [&](float z) { return glm::vec3(b.hull.at(z).halfBeam - 0.05f, b.hull.at(z).rim, z); };
     // Three masts, each with a course and a topsail that move together
-    b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f},
-               {.mast = {0.0f, 12.7f, kForeMast + 0.32f}, .share = 0.33f, .hoistSpeed = 0.25f, .turnSpeed = 0.55f},
-               {.mast = {0.0f, 12.3f, kMizzen + 0.30f}, .share = 0.22f, .hoistSpeed = 0.3f, .turnSpeed = 0.6f}};
+    b.sails = {{.mast = {0.0f, 13.0f, kMainMast + 0.36f}, .share = 0.45f, .hoistSpeed = 0.22f, .turnSpeed = 0.5f, .yardHalf = 3.5f * 1.32f, .brace = atRail(-5.3f)},
+               {.mast = {0.0f, 12.7f, kForeMast + 0.32f}, .share = 0.33f, .hoistSpeed = 0.25f, .turnSpeed = 0.55f, .yardHalf = 3.5f * 1.12f, .brace = atRail(4.6f)},
+               {.mast = {0.0f, 12.3f, kMizzen + 0.30f}, .share = 0.22f, .hoistSpeed = 0.3f, .turnSpeed = 0.6f, .yardHalf = 3.5f * 0.84f, .brace = atRail(-13.4f)}};
     b.hawse = {-2.75f, 2.0f, 12.2f};
     b.raiseSpeed = 2.0f;
 
@@ -123,6 +124,7 @@ BoatType galleon(ShipStyle style) {
         {K::ShipFlag, M::Flag, {0.0f, 16.6f, kMizzen}, 0, 0.0f, 1.1f},
     };
     addCompass(b, kUpper, kWheelZ);
+    addBell(b, {1.5f, kUpper, kCabin - 0.32f}); // at the break of the quarterdeck
     auto rig = [&](uint32_t i, float course, float topsail, float above) {
         const glm::vec3 low = b.sails[i].mast, high = low + glm::vec3(0.0f, above, -0.05f);
         b.parts.push_back({K::Yard, M::Yard, low, i, 0.0f, course});

@@ -147,4 +147,43 @@ void meshChartPiece(MeshBuilder& builder, PropKind kind) {
     }
 }
 
+// Two turned posts with a beam and a little roof; the bell hangs 1.52 above the deck.
+void meshBelfry(MeshBuilder& b) {
+    const uint32_t index = b.indexCount();
+    const vec3 oak{0.27f, 0.155f, 0.075f}, dark{0.16f, 0.088f, 0.042f};
+    for (const float x : {-0.25f, 0.25f}) {
+        b.box({x, 0.05f, 0}, {0.065f, 0.05f, 0.11f}, dark, kStd);
+        b.tube({{x, 0.10f, 0}, {x, 0.30f, 0}, {x, 0.36f, 0}, {x, 0.42f, 0}, {x, 1.10f, 0}, {x, 1.16f, 0}, {x, 1.60f, 0}}, {0.036f, 0.036f, 0.050f, 0.034f, 0.030f, 0.044f, 0.034f}, 10, [&](int r, int k) { return (r == 2 || r == 5 ? dark * 1.3f : oak) * (k % 2 ? 0.92f : 1.08f); }, kStd);
+        rod(b, {x, 1.36f, 0}, {x * 0.45f, 1.57f, 0}, 0.018f, 0.018f, dark * 1.3f, 6);
+    }
+    b.box({0, 0.38f, 0}, {0.25f, 0.022f, 0.022f}, oak, kStd);
+    b.box({0, 1.60f, 0}, {0.33f, 0.035f, 0.045f}, oak * 1.1f, kStd);
+    for (const float z : {-1.0f, 1.0f}) { // the roof
+        const vec3 ridge{0, 1.80f, 0}, eave{0, 1.65f, z * 0.17f}, x{0.38f, 0, 0}, thick{0, 0.022f, 0};
+        b.flatQuad(ridge - x + thick, ridge + x + thick, eave + x + thick, eave - x + thick, dark * 1.5f, kStd);
+        b.flatQuad(ridge - x, ridge + x, eave + x, eave - x, dark, kStd);
+        b.flatQuad(eave - x, eave + x, eave + x + thick, eave - x + thick, dark * 1.9f, kStd);
+    }
+    for (const float x : {-0.31f, 0.31f}) b.flatTri({x, 1.80f, 0}, {x, 1.645f, 0.15f}, {x, 1.645f, -0.15f}, oak * 0.9f, kStd);
+    b.grainWood(index);
+}
+// Hangs from the origin and swings about X, with the rope of its clapper.
+void meshShipBell(MeshBuilder& builder) {
+    Painter b(builder, ShipStyle::Wooden);
+    const vec3 brass = kBrassy * 1.15f;
+    b.tube({{-0.21f, 0, 0}, {0.21f, 0, 0}}, {0.013f, 0.013f}, 8, [&](int, int) { return kBrassy * 0.6f; }, kStd);
+    b.tube({{0, -0.315f, 0}, {0, -0.30f, 0}, {0, -0.25f, 0}, {0, -0.19f, 0}, {0, -0.12f, 0}, {0, -0.075f, 0}, {0, -0.045f, 0}, {0, 0.01f, 0}}, {0.150f, 0.152f, 0.122f, 0.103f, 0.092f, 0.074f, 0.030f, 0.026f}, 22, [&](int r, int) { return brass * (r <= 1 ? 1.25f : r == 3 ? 0.85f : 1.0f); }, kStd, false);
+    b.tube({{0, -0.313f, 0}, {0, -0.10f, 0}}, {0.143f, 0.075f}, 22, [&](int, int) { return kBrassy * 0.28f; }, kStd, false); // inside
+    ring(b, {0, -0.262f, 0}, {0, 1, 0}, 0.127f, 0.006f, brass * 0.65f, 22);
+    rod(b, {0, -0.10f, 0}, {0, -0.32f, 0}, 0.008f, 0.010f, vec3(0.05f), 5);
+    ball(b, {0, -0.325f, 0}, vec3(0.026f), vec3(0.06f), 1);
+    const vec3 rope{0.46f, 0.36f, 0.22f};
+    rod(b, {0, -0.34f, 0}, {0, -0.60f, 0}, 0.010f, 0.012f, rope, 6);
+    for (const float y : {-0.40f, -0.46f, -0.52f}) ball(b, {0, y, 0}, vec3(0.020f, 0.024f, 0.020f), rope * 1.2f, 1);
+    ball(b, {0, -0.60f, 0}, vec3(0.030f, 0.036f, 0.030f), vec3(0.42f, 0.09f, 0.055f), 1); // turk's head
+    rod(b, {0, -0.62f, 0}, {0, -0.70f, 0}, 0.014f, 0.026f, rope, 6); // tassel
+}
+// A metre of the rope that turns a yard, along +Z.
+void meshBrace(MeshBuilder& b) { rod(b, {0, 0, 0}, {0, 0, 1.01f}, 0.016f, 0.016f, vec3(0.20f, 0.145f, 0.085f), 5); }
+
 } // namespace ocean

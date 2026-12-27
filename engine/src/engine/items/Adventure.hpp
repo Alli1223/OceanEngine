@@ -48,12 +48,12 @@ struct Hole {
     uint8_t depth = 0; // strokes
 };
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
-                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, Count };
+                                BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
     uint8_t player = 0;
-    uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, or the type of item
+    uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, the ship, or the type of item
 };
 // Furniture the crew owns that is not standing anywhere at the moment.
 struct Stored {
@@ -133,7 +133,7 @@ public:
     const AdventureState& state() const { return m_state; }
     const SeaChart& chart() const { return m_chart; }
     void earn(uint32_t gold) { m_state.gold += gold; }
-    void announce(EventKind kind, uint16_t value = 0) { tell(kind, 0, value); }
+    void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
     bool stow(uint8_t type, int count = 1); // into the store

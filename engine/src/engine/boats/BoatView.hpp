@@ -70,6 +70,11 @@ private:
     std::vector<PointLight> m_lights;
     std::vector<HullWater> m_hulls;
     RopeView m_ropes;
+    struct Bell {
+        uint8_t strokes = 0;
+        float angle = 0.0f, speed = 0.0f;
+    };
+    std::map<uint16_t, Bell> m_bells;
     std::map<uint16_t, Wake> m_wakes;
     std::map<uint16_t, Contact> m_contacts;
     std::map<uint16_t, std::pair<float, float>> m_pumps; // where the handle was, how much comes out

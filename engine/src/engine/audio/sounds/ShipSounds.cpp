@@ -203,5 +203,11 @@ Clip shipBell(Rng&, int) { // two pairs, quickly
     fadeOut(out, 0.9f);
     return {out, {}};
 }
+Clip bellStroke(Rng& rng, int) { // the same bell, once, left to ring
+    Samples out = silence(4.5f);
+    for (const auto& [ratio, tau, gain] : {std::tuple(0.5f, 1.3f, 0.07f), std::tuple(1.0f, 1.0f, 0.21f), std::tuple(1.006f, 0.95f, 0.11f), std::tuple(2.01f, 0.55f, 0.14f), std::tuple(2.76f, 0.28f, 0.10f), std::tuple(4.1f, 0.11f, 0.06f)}) ring(out, 0.0f, 830.0f * ratio, tau * rng.range(0.93f, 1.07f), gain * rng.range(0.8f, 1.2f));
+    fadeOut(out, 1.5f);
+    return {out, {}};
+}
 
 } // namespace ocean::sounds
