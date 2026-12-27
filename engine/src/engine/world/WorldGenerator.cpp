@@ -290,6 +290,13 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
     if (is.village) { // a channel for ships, deep enough for a galleon, through the bay to the pier
         const float aside = segmentDistance(p, is.bay - is.villageDir * std::max(is.bayRadius * 0.35f, is.bayRadius - 31.0f), is.bay + is.villageDir * R);
         h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(is.channel, is.channel + 13.0f, aside)) * smoothstep(0.0f, 11.0f, u);
+        for (const float quay : is.quays) { // and one along the outer side of every other pier
+            if (quay == 0.0f) continue;
+            const float lane = quay + std::copysign(8.0f, quay), inland = std::sqrt(std::max(is.bayRadius * is.bayRadius - lane * lane, 0.0f)) - 31.0f;
+            const glm::vec2 from = is.bay + glm::vec2(-is.villageDir.y, is.villageDir.x) * lane;
+            const float off = segmentDistance(p, from - is.villageDir * inland, from + is.villageDir * R);
+            h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(15.0f, 28.0f, off)) * smoothstep(0.0f, 11.0f, u);
+        }
     }
     const float floorMix = smoothstep(wp.shelfWidth, wp.shelfWidth + wp.slopeWidth, u);
     return h + (seabed(p) - h) * floorMix;

@@ -126,7 +126,7 @@ size_t GameServer::playerCount() const {
 }
 std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
-    return m_history.empty() ? m_boats : m_history.at(time); // before the first step
+    return m_history.empty() ? allShips() : m_history.at(time); // before the first step
 }
 void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
     std::scoped_lock lock(m_mutex);
@@ -150,20 +150,20 @@ void GameServer::moorAtPier() {
 // Alongside the pier nearest to where she lies, unless another ship has it.
 bool GameServer::dock(BoatState& boat) const {
     const glm::vec2 here{boat.position.x, boat.position.z};
-    for (const Island& island : villagesAround(*m_sim->world, here)) {
-        const auto berth = m_sim->colliders->layout(island)->berth;
-        if (!berth) continue;
-        m_sim->prefetch(berth->edge, true);
-        BoatState moored = boat;
-        moorAlongside(moored, *berth, *m_sim->colliders);
-        const bool taken = std::ranges::any_of(m_boats, [&](const BoatState& o) {
-            return o.id != boat.id && glm::length(o.position - moored.position) < boatModel(o.type).halfLength + boatModel(boat.type).halfLength;
-        });
-        if (taken || linesTied(moored) == 0) continue;
-        moored.fitted = boat.fitted;
-        boat = moored;
-        return true;
-    }
+    const std::vector<BoatState> ships = allShips();
+    for (const Island& island : villagesAround(*m_sim->world, here))
+        for (const Berth& berth : m_sim->colliders->layout(island)->berths) {
+            m_sim->prefetch(berth.edge, true);
+            BoatState moored = boat;
+            moorAlongside(moored, berth, *m_sim->colliders);
+            const bool taken = std::ranges::any_of(ships, [&](const BoatState& o) { // or somebody is just coming in
+                return o.id != boat.id && glm::length(o.position - moored.position) < boatModel(o.type).halfLength + boatModel(boat.type).halfLength;
+            });
+            if (taken || linesTied(moored) == 0) continue;
+            moored.fitted = boat.fitted;
+            boat = moored;
+            return true;
+        }
     return false;
 }
 
@@ -174,6 +174,13 @@ void GameServer::modifyAdventure(const std::function<void(Adventure&, const std:
 AdventureState GameServer::adventure() const {
     std::scoped_lock lock(m_mutex);
     return m_adventure.state();
+}
+std::vector<std::pair<BoatState, TradeFleet::Report>> GameServer::traders() const {
+    std::scoped_lock lock(m_mutex);
+    std::vector<std::pair<BoatState, TradeFleet::Report>> list;
+    const auto reports = m_traders.reports();
+    for (size_t i = 0; i < std::min(reports.size(), m_traders.ships().size()); ++i) list.emplace_back(m_traders.ships()[i], reports[i]);
+    return list;
 }
 float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
@@ -190,6 +197,7 @@ void GameServer::buildWorld() {
     m_encodedConfig = encodeConfig(m_config);
     m_sim = std::make_unique<SimulationWorld>(m_config, m_jobs);
     m_history.clear();
+    m_traders.clear(m_config.world.seed);
     m_adventure.newWorld();
     launchBoats();
 }
@@ -236,7 +244,8 @@ BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
         m_sim->colliders->prefetch(spot, true); // docks and moored boats
         obstacles.clear();
         m_sim->colliders->gather(spot, room, obstacles);
-        if (std::ranges::none_of(obstacles, [](const Solid& s) { return s.top() > -2.0f; })) break;
+        const bool passing = std::ranges::any_of(m_traders.ships(), [&](const BoatState& o) { return glm::length(glm::vec2(o.position.x, o.position.z) - spot) < room + boatModel(o.type).halfLength; });
+        if (!passing && std::ranges::none_of(obstacles, [](const Solid& s) { return s.top() > -2.0f; })) break;
     }
     boat.position = {spot.x, 0.0f, spot.y};
     // Broadside to the land, so everybody sees the island on joining.
@@ -403,15 +412,15 @@ void GameServer::stepClient(Client& c) {
         const double when = std::clamp(in.viewTime, std::max(c.lastViewTime, m_time - 1.0), std::max(c.lastViewTime, m_time));
         c.lastViewTime = when;
         c.lastSequence = in.sequence;
-        const std::vector<BoatState> seen = m_history.empty() ? m_boats : m_history.at(when);
+        const std::vector<BoatState> seen = m_history.empty() ? allShips() : m_history.at(when);
         m_sim->sea->setTime(when);
         const PlayerEnvironment env{seen, *m_sim->sea, *m_sim->world, *m_sim->colliders, [&](uint16_t boat, int station) {
-                                        return std::ranges::any_of(m_clients, [&](const auto& e) {
+                                        return isTrader(boat) || std::ranges::any_of(m_clients, [&](const auto& e) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
                                     }};
         const auto mooring = (in.buttons & buttons::Use) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
-        if ((in.buttons & buttons::Return) && !c.state.boat && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
+        if ((in.buttons & buttons::Return) && (!c.state.boat || isTrader(c.state.boat)) && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
         const bool free = c.state.station < 0 && !c.state.use && !c.state.lineOut && c.state.mode == PlayerMode::Walk;
         stepPlayer(c.state, in, env, kPlayerStep);
         m_adventure.act(c.id, c.state, in, seen, *m_sim);
@@ -442,7 +451,7 @@ void GameServer::stepClient(Client& c) {
         }
     }
     c.queue.erase(c.queue.begin(), c.queue.begin() + static_cast<std::ptrdiff_t>(done));
-    m_sim->prefetch(worldPose(c.state, m_boats).position);
+    m_sim->prefetch(worldPose(c.state, isTrader(c.state.boat) ? std::span<const BoatState>(m_traders.ships()) : std::span<const BoatState>(m_boats)).position);
 }
 
 void GameServer::step() {
@@ -476,6 +485,8 @@ void GameServer::step() {
         std::erase_if(solids, [&](const Solid& s) { return s.top() < boatModel(boat.type).lowest - 0.1f; });
         for (const BoatState& other : m_boats)
             if (other.id != boat.id && glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
+        for (const BoatState& other : m_traders.ships())
+            if (glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
         for (int i = 0; i < substeps; ++i) {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
             stepBoat(boat, {*m_sim->sea, *m_sim->world, solids}, kBoatStep);
@@ -499,18 +510,40 @@ void GameServer::step() {
     }
     m_time += kServerStep;
     m_sim->sea->setTime(m_time);
+    stepTraders();
+    const std::vector<BoatState> ships = allShips();
     std::vector<Adventure::Person> people;
     for (auto& [address, client] : m_clients) people.push_back({client.id, &client.state});
-    m_adventure.step(people, m_boats, *m_sim, static_cast<float>(kServerStep));
-    m_history.push(m_time, m_boats);
+    m_adventure.step(people, ships, *m_sim, static_cast<float>(kServerStep));
+    m_history.push(m_time, ships);
     if (++m_tick % kStepsPerSnapshot == 0) sendSnapshots();
+}
+
+std::vector<BoatState> GameServer::allShips() const {
+    std::vector<BoatState> ships = m_boats;
+    ships.insert(ships.end(), m_traders.ships().begin(), m_traders.ships().end());
+    return ships;
+}
+
+void GameServer::stepTraders() {
+    const std::vector<BoatState> ships = allShips();
+    std::vector<glm::vec2> people;
+    std::vector<uint16_t> boarded;
+    for (const auto& [address, client] : m_clients) {
+        if (!client.spawned) continue;
+        const glm::vec3 p = worldPose(client.state, ships).position;
+        people.emplace_back(p.x, p.z);
+        boarded.push_back(client.state.boat);
+    }
+    m_traders.step(m_config.traders, {*m_sim, m_boats, people, boarded}, static_cast<float>(kServerStep));
+    for (const uint16_t id : m_traders.takeGone()) m_adventure.shipGone(id);
 }
 
 void GameServer::sendSnapshots() {
     Snapshot s;
     s.time = m_time;
     s.configRevision = m_revision;
-    s.boats = m_boats;
+    s.boats = allShips();
     for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state, c.look});
     for (const auto& [address, c] : m_clients) {
         ByteWriter w;

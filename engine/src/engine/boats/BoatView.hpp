@@ -20,7 +20,7 @@ class SeaSurface;
 class BoatView {
 public:
     void update(std::span<const BoatState> boats, double time, float dt, glm::vec2 windDirection,
-                const SeaSurface* sea);
+                const SeaSurface* sea, glm::vec3 eye);
     void setCourse(std::optional<glm::vec2> mark) { m_course = mark; } // what the pointers on the compasses show
 
     std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }

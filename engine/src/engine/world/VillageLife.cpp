@@ -177,8 +177,10 @@ struct Settling {
         // The pier: ships lie on one side, people fish from the other, and at the end one looks out to sea
         for (size_t k = 0; k < layout.piers.size(); ++k) {
             const IslandLayout::Pier& pier = layout.piers[k];
-            const glm::vec3 out{pier.way.x, 0.0f, pier.way.y}, side = k == 0 ? glm::vec3(along.x, 0.0f, along.y) : glm::vec3(-sea.x, 0.0f, -sea.y); // from the arms, out to sea
-            for (float s = k == 0 ? 13.1f : 1.0f; s < pier.length - 3.0f; s += k == 0 ? 12.0f : 8.0f) {
+            const bool arm = glm::dot(pier.way, sea) < 0.5f;
+            const float outer = glm::dot(glm::vec2(pier.root.x, pier.root.z) - island.square, along) < -10.0f ? -1.0f : 1.0f; // where the ships lie
+            const glm::vec3 out{pier.way.x, 0.0f, pier.way.y}, side = arm ? glm::vec3(-sea.x, 0.0f, -sea.y) : outer * glm::vec3(along.x, 0.0f, along.y); // from the arms, out to sea
+            for (float s = arm ? 1.0f : 13.1f; s < pier.length - 3.0f; s += arm ? 8.0f : 12.0f) {
                 const glm::vec3 edge = pier.root + out * s - side * (pier.half - 0.11f);
                 add(D::Fish, edge + side * 0.55f, std::atan2(-side.x, -side.z), 0.6f, edge + glm::vec3(0.0f, -kHip, 0.0f));
             }

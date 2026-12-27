@@ -79,6 +79,7 @@ struct Island {
     uint32_t streetCount = 0;
     glm::vec2 bay{0.0f};
     float bayRadius = 0.0f;
+    std::array<float, 2> quays{}; // SettlementType::quays, those there is room for
 
     float townDistance(glm::vec2 p) const;   // to the level ground of the village, < 0 on it
     float streetDistance(glm::vec2 p) const; // to the edge of the nearest street, < 0 on it

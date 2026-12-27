@@ -35,8 +35,13 @@ bool pierWithinReach(const BoatState& boat, const WorldColliders& colliders);
 struct Berth {
     glm::vec3 edge{0.0f};
     glm::vec2 out{0.0f, 1.0f};
+    glm::vec2 sea{1.0f, 0.0f}; // along the pier, away from the land
+    float head = 16.0f;        // metres from here to the end of the pier
+    float arm = 0.0f;          // how far the pier's arm reaches out there, past her side
 };
 // Port side to the pier, all lines on that side made fast, anchor up.
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders);
+// All lines on one side, to whatever bollards they reach. side: 1 = port, -1 = starboard.
+void tieAlongside(BoatState& boat, float side, const WorldColliders& colliders);
 
 } // namespace ocean

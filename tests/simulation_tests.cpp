@@ -16,6 +16,7 @@
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/multiplayer/WorldSave.hpp>
 #include <engine/net/UdpSocket.hpp>
+#include <engine/traffic/TradeFleet.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/WorldColliders.hpp>
@@ -309,7 +310,7 @@ void anchor() {
 
 // Every village pier: deep water at its head, room for a ship, bollards, and no boats in the way.
 void piers() {
-    int villages = 0, shallow = 0, blocked = 0, bare = 0, boats = 0;
+    int villages = 0, shallow = 0, blocked = 0, bare = 0, boats = 0, more = 0;
     float shallowest = -100.0f;
     for (uint32_t seed = 1; seed <= 4; ++seed) {
         SessionConfig c;
@@ -338,6 +339,17 @@ void piers() {
                 }
                 shallowest = std::max(shallowest, bed);
                 if (bed > -4.0f) ++shallow;
+                for (size_t i = 1; i < layout->berths.size(); ++i) { // at the other piers as well
+                    ++more;
+                    sim.prefetch(layout->berths[i].edge, true);
+                    BoatState other = makeBoat(1, 2, {}, 0.0f);
+                    moorAlongside(other, layout->berths[i], *sim.colliders);
+                    float under = -100.0f;
+                    for (const glm::vec3& k : boatModel(1).keelPoints) under = std::max(under, sim.world->height(glm::vec2(other.toWorld(k).x, other.toWorld(k).z)));
+                    if (linesTied(other) != 2) ++bare;
+                    if (under > -4.0f) ++shallow;
+                    if (glm::length(other.position - ship.position) < 16.0f) ++blocked;
+                }
                 for (const PlacedProp& prop : layout->props) {
                     const glm::vec3 p{prop.instance.positionScale};
                     if ((prop.kind == PropKind::Rowboat || prop.kind == PropKind::Sailboat) && sim.world->height(glm::vec2(p.x, p.z)) < 0.2f) ++boats;
@@ -347,6 +359,184 @@ void piers() {
     std::printf("  %d villages: %d without a pier, %d too shallow (worst %.1f m), %d without two bollards, %d boats afloat\n", villages, blocked, shallow, d(shallowest), bare, boats);
     check(villages > 10 && blocked == 0 && shallow == 0 && bare == 0, "a galleon can moor at every village");
     check(boats == 0, "and nothing is in her way");
+    std::printf("  %d more places at second and third piers\n", more);
+    check(more >= 4, "bigger places have more than one pier");
+}
+
+// The islanders' ships: for the better part of an hour they come and go, wait for each other and
+// for the crew's ship, and run into nothing.
+void traders() {
+    int delivered = 0, waited = 0, touched = 0, aground = 0, inPiers = 0, shared = 0, leaps = 0, jumpedQueue = 0;
+    for (const uint32_t seed : {1337u, 977u, 4242u}) {
+        SessionConfig c;
+        c.world.seed = seed;
+        JobSystem jobs{2};
+        SimulationWorld sim(c, jobs);
+        const Island home = *sim.world->islandInCell(0, 0);
+        const Berth berth = *sim.colliders->layout(home)->berth;
+        std::vector<BoatState> crew{makeBoat(1, 1, {}, 0.0f)};
+        moorAlongside(crew[0], berth, *sim.colliders);
+        const std::vector<glm::vec2> people{glm::vec2(berth.edge.x, berth.edge.z)};
+        TradeFleet fleet(jobs);
+        fleet.clear(seed);
+        std::map<uint16_t, BoatState> before;
+        std::map<uint16_t, uint32_t> tasks;
+        std::vector<Solid> solids;
+        constexpr float kStep = 0.05f;
+        size_t most = 0, places = 0;
+        int cameHome = 0, waitedHere = 0;
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < static_cast<int>(2400.0f / kStep); ++i) {
+            const double time = static_cast<double>(kStep) * i;
+            if (i < 400) std::this_thread::sleep_for(std::chrono::milliseconds(5)); // the world is explored in the background
+            if (i == static_cast<int>(1200.0f / kStep)) crew[0].position += glm::vec3(0.0f, 0.0f, 9000.0f); // sails away
+            sim.sea->setTime(time);
+            fleet.step(6, {sim, crew, people, {}}, kStep);
+            const auto ships = fleet.ships();
+            const auto reports = fleet.reports();
+            most = std::max(most, ships.size());
+            for (size_t k = 0; k < ships.size(); ++k) {
+                const BoatState& b = ships[k];
+                const TradeTask task = b.trading.task;
+                uint32_t& seen = tasks[b.id];
+                const auto last = before.find(b.id);
+                if (last != before.end()) {
+                    const TradeTask was = last->second.trading.task;
+                    if (glm::length(b.position - last->second.position) > 0.5f + 12.0f * kStep || std::abs(std::remainder(b.heading() - last->second.heading(), glm::two_pi<float>())) > 0.03f)
+                        if (leaps++ < 5) std::printf("    seed %u, %.0f s: ship %d leaps %.2f m, task %d\n", seed, time, b.id, d(glm::length(b.position - last->second.position)), static_cast<int>(task));
+                    const bool here = reports[k].port == std::pair(home.cellX, home.cellZ);
+                    if (task != was) {
+                        if (task == TradeTask::Unloading) ++delivered, cameHome += here;
+                        if (task == TradeTask::Waiting) ++waited, waitedHere += here;
+                    }
+                }
+                seen |= 1u << static_cast<uint32_t>(task);
+                before.insert_or_assign(b.id, b);
+                if (reports[k].berth >= 0)
+                    for (size_t o = 0; o < k; ++o) shared += reports[o].berth == reports[k].berth && reports[o].port == reports[k].port;
+                if (i % 10) continue;
+                // --- Every half a second: clear of the ground, of the piers and of each other
+                const BoatModel& model = boatModel(b.type);
+                for (const glm::vec3& p : model.keelPoints) {
+                    const glm::vec3 w = b.toWorld(p);
+                    if (sim.world->height(glm::vec2(w.x, w.z)) < w.y) continue;
+                    if (aground++ < 5) std::printf("    seed %u, %.0f s: ship %d (type %d) aground at %.0f %.0f, task %d\n", seed, time, b.id, b.type, d(w.x), d(w.z), static_cast<int>(task));
+                    break;
+                }
+                auto overlaps = [&](const BoatState& other) {
+                    if (glm::length(other.position - b.position) > model.halfLength + boatModel(other.type).halfLength) return false;
+                    std::vector<Solid> boxes;
+                    appendHullBoxes(other, boxes);
+                    return std::ranges::any_of(model.sidePoints, [&](const glm::vec3& p) {
+                        const glm::vec3 w = b.toWorld(p);
+                        return std::ranges::any_of(boxes, [&](const Solid& s) { const glm::vec2 q = glm::abs(s.toLocal({w.x, w.z})); return q.x < s.half.x && q.y < s.half.z; });
+                    });
+                };
+                for (const std::span<const BoatState> list : {ships, std::span<const BoatState>(crew)})
+                    for (const BoatState& o : list)
+                        if (o.id != b.id && overlaps(o) && touched++ < 5) std::printf("    seed %u, %.0f s: ship %d (task %d) touches %d (task %d)\n", seed, time, b.id, static_cast<int>(task), o.id, static_cast<int>(o.trading.task));
+                if (task == TradeTask::Sailing || i % 40) continue;
+                solids.clear();
+                sim.colliders->prefetch({b.position.x, b.position.z}, true);
+                sim.colliders->gather({b.position.x, b.position.z}, model.halfLength, solids);
+                for (const Solid& s : solids)
+                    if (s.top() > 0.3f && std::ranges::any_of(model.sidePoints, [&](const glm::vec3& p) { const glm::vec2 q = glm::abs(s.toLocal({b.toWorld(p).x, b.toWorld(p).z})); return q.x < s.half.x - 0.05f && q.y < s.half.z - 0.05f; })) {
+                        if (inPiers++ < 5) std::printf("    seed %u, %.0f s: ship %d in a pier, task %d\n", seed, time, b.id, static_cast<int>(task));
+                        break;
+                    }
+            }
+            if (i == static_cast<int>(1200.0f / kStep)) places = sim.colliders->layout(home)->berths.size(), jumpedQueue += places == 1 && cameHome > 0;
+        }
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        std::printf("  seed %u: %s with %zu places, up to %zu ships, %d arrivals here, %d waited here, %.1f s\n", seed, home.town().name, places, most, cameHome, waitedHere, took);
+        check(most >= 4, "there are ships about");
+        check(cameHome > 0, "and some come to the village where the crew is");
+    }
+    std::printf("  %d deliveries, %d had to wait\n", delivered, waited);
+    check(delivered >= 12 && waited > 0, "they trade, and wait when there is no place");
+    check(shared == 0 && jumpedQueue == 0, "never two at one place, nor where the crew's ship lies");
+    check(touched == 0, "they run into nobody");
+    check(aground == 0 && inPiers == 0, "nor aground or into a pier");
+    check(leaps == 0, "and move like ships");
+}
+
+// The same ships over the network: two people see them alike, and one of them goes along for a while.
+void sharedTraders() {
+    SessionConfig c;
+    c.traders = static_cast<int>(kMaxTraders);
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    auto run = [&](double seconds) {
+        using Clock = std::chrono::steady_clock;
+        const auto start = Clock::now();
+        for (auto last = start; last - start < std::chrono::duration<double>(seconds);) { // by the clock: a sleep takes longer on some systems
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto now = Clock::now();
+            for (auto& cl : clients) cl.update(std::chrono::duration<float>(now - last).count(), {});
+            last = now;
+        }
+    };
+    const auto seenBy = [](const GameClient& cl) { return std::ranges::count_if(cl.boats(), [](const BoatState& b) { return isTrader(b.id); }); };
+    run(14.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    std::printf("  %zu ships at the server, %td and %td seen, steps of %.2f ms\n", server.traders().size(), seenBy(clients[0]), seenBy(clients[1]), d(server.stepMilliseconds()));
+    check(seenBy(clients[0]) >= 4 && seenBy(clients[0]) == seenBy(clients[1]), "both see the ships of the islanders");
+    float apart = 0.0f;
+    bool alike = true;
+    for (const BoatState& a : clients[0].boats()) {
+        const auto b = std::ranges::find(clients[1].boats(), a.id, &BoatState::id);
+        if (b == clients[1].boats().end()) alike = false;
+        else apart = std::max(apart, glm::length(a.position - b->position)), alike &= a.type == b->type && a.trading.good == b->trading.good && a.trading.cellX == b->trading.cellX;
+    }
+    std::printf("  at most %.2f m apart\n", d(apart));
+    check(alike && apart < 1.5f, "in the same places, with the same goods");
+
+    // --- Aboard one that is at sea
+    uint16_t ship = 0;
+    for (const auto& [b, report] : server.traders())
+        if (b.trading.task == TradeTask::Sailing) ship = b.id;
+    if (!ship) return check(false, "one is under way");
+    // Their own ship comes close first: what is far off moves a lot when she rolls
+    for (int i = 0; i < 5 && clients[0].predicted().boat != ship; ++i) {
+        const auto boats = server.boatsAt(1e9);
+        const BoatState* other = findBoat(boats, ship);
+        if (!other) break;
+        const glm::vec3 beside = other->toWorld({40.0f, 0.0f, -25.0f});
+        server.modifyBoats([&](std::vector<BoatState>& own) { own.front().position = {beside.x, 0.0f, beside.z}, own.front().velocity = own.front().spin = glm::vec3(0.0f); });
+        run(0.3);
+        const auto now = server.boatsAt(1e9);
+        const BoatState *from = findBoat(now, clients[0].predicted().boat), *to = findBoat(now, ship);
+        if (from && to) server.movePlayer(clients[0].id(), from->toLocal(to->toWorld(to->spec().spawns.front() + glm::vec3(0.0f, 0.6f, 0.0f))));
+        run(1.5);
+    }
+    check(clients[0].predicted().boat == ship, "one can stand on her deck");
+    const BoatState* there = findBoat(clients[0].boats(), ship);
+    const glm::vec3 from = there ? there->position : glm::vec3(0.0f);
+    const uint32_t corrected = clients[0].stats().corrections;
+    run(6.0);
+    there = findBoat(clients[0].boats(), ship);
+    const float way = there ? glm::length(there->position - from) : 0.0f;
+    std::printf("  carried %.0f m, %u corrections\n", d(way), clients[0].stats().corrections - corrected);
+    check(clients[0].predicted().boat == ship && way > 10.0f && clients[0].stats().corrections - corrected < 3, "and sail along");
+    PlayerControls helm;
+    helm.use = true;
+    clients[0].update(0.0102f, helm);
+    run(0.5);
+    check(clients[0].predicted().station < 0, "her crew does not let go of the wheel");
+    PlayerControls home;
+    home.returnAboard = true;
+    clients[0].update(0.0102f, home);
+    run(1.0);
+    check(clients[0].predicted().boat != 0 && !isTrader(clients[0].predicted().boat), "and go back to their own ship");
+    SessionConfig none = server.config();
+    none.traders = 0;
+    server.setConfig(none);
+    run(3.0);
+    check(server.traders().size() <= 6, "with none wanted, those out of sight are gone");
 }
 
 // Every house in the catalogue is furnished sensibly: nothing overlaps or covers a window, and
@@ -4531,7 +4721,7 @@ void sharedFishing() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"rooms", rooms}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
                                                         {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
     for (const auto& [name, test] : tests)
