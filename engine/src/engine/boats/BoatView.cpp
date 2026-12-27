@@ -25,10 +25,20 @@ void BoatView::add(PropKind kind, glm::vec3 position, const glm::quat& q, glm::v
     m_instances[static_cast<size_t>(kind)].push_back({glm::vec4(position, scale), {q.x, q.y, q.z, q.w}, params});
 }
 
-void BoatView::update(std::span<const BoatState> boats, double time, float dt, glm::vec2 wind, const SeaSurface* sea) {
+void BoatView::update(std::span<const BoatState> boats, double time, float dt, glm::vec2 wind, const SeaSurface* sea, glm::vec3 eye) {
     for (auto& list : m_instances) list.clear();
     m_lights.clear();
     m_hulls.clear();
+    const auto gone = [&](const auto& e) { return std::ranges::find(boats, e.first, &BoatState::id) == boats.end(); };
+    std::erase_if(m_bells, gone), std::erase_if(m_wakes, gone), std::erase_if(m_contacts, gone), std::erase_if(m_pumps, gone);
+    // There is only room for so many wakes and bow waves: those nearest to the eye get them
+    float reach = 1e9f;
+    if (boats.size() > kMaxHulls) {
+        std::vector<float> away;
+        for (const BoatState& boat : boats) away.push_back(glm::length(boat.position - eye));
+        std::ranges::nth_element(away, away.begin() + kMaxHulls - 1);
+        reach = away[kMaxHulls - 1];
+    }
     for (const BoatState& boat : boats) {
         const auto [bell, first] = m_bells.try_emplace(boat.id, Bell{.strokes = boat.bell});
         Bell& b = bell->second;
@@ -40,7 +50,7 @@ void BoatView::update(std::span<const BoatState> boats, double time, float dt, g
         addBoat(boat, wind);
         addDamage(boat, time, dt);
         if (boat.awash()) continue; // nothing keeps the sea out any more
-        if (m_hulls.size() >= kMaxHulls) continue;
+        if (m_hulls.size() >= kMaxHulls || glm::length(boat.position - eye) > reach) continue;
         addWater(boat, time);
         if (sea) disturb(boat, time, *sea, m_hulls.back());
     }

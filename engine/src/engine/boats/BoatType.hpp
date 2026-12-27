@@ -166,6 +166,9 @@ struct BoatType {
     std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
     Flood flood;
     std::vector<GunSpec> guns; // at most kMaxGuns; addCannon()
+    // Ships of the islanders (traffic/TradeFleet.hpp)
+    float trade = 1.0f;           // how common she is among those who trade; 0 = never seen there
+    std::vector<glm::vec3> cargo; // on deck, where they stow their goods, in this order
 };
 
 struct DeckHole { // for stairs

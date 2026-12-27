@@ -298,6 +298,7 @@ void GameClient::advanceClock(double now, float dt) {
 }
 
 bool GameClient::stationTaken(uint16_t boat, int station) const {
+    if (isTrader(boat)) return true; // her own crew
     if (m_received.empty()) return false;
     return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
 }
@@ -307,7 +308,7 @@ std::optional<MooringAction> GameClient::mooring() const {
 }
 bool GameClient::pierWithinReach() const {
     const BoatState* boat = m_sim && m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
-    return boat && ocean::pierWithinReach(*boat, *m_sim->colliders);
+    return boat && !isTrader(boat->id) && ocean::pierWithinReach(*boat, *m_sim->colliders);
 }
 
 std::optional<Interaction> GameClient::interaction() const {

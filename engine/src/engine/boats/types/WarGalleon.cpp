@@ -10,6 +10,8 @@ BoatType warGalleon() {
     b.name = "War galleon";
     b.topSpeed = 9.4f; // the guns weigh something
     b.turnRate = 0.22f;
+    b.trade = 0.0f; // no merchant sails her
+    b.cargo.clear();
     for (PartSpec& part : b.parts) {
         if (part.mesh == PropKind::GalleonHull) part.mesh = PropKind::WarGalleonHull;
         if (part.mesh == PropKind::GalleonSail) part.mesh = PropKind::WarGalleonSail;

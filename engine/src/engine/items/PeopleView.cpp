@@ -64,7 +64,7 @@ PeopleView::Person& PeopleView::play(uint32_t key, const Appearance& look, const
     return p;
 }
 
-PeopleView::Person& PeopleView::sailor(uint8_t id, const PlayerState& p, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt) {
+PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt) {
     const BoatState* boat = p.boat ? findBoat(boats, p.boat) : nullptr;
     Act act;
     act.position = worldPose(p, boats).position;

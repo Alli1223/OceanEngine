@@ -45,7 +45,7 @@ std::optional<MooringAction> reachableMooring(const PlayerState& player, std::sp
     if (player.mode != PlayerMode::Walk || player.station >= 0) return std::nullopt;
     if (player.boat) { // at the rail
         const BoatState* boat = findBoat(boats, player.boat);
-        if (!boat) return std::nullopt;
+        if (!boat || isTrader(boat->id)) return std::nullopt; // her own crew sees to that
         const auto& cleats = boat->spec().cleats;
         size_t line = cleats.size();
         float nearest = kReach;
@@ -71,14 +71,14 @@ std::optional<MooringAction> reachableMooring(const PlayerState& player, std::sp
     const glm::vec3 post = *std::ranges::min_element(posts, {}, [&](const glm::vec3& p) { return flatDistance(p, player.position); });
     for (const BoatState& boat : boats)
         for (size_t i = 0; i < boat.spec().cleats.size(); ++i)
-            if (boat.lines[i].tied && glm::length(boat.lines[i].post - post) < 0.5f) return MooringAction{boat.id, static_cast<uint8_t>(i), true, post};
+            if (!isTrader(boat.id) && boat.lines[i].tied && glm::length(boat.lines[i].post - post) < 0.5f) return MooringAction{boat.id, static_cast<uint8_t>(i), true, post};
     std::optional<MooringAction> best;
     float nearest = kThrow;
     for (const BoatState& boat : boats)
         for (size_t i = 0; i < boat.spec().cleats.size(); ++i) {
             const glm::vec3 local = boat.spec().cleats[i];
             const float outward = (boat.toLocal(post).x - local.x) * (local.x < 0.0f ? -1.0f : 1.0f), distance = flatDistance(boat.toWorld(local), post);
-            if (boat.lines[i].tied || outward < -0.8f || distance >= nearest) continue;
+            if (isTrader(boat.id) || boat.lines[i].tied || outward < -0.8f || distance >= nearest) continue;
             nearest = distance;
             best = MooringAction{boat.id, static_cast<uint8_t>(i), false, post};
         }
@@ -111,10 +111,14 @@ void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& co
     b.type = boat.type;
     b.position = {berth.edge.x + berth.out.x * off, 0.0f, berth.edge.z + berth.out.y * off};
     b.rotation = glm::angleAxis(std::atan2(berth.out.y, -berth.out.x), glm::vec3(0, 1, 0));
-    for (size_t i = 0; i < b.spec().cleats.size(); ++i)
-        if (b.spec().cleats[i].x > 0.0f)
-            if (const auto post = postFor(b, i, colliders)) applyMooring(b, {b.id, static_cast<uint8_t>(i), false, *post});
+    tieAlongside(b, 1.0f, colliders);
     boat = b;
+}
+
+void tieAlongside(BoatState& boat, float side, const WorldColliders& colliders) {
+    for (size_t i = 0; i < boat.spec().cleats.size(); ++i)
+        if (boat.spec().cleats[i].x * side > 0.0f && !boat.lines[i].tied)
+            if (const auto post = postFor(boat, i, colliders)) applyMooring(boat, {boat.id, static_cast<uint8_t>(i), false, *post});
 }
 
 } // namespace ocean

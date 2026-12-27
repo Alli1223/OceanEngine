@@ -381,6 +381,10 @@ BoatState interpolateBoats(const BoatState& a, const BoatState& b, float t, floa
     s.cable = glm::mix(a.cable, b.cable, t);
     s.water = glm::mix(a.water, b.water, t);
     s.pump = glm::mix(a.pump, b.pump, t);
+    if (a.trading.task == b.trading.task) {
+        s.trading.aboard = glm::mix(a.trading.aboard, b.trading.aboard, t);
+        s.trading.ashore = glm::mix(a.trading.ashore, b.trading.ashore, t);
+    }
     for (size_t i = 0; i < kMaxSails; ++i) {
         s.sails[i].lowered = glm::mix(a.sails[i].lowered, b.sails[i].lowered, t);
         s.sails[i].angle = glm::mix(a.sails[i].angle, b.sails[i].angle, t);

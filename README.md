@@ -99,6 +99,23 @@ restart. The systemd service does so by itself; a server started by hand only if
   server does not start.
 - To begin again from nothing, stop the server and delete `world.sav`. To make a backup, copy it.
 
+## Trading ships
+
+The islanders have ships of their own, which carry goods from village to village. They unload,
+take on what is made there, sail to another island and wait at anchor outside when there is no
+free place at a pier. A pier where the crew's own ship lies is not free either. Villages have
+one pier, larger ones and towns two, harbour towns three, where the bay is wide enough.
+
+- The spyglass shows where a trader is bound and what she carries. One can climb aboard and
+  sail along; H leads back to one's own ship.
+- `--traders N` sets how many there are around the crew: 0 to 12, 6 unless told otherwise.
+  They are not saved: after a restart others are about.
+- Any type of ship can take part. `BoatType::trade` says how common she is among them (0 =
+  never) and `BoatType::cargo` where the goods stand on deck.
+- How they behave is in `engine/src/engine/traffic`, what their crews are seen doing in
+  `items/CrewView.cpp`. To look at one: `ocean --host --watch trader-at-pier` (or `trader`,
+  `trader-at-sea`, `trader-waiting`).
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`
@@ -174,7 +191,8 @@ side, and comes with them loaded. Take one with F. A click fires it; then hold t
 it again, which takes one person seven seconds. A and D train it, W and S raise and lower the
 muzzle, and the prompt says how far it carries the way she lies now. A hit holes the other ship:
 two sizes near the waterline, one above it, and nothing worse than splinters in the rigging. With
-damage switched off, shots do no harm. There is no end to powder and shot.
+damage switched off, shots do no harm, and nothing ever holes the ships of the islanders. There is no
+end to powder and shot.
 
 | To add | Where |
 |---|---|

@@ -5,6 +5,7 @@
 #include "Wayfinding.hpp"
 
 #include "HudText.hpp"
+#include "LookoutHud.hpp"
 
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
@@ -290,6 +291,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
+        if (isTrader(boat->id)) state = std::format("{}     H  back to your ship", traderReport(client, *boat)[1]);
         if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
         if (self.tool == Tool::Bucket) {
             if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};

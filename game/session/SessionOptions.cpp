@@ -46,6 +46,8 @@ ArgResult parseSessionArg(std::string_view arg, const std::function<std::string_
         float seconds = 0.0f;
         if (!parseNumber(next(), seconds)) return ArgResult::Bad;
         options.startTime = static_cast<double>(seconds);
+    } else if (arg == "--traders") {
+        if (!parseNumber(next(), options.traders) || options.traders < 0 || options.traders > static_cast<int>(ocean::kMaxTraders)) return ArgResult::Bad;
     } else if (arg == "--ship") {
         options.ship = next();
         const auto& ships = ocean::boatTypes();
@@ -80,6 +82,7 @@ ocean::SessionConfig makeSessionConfig(const SessionOptions& options) {
     for (size_t i = 0; i < ships.size(); ++i)
         if (ships[i].id == options.ship) c.ship = static_cast<uint16_t>(i);
     c.fleet = true;
+    c.traders = options.traders;
     for (const auto& [name, value] : options.worldOverrides)
         if (!setWorldParam(c.world, name, value)) ocean::log::warn("Unknown --world setting '{}={}'", name, value);
     c.world.seed = options.seed.value_or(c.world.seed);
