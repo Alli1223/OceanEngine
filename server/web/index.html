@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ocean server status</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: light; --page:#f9f9f9; --card:#fff; --ink:#191919; --soft:#666; --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.1); --series:#257de0; --track:#cce3fd; --good:#0aac23; --warn:#fbb315; --bad:#dc3c3d; }
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0b0b0b; --card:#191919; --ink:#efefef; --soft:#9c9c9c; --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.1); --series:#338ced; --track:#0e3d7e; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1120px; margin: 0 auto; padding: 28px 16px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 24px; margin: 0; }
+h2 { font-size: 17px; margin: 32px 0 12px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0; }
+.soft { color: var(--soft); }
+#state { font-weight: 600; }
+#state::before { content: attr(data-icon); margin-right: 7px; }
+#state[data-level=good]::before { color: var(--good); } #state[data-level=warn]::before { color: var(--warn); } #state[data-level=bad]::before { color: var(--bad); }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); margin-top: 12px; }
+.card { background: var(--card); border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.label, .note { color: var(--soft); font-size: 13px; }
+.value { font-size: 27px; font-weight: 600; line-height: 1.3; }
+.meter { height: 6px; border-radius: 3px; background: var(--track); margin: 6px 0; overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 3px; background: var(--series); }
+.head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.plot { position: relative; margin-top: 8px; }
+svg { display: block; width: 100%; height: 130px; overflow: visible; outline-offset: 3px; }
+svg text { fill: var(--soft); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--card); border: 1px solid var(--axis); border-radius: 6px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+.tip b { font-size: 13px; margin-right: 6px; }
+#players { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; overflow-wrap: anywhere; }
+.scroll { overflow: auto; max-height: 340px; margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--soft); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+details { margin-top: 28px; } summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ocean server</h1>
+    <div><span id="state" role="status" data-icon="○">Connecting…</span></div>
+  </header>
+  <h2>Game</h2>
+  <div class="grid" id="game"></div>
+  <div class="card" style="margin-top:12px"><div class="label">Aboard now</div><ul id="players"></ul></div>
+  <div class="grid charts" id="gameCharts"></div>
+  <h2>Machine</h2>
+  <div class="grid" id="system"></div>
+  <div class="grid charts" id="systemCharts"></div>
+  <details><summary>Readings as a table</summary><div class="scroll"><table><thead></thead><tbody></tbody></table></div></details>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const svg = (tag, attrs, text) => { const e = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text !== undefined) e.textContent = text; return e; };
+const num = (v, d = 0) => v == null ? "–" : v.toLocaleString("en", { minimumFractionDigits: d, maximumFractionDigits: d });
+const MB = 1048576;
+const bytes = v => v == null ? "–" : v >= 1024 * MB ? num(v / MB / 1024, 1) + " GB" : v >= MB ? num(v / MB, v < 10 * MB ? 1 : 0) + " MB" : num(v / 1024, v < 10240 ? 1 : 0) + " KB";
+const span = s => { const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60; return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : m ? `${m} min` : `${Math.floor(s)} s`; };
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+const charts = [
+  { key: "tick", in: "gameCharts", name: "Tick rate", unit: "per second", show: v => num(v, 1), limit: 60, limitName: "Target 60", least: 70 },
+  { key: "step", in: "gameCharts", name: "Slowest tick", unit: "ms", show: v => num(v, 2), least: 2 },
+  { key: "players", in: "gameCharts", name: "Players", unit: "", show: v => num(v), least: 4 },
+  { key: "game_memory", in: "gameCharts", name: "Game memory", unit: "MB", scale: MB, show: v => num(v, 1), least: 40 },
+  { key: "cpu", in: "systemCharts", name: "CPU", unit: "%", show: v => num(v, 1), least: 10 },
+  { key: "memory", in: "systemCharts", name: "Memory in use", unit: "MB", scale: MB, show: v => num(v), least: 256 },
+];
+let history = [], keep = 450, period = 2;
+
+const tiles = {};
+function tile(parent, name, value, note, part) {
+  const id = parent + name;
+  if (!tiles[id]) {
+    const card = el("div", "card"), t = tiles[id] = { value: el("div", "value"), note: el("div", "note") };
+    card.append(el("div", "label", name), t.value);
+    if (part !== undefined) { const m = el("div", "meter"); t.bar = el("i"); m.append(t.bar); card.append(m); }
+    card.append(t.note); $(parent).append(card);
+  }
+  tiles[id].value.textContent = value; tiles[id].note.textContent = note;
+  if (tiles[id].bar) tiles[id].bar.style.width = Math.min(100, 100 * (part || 0)) + "%";
+}
+
+for (const c of charts) {
+  const card = el("div", "card"), head = el("div", "head"); c.now = el("span", "note");
+  head.append(el("h3", "", c.unit ? `${c.name} (${c.unit})` : c.name), c.now);
+  c.plot = el("div", "plot"); c.svg = svg("svg", { tabindex: 0, role: "img" }); c.tip = el("div", "tip"); c.tip.hidden = true;
+  c.plot.append(c.svg, c.tip); card.append(head, c.plot); $(c.in).append(card);
+  const move = x => { c.at = x; hover(c); };
+  c.svg.addEventListener("pointermove", e => move(c.index(e.clientX - c.svg.getBoundingClientRect().left)));
+  c.svg.addEventListener("pointerleave", () => move(null));
+  c.svg.addEventListener("blur", () => move(null));
+  c.svg.addEventListener("focus", () => { if (c.svg.matches(":focus-visible")) move(history.length - 1); });
+  c.svg.addEventListener("keydown", e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (by) { e.preventDefault(); move(Math.max(0, Math.min(history.length - 1, (c.at ?? history.length - 1) + by))); }
+  });
+}
+const nice = v => { const p = 10 ** Math.floor(Math.log10(v)); return [1, 2, 4, 5, 10].map(m => m * p).find(m => m >= v); };
+
+function draw(c) {
+  const W = c.svg.clientWidth || 320, H = 130, L = 36, R = 8, T = 16, B = 18, scale = c.scale || 1;
+  const values = history.map(p => p[c.key] == null ? null : p[c.key] / scale);
+  const step = nice(Math.max(c.least, ...values.map(v => v || 0)) / 2), top = c.limit && step * 2 > 80 && Math.max(...values) < 80 ? 80 : step * 2;
+  const end = history.length ? history.at(-1).t : 0, wide = keep * period;
+  const X = t => W - R - (end - t) / wide * (W - L - R), Y = v => H - B - v / top * (H - B - T);
+  c.svg.setAttribute("viewBox", `0 0 ${W} ${H}`); c.svg.replaceChildren();
+  for (const v of [0, top / 2, top]) {
+    c.svg.append(svg("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: v ? "var(--grid)" : "var(--axis)" }), svg("text", { x: L - 6, y: Y(v) + 4, "text-anchor": "end" }, num(v, Number.isInteger(v) ? 0 : 1)));
+  }
+  for (const m of [15, 10, 5, 0]) c.svg.append(svg("text", { x: X(end - m * 60), y: H - 3, "text-anchor": m === 15 ? "start" : m ? "middle" : "end" }, m ? `${m} min ago` : "now"));
+  if (c.limit) c.svg.append(svg("line", { x1: L, x2: W - R, y1: Y(c.limit), y2: Y(c.limit), stroke: "var(--soft)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }), svg("text", { x: L + 4, y: Y(c.limit) - 5 }, c.limitName));
+  let path = "", down = false, before = 0;
+  history.forEach((p, i) => {
+    if (values[i] == null || p.t - before > 3 * period) down = false; // a gap in the readings is a gap in the line
+    before = p.t;
+    if (values[i] == null) return;
+    path += `${down ? "L" : "M"}${X(p.t).toFixed(1)} ${Y(values[i]).toFixed(1)}`; down = true;
+  });
+  c.svg.append(svg("path", { d: path, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  const latest = values.at(-1);
+  if (latest != null) c.svg.append(svg("circle", { cx: X(end), cy: Y(latest), r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2 }));
+  c.now.textContent = latest == null ? "no reading" : `now ${c.show(latest)}`;
+  c.svg.setAttribute("aria-label", `${c.name}, last 15 minutes. ${c.now.textContent} ${c.unit}. Arrow keys read single values.`);
+  c.mark = svg("g", {}); c.svg.append(c.mark);
+  c.index = px => { let best = 0; history.forEach((p, i) => { if (Math.abs(X(p.t) - px) < Math.abs(X(history[best].t) - px)) best = i; }); return best; };
+  c.place = i => ({ x: X(history[i].t), y: values[i] == null ? null : Y(values[i]), v: values[i], W, T, H, B });
+  hover(c);
+}
+function hover(c) {
+  c.mark.replaceChildren(); c.tip.hidden = true;
+  if (c.at == null || !history[c.at]) return;
+  const p = c.place(c.at);
+  c.mark.append(svg("line", { x1: p.x, x2: p.x, y1: p.T, y2: p.H - p.B, stroke: "var(--axis)" }));
+  if (p.y != null) c.mark.append(svg("circle", { cx: p.x, cy: p.y, r: 4, fill: "var(--series)", stroke: "var(--card)", "stroke-width": 2 }));
+  c.tip.replaceChildren(el("b", "", p.v == null ? "no reading" : `${c.show(p.v)} ${c.unit === "per second" ? "/s" : c.unit}`), el("span", "soft", clock(history[c.at].t)));
+  c.tip.hidden = false;
+  c.tip.style.left = Math.max(0, Math.min(p.W - c.tip.offsetWidth, p.x + (p.x > p.W / 2 ? -c.tip.offsetWidth - 10 : 10))) + "px";
+}
+
+function state(level, icon, text) { const s = $("state"); s.dataset.level = level; s.dataset.icon = icon; if (s.textContent !== text) s.textContent = text; }
+function show(d) {
+  const g = d.game, s = d.system;
+  if (!g) state("bad", "✕", "Game server is not running");
+  else if (g.tick_rate < 0.95 * g.tick_target) state("warn", "▲", "Running slowly");
+  else state("good", "●", g.paused ? "Online, waiting for players" : "Online");
+  const G = g || {};
+  tile("game", "Players", g ? `${G.players.length} of ${G.max_players}` : "–", g ? `UDP port ${G.port}` : "");
+  tile("game", "Tick rate", g ? num(G.tick_rate, 1) : "–", g ? `per second, target ${G.tick_target}` : "");
+  tile("game", "Time per tick", g ? num(G.step_ms, 2) + " ms" : "–", g ? `slowest ${num(G.slowest_step_ms, 2)} of ${num(1000 / G.tick_target, 1)} ms allowed` : "");
+  tile("game", "Memory", bytes(G.memory), g ? "used by the game server" : "");
+  tile("game", "CPU", G.cpu == null ? "–" : num(G.cpu, 1) + "%", g ? "of one core" : "");
+  tile("game", "Running for", g ? span(G.uptime) : "–", g ? "since the last restart" : "");
+  tile("game", "Time in the world", g ? `${String(Math.floor(G.hour)).padStart(2, "0")}:${String(Math.floor(G.hour % 1 * 60)).padStart(2, "0")}` : "–", g ? (G.paused ? "stands still while empty" : `weather: ${G.weather}`) : "");
+  tile("game", "World", g ? `Seed ${G.seed}` : "–", g ? `${G.ships} ships, starting on the ${G.ship}` : "");
+  $("players").replaceChildren(...(g && g.players.length ? g.players.map(n => el("li", "", n)) : [el("li", "soft", "Nobody")]));
+  tile("system", "CPU", num(s.cpu, 1) + "%", `of ${s.cores} cores`, s.cpu / 100);
+  tile("system", "Memory", bytes(s.memory_used), `of ${bytes(s.memory_total)}`, s.memory_used / s.memory_total);
+  tile("system", "Disk", bytes(s.disk_used), `of ${bytes(s.disk_total)}`, s.disk_used / s.disk_total);
+  tile("system", "Network", `${bytes(s.sent)}/s out`, `${bytes(s.received)}/s in`);
+  tile("system", "Load", num(s.load[0], 2), `${num(s.load[1], 2)} over 5 min, ${num(s.load[2], 2)} over 15 min`);
+  tile("system", "Running for", span(s.uptime), "since the machine started");
+  charts.forEach(draw); rows();
+}
+function rows() {
+  if (!document.querySelector("details").open) return;
+  const head = el("tr"); head.append(el("th", "", "Time"), ...charts.map(c => el("th", "", c.unit ? `${c.name} (${c.unit})` : c.name)));
+  document.querySelector("thead").replaceChildren(head);
+  document.querySelector("tbody").replaceChildren(...history.slice().reverse().map(p => {
+    const r = el("tr"); r.append(el("td", "", clock(p.t)), ...charts.map(c => el("td", "", p[c.key] == null ? "–" : c.show(p[c.key] / (c.scale || 1))))); return r;
+  }));
+}
+document.querySelector("details").addEventListener("toggle", rows);
+addEventListener("resize", () => history.length && charts.forEach(draw));
+
+let whole = true;
+async function poll() {
+  try {
+    const r = await fetch(whole ? "/api/history" : "/api/stats", { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error(r.status);
+    const d = await r.json();
+    if (d.point) {
+      period = d.period;
+      if (whole) history = d.history;
+      else if (!history.length || d.point.t > history.at(-1).t) { history.push(d.point); if (history.length > keep) { history.shift(); for (const c of charts) if (c.at) --c.at; } }
+      whole = false; show(d);
+    }
+  } catch (e) { whole = true; state("bad", "✕", "Status page is not answering"); }
+  setTimeout(poll, 2000);
+}
+poll();
+</script>
+</body>
+</html>

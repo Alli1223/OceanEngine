@@ -34,6 +34,13 @@ server as a systemd service that starts with the machine, and to update it later
 | Stop, start | `sudo systemctl stop ocean-server`, `sudo systemctl start ocean-server` |
 | Uninstall | `sudo systemctl disable --now ocean-server`, then delete the service, the settings and `/usr/local/bin/ocean_server` |
 
+A status page shows the tick rate, players, memory and the machine's load at
+`http://<this machine>:8080`. It answers the local network only (`--public` in
+`/etc/default/ocean-status` changes that) and reads what the server writes with
+`--status-file`. To install or update it:
+
+    server/web/install.sh
+
 To let people in from the internet, forward **UDP** port 27500 on the router to this
 machine (TCP is not used) and allow it in the firewall if there is one
 (`sudo ufw allow 27500/udp`).

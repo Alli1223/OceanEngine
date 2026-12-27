@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
                      "usage: ocean_server [--port N] [--seed N] [--ship galleon|galleon-80s|sloop]\n"
                      "                    [--weather dynamic|clear|rain|gale|storm|fog] [--time HOURS] [--freeze-time]\n"
                      "                    [--world name=value]... [--sim name=value]...\n"
+                     "                    [--status-file PATH]   (state as JSON, every second)\n"
                      "Listens on UDP port %u unless told otherwise.\n",
                      static_cast<unsigned>(ocean::kDefaultPort));
         return help ? EXIT_SUCCESS : EXIT_FAILURE;
