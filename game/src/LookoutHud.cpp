@@ -25,20 +25,19 @@ namespace {
 constexpr float kLowest = 2.5f, kHighest = 9.0f; // magnification
 
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
-ImU32 fade(ImU32 c, float a) { return (c & 0x00FFFFFFu) | (static_cast<ImU32>(static_cast<float>(c >> IM_COL32_A_SHIFT) * std::clamp(a, 0.0f, 1.0f)) << IM_COL32_A_SHIFT); }
 
 struct Look {
     const char *call, *name; // shouted; written at the mark
-    ImU32 color;
+    Color color;
     float height;            // of the mark above the sea, metres
 };
 const Look& lookOf(SightKind kind) {
     static const std::array<Look, static_cast<size_t>(SightKind::Count)> looks{{
-        {"Over there!", "Look here", IM_COL32(255, 244, 214, 235), 3.0f},
-        {"Land ho!", "Land", IM_COL32(255, 226, 150, 240), 45.0f},
-        {"Sail ho!", "A ship", IM_COL32(255, 226, 150, 240), 27.0f},
-        {"Storm ahead!", "Storm", IM_COL32(255, 160, 130, 240), 110.0f},
-        {"Fog bank!", "Fog", IM_COL32(205, 216, 220, 240), 50.0f},
+        {"Over there!", "Look here", Color(255, 244, 214, 235), 3.0f},
+        {"Land ho!", "Land", Color(255, 226, 150, 240), 45.0f},
+        {"Sail ho!", "A ship", Color(255, 226, 150, 240), 27.0f},
+        {"Storm ahead!", "Storm", Color(255, 160, 130, 240), 110.0f},
+        {"Fog bank!", "Fog", Color(205, 216, 220, 240), 50.0f},
     }};
     return looks[std::min(static_cast<size_t>(kind), looks.size() - 1)];
 }
@@ -115,26 +114,24 @@ std::string sightMessage(const GameClient& client, const Sighting& s, const std:
     return text + (ship ? relativeBearing(bearing(way) - bearing({std::sin(ship->heading()), std::cos(ship->heading())})) : std::string("to the ") + compassPoint(bearing(way)));
 }
 
-void LookoutHud::draw(const GameClient& client, const FlyCamera& camera, const Spyglass& glass) {
+void LookoutHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camera, const Spyglass& glass) {
     if (!client.playing() || !client.simulation() || !client.sea()) return;
-    if (glass.raised() > 0.0f) drawGlass(client, camera, glass.raised());
-    drawSightings(client, camera);
+    if (glass.raised() > 0.0f) drawGlass(ui, client, camera, glass.raised());
+    drawSightings(ui, client, camera);
 }
 
-void LookoutHud::drawGlass(const GameClient& client, const FlyCamera& camera, float raised) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize, centre{0.5f * screen.x, 0.5f * screen.y};
+void LookoutHud::drawGlass(Ui& ui, const GameClient& client, const FlyCamera& camera, float raised) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen(), centre{0.5f * screen.x, 0.5f * screen.y};
     const float open = 0.44f * screen.y, corner = std::hypot(centre.x, centre.y);
     const float r = glm::mix(1.15f * corner, open, std::sqrt(raised));
     // Dark all round, softer towards the picture, with a brass edge
-    constexpr int kSides = 96;
-    const auto rim = [&](int i, float radius) { const float a = glm::two_pi<float>() * static_cast<float>(i) / kSides; return ImVec2{centre.x + radius * std::cos(a), centre.y + radius * std::sin(a)}; };
-    const ImVec2 plain = ImGui::GetFontTexUvWhitePixel();
-    draw.PrimReserve(6 * kSides, 4 * kSides);
-    for (int i = 0; i < kSides; ++i) draw.PrimQuadUV(rim(i, r), rim(i, r + corner), rim(i + 1, r + corner), rim(i + 1, r), plain, plain, plain, plain, IM_COL32(5, 3, 2, 255));
-    for (int i = 0; i < 10; ++i) draw.AddCircle(centre, r - 1.0f - 3.0f * static_cast<float>(i), IM_COL32(5, 3, 2, 150 - 15 * i), 128, 3.6f);
-    draw.AddCircle(centre, r + 5.0f, IM_COL32(74, 40, 9, 255), 128, 10.0f);
-    draw.AddCircle(centre, r + 3.0f, IM_COL32(166, 104, 28, 255), 128, 2.5f);
+    draw.ring(centre, r + 0.5f * corner, {8, 5, 3}, corner);
+    for (int i = 0; i < 10; ++i) draw.ring(centre, r - 1.0f - 3.0f * static_cast<float>(i), {8, 5, 3, 150 - 15 * i}, 3.6f);
+    draw.ring(centre, r + 7.0f, {92, 56, 18}, 16.0f);
+    draw.ring(centre, r + 9.0f, {168, 112, 40}, 6.0f);
+    draw.ring(centre, r + 10.0f, {236, 190, 104}, 2.0f);
+    draw.ring(centre, r + 0.5f, {30, 16, 6}, 2.5f);
     if (raised < 0.95f) return;
 
     const PlayerState& self = client.predicted();
@@ -158,18 +155,23 @@ void LookoutHud::drawGlass(const GameClient& client, const FlyCamera& camera, fl
     case SightKind::Count: return;
     }
     lines.push_back(where);
-    float y = centre.y + 0.52f * r;
+    // On a label under the picture
+    float wide = 0.0f;
+    const auto styleOf = [](size_t i) { return i == 0 ? TextStyle{.size = 28.0f, .color = kInk, .face = Face::Title, .align = 0.5f} : TextStyle{.size = 18.0f, .color = kInk, .align = 0.5f}; };
+    for (size_t i = 0; i < lines.size(); ++i) wide = std::max(wide, draw.measure(lines[i], styleOf(i)).x);
+    const float high = 40.0f + 24.0f * static_cast<float>(lines.size() - 1) + 14.0f;
+    const Rect label = Rect::around({centre.x, std::min(centre.y + 0.74f * r, screen.y - 0.5f * high - 142.0f)}, {wide + 52.0f, high});
+    sheet(draw, label, 8.0f, 3.0f, 0.94f);
+    float y = label.lo.y + 25.0f;
     for (size_t i = 0; i < lines.size(); ++i) {
-        const float width = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * kTextScale * (i == 0 ? 1.25f : 0.9f), 1e6f, 0.0f, lines[i].c_str()).x;
-        draw.AddRectFilled({centre.x - 0.5f * width - 12.0f, y - 13.0f}, {centre.x + 0.5f * width + 12.0f, y + 13.0f}, IM_COL32(8, 5, 3, 105), 8.0f);
-        hudText(draw, {centre.x, y}, i == 0 ? IM_COL32(255, 230, 165, 250) : IM_COL32(255, 250, 235, 235), lines[i], i == 0 ? 1.25f : 0.9f);
-        y += i == 0 ? 30.0f : 25.0f;
+        draw.text({centre.x, y}, lines[i], styleOf(i));
+        y += i == 0 ? 29.0f : 24.0f;
     }
 }
 
-void LookoutHud::drawSightings(const GameClient& client, const FlyCamera& camera) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+void LookoutHud::drawSightings(Ui& ui, const GameClient& client, const FlyCamera& camera) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen();
     const glm::mat4 view = camera.view(), projection = camera.projection(screen.x / screen.y);
     const glm::vec2 here = flat(camera.position());
     const double now = client.adventure().time;
@@ -194,15 +196,15 @@ void LookoutHud::drawSightings(const GameClient& client, const FlyCamera& camera
             at = {0.0f, 0.0f};
         }
         if (turn) at.x = static_cast<float>(turn) * half;
-        const ImVec2 p{0.5f * screen.x + at.x, std::clamp(0.5f * screen.y + at.y, 0.14f * screen.y, 0.70f * screen.y)};
-        const ImU32 color = fade(look.color, alpha), dark = fade(IM_COL32(0, 0, 0, 150), alpha);
+        const glm::vec2 p{0.5f * screen.x + at.x, std::clamp(0.5f * screen.y + at.y, 0.14f * screen.y, 0.70f * screen.y)};
+        const Color color = fade(look.color, alpha), dark = fade(Color(0, 0, 0, 150), alpha);
         if (turn) {
             const float d = static_cast<float>(turn);
-            draw.AddTriangleFilled({p.x + 23.0f * d, p.y}, {p.x + 6.0f * d, p.y - 11.0f}, {p.x + 6.0f * d, p.y + 11.0f}, dark);
-            draw.AddTriangleFilled({p.x + 20.0f * d, p.y}, {p.x + 7.0f * d, p.y - 8.0f}, {p.x + 7.0f * d, p.y + 8.0f}, color);
+            draw.triangle({p.x + 23.0f * d, p.y}, {p.x + 6.0f * d, p.y - 11.0f}, {p.x + 6.0f * d, p.y + 11.0f}, dark);
+            draw.triangle({p.x + 20.0f * d, p.y}, {p.x + 7.0f * d, p.y - 8.0f}, {p.x + 7.0f * d, p.y + 8.0f}, color);
         } else {
-            draw.AddTriangleFilled({p.x - 10.0f, p.y - 16.0f}, {p.x + 10.0f, p.y - 16.0f}, {p.x, p.y + 1.0f}, dark);
-            draw.AddTriangleFilled({p.x - 7.0f, p.y - 14.0f}, {p.x + 7.0f, p.y - 14.0f}, {p.x, p.y - 2.0f}, color);
+            draw.triangle({p.x - 10.0f, p.y - 16.0f}, {p.x + 10.0f, p.y - 16.0f}, {p.x, p.y + 1.0f}, dark);
+            draw.triangle({p.x - 7.0f, p.y - 14.0f}, {p.x + 7.0f, p.y - 14.0f}, {p.x, p.y - 2.0f}, color);
         }
         const std::string name = island && s.clear ? islandName(*client.world(), *island) : look.name;
         const float x = p.x - 10.0f * static_cast<float>(turn), align = turn > 0 ? 1.0f : turn < 0 ? 0.0f : 0.5f;

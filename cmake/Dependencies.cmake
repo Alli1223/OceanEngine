@@ -55,7 +55,16 @@ FetchContent_Declare(miniaudio
     GIT_TAG 0.11.26 GIT_SHALLOW TRUE
     SOURCE_SUBDIR _no_cmake_)
 
-FetchContent_MakeAvailable(VulkanMemoryAllocator glslang imgui miniaudio)
+# stb_truetype (single header) reads the interface's fonts; implementation in engine/src/engine/ui/StbTruetypeImpl.cpp.
+FetchContent_Declare(stb
+    GIT_REPOSITORY https://github.com/nothings/stb.git
+    GIT_TAG 21866938dc8288aec83f31bb02e655a0d3847cd7
+    SOURCE_SUBDIR _no_cmake_)
+
+FetchContent_MakeAvailable(VulkanMemoryAllocator glslang imgui miniaudio stb)
+
+add_library(stb INTERFACE)
+target_include_directories(stb SYSTEM INTERFACE ${stb_SOURCE_DIR})
 
 find_package(Threads REQUIRED)
 add_library(miniaudio INTERFACE)

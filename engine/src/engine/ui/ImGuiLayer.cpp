@@ -17,11 +17,7 @@ ImGuiLayer::ImGuiLayer(const rhi::Device& device, const Window& window, const rh
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // don't litter the working directory
-
-    io.Fonts->AddFontDefault();       // tool windows
-    io.Fonts->AddFontDefaultVector(); // the last one: scalable, for big text
 
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();

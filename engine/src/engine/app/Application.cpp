@@ -1,5 +1,6 @@
 #include "engine/app/Application.hpp"
 
+#include "engine/core/FileSystem.hpp"
 #include "engine/core/ImageWriter.hpp"
 #include "engine/core/JobSystem.hpp"
 #include "engine/core/Log.hpp"
@@ -9,7 +10,9 @@
 #include "engine/rhi/Device.hpp"
 #include "engine/rhi/FrameResources.hpp"
 #include "engine/rhi/GpuProfiler.hpp"
+#include "engine/ui/CanvasRenderer.hpp"
 #include "engine/ui/ImGuiLayer.hpp"
+#include "engine/ui/Ui.hpp"
 
 #include <GLFW/glfw3.h>
 
@@ -54,6 +57,14 @@ Application::Application(const ApplicationDesc& desc)
     }
 
     m_imgui = std::make_unique<ImGuiLayer>(*m_device, *m_window, *m_swapchain);
+    m_fonts = std::make_unique<ui::FontAtlas>(std::array{fs::assetPath("fonts/Overlock-Black.ttf"), fs::assetPath("fonts/BerkshireSwash-Regular.ttf")});
+    m_ui = std::make_unique<ui::Ui>(*m_fonts);
+    m_ui->readClipboard = [] {
+        const char* text = glfwGetClipboardString(nullptr);
+        return std::string(text ? text : "");
+    };
+    m_ui->writeClipboard = [](const std::string& text) { glfwSetClipboardString(nullptr, text.c_str()); };
+    m_uiRenderer = std::make_unique<ui::CanvasRenderer>(*m_device, m_swapchain->format());
     m_deletionQueue = std::make_unique<rhi::DeletionQueue>();
     m_uploadQueue = std::make_unique<rhi::UploadQueue>(*m_device);
     m_jobs = std::make_unique<JobSystem>();
@@ -64,6 +75,7 @@ Application::~Application() {
     m_jobs.reset();
     m_uploadQueue.reset();
     m_deletionQueue.reset();
+    m_uiRenderer.reset();
     m_imgui.reset();
     destroyFrames();
     m_profiler.reset();
@@ -127,6 +139,28 @@ void Application::saveScreenshot() {
     m_screenshot.reset();
 }
 
+void Application::beginInterface(float dt) {
+    const Input& in = m_window->input();
+    const VkExtent2D extent = m_swapchain->extent();
+    const glm::vec2 pixels{static_cast<float>(extent.width), static_cast<float>(extent.height)};
+    ui::UiInput input;
+    input.scale = std::max(std::min(pixels.y / 900.0f, pixels.x / 1280.0f), 0.7f) * m_uiSize;
+    input.screen = pixels / input.scale;
+    input.dt = dt;
+    if (!in.cursorCaptured() && !m_imgui->wantsMouse()) {
+        input.mouse = in.mousePosition() * m_window->pixelsPerPoint() / input.scale;
+        input.wheel = in.scrollDelta();
+    }
+    input.down = in.rawMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+    input.rightDown = in.rawMouseDown(GLFW_MOUSE_BUTTON_RIGHT);
+    if (!m_imgui->wantsKeyboard()) {
+        for (const Input::KeyEvent& k : in.keyEvents()) input.keys.push_back({k.key, k.mods, k.repeat});
+        input.typed = in.typed();
+    }
+    m_fonts->beginFrame();
+    m_ui->beginFrame(input);
+}
+
 void Application::recreateSwapchain() {
     m_swapchain->recreate(m_window->framebufferExtent(), m_presentMode);
     m_imgui->onSwapchainRecreated(*m_swapchain);
@@ -172,9 +206,12 @@ void Application::run() {
         double cpuWaitMs = 0.0;
 
         m_imgui->beginFrame();
-        m_window->input().setBlocked(m_imgui->wantsKeyboard(), m_imgui->wantsMouse());
+        beginInterface(dt);
+        m_window->input().setBlocked(m_imgui->wantsKeyboard() || m_ui->wantsKeyboard(), m_imgui->wantsMouse() || m_ui->wantsMouse());
         onUpdate(dt);
         onUI();
+        m_ui->endFrame();
+        m_uiRenderer->uploadFonts(*m_fonts, *m_uploadQueue);
 
         FrameResources& frame = m_frames[frameIndex];
         Stopwatch waitTimer;
@@ -228,6 +265,9 @@ void Application::run() {
 
         {
             rhi::GpuScope scope(*m_profiler, *m_device, cmd, "UI");
+            m_uiRenderer->render(cmd, frameIndex, ctx.swapchainView, ctx.extent, m_ui->canvas);
+            // Between two passes that draw to the same image
+            rhi::imageBarrier(cmd, ctx.swapchainImage, VK_IMAGE_ASPECT_COLOR_BIT, rhi::states::ColorAttachment, rhi::states::ColorAttachment);
             m_imgui->render(cmd, ctx.swapchainView, ctx.extent);
         }
         if (m_screenshotPath)

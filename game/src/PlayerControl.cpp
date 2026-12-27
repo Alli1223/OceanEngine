@@ -12,7 +12,6 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/trigonometric.hpp>
-#include <imgui.h>
 
 #include <algorithm>
 #include <cmath>
@@ -29,7 +28,6 @@ glm::vec3 direction(float yaw, float pitch) {
     return {std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw)};
 }
 
-void centredText(ImDrawList& draw, ImVec2 at, ImU32 color, const std::string& text, float scale = 1.0f) { hudText(draw, at, color, text, scale); }
 // How far the camera can back off before it runs into a boat.
 // How far back the camera can go before something solid is in the way.
 float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, float wanted) {
@@ -72,11 +70,11 @@ float clearDistance(const GameClient& client, glm::vec3 from, glm::vec3 dir, flo
 }
 } // namespace
 
-PlayerControls readControls(const Input& input, bool captured) {
+PlayerControls readControls(const Input& input, bool captured, float sensitivity) {
     PlayerControls c;
     if (!captured) return c;
-    constexpr float kSensitivity = 0.0023f;
-    c.look = -input.mouseDelta() * kSensitivity;
+    constexpr float kOrdinary = 0.0023f; // radians per count
+    c.look = -input.mouseDelta() * kOrdinary * sensitivity;
     c.move.x = (input.keyDown(GLFW_KEY_D) ? 1.0f : 0.0f) - (input.keyDown(GLFW_KEY_A) ? 1.0f : 0.0f);
     c.move.y = (input.keyDown(GLFW_KEY_W) ? 1.0f : 0.0f) - (input.keyDown(GLFW_KEY_S) ? 1.0f : 0.0f);
     c.jump = input.keyDown(GLFW_KEY_SPACE);
@@ -126,18 +124,17 @@ std::string sailReport(const GameClient& client, const BoatState& boat) {
 }
 } // namespace
 
-void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const ImU32 white = IM_COL32(255, 250, 235, 235), soft = IM_COL32(255, 250, 235, 170);
-    const ImVec2 centre{size.x * 0.5f, size.y * 0.5f};
-    const float line = ImGui::GetFontSize() * kTextScale * 1.5f;
+void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool captured, bool panelOpen) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 size = ui.screen();
+    const Color white = kCream, soft = kSoft;
+    const glm::vec2 centre{size.x * 0.5f, size.y * 0.5f};
 
     if (client.status() != GameClient::Status::Playing || !client.playing()) {
         const char* text = client.status() == GameClient::Status::Full   ? "This ship has a full crew"
                            : client.status() == GameClient::Status::Lost ? "Connection lost, trying again..."
                                                                          : "Going aboard...";
-        centredText(draw, centre, white, text, 1.8f);
+        draw.text(centre, text, {.size = 44.0f, .color = kCream, .face = Face::Title, .align = 0.5f, .outline = 2.0f, .outlineColor = kIron, .shadow = 0.6f});
         return;
     }
 
@@ -148,8 +145,8 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         const float distance = glm::length(pose.position - camera.position());
         const glm::vec4 clip = viewProj * glm::vec4(pose.position + glm::vec3(0.0f, 1.98f, 0.0f), 1.0f);
         if (clip.w < 0.3f || distance > 120.0f) continue;
-        const ImVec2 at{(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y};
-        centredText(draw, at, IM_COL32(255, 250, 235, static_cast<int>(230.0f * glm::clamp(1.2f - distance / 120.0f, 0.2f, 1.0f))), p.name);
+        const glm::vec2 at{(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y};
+        draw.text(at, p.name, {.size = 19.0f, .color = {255, 246, 224, static_cast<int>(230.0f * glm::clamp(1.2f - distance / 120.0f, 0.2f, 1.0f))}, .align = 0.5f, .outline = 1.5f, .outlineColor = kIron});
     }
 
     const PlayerState& self = client.predicted();
@@ -161,30 +158,30 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
     } else if (boat && self.station >= 0) {
         const StationSpec& station = boat->spec().stations[static_cast<size_t>(self.station)];
         const float bar = 150.0f, y = size.y - 150.0f;
-        auto gauge = [&](float from, float to) { // -1..1 or 0..1 along a bar
-            draw.AddRectFilled({centre.x - bar, y - 4}, {centre.x + bar, y + 4}, IM_COL32(0, 0, 0, 110), 4.0f);
-            draw.AddRectFilled({centre.x + bar * std::min(from, to), y - 4}, {centre.x + bar * std::max(from, to), y + 4}, IM_COL32(235, 190, 95, 230), 4.0f);
+        auto gauge = [&](float from, float to, float at) { // -1..1 along a bar
+            game::gauge(draw, {centre.x, at}, bar, 0.5f + 0.5f * from, 0.5f + 0.5f * to, {226, 164, 66});
         };
         switch (station.kind) {
         case StationKind::Helm:
-            if (const std::string sails = sailReport(client, *boat); !sails.empty()) centredText(draw, {centre.x, y - 26.0f}, soft, sails);
-            gauge(0.0f, boat->wheel);
-            draw.AddLine({centre.x, y - 8}, {centre.x, y + 8}, white, 2.0f);
+            if (const std::string sails = sailReport(client, *boat); !sails.empty()) prompt(ui, {centre.x, y - 32.0f}, sails, {.size = 18.0f, .color = soft});
+            gauge(0.0f, boat->wheel, y);
+            draw.line({centre.x, y - 9}, {centre.x, y + 9}, white, 2.5f);
             lines = {std::abs(boat->wheel) < 0.04f ? "Rudder amidships" : boat->wheel > 0.0f ? "Turning to starboard" : "Turning to port", "A / D  turn the wheel     F  let go"};
             break;
         case StationKind::Sail: {
             const SailState& sail = boat->sails[station.index];
-            gauge(-1.0f, sail.lowered * 2.0f - 1.0f);
+            gauge(-1.0f, sail.lowered * 2.0f - 1.0f, y);
             // The yard from above, and where the wind would like it
             const float most = boat->spec().sails[station.index].maxAngle;
             const glm::vec2 wind = client.sea() ? client.sea()->windDirection() : glm::vec2(0.0f, 1.0f);
             const SailTrim trim = sailTrim(*boat, station.index, wind);
             const bool set = trim.set > 0.85f && sail.lowered > 0.05f;
-            const float best = bestSailAngle(*boat, station.index, wind), row = y - 26.0f;
+            const float best = bestSailAngle(*boat, station.index, wind), row = y - 28.0f;
             const auto along = [&](float angle) { return centre.x - bar * angle / most; }; // port is to the left
-            draw.AddRectFilled({centre.x - bar, row - 4}, {centre.x + bar, row + 4}, IM_COL32(0, 0, 0, 110), 4.0f);
-            if (trim.reach > 0.05f) draw.AddRectFilled({std::max(along(best) - 13.0f, centre.x - bar), row - 4}, {std::min(along(best) + 13.0f, centre.x + bar), row + 4}, IM_COL32(120, 175, 110, 230), 4.0f);
-            draw.AddCircleFilled({along(sail.angle), row}, 7.0f, set ? IM_COL32(255, 222, 140, 250) : white);
+            gauge(0.0f, 0.0f, row);
+            if (trim.reach > 0.05f) draw.box({{std::max(along(best) - 13.0f, centre.x - bar), row - 4}, {std::min(along(best) + 13.0f, centre.x + bar), row + 4}}, Color(120, 175, 110, 230), 4.0f);
+            draw.circle({along(sail.angle), row}, 9.5f, kIron);
+            draw.circle({along(sail.angle), row}, 7.5f, set ? Color(255, 222, 140, 250) : white);
             lines = {sail.lowered <= 0.05f ? std::string("The sail is furled")
                      : trim.reach <= 0.05f ? "Too close to the wind to fill it"
                      : set ? "Well trimmed: she draws her best"
@@ -193,7 +190,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
             break;
         }
         case StationKind::Pump:
-            gauge(0.0f, std::min(boat->water, 1.0f));
+            gauge(-1.0f, 2.0f * std::min(boat->water, 1.0f) - 1.0f, y);
             lines = {boat->water > 0.0f ? std::format("Water in the hull {:.0f} %", std::ceil(static_cast<double>(std::min(boat->water, 1.0f)) * 100.0)) : "She is dry", "Hold W  work the pump     F  let go"};
             break;
         case StationKind::Anchor:
@@ -223,7 +220,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
-        if (!state.empty()) centredText(draw, {centre.x, size.y - 62.0f}, soft, state);
+        if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
         if (self.tool == Tool::Bucket) {
             if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
             else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};
@@ -233,7 +230,7 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
         lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
     } else {
         if (const auto rope = client.mooring()) lines = {rope->castOff ? "F  cast off the line" : "F  make a line fast to the bollard"};
-        centredText(draw, {centre.x, size.y - 62.0f}, soft, "H  back to the ship");
+        if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, "H  back to the ship", {.size = 17.0f, .color = soft});
     }
     // Things and people come before the ship's gear when they are what is looked at
     if (const auto what = client.interaction(); what && self.station < 0) {
@@ -291,26 +288,28 @@ void drawHud(const GameClient& client, const FlyCamera& camera, bool captured, b
     if (boat && boat->water > 0.0f && !(self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Pump)) { // how she is doing, wherever they are on her
         const float share = std::min(boat->water, 1.0f), half = 110.0f, y = 72.0f;
         const bool bad = share > 0.6f;
-        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x + half, y + 5}, IM_COL32(0, 0, 0, 120), 5.0f);
-        draw.AddRectFilled({centre.x - half, y - 5}, {centre.x - half + 2.0f * half * share, y + 5}, bad ? IM_COL32(220, 70, 40, 235) : IM_COL32(60, 150, 175, 235), 5.0f);
+        gauge(draw, {centre.x, y}, half, 0.0f, share, bad ? Color(210, 62, 34) : Color(66, 150, 178));
         const int holes = openLeaks(*boat);
-        centredText(draw, {centre.x, y + 22.0f}, bad ? IM_COL32(255, 150, 120, 240) : soft,
-                    boat->water >= 1.0f ? "Going down! Swim clear, then H" : std::format("Water in the hull {:.0f} %{}", std::ceil(static_cast<double>(share) * 100.0), holes == 0 ? "" : holes == 1 ? "     1 hole" : std::format("     {} holes", holes)));
+        prompt(ui, {centre.x, y + 28.0f},
+               boat->water >= 1.0f ? "Going down! Swim clear, then H" : std::format("Water in the hull {:.0f} %{}", std::ceil(static_cast<double>(share) * 100.0), holes == 0 ? "" : holes == 1 ? "     1 hole" : std::format("     {} holes", holes)), {.size = 18.0f, .color = bad ? Color(255, 160, 130) : kCream});
     }
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
     if (panelOpen) lines.clear(); // its keys do nothing now
-    for (size_t i = 0; i < lines.size(); ++i) centredText(draw, {centre.x, size.y - 118.0f + line * static_cast<float>(i)}, i == 0 ? white : soft, lines[i], i == 0 ? 1.25f : 1.0f);
-    if (!captured) centredText(draw, {centre.x, 28.0f}, white, "Click to play     Tab  free the mouse     V  outside view     C  fly (no-clip)     F1  settings     Esc  menu");
-    else draw.AddCircleFilled(centre, 2.0f, IM_COL32(255, 255, 255, 130));
+    if (self.tool == Tool::Map && self.station < 0 && client.adventure().hunts.size() + client.adventure().deliveries.size() > 0) lines.clear(); // the map is in front, with prompts of its own
+    for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});
+    if (!captured) prompt(ui, {centre.x, 28.0f}, "Click  play     Tab  free the mouse     V  outside view     C  fly (no-clip)     Esc  menu", {.size = 18.0f});
+    else {
+        draw.circle(centre, 3.2f, {30, 18, 10, 90});
+        draw.circle(centre, 2.0f, {255, 246, 224, 190});
+    }
 }
 
-void drawFlightHud(const FlyCamera& camera, bool captured) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 size = ImGui::GetIO().DisplaySize;
+void drawFlightHud(Ui& ui, const FlyCamera& camera, bool captured) {
+    const glm::vec2 size = ui.screen();
     const std::string text = captured ? std::format("No-clip, {:.0f} m/s     WASD  fly     Space / Ctrl  up / down     Shift  faster     Wheel  speed     C  back to your body", static_cast<double>(camera.speed()))
                                       : std::string("No-clip     Click to fly     C  back to your body");
-    centredText(draw, {size.x * 0.5f, size.y - 34.0f}, IM_COL32(255, 250, 235, 170), text);
+    prompt(ui, {size.x * 0.5f, size.y - 34.0f}, text, {.size = 18.0f, .color = kSoft});
 }
 
 } // namespace game

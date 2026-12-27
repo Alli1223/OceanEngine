@@ -19,7 +19,7 @@ public:
         glm::vec2 mark{0.0f};
     };
     // Draws it. Returns an order for the server, if something was drawn or rubbed out.
-    std::optional<Order> draw(const ocean::GameClient& client);
+    std::optional<Order> draw(Ui& ui, const ocean::GameClient& client);
 
 private:
     bool m_open = false, m_fresh = false;

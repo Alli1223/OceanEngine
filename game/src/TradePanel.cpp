@@ -1,15 +1,14 @@
 #include "TradePanel.hpp"
 
-#include "PanelLook.hpp"
 #include "Wayfinding.hpp"
 
 #include <engine/items/Trade.hpp>
 #include <engine/world/IslandName.hpp>
 
 #include <glm/geometric.hpp>
-#include <imgui.h>
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <string>
 
@@ -17,7 +16,7 @@ namespace game {
 
 using namespace ocean;
 
-std::optional<uint16_t> TradePanel::draw(const GameClient& client) {
+std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
     if (!m_open) return std::nullopt;
     const AdventureState& a = client.adventure();
     const PlayerState& self = client.predicted();
@@ -34,115 +33,104 @@ std::optional<uint16_t> TradePanel::draw(const GameClient& client) {
         m_villages = villagesAround(world, island->square);
     }
     std::optional<uint16_t> order;
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    const PanelLook look;
-    const ImVec4 gilt{1.0f, 0.62f, 0.15f, 1.0f};
-    ImGui::SetNextWindowPos({screen.x * 0.5f, screen.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({std::min(1000.0f, screen.x * 0.9f), std::min(620.0f, screen.y * 0.85f)});
-    if (ImGui::Begin("Trade", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.35f);
-        ImGui::Text("The merchant at %s", islandName(world, *island).c_str());
-        const std::string gold = std::format("{} gold", a.gold);
-        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize(gold.c_str()).x - 24.0f);
-        ImGui::TextColored(gilt, "%s", gold.c_str());
-        const double left = (marketPeriod(a.time) + 1) * kMarketSeconds - a.time;
-        ImGui::TextDisabled("New prices and jobs in %s", clockText(left).c_str());
-        const float foot = 1.6f * ImGui::GetFrameHeight();
-        if (ImGui::BeginTabBar("trade")) {
-            if (ImGui::BeginTabItem("Goods")) {
-                ImGui::BeginChild("goods", {0.0f, -foot});
-                if (ImGui::BeginTable("list", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_PadOuterX)) {
-                    ImGui::TableSetupColumn("Goods", ImGuiTableColumnFlags_WidthStretch, 1.1f);
-                    ImGui::TableSetupColumn("They pay", ImGuiTableColumnFlags_WidthFixed, 105.0f);
-                    ImGui::TableSetupColumn("Best price elsewhere", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-                    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 118.0f);
-                    ImGui::TableHeadersRow();
-                    for (const bool sold : {true, false}) // what they have first
-                        for (size_t t = 0; t < itemTypes().size(); ++t) {
-                            const auto id = static_cast<uint8_t>(t);
-                            const Quote q = quote(world, *island, id, a.time, a.gluts);
-                            if (q.sell == 0 || (q.buy > 0) != sold) continue;
-                            const Island* best = nullptr;
-                            uint16_t most = 0;
-                            for (const Island& v : m_villages) {
-                                if (v.id() == m_island) continue;
-                                if (const uint16_t pays = quote(world, v, id, a.time, a.gluts).sell; pays > most) most = pays, best = &v;
-                            }
-                            ImGui::TableNextRow();
-                            ImGui::TableNextColumn();
-                            ImGui::AlignTextToFramePadding();
-                            ImGui::TextUnformatted(itemTitle(itemTypes()[t]).c_str());
-                            ImGui::TableNextColumn();
-                            ImGui::Text("%d", q.sell);
-                            ImGui::TableNextColumn();
-                            if (best) {
-                                const glm::vec2 way = best->square - island->square;
-                                const std::string where = std::format("{}  {}, {} {}", most, islandName(world, *best), distanceText(glm::length(way)), compassPoint(bearing(way)));
-                                if (sold && most > q.buy) ImGui::TextColored(gilt, "%s", where.c_str());
-                                else ImGui::TextDisabled("%s", where.c_str());
-                            }
-                            ImGui::TableNextColumn();
-                            if (!sold) continue;
-                            ImGui::PushID(static_cast<int>(t));
-                            ImGui::BeginDisabled(a.gold < q.buy);
-                            if (ImGui::Button(std::format("Buy {}", q.buy).c_str(), {110.0f, 0.0f})) order = orderFor(Order::BuyGoods, id);
-                            ImGui::EndDisabled();
-                            ImGui::PopID();
-                        }
-                    ImGui::EndTable();
+    const Ui::Scope scope(ui, "trade");
+    Canvas& draw = ui.canvas;
+    const Rect where = Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(1040.0f, 690.0f), ui.screen() - glm::vec2(60.0f, 90.0f)));
+    Rect r = panel(ui, where, std::format("The merchant at {}", islandName(world, *island)), 11.0f);
+    const TextStyle plain{.size = 20.0f, .color = kInk}, quiet{.size = 18.0f, .color = kFaded};
+
+    Rect head = r.cutTop(44.0f);
+    const double left = (marketPeriod(a.time) + 1) * kMarketSeconds - a.time;
+    goldTag(draw, {head.hi.x - 4.0f, head.centre().y}, a.gold, 25.0f, kInk);
+    constexpr std::array<const char*, 2> kPages{"Goods", "Deliveries"};
+    tabs(ui, "pages", head, kPages, m_page);
+    draw.text({head.lo.x + 250.0f, head.centre().y}, std::format("New prices and jobs in {}", clockText(left)), quiet);
+
+    Rect foot = r.cutBottom(44.0f);
+    r.cutBottom(8.0f);
+    if (smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close")) m_open = false;
+    draw.text({foot.lo.x, foot.centre().y}, "Carry goods here to sell them. What you buy is yours to carry aboard.", quiet);
+
+    const auto stripe = [&](const Rect& row, size_t i) {
+        if (i % 2 == 0) draw.box(row, fade(kInk, 0.07f), 4.0f);
+    };
+    if (m_page == 0) {
+        struct Ware {
+            uint8_t type;
+            Quote price;
+            const Island* best = nullptr;
+            uint16_t most = 0;
+        };
+        std::vector<Ware> wares;
+        for (const bool sold : {true, false}) // what they have first
+            for (size_t t = 0; t < itemTypes().size(); ++t) {
+                Ware w{static_cast<uint8_t>(t), quote(world, *island, static_cast<uint8_t>(t), a.time, a.gluts)};
+                if (w.price.sell == 0 || (w.price.buy > 0) != sold) continue;
+                for (const Island& v : m_villages) {
+                    if (v.id() == m_island) continue;
+                    if (const uint16_t pays = quote(world, v, w.type, a.time, a.gluts).sell; pays > w.most) w.most = pays, w.best = &v;
                 }
-                ImGui::EndChild();
-                ImGui::EndTabItem();
+                wares.push_back(w);
             }
-            if (ImGui::BeginTabItem("Deliveries")) {
-                ImGui::BeginChild("jobs", {0.0f, -foot});
-                const auto describe = [&](uint8_t type, int16_t x, int16_t z) {
-                    const Island to = world.islandInCell(x, z).value_or(Island{});
-                    const glm::vec2 way = to.square - island->square;
-                    ImGui::AlignTextToFramePadding();
-                    ImGui::Text("%s to %s", itemTitle(itemTypes()[type]).c_str(), islandName(world, to).c_str());
-                    return to.id() == m_island ? std::string("Here!") : std::format("{} to the {}", distanceText(glm::length(way)), compassPoint(bearing(way)));
-                };
-                const float edge = ImGui::GetContentRegionAvail().x;
-                const auto offers = offersAt(world, *island, a.time, a.taken);
-                ImGui::TextColored(gilt, "Wanted: a ship to take");
-                if (offers.empty()) ImGui::TextDisabled("Nothing at the moment. Come back later.");
-                for (const Offer& o : offers) {
-                    ImGui::PushID(o.index);
-                    const std::string way = describe(o.type, o.cellX, o.cellZ);
-                    ImGui::SameLine(edge - 118.0f);
-                    ImGui::BeginDisabled(a.deliveries.size() >= kMaxDeliveries);
-                    if (ImGui::Button("Take it", {110.0f, 0.0f})) order = orderFor(Order::TakeJob, jobNumber(marketPeriod(a.time), o.index));
-                    ImGui::EndDisabled();
-                    ImGui::TextDisabled("    %s.  %d gold if it is there in %s%s", way.c_str(), o.reward, clockText(static_cast<double>(o.seconds)).c_str(), itemTypes()[o.type].fragile ? ".  Fragile!" : "");
-                    ImGui::PopID();
-                }
-                if (!a.deliveries.empty()) {
-                    ImGui::Separator();
-                    ImGui::TextColored(gilt, "What the crew has taken on");
-                    for (size_t i = 0; i < a.deliveries.size(); ++i) {
-                        const Delivery& job = a.deliveries[i];
-                        ImGui::PushID(100 + static_cast<int>(i));
-                        const std::string way = describe(job.type, job.cellX, job.cellZ);
-                        ImGui::SameLine(edge - 118.0f);
-                        if (ImGui::Button("Give up", {110.0f, 0.0f})) order = orderFor(Order::GiveUpJob, static_cast<uint8_t>(i));
-                        ImGui::TextDisabled("    %s.  %s", way.c_str(), jobText(job, a.time).c_str());
-                        ImGui::PopID();
-                    }
-                }
-                ImGui::EndChild();
-                ImGui::EndTabItem();
+        // Columns: name, what they pay, best price elsewhere, button
+        const float pays = r.lo.x + 0.34f * r.width(), elsewhere = r.lo.x + 0.40f * r.width();
+        const float top = r.cutTop(32.0f).centre().y;
+        draw.text({r.lo.x + 10.0f, top}, "Goods", quiet);
+        draw.text({pays, top}, "They pay", {.size = quiet.size, .color = quiet.color, .align = 1.0f});
+        draw.text({elsewhere, top}, "Best price elsewhere", quiet);
+        constexpr float kRow = 40.0f;
+        const Scrolled list(ui, "goods", r, kRow * static_cast<float>(wares.size()));
+        Rect rows = list.rows;
+        for (size_t i = 0; i < wares.size(); ++i) {
+            const Ware& w = wares[i];
+            Rect row = rows.cutTop(kRow);
+            stripe(row, i);
+            const float y = row.centre().y;
+            draw.text({row.lo.x + 10.0f, y}, itemTitle(itemTypes()[w.type]), plain);
+            goldTag(draw, {pays, y}, w.price.sell, plain.size, kInk);
+            if (w.best) {
+                const glm::vec2 way = w.best->square - island->square;
+                const bool worth = w.price.buy > 0 && w.most > w.price.buy;
+                draw.text({elsewhere, y}, std::format("{}  {}, {} {}", w.most, islandName(world, *w.best), distanceText(glm::length(way)), compassPoint(bearing(way))), {.size = 18.0f, .color = worth ? kGilt : kFaded});
             }
-            ImGui::EndTabBar();
+            const Ui::Scope item(ui, w.type);
+            if (w.price.buy > 0 && smallButton(ui, "buy", row.cutRight(118.0f).inset(4.0f), std::format("Buy {}", w.price.buy), a.gold >= w.price.buy, true)) order = orderFor(Order::BuyGoods, w.type);
         }
-        ImGui::Separator();
-        if (ImGui::Button("Close", {110.0f, 0.0f})) m_open = false;
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled("Carry goods here to sell them. What you buy is yours to carry aboard.");
-        ImGui::PopFont();
+    } else {
+        const auto offers = offersAt(world, *island, a.time, a.taken);
+        constexpr float kHead = 44.0f, kRow = 64.0f;
+        const float high = kHead + kRow * static_cast<float>(std::max<size_t>(offers.size(), 1)) + (a.deliveries.empty() ? 0.0f : kHead + 12.0f + kRow * static_cast<float>(a.deliveries.size()));
+        const Scrolled list(ui, "jobs", r, high);
+        Rect rows = list.rows;
+        const auto heading = [&](const char* text) { draw.text({rows.lo.x + 6.0f, rows.cutTop(kHead).centre().y}, text, {.size = 27.0f, .color = kInk, .face = Face::Title}); };
+        // One job with a button. `more`: what else there is to say, behind the way there
+        const auto job = [&](size_t i, uint8_t type, int16_t x, int16_t z, const std::string& more, const char* button, bool enabled) {
+            const Ui::Scope one(ui, i);
+            const Island to = world.islandInCell(x, z).value_or(Island{});
+            const glm::vec2 way = to.square - island->square;
+            Rect row = rows.cutTop(kRow);
+            stripe(row, i);
+            const std::string there = to.id() == m_island ? std::string("Here!") : std::format("{} to the {}", distanceText(glm::length(way)), compassPoint(bearing(way)));
+            draw.text({row.lo.x + 10.0f, row.lo.y + 20.0f}, std::format("{} to {}", itemTitle(itemTypes()[type]), islandName(world, to)), {.size = 21.0f, .color = kInk});
+            draw.text({row.lo.x + 26.0f, row.lo.y + 45.0f}, there + ".  " + more, quiet);
+            return smallButton(ui, button, row.cutRight(122.0f).inset(4.0f, 13.0f), button, enabled);
+        };
+        heading("Wanted: a ship to take");
+        if (offers.empty()) draw.text({rows.lo.x + 10.0f, rows.cutTop(kRow).centre().y}, "Nothing at the moment. Come back later.", quiet);
+        for (const Offer& o : offers)
+            if (job(o.index, o.type, o.cellX, o.cellZ, std::format("{} gold if it is there in {}{}", o.reward, clockText(static_cast<double>(o.seconds)), itemTypes()[o.type].fragile ? ".  Fragile!" : ""), "Take it", a.deliveries.size() < kMaxDeliveries))
+                order = orderFor(Order::TakeJob, jobNumber(marketPeriod(a.time), o.index));
+        if (!a.deliveries.empty()) {
+            const Rect gap = rows.cutTop(12.0f);
+            rule(draw, gap.lo.x, gap.hi.x, gap.centre().y);
+            heading("What the crew has taken on");
+            const Ui::Scope taken(ui, "taken");
+            for (size_t i = 0; i < a.deliveries.size(); ++i) {
+                const Delivery& d = a.deliveries[i];
+                if (job(i, d.type, d.cellX, d.cellZ, jobText(d, a.time), "Give up", true)) order = orderFor(Order::GiveUpJob, static_cast<uint8_t>(i));
+            }
+        }
     }
-    ImGui::End();
     return order;
 }
 

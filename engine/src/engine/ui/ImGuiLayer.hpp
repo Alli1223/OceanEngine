@@ -10,7 +10,8 @@ class Device;
 class Swapchain;
 } // namespace rhi
 
-// Dear ImGui integration (GLFW + Vulkan dynamic rendering backends).
+// Dear ImGui integration (GLFW + Vulkan dynamic rendering backends), for debugging
+// windows only: what players see is drawn with ui::Ui.
 class ImGuiLayer : NonMovable {
 public:
     ImGuiLayer(const rhi::Device& device, const Window& window, const rhi::Swapchain& swapchain);

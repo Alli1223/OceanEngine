@@ -3,11 +3,19 @@
 #include <engine/multiplayer/Protocol.hpp>
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
 #include <cstdlib>
+#include <format>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 
 namespace game {
+
+namespace {
+constexpr std::string_view kSetting = "set-";
+}
 
 std::string trimmed(const std::string& text) {
     constexpr const char* kSpace = " \t\r\n";
@@ -40,6 +48,8 @@ Preferences Preferences::load(const std::filesystem::path& path) {
         if (value.empty() || value.size() > 255) continue;
         if (key == "name") p.name = value.substr(0, ocean::kMaxNameLength);
         else if (key == "server" && p.servers.size() < kMaxServers && std::ranges::find(p.servers, value) == p.servers.end()) p.servers.push_back(value);
+        else if (key.starts_with(kSetting) && p.settings.size() < 100)
+            if (float x = 0.0f; std::from_chars(value.data(), value.data() + value.size(), x).ec == std::errc{} && std::isfinite(x)) p.settings[key.substr(kSetting.size())] = x;
     }
     return p;
 }
@@ -55,6 +65,7 @@ bool Preferences::save(const std::filesystem::path& path) const {
         std::ofstream file(fresh);
         if (!name.empty()) file << "name = " << name << '\n';
         for (const std::string& s : servers) file << "server = " << s << '\n';
+        for (const auto& [key, value] : settings) file << kSetting << key << " = " << std::format("{}", value) << '\n';
         if (!file.flush()) return false;
     }
     std::filesystem::rename(fresh, path, error);

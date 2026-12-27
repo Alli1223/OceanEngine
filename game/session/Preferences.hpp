@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@ struct Preferences {
 
     std::string name;
     std::vector<std::string> servers; // addresses as typed, the latest first
+    std::map<std::string, float> settings; // by name, such as "volume"; see PlayerSettings
 
     void remember(const std::string& server); // moves it to the front
     void forget(const std::string& server);

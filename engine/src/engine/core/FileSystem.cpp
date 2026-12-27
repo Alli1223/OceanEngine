@@ -26,6 +26,8 @@ std::filesystem::path shaderPath(const std::string& name) {
     return executableDir() / "shaders" / (name + ".spv");
 }
 
+std::filesystem::path assetPath(const std::string& name) { return executableDir() / "assets" / name; }
+
 std::vector<std::uint32_t> readSpirv(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file) fatal("Could not open shader '{}'. Was the ocean_shaders target built?", path.string());

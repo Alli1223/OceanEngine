@@ -28,6 +28,7 @@ public:
     void waitEvents() const;
 
     VkExtent2D framebufferExtent() const;
+    float pixelsPerPoint() const; // mouse positions are in points
     bool isMinimized() const;
     bool consumeResized();
 
