@@ -1,10 +1,11 @@
 #pragma once
 
+#include "PlayerSettings.hpp"
 #include "Preferences.hpp"
+#include "Widgets.hpp"
 
 #include <engine/multiplayer/Protocol.hpp>
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -15,8 +16,8 @@ namespace game {
 // wants; OceanGame does it.
 class Menu {
 public:
-    enum class Page : uint8_t { Closed, Title, Join, Connecting, Pause };
-    enum class Action : uint8_t { None, Host, Join, Cancel, Resume, Settings, Leave, Quit };
+    enum class Page : uint8_t { Closed, Title, Join, Connecting, Pause, Settings };
+    enum class Action : uint8_t { None, Host, Join, Cancel, Resume, Leave, Quit };
 
     // What is going on, to be shown.
     struct Info {
@@ -35,24 +36,26 @@ public:
     void setAddress(const std::string& address);
     void setName(const std::string& name);
 
-    // Between ImGui's NewFrame and Render.
-    Action draw(const Info& info);
-    std::string address() const { return trimmed(m_address.data()); }
-    std::string name() const { return trimmed(m_name.data()); }
+    // `settings` are changed as the player moves the sliders.
+    Action draw(Ui& ui, const Info& info, PlayerSettings& settings);
+    std::string address() const { return trimmed(m_address); }
+    std::string name() const { return trimmed(m_name); }
 
     Preferences preferences;
 
 private:
-    Action drawTitle(const Info& info);
-    Action drawJoin();
-    Action drawConnecting(const Info& info);
-    Action drawPause(const Info& info);
+    Action drawTitle(Ui& ui, const Info& info);
+    Action drawJoin(Ui& ui);
+    Action drawConnecting(Ui& ui, const Info& info);
+    Action drawPause(Ui& ui, const Info& info);
+    void drawSettings(Ui& ui, PlayerSettings& settings);
 
-    Page m_page = Page::Closed;
-    double m_openedAt = 0.0;
+    static constexpr size_t kMaxAddress = 255;
+    Page m_page = Page::Closed, m_back = Page::Title; // m_back: where the settings were opened from
+    double m_openFor = 0.0;
     bool m_appearing = false; // first frame of a page
-    std::array<char, 256> m_address{};
-    std::array<char, ocean::kMaxNameLength + 1> m_name{};
+    std::string m_address, m_name;
+    std::optional<float> m_interfaceSize; // while its slider is held: it must not move under the hand
 };
 
 } // namespace game

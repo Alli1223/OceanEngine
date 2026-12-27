@@ -1,10 +1,15 @@
 #include "Menu.hpp"
 
-#include <imgui.h>
+#include <engine/audio/Sounds.hpp>
+
+#include <GLFW/glfw3.h>
+#include <glm/common.hpp>
 
 #include <algorithm>
-#include <cstdio>
-#include <iterator>
+#include <array>
+#include <cmath>
+#include <format>
+#include <span>
 #include <utility>
 
 namespace game {
@@ -13,27 +18,73 @@ namespace {
 
 constexpr double kPatience = 6.0; // seconds before we say that nobody answers
 
-template <size_t N> void copyText(std::array<char, N>& to, const std::string& from) { std::snprintf(to.data(), N, "%s", from.c_str()); }
+// Boards on ropes, one below the other, moving a little in the wind.
+class Signpost {
+public:
+    Signpost(Ui& ui, size_t boards, bool hasNote) : m_ui(ui) {
+        const float all = kSign.y + static_cast<float>(boards) * (kBoard.y + kGap) + (hasNote ? 100.0f : 0.0f);
+        m_y = std::max(0.46f * (ui.screen().y - all), 24.0f);
+    }
+    void sign(const char* title) {
+        const glm::vec2 centre{middle(0.0f), m_y + 0.5f * kSign.y};
+        const float angle = tilt();
+        ropes(-20.0f, centre.y - 0.5f * kSign.y + 8.0f, 0.36f * kSign.x);
+        const Rect where = Rect::around(centre, kSign);
+        Canvas& draw = m_ui.canvas;
+        draw.surface(where.moved({0.0f, 10.0f}), {.material = Material::Shadow, .fill = {0, 0, 0}, .radius = 14.0f, .soft = 26.0f, .alpha = 0.6f, .angle = angle});
+        draw.surface(where, {.material = Material::Wood, .fill = kDarkWood, .radius = 14.0f, .border = 2.5f, .edge = kIron, .seed = 2.0f, .angle = angle});
+        draw.surface(where.inset(11.0f), {.material = Material::Wood, .fill = kWood, .radius = 8.0f, .border = 2.0f, .edge = {48, 28, 14}, .seed = 4.4f, .glow = 0.28f, .plank = 43.0f, .angle = angle});
+        for (const float x : {-1.0f, 1.0f})
+            for (const float y : {-1.0f, 1.0f}) nail(draw, centre + glm::vec2(x * (0.5f * kSign.x - 24.0f), y * (0.5f * kSign.y - 24.0f)), 5.0f);
+        draw.text(centre - glm::vec2(0.0f, 9.0f), title, {.size = 104.0f, .color = {255, 236, 190}, .face = Face::Title, .align = 0.5f, .outline = 4.0f, .outlineColor = {56, 30, 12}, .shadow = 0.7f, .angle = angle});
+        // Waves underneath
+        std::array<glm::vec2, 61> wave;
+        for (size_t row = 0; row < 2; ++row) {
+            const float width = row ? 150.0f : 250.0f;
+            for (size_t i = 0; i < wave.size(); ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(wave.size() - 1);
+                const float x = (t - 0.5f) * width;
+                wave[i] = centre + glm::vec2(x, 47.0f + 9.0f * static_cast<float>(row) + 3.0f * std::sin(0.21f * x + 1.4f * static_cast<float>(m_ui.time()) + 2.0f * static_cast<float>(row)) + angle * x);
+            }
+            draw.polyline(wave, row ? Color(108, 176, 184, 200) : Color(140, 208, 208), 3.0f);
+        }
+        m_y += kSign.y;
+    }
+    bool button(const char* label) {
+        const float top = m_y;
+        m_y += kGap;
+        const Rect where = Rect::around({middle(m_y), m_y + 0.5f * kBoard.y}, kBoard);
+        ropes(top - 8.0f, where.lo.y + 6.0f, 0.38f * kBoard.x);
+        const bool pressed = boardButton(m_ui, label, where, label, 31.0f, true, tilt());
+        m_y += kBoard.y;
+        return pressed;
+    }
+    void note(const std::string& text, bool problem) {
+        const TextStyle style{.size = 18.0f, .color = problem ? kRed : kInk, .align = 0.5f, .wrap = 440.0f};
+        const glm::vec2 extent = m_ui.canvas.measure(text, style);
+        const Rect paper = Rect::at({0.5f * m_ui.screen().x - 0.5f * extent.x - 28.0f, m_y + 24.0f}, extent + glm::vec2(56.0f, 28.0f));
+        sheet(m_ui.canvas, paper, 6.0f);
+        m_ui.canvas.text({paper.centre().x, paper.lo.y + 14.0f + 0.5f * m_ui.canvas.lineHeight(style)}, text, style);
+    }
 
-float unit() { return ImGui::GetFontSize(); }
+private:
+    static constexpr glm::vec2 kSign{500.0f, 194.0f}, kBoard{350.0f, 60.0f};
+    static constexpr float kGap = 20.0f;
+    float swing(float y) const { // seconds behind the sign, the lower the later
+        const float t = static_cast<float>(std::fmod(m_ui.time(), 3600.0)) - 0.0022f * y;
+        return std::sin(0.9f * t) + 0.4f * std::sin(1.7f * t + 1.0f);
+    }
+    float middle(float y) const { return 0.5f * m_ui.screen().x + (1.0f + 0.005f * y) * swing(y); }
+    float tilt() const { return 0.0045f * swing(m_y); }
+    void ropes(float from, float to, float out) {
+        for (const float side : {-1.0f, 1.0f}) m_ui.canvas.rope({middle(from) + side * out, from}, {middle(to) + side * out, to}, 6.0f, {206, 170, 112});
+    }
 
-bool wideButton(const char* label) { return ImGui::Button(label, {-1.0f, unit() * 2.1f}); }
+    Ui& m_ui;
+    float m_y;
+};
 
-void heading(const char* text, float scale) {
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * scale);
-    ImGui::SetCursorPosX((ImGui::GetWindowWidth() - ImGui::CalcTextSize(text).x) * 0.5f);
-    ImGui::TextUnformatted(text);
-    ImGui::PopFont();
-    ImGui::Dummy({0.0f, unit() * 0.4f});
-}
-
-void note(const std::string& text, bool problem = false) {
-    ImGui::PushStyleColor(ImGuiCol_Text, problem ? ImVec4(1.0f, 0.62f, 0.45f, 1.0f) : ImVec4(1.0f, 0.98f, 0.92f, 0.65f));
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(text.c_str());
-    ImGui::PopTextWrapPos();
-    ImGui::PopStyleColor();
-}
+Rect middleOf(const Ui& ui, glm::vec2 size) { return Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 10.0f), glm::min(size, ui.screen() - glm::vec2(40.0f, 70.0f))); }
 
 } // namespace
 
@@ -43,144 +94,187 @@ Menu::Menu() : preferences(Preferences::load()) {
 }
 
 void Menu::open(Page page) {
+    if (page == Page::Settings) m_back = m_page == Page::Closed ? Page::Pause : m_page;
     m_page = page;
-    m_openedAt = ImGui::GetTime();
+    m_openFor = 0.0;
     m_appearing = true;
 }
 
-void Menu::setAddress(const std::string& address) { copyText(m_address, address); }
-void Menu::setName(const std::string& name) { copyText(m_name, name); }
+void Menu::setAddress(const std::string& address) { m_address = address.substr(0, kMaxAddress); }
+void Menu::setName(const std::string& name) { m_name = name.substr(0, ocean::kMaxNameLength); }
 
-Menu::Action Menu::draw(const Info& info) {
+Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     if (!isOpen()) return Action::None;
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    ImGui::GetBackgroundDrawList()->AddRectFilled({0.0f, 0.0f}, screen, IM_COL32(4, 14, 24, 110));
-
-    ImGui::PushFont(ImGui::GetIO().Fonts->Fonts.back(), std::clamp(screen.y / 45.0f, 15.0f, 40.0f)); // the scalable one, see ImGuiLayer
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {unit() * 1.6f, unit() * 1.4f});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {unit() * 0.5f, unit() * 0.55f});
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {unit() * 0.6f, unit() * 0.45f});
-    // The screen is sRGB and ImGui does not know: colours come out lighter than written here.
-    const std::pair<ImGuiCol, ImVec4> colors[] = {{ImGuiCol_WindowBg, {0.004f, 0.018f, 0.032f, 0.88f}}, {ImGuiCol_Border, {0.25f, 0.45f, 0.55f, 0.35f}},
-                                                  {ImGuiCol_Button, {0.02f, 0.085f, 0.13f, 1.0f}},      {ImGuiCol_ButtonHovered, {0.03f, 0.17f, 0.25f, 1.0f}},
-                                                  {ImGuiCol_ButtonActive, {0.05f, 0.26f, 0.36f, 1.0f}}, {ImGuiCol_FrameBg, {0.001f, 0.006f, 0.012f, 1.0f}}};
-    for (const auto& [which, color] : colors) ImGui::PushStyleColor(which, color);
-    ImGui::SetNextWindowPos({screen.x * 0.5f, screen.y * 0.5f}, ImGuiCond_Always, {0.5f, 0.5f});
-    ImGui::SetNextWindowSize({std::min(unit() * 23.0f, screen.x * 0.94f), 0.0f});
-    if (m_appearing) ImGui::SetNextWindowFocus();
-    // A window of its own per page: each remembers which of its buttons the keyboard is at.
-    const std::string id = "##menu" + std::to_string(static_cast<int>(m_page));
-    ImGui::Begin(id.c_str(), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+    ui.claimMouse();
+    m_openFor += static_cast<double>(ui.dt());
+    // The world goes on behind it, a little darker and most of all at the edges
+    ui.canvas.rect({0.0f, 0.0f}, ui.screen(), {6, 14, 22, 84});
     const Page shown = m_page;
     const bool fresh = m_appearing;
+    const Ui::Scope scope(ui, static_cast<size_t>(m_page));
     Action action = Action::None;
     switch (m_page) {
-    case Page::Title: action = drawTitle(info); break;
-    case Page::Join: action = drawJoin(); break;
-    case Page::Connecting: action = drawConnecting(info); break;
-    case Page::Pause: action = drawPause(info); break;
+    case Page::Title: action = drawTitle(ui, info); break;
+    case Page::Join: action = drawJoin(ui); break;
+    case Page::Connecting: action = drawConnecting(ui, info); break;
+    case Page::Pause: action = drawPause(ui, info); break;
+    case Page::Settings: drawSettings(ui, settings); break;
     case Page::Closed: break;
     }
     if (m_page == shown) m_appearing = false; // else open() has just been called
-    ImGui::End();
-    ImGui::PopStyleColor(static_cast<int>(std::size(colors)));
-    ImGui::PopStyleVar(3);
-    ImGui::PopFont();
 
-    if (!fresh && action == Action::None && m_page == shown && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (!fresh && action == Action::None && m_page == shown && ui.keyPressed(GLFW_KEY_ESCAPE)) {
         if (shown == Page::Join) open(Page::Title);
         else if (shown == Page::Connecting) action = Action::Cancel;
         else if (shown == Page::Pause) action = Action::Resume;
+        else if (shown == Page::Settings) open(m_back);
+    }
+    if (shown == Page::Settings && m_page != shown) {
+        settings.store(preferences);
+        preferences.save();
     }
     return action;
 }
 
-Menu::Action Menu::drawTitle(const Info& info) {
+Menu::Action Menu::drawTitle(Ui& ui, const Info& info) {
     Action action = Action::None;
-    heading("Ocean", 2.6f);
-    if (wideButton("Join a server")) open(Page::Join);
-    if (wideButton("Host a game")) action = Action::Host;
-    if (wideButton("Quit")) action = Action::Quit;
-    if (!info.message.empty()) note(info.message, true);
-    else note("Hosting starts a game on this computer. You can play alone, and others can join you.");
+    Signpost post(ui, 4, true);
+    post.sign("Ocean");
+    if (post.button("Host a game")) action = Action::Host;
+    if (post.button("Join a server")) open(Page::Join);
+    if (post.button("Settings")) open(Page::Settings);
+    if (post.button("Quit")) action = Action::Quit;
+    post.note(info.message.empty() ? "Hosting starts a game on this computer. You can play alone, and others can join you." : info.message, !info.message.empty());
     return action;
 }
 
-Menu::Action Menu::drawJoin() {
+Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
     Action action = Action::None;
-    heading("Join a server", 1.6f);
+    Signpost post(ui, 4, true);
+    post.sign("Ocean");
+    if (post.button("Back to the game")) action = Action::Resume;
+    if (post.button("Settings")) open(Page::Settings);
+    if (post.button(info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
+    if (post.button("Quit")) action = Action::Quit;
+    std::string text = std::to_string(info.players) + (info.players == 1 ? " sailor" : " sailors") + " in this game, which goes on meanwhile.";
+    if (info.hostPort) text += "\nOthers join at this computer's address, port " + std::to_string(*info.hostPort) + ".";
+    post.note(text, false);
+    return action;
+}
 
-    ImGui::TextUnformatted("Your name");
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputTextWithHint("##name", "Sailor", m_name.data(), m_name.size());
+Menu::Action Menu::drawJoin(Ui& ui) {
+    const size_t recent = preferences.servers.size();
+    const float list = recent ? 44.0f + 42.0f * static_cast<float>(recent) : 0.0f;
+    Rect r = panel(ui, middleOf(ui, {580.0f, 402.0f + list}), "Join a server", 1.0f);
+    Canvas& draw = ui.canvas;
+    const TextStyle label{.size = 20.0f, .color = kInk};
+    draw.text({r.lo.x, r.cutTop(28.0f).centre().y}, "Your name", label);
+    textField(ui, "name", r.cutTop(44.0f), m_name, ocean::kMaxNameLength, "Sailor");
+    r.cutTop(14.0f);
+    draw.text({r.lo.x, r.cutTop(28.0f).centre().y}, "Server address", label);
+    if (m_appearing) ui.focusText(ui.id("address"));
+    bool go = textField(ui, "address", r.cutTop(44.0f), m_address, kMaxAddress, "203.0.113.5 or play.example.com:27500").submitted;
 
-    ImGui::TextUnformatted("Server address");
-    if (m_appearing) ImGui::SetKeyboardFocusHere();
-    ImGui::SetNextItemWidth(-1.0f);
-    bool go = ImGui::InputTextWithHint("##address", "203.0.113.5 or play.example.com:27500", m_address.data(), m_address.size(), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-
-    if (!preferences.servers.empty()) {
-        ImGui::TextUnformatted("Recent servers");
+    if (recent) {
+        r.cutTop(12.0f);
+        draw.text({r.lo.x, r.cutTop(28.0f).centre().y}, "Recent servers", label);
         std::string forget;
-        for (size_t i = 0; i < preferences.servers.size(); ++i) {
-            const std::string& server = preferences.servers[i];
-            ImGui::PushID(static_cast<int>(i));
-            const float cross = ImGui::GetFrameHeight();
-            ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {0.0f, 0.5f});
-            if (ImGui::Button(server.c_str(), {ImGui::GetContentRegionAvail().x - cross - ImGui::GetStyle().ItemSpacing.x, 0.0f})) {
-                setAddress(server);
+        for (size_t i = 0; i < recent; ++i) {
+            const Ui::Scope scope(ui, i);
+            Rect row = r.cutTop(42.0f).inset(0.0f, 3.0f);
+            const Rect cross = row.cutRight(40.0f);
+            if (smallButton(ui, "server", row, preferences.servers[i])) {
+                setAddress(preferences.servers[i]);
                 go = true;
             }
-            ImGui::PopStyleVar();
-            ImGui::SameLine();
-            if (ImGui::Button("x", {cross, 0.0f})) forget = server;
-            ImGui::SetItemTooltip("Forget this server");
-            ImGui::PopID();
+            if (crossButton(ui, "forget", cross.centre())) forget = preferences.servers[i];
         }
         if (!forget.empty()) {
             preferences.forget(forget);
             preferences.save();
         }
     }
-
-    ImGui::Dummy({0.0f, unit() * 0.2f});
-    ImGui::BeginDisabled(address().empty());
-    if (wideButton("Join")) go = true;
-    ImGui::EndDisabled();
-    if (wideButton("Back")) open(Page::Title);
-    if (go && !address().empty()) action = Action::Join;
-    return action;
+    const Rect back = r.cutBottom(54.0f);
+    r.cutBottom(12.0f);
+    const Rect join = r.cutBottom(54.0f);
+    if (boardButton(ui, "join", join.inset(70.0f, 0.0f), "Join", 28.0f, !address().empty())) go = true;
+    if (boardButton(ui, "back", back.inset(70.0f, 0.0f), "Back")) open(Page::Title);
+    return go && !address().empty() ? Action::Join : Action::None;
 }
 
-Menu::Action Menu::drawConnecting(const Info& info) {
+Menu::Action Menu::drawConnecting(Ui& ui, const Info& info) {
     const bool failed = !info.message.empty();
-    heading(failed ? "Could not connect" : "Connecting", 1.6f);
-    note(address());
-    if (failed) {
-        note(info.message, true);
-    } else if (info.full) {
-        note("This ship has a full crew. You go aboard as soon as somebody leaves.", true);
-    } else if (info.answered) {
-        note("Preparing the world...");
-    } else if (ImGui::GetTime() - m_openedAt > kPatience) {
-        note("No answer yet, still trying. Check that the address is right, that the server is running and reachable (its UDP port must be forwarded), and that it has the same version of the game.", true);
-    } else {
-        note("Waiting for the server...");
+    std::string text = "Waiting for the server...";
+    bool problem = failed;
+    if (failed) text = info.message;
+    else if (info.full) text = "This ship has a full crew. You go aboard as soon as somebody leaves.", problem = true;
+    else if (info.answered) text = "Preparing the world...";
+    else if (m_openFor > kPatience) text = "No answer yet, still trying. Check that the address is right, that the server is running and reachable (its UDP port must be forwarded), and that it has the same version of the game.", problem = true;
+    const TextStyle style{.size = 20.0f, .color = problem ? kRed : kInk, .align = 0.5f, .wrap = 460.0f};
+    const float high = ui.canvas.measure(text, style).y;
+    Rect r = panel(ui, middleOf(ui, {560.0f, high + (failed ? 220.0f : 300.0f)}), failed ? "Could not connect" : "Connecting", 3.0f);
+    ui.canvas.text(r.cutTop(34.0f).centre(), address(), {.size = 22.0f, .color = kFaded, .align = 0.5f});
+    if (!failed) { // a ship's wheel, turning
+        const glm::vec2 c = r.cutTop(84.0f).centre();
+        const float turn = 1.3f * static_cast<float>(std::fmod(ui.time(), 3600.0));
+        for (int i = 0; i < 8; ++i) {
+            const float a = turn + 0.785398f * static_cast<float>(i);
+            ui.canvas.line(c, c + 34.0f * glm::vec2(std::cos(a), std::sin(a)), {112, 66, 30}, 5.0f);
+            ui.canvas.circle(c + 33.0f * glm::vec2(std::cos(a), std::sin(a)), 4.0f, {112, 66, 30});
+        }
+        ui.canvas.ring(c, 23.0f, {84, 48, 22}, 8.0f);
+        ui.canvas.ring(c, 23.0f, {160, 104, 52}, 4.0f);
+        ui.canvas.circle(c, 8.0f, {84, 48, 22});
+        ui.canvas.circle(c, 5.0f, kBrass);
     }
-    return wideButton(failed ? "Back" : "Cancel") ? Action::Cancel : Action::None;
+    ui.canvas.text({r.centre().x, r.cutTop(high + 12.0f).lo.y + 0.5f * ui.canvas.lineHeight(style)}, text, style);
+    return boardButton(ui, "cancel", r.cutBottom(54.0f).inset(110.0f, 0.0f), failed ? "Back" : "Cancel") ? Action::Cancel : Action::None;
 }
 
-Menu::Action Menu::drawPause(const Info& info) {
-    Action action = Action::None;
-    heading("Ocean", 1.8f);
-    if (wideButton("Back to the game")) action = Action::Resume;
-    if (wideButton("Settings")) action = Action::Settings;
-    if (wideButton(info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
-    if (wideButton("Quit")) action = Action::Quit;
-    std::string text = std::to_string(info.players) + (info.players == 1 ? " sailor" : " sailors") + " in this game, which goes on meanwhile.";
-    if (info.hostPort) text += "\nYou are hosting on UDP port " + std::to_string(*info.hostPort) + ". Others join with this computer's address.";
-    note(text);
-    return action;
+void Menu::drawSettings(Ui& ui, PlayerSettings& s) {
+    Rect r = panel(ui, middleOf(ui, {680.0f, 760.0f}), "Settings", 7.0f);
+    const Rect foot = r.cutBottom(54.0f);
+    r.cutBottom(14.0f);
+    if (boardButton(ui, "back", foot.inset(170.0f, 0.0f), "Back")) open(m_back);
+
+    constexpr float kRow = 38.0f, kHead = 50.0f;
+    const Scrolled scrolled(ui, "all", r, 3.0f * kHead + kRow * static_cast<float>(2 + ocean::kSoundGroupCount + 6 + 3) + 6.0f);
+    Rect rows = scrolled.rows;
+    Canvas& draw = ui.canvas;
+    const auto heading = [&](const char* text) {
+        const Rect row = rows.cutTop(kHead);
+        const float y = row.centre().y + 4.0f;
+        draw.text({row.lo.x, y}, text, {.size = 29.0f, .color = kInk, .face = Face::Title});
+        rule(draw, row.lo.x + draw.measure(text, {.size = 29.0f, .face = Face::Title}).x + 18.0f, row.hi.x, y + 2.0f);
+    };
+    const auto slide = [&](const char* text, float& value, float lo, float hi, const auto& say, bool* held = nullptr) {
+        Rect row = rows.cutTop(kRow);
+        draw.text({row.lo.x + 4.0f, row.centre().y}, text, {.size = 20.0f, .color = kInk});
+        draw.text({row.hi.x - 4.0f, row.centre().y}, say(value), {.size = 18.0f, .color = kFaded, .align = 1.0f});
+        row.lo.x += 218.0f, row.hi.x -= 66.0f;
+        slider(ui, text, row, value, lo, hi, held);
+    };
+    const auto percent = [](float v) { return std::format("{:.0f} %", static_cast<double>(100.0f * v)); };
+
+    heading("Sound");
+    slide("Volume", s.sound.volume, 0.0f, 1.0f, percent);
+    for (size_t g = 0; g < ocean::kSoundGroupCount; ++g) slide(ocean::kSoundGroupNames[g], s.sound.groups[g], 0.0f, 1.5f, percent);
+    tick(ui, "mute", rows.cutTop(kRow), "Silence  (M)", s.sound.muted);
+    heading("Picture");
+    slide("Brightness", s.brightness, 0.5f, 2.0f, percent);
+    slide("Field of view", s.fieldOfView, 45.0f, 90.0f, [](float v) { return std::format("{:.0f}°", static_cast<double>(v)); });
+    slide("Cartoon look", s.cartoon, 0.0f, 1.0f, percent);
+    slide("Drawn outlines", s.outlines, 0.0f, 1.0f, percent);
+    bool held = false;
+    float size = m_interfaceSize.value_or(s.interfaceSize);
+    slide("Size of the interface", size, 0.8f, 1.3f, percent, &held);
+    if (held) m_interfaceSize = size;
+    else s.interfaceSize = size, m_interfaceSize.reset();
+    tick(ui, "vsync", rows.cutTop(kRow), "Wait for the screen (VSync)", s.vsync);
+    heading("Playing");
+    slide("Mouse speed", s.mouse, 0.2f, 3.0f, percent);
+    tick(ui, "compass", rows.cutTop(kRow), "Compass on the screen while aboard", s.compassAboard);
+    tick(ui, "self", rows.cutTop(kRow), "Show me on treasure maps", s.showSelf);
 }
 
 } // namespace game

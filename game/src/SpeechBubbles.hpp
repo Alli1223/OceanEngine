@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Widgets.hpp"
+
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/render/Camera.hpp>
 
@@ -19,7 +21,7 @@ public:
     };
     // New voices since last time; also people chatting among themselves.
     std::vector<Voice> follow(const ocean::GameClient& client, float dt);
-    void draw(const ocean::GameClient& client, const ocean::FlyCamera& camera) const;
+    void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera) const;
 
 private:
     struct Bubble {

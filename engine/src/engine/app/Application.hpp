@@ -17,6 +17,11 @@ class Device;
 class GpuProfiler;
 } // namespace rhi
 class ImGuiLayer;
+namespace ui {
+class CanvasRenderer;
+class FontAtlas;
+class Ui;
+} // namespace ui
 class ScreenshotReadback;
 class JobSystem;
 namespace rhi {
@@ -77,6 +82,8 @@ protected:
     rhi::DeletionQueue& deletionQueue() { return *m_deletionQueue; }
     rhi::UploadQueue& uploadQueue() { return *m_uploadQueue; }
     JobSystem& jobs() { return *m_jobs; }
+    ui::Ui& ui() { return *m_ui; } // the game's own interface, for onUpdate() and onUI(). ImGui is for tools, and lies on top.
+    float& uiSize() { return m_uiSize; } // 1 = 900 units from top to bottom
 
     // Saves the next presented frame (including UI) as a PNG.
     void requestScreenshot(std::filesystem::path path) { m_screenshotPath = std::move(path); }
@@ -99,6 +106,7 @@ private:
         VkSemaphore imageAvailable = VK_NULL_HANDLE;
     };
 
+    void beginInterface(float dt);
     void recreateSwapchain();
     void destroyFrames();
     void recordScreenshotCopy(VkCommandBuffer cmd, VkImage image);
@@ -109,6 +117,10 @@ private:
     std::unique_ptr<rhi::Swapchain> m_swapchain;
     std::unique_ptr<rhi::GpuProfiler> m_profiler;
     std::unique_ptr<ImGuiLayer> m_imgui;
+    std::unique_ptr<ui::FontAtlas> m_fonts;
+    std::unique_ptr<ui::Ui> m_ui;
+    std::unique_ptr<ui::CanvasRenderer> m_uiRenderer;
+    float m_uiSize = 1.0f;
     std::unique_ptr<rhi::DeletionQueue> m_deletionQueue;
     std::unique_ptr<rhi::UploadQueue> m_uploadQueue;
     std::unique_ptr<JobSystem> m_jobs;

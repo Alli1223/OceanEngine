@@ -1629,13 +1629,14 @@ void preferences() {
     p.name = "Anne Bonny";
     for (int i = 0; i < 9; ++i) p.remember("10.0.0." + std::to_string(i));
     p.remember("10.0.0.5");
+    p.settings = {{"volume", 0.35f}, {"vsync", 0.0f}};
     check(p.servers.size() == game::Preferences::kMaxServers && p.servers[0] == "10.0.0.5" && p.servers[1] == "10.0.0.8", "the latest first, each once, not too many");
     check(p.save(path), "saves, making the folder");
     const game::Preferences q = game::Preferences::load(path);
-    check(q.name == p.name && q.servers == p.servers, "comes back the same");
-    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\n";
+    check(q.name == p.name && q.servers == p.servers && q.settings == p.settings, "comes back the same");
+    std::ofstream(path) << "rubbish\n=\nname = A name that is much too long\nserver =   a.example:1  \nserver = a.example:1\nserver=\nset-volume = loud\nset-vsync = nan\nset-mouse-speed = 2\n";
     const game::Preferences r = game::Preferences::load(path);
-    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"}, "survives a damaged file");
+    check(r.name.size() <= kMaxNameLength && r.servers == std::vector<std::string>{"a.example:1"} && r.settings == std::map<std::string, float>{{"mouse-speed", 2.0f}}, "survives a damaged file");
     check(game::trimmed(" \t x y \n") == "x y" && game::trimmed("  ").empty(), "trims");
     std::filesystem::remove_all(directory);
 }

@@ -76,6 +76,7 @@ struct LaunchOptions : SessionOptions {
     int holes = 0;            // host: start with this many in the hull
     float flood = 0.0f;       // host: and this full of water, 0..1
     bool fullStore = false;   // host: one of every piece of furniture in the ship's store
+    std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart
     int crew = 0;             // extra clients that just stand there (tests)
 };
 
@@ -106,6 +107,9 @@ private:
     void closeMenu();
     void doMenuAction(Menu::Action action);
     bool hosting() const { return m_server != nullptr; }
+    PlayerSettings playerSettings() const;
+    void apply(const PlayerSettings& settings);
+    void showAtOnce();     // LaunchOptions::show
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
     void updatePlayer(float dt);
@@ -125,6 +129,7 @@ private:
     float surfaceOffset() const;
     ocean::Environment environment() const;
 
+    // Windows for debugging, with ImGui. What players see is drawn with ui().
     void drawMultiplayerSettings();
     void drawStatsWindow();
     void drawSettingsWindow();
@@ -146,6 +151,8 @@ private:
     LookoutHud m_lookoutHud;
     Spyglass m_glass;
     float m_fovY = 1.0f; // of the naked eye
+    float m_mouseSpeed = 1.0f, m_interfaceSize = 1.0f;
+    int m_showStep = 0; // of showAtOnce()
     FurniturePanel m_furniture;
     TradePanel m_trade;
     ChartPanel m_chart;

@@ -40,7 +40,7 @@ class AdventureHud {
 public:
     // New events since last time, already worked into the messages shown.
     std::vector<ocean::AdventureEvent> follow(const ocean::GameClient& client);
-    void draw(const ocean::GameClient& client, const ocean::FlyCamera& camera, float dt);
+    void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera);
     void nextMap() { ++m_page; }
     bool showSelf = true; // on the treasure map
     bool compassAboard = false; // on the screen there too, besides the real one by the wheel
@@ -50,10 +50,12 @@ private:
         std::string text;
         float age = 0.0f;
     };
-    void drawMap(const ocean::GameClient& client, const ocean::Hunt& hunt, size_t page, size_t pages);
-    void drawDelivery(const ocean::GameClient& client, const ocean::Delivery& job, size_t page, size_t pages);
-    void drawChart(const ocean::GameClient& client, const ocean::Island& goal, glm::vec2 corner, float size);
-    void drawCompass(const ocean::GameClient& client, const ocean::FlyCamera& camera, std::optional<glm::vec2> target);
+    void drawMap(Ui& ui, const ocean::GameClient& client, const ocean::Hunt& hunt, size_t page, size_t pages);
+    void drawDelivery(Ui& ui, const ocean::GameClient& client, const ocean::Delivery& job, size_t page, size_t pages);
+    void drawChart(Ui& ui, const ocean::GameClient& client, const ocean::Island& goal, glm::vec2 corner, float size);
+    void drawCompass(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, std::optional<glm::vec2> target);
+    void drawBelt(Ui& ui, const ocean::GameClient& client);
+    void drawPurse(Ui& ui, const ocean::GameClient& client);
     const MapPicture& picture(const ocean::GameClient& client, const ocean::Hunt& hunt);
 
     void followChart(const ocean::GameClient& client);

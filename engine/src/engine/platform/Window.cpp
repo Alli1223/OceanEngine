@@ -54,6 +54,12 @@ VkExtent2D Window::framebufferExtent() const {
     return {static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
 }
 
+float Window::pixelsPerPoint() const {
+    int w = 0, h = 0;
+    glfwGetWindowSize(m_window, &w, &h);
+    return w > 0 ? static_cast<float>(framebufferExtent().width) / static_cast<float>(w) : 1.0f;
+}
+
 bool Window::isMinimized() const {
     const VkExtent2D e = framebufferExtent();
     return e.width == 0 || e.height == 0;

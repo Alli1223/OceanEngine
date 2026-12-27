@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Widgets.hpp"
+
 #include <engine/items/Lookout.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/render/Camera.hpp>
@@ -38,11 +40,11 @@ std::string sightMessage(const ocean::GameClient& client, const ocean::Sighting&
 // Marks what has been called out, and shows what the spyglass is pointed at.
 class LookoutHud {
 public:
-    void draw(const ocean::GameClient& client, const ocean::FlyCamera& camera, const Spyglass& glass);
+    void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, const Spyglass& glass);
 
 private:
-    void drawGlass(const ocean::GameClient& client, const ocean::FlyCamera& camera, float raised);
-    void drawSightings(const ocean::GameClient& client, const ocean::FlyCamera& camera);
+    void drawGlass(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, float raised);
+    void drawSightings(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera);
 };
 
 } // namespace game

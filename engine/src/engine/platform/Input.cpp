@@ -2,11 +2,25 @@
 
 #include <GLFW/glfw3.h>
 
+#include <utility>
+
 namespace ocean {
 
 void Input::attach(GLFWwindow* window) {
     m_window = window;
     glfwSetScrollCallback(window, &Input::scrollCallback);
+    glfwSetKeyCallback(window, &Input::keyCallback);
+    glfwSetCharCallback(window, &Input::charCallback);
+}
+
+void Input::keyCallback(GLFWwindow* window, int key, int /*scancode*/, int action, int mods) {
+    auto* self = static_cast<Input*>(glfwGetWindowUserPointer(window));
+    if (self && action != GLFW_RELEASE) self->m_pendingKeys.push_back({key, mods, action == GLFW_REPEAT});
+}
+
+void Input::charCallback(GLFWwindow* window, unsigned int codepoint) {
+    auto* self = static_cast<Input*>(glfwGetWindowUserPointer(window));
+    if (self) self->m_pendingTyped.push_back(static_cast<char32_t>(codepoint));
 }
 
 void Input::scrollCallback(GLFWwindow* window, double /*x*/, double y) {
@@ -32,6 +46,8 @@ void Input::update() {
 
     m_scroll = m_pendingScroll;
     m_pendingScroll = 0.0f;
+    m_keyEvents = std::exchange(m_pendingKeys, {});
+    m_typed = std::exchange(m_pendingTyped, {});
 }
 
 bool Input::keyDown(int key) const {

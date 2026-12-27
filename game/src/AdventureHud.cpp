@@ -195,12 +195,15 @@ void AdventureHud::followChart(const GameClient& client) {
     }
 }
 
-void AdventureHud::drawCompass(const GameClient& client, const FlyCamera& camera, std::optional<glm::vec2> target) {
+void AdventureHud::drawCompass(Ui& ui, const GameClient& client, const FlyCamera& camera, std::optional<glm::vec2> target) {
     (void)client;
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const float cx = ImGui::GetIO().DisplaySize.x * 0.5f, y = 66.0f, half = 230.0f;
+    Canvas& draw = ui.canvas;
+    const float cx = ui.screen().x * 0.5f, y = 44.0f, half = 230.0f;
     const float facing = bearing(flat(camera.forward()));
-    draw.AddRectFilled({cx - half, y - 16}, {cx + half, y + 18}, shade(30, 20, 12, 120), 8.0f);
+    const Rect strip{{cx - half - 14.0f, y - 21.0f}, {cx + half + 14.0f, y + 21.0f}};
+    draw.shadow(strip, 9.0f, 12.0f, 0.5f);
+    draw.surface(strip, {.material = Material::Brass, .fill = kBrass, .radius = 9.0f, .border = 1.5f, .edge = {60, 36, 10}});
+    draw.surface(strip.inset(5.0f), {.material = Material::Wood, .fill = kDarkWood, .radius = 5.0f, .border = 1.5f, .edge = kIron, .seed = 3.0f});
     auto place = [&](float angle) -> std::optional<float> {
         const float off = std::remainder(angle - facing, glm::two_pi<float>()) / glm::radians(75.0f);
         return std::abs(off) < 1.0f ? std::optional(cx + off * half) : std::nullopt;
@@ -209,39 +212,39 @@ void AdventureHud::drawCompass(const GameClient& client, const FlyCamera& camera
     for (int i = 0; i < 24; ++i)
         if (const auto x = place(glm::radians(15.0f * static_cast<float>(i)))) {
             const float a = std::min(1.0f, 3.0f * (1.0f - std::abs(*x - cx) / half));
-            if (i % 3 == 0) hudText(draw, {*x, y - 2.0f}, fade(i == 0 ? shade(240, 120, 90, 255) : shade(255, 245, 220, 235), a), kNames[static_cast<size_t>(i / 3)], i % 6 ? 0.8f : 1.05f);
-            else draw.AddLine({*x, y - 5}, {*x, y + 3}, fade(shade(255, 245, 220, 150), a), 1.5f);
+            if (i % 3 == 0) hudText(draw, {*x, y - 2.0f}, fade(i == 0 ? Color(240, 120, 90, 255) : Color(255, 245, 220, 235), a), kNames[static_cast<size_t>(i / 3)], i % 6 ? 0.8f : 1.05f);
+            else draw.line({*x, y - 5}, {*x, y + 3}, fade(Color(255, 245, 220, 150), a), 1.5f);
         }
-    draw.AddTriangleFilled({cx - 6, y + 20}, {cx + 6, y + 20}, {cx, y + 11}, shade(255, 235, 190, 240));
+    draw.triangle({cx - 8, y - 25}, {cx + 8, y - 25}, {cx, y - 12}, Color(196, 48, 28));
     if (target)
-        if (const auto x = place(bearing(*target - flat(camera.position())))) cross(draw, {*x, y + 11.0f}, 5.0f, 2.5f);
+        if (const auto x = place(bearing(*target - flat(camera.position())))) cross(draw, {*x, y + 9.0f}, 5.5f, 3.0f);
 }
 
-void AdventureHud::drawChart(const GameClient& client, const Island& goal, glm::vec2 corner, float size) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
+void AdventureHud::drawChart(Ui& ui, const GameClient& client, const Island& goal, glm::vec2 corner, float size) {
+    Canvas& draw = ui.canvas;
     const glm::vec2 here = flat(worldPose(client.self(), client.boats()).position);
     const glm::vec2 middle = 0.5f * (here + goal.center);
     const float reach = std::max(0.5f * std::max(std::abs(here.x - goal.center.x), std::abs(here.y - goal.center.y)) + 420.0f, 800.0f);
     paper(draw, {corner.x, corner.y}, {corner.x + size, corner.y + size}, 77);
     const float inner = 0.06f * size, scale = (0.5f * size - inner) / reach;
-    const ImVec2 centre{corner.x + 0.5f * size, corner.y + 0.5f * size};
-    auto at = [&](glm::vec2 p) { return ImVec2{centre.x + (p.x - middle.x) * scale, centre.y + (p.y - middle.y) * scale}; };
-    draw.PushClipRect({corner.x + inner, corner.y + inner}, {corner.x + size - inner, corner.y + size - inner}, true);
-    m_islands.draw(draw, client, at, scale, {corner.x, corner.y}, {corner.x + size, corner.y + size}, 0.55f);
+    const glm::vec2 centre{corner.x + 0.5f * size, corner.y + 0.5f * size};
+    auto at = [&](glm::vec2 p) { return glm::vec2{centre.x + (p.x - middle.x) * scale, centre.y + (p.y - middle.y) * scale}; };
+    draw.pushClip({{corner.x + inner, corner.y + inner}, {corner.x + size - inner, corner.y + size - inner}});
+    m_islands.draw(draw, client, at, scale, {corner.x, corner.y}, {corner.x + size, corner.y + size}, 0.72f);
     // A dotted line to follow
     const glm::vec2 way = goal.center - here;
     const int dots = static_cast<int>(glm::length(way) * scale / 9.0f);
-    for (int i = 1; i < dots; ++i) draw.AddCircleFilled(at(here + way * (static_cast<float>(i) / static_cast<float>(dots))), 1.6f, fade(kRed, 0.75f));
+    for (int i = 1; i < dots; ++i) draw.circle(at(here + way * (static_cast<float>(i) / static_cast<float>(dots))), 1.6f, fade(kRed, 0.75f));
     cross(draw, at(goal.center), 7.0f, 3.0f);
     if (const BoatState* ship = shipOnChart(client)) shipMark(draw, at(flat(ship->position)), ship->heading(), 1.0f);
-    draw.PopClipRect();
+    draw.popClip();
     hudText(draw, {corner.x + size - 0.10f * size, corner.y + 0.10f * size}, kInk, "N", 0.8f, 0.5f, false);
-    draw.AddTriangleFilled({corner.x + 0.90f * size - 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size + 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size, corner.y + 0.045f * size}, kInk);
+    draw.triangle({corner.x + 0.90f * size - 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size + 4, corner.y + 0.075f * size}, {corner.x + 0.90f * size, corner.y + 0.045f * size}, kInk);
 }
 
-void AdventureHud::drawMap(const GameClient& client, const Hunt& hunt, size_t page, size_t pages) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+void AdventureHud::drawMap(Ui& ui, const GameClient& client, const Hunt& hunt, size_t page, size_t pages) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen();
     const MapPicture& m = picture(client, hunt);
     const float size = std::min(0.64f * screen.y, 0.44f * screen.x), head = 0.12f * size;
     const glm::vec2 here = flat(worldPose(client.self(), client.boats()).position);
@@ -252,20 +255,20 @@ void AdventureHud::drawMap(const GameClient& client, const Hunt& hunt, size_t pa
     paper(draw, {lo.x, lo.y}, {lo.x + size, lo.y + size + head}, 1000u + hunt.id);
 
     const float inner = 0.055f * size, half = 0.5f * size - inner;
-    const ImVec2 centre{lo.x + 0.5f * size, lo.y + head + half + 0.2f * inner};
-    auto at = [&](glm::vec2 p) { return ImVec2{centre.x + p.x * half, centre.y + p.y * half}; };
+    const glm::vec2 centre{lo.x + 0.5f * size, lo.y + head + half + 0.2f * inner};
+    auto at = [&](glm::vec2 p) { return glm::vec2{centre.x + p.x * half, centre.y + p.y * half}; };
     const float rowHeight = 2.0f * half / kRows;
-    const std::array<ImU32, 5> kFills{shade(226, 200, 142, 255), shade(200, 178, 112, 255), shade(182, 156, 92, 255), shade(162, 132, 76, 255), shade(142, 112, 66, 255)};
-    draw.PushClipRect({lo.x + 0.4f * inner, lo.y + 0.4f * inner}, {lo.x + size - 0.4f * inner, lo.y + size + head - 0.4f * inner}, true);
-    auto rows = [&](int layer, ImU32 color, float grow) {
+    const std::array<Color, 5> kFills{Color(226, 200, 142, 255), Color(200, 178, 112, 255), Color(182, 156, 92, 255), Color(162, 132, 76, 255), Color(142, 112, 66, 255)};
+    draw.pushClip({{lo.x + 0.4f * inner, lo.y + 0.4f * inner}, {lo.x + size - 0.4f * inner, lo.y + size + head - 0.4f * inner}});
+    auto rows = [&](int layer, Color color, float grow) {
         for (const MapPicture::Span& s : m.spans) {
             if (s.layer != layer) continue;
             const float y = centre.y - half + rowHeight * static_cast<float>(s.row);
-            draw.AddRectFilled({centre.x + s.x0 * half - grow, y - grow}, {centre.x + s.x1 * half + grow, y + rowHeight + grow}, color);
+            draw.rect({centre.x + s.x0 * half - grow, y - grow}, {centre.x + s.x1 * half + grow, y + rowHeight + grow}, color);
         }
     };
-    rows(0, shade(176, 160, 122, 255), 9.0f); // shallows
-    rows(0, shade(204, 180, 134, 255), 6.5f);
+    rows(0, Color(176, 160, 122, 255), 9.0f); // shallows
+    rows(0, Color(204, 180, 134, 255), 6.5f);
     rows(0, kInk, 1.8f);
     for (int layer = 0; layer < static_cast<int>(kFills.size()); ++layer) rows(layer, kFills[static_cast<size_t>(layer)], 0.0f);
     const float s = 0.022f * size;
@@ -275,46 +278,47 @@ void AdventureHud::drawMap(const GameClient& client, const Hunt& hunt, size_t pa
     if (showSelf && there) {
         const PlayerPose pose = worldPose(client.self(), client.boats());
         const float a = bearing({std::sin(pose.yaw), std::cos(pose.yaw)});
-        const ImVec2 p = at((here - m.island.center) / m.reach);
+        const glm::vec2 p = at((here - m.island.center) / m.reach);
         const glm::vec2 f{std::sin(a), -std::cos(a)}, r{-f.y, f.x};
-        auto q = [&](float fwd, float side) { return ImVec2{p.x + (f.x * fwd + r.x * side) * s, p.y + (f.y * fwd + r.y * side) * s}; };
-        draw.AddTriangleFilled(q(0.95f, 0), q(-0.6f, 0.62f), q(-0.6f, -0.62f), shade(48, 82, 110, 255));
-        draw.AddTriangle(q(0.95f, 0), q(-0.6f, 0.62f), q(-0.6f, -0.62f), shade(245, 230, 195, 255), 1.5f);
+        auto q = [&](float fwd, float side) { return glm::vec2{p.x + (f.x * fwd + r.x * side) * s, p.y + (f.y * fwd + r.y * side) * s}; };
+        draw.triangle(q(0.95f, 0), q(-0.6f, 0.62f), q(-0.6f, -0.62f), Color(48, 82, 110, 255));
+        const std::array<glm::vec2, 3> arrow{q(0.95f, 0), q(-0.6f, 0.62f), q(-0.6f, -0.62f)};
+        draw.polyline(arrow, Color(245, 230, 195, 255), 1.5f, true);
     }
-    draw.PopClipRect();
+    draw.popClip();
 
     // Compass rose and scale
-    const ImVec2 rose{lo.x + size - 1.9f * inner, lo.y + size + head - 2.2f * inner};
+    const glm::vec2 rose{lo.x + size - 1.9f * inner, lo.y + size + head - 2.2f * inner};
     for (int i = 0; i < 8; ++i) {
         const float a = glm::quarter_pi<float>() * static_cast<float>(i), r = (i % 2 ? 0.55f : 1.0f) * 0.9f * inner;
-        const ImVec2 tip{rose.x + r * std::sin(a), rose.y - r * std::cos(a)}, side{0.16f * inner * std::cos(a), 0.16f * inner * std::sin(a)};
-        draw.AddTriangleFilled(tip, {rose.x + side.x, rose.y + side.y}, {rose.x - side.x, rose.y - side.y}, i == 0 ? kRed : kInk);
+        const glm::vec2 tip{rose.x + r * std::sin(a), rose.y - r * std::cos(a)}, side{0.16f * inner * std::cos(a), 0.16f * inner * std::sin(a)};
+        draw.triangle(tip, {rose.x + side.x, rose.y + side.y}, {rose.x - side.x, rose.y - side.y}, i == 0 ? kRed : kInk);
     }
     hudText(draw, {rose.x, rose.y - 1.28f * inner}, kInk, "N", 0.75f, 0.5f, false);
     const float step = m.reach > 260.0f ? 100.0f : 50.0f, bar = step / m.reach * half;
-    const ImVec2 rule{lo.x + 1.4f * inner, lo.y + size + head - 1.3f * inner};
-    draw.AddLine(rule, {rule.x + bar, rule.y}, kInk, 2.0f);
-    for (const float e : {0.0f, bar}) draw.AddLine({rule.x + e, rule.y - 4}, {rule.x + e, rule.y + 4}, kInk, 2.0f);
-    hudText(draw, {rule.x + 0.5f * bar, rule.y - 11.0f}, kInk, std::format("{:.0f} m", static_cast<double>(step)), 0.62f, 0.5f, false);
+    const glm::vec2 rule{lo.x + 1.4f * inner, lo.y + size + head - 1.3f * inner};
+    draw.line(rule, {rule.x + bar, rule.y}, kInk, 2.0f);
+    for (const float e : {0.0f, bar}) draw.line({rule.x + e, rule.y - 4}, {rule.x + e, rule.y + 4}, kInk, 2.0f);
+    hudText(draw, {rule.x + 0.5f * bar, rule.y - 11.0f}, kInk, std::format("{:.0f} m", static_cast<double>(step)), 0.75f, 0.5f, false);
 
     // Words
-    hudText(draw, {lo.x + 0.5f * size, lo.y + 0.42f * head}, kInk, m.name, 1.35f, 0.5f, false);
+    draw.text({lo.x + 0.5f * size, lo.y + 0.42f * head}, m.name, {.size = 32.0f, .color = kInk, .face = Face::Title, .align = 0.5f});
     const std::string where = there ? "You are at this island: dig at the X" : std::format("{} to the {}", distanceText(away), compassPoint(bearing(m.island.center - here)));
-    hudText(draw, {lo.x + 0.5f * size, lo.y + 0.80f * head}, fade(kInk, 0.85f), std::string(kTierNames[hunt.tier % kTierNames.size()]) + ".  " + where, 0.72f, 0.5f, false);
-    if (pages > 1) hudText(draw, {lo.x + 0.5f * size, lo.y + size + head + 16.0f}, shade(255, 250, 235, 210), std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages), 0.8f);
-    else hudText(draw, {lo.x + 0.5f * size, lo.y + size + head + 16.0f}, shade(255, 250, 235, 210), "1  put it away", 0.8f);
-    if (!there) drawChart(client, m.island, {lo.x - gap - chart, lo.y + head}, chart);
+    hudText(draw, {lo.x + 0.5f * size, lo.y + 0.80f * head}, fade(kInk, 0.85f), std::string(kTierNames[hunt.tier % kTierNames.size()]) + ".  " + where, 0.86f, 0.5f, false);
+    if (pages > 1) prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages), {.size = 17.0f});
+    else prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, "1  put it away", {.size = 17.0f});
+    if (!there) drawChart(ui, client, m.island, {lo.x - gap - chart, lo.y + head}, chart);
 }
 
 // Where a parcel has to go: the chart, with a label pinned under it.
-void AdventureHud::drawDelivery(const GameClient& client, const Delivery& job, size_t page, size_t pages) {
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+void AdventureHud::drawDelivery(Ui& ui, const GameClient& client, const Delivery& job, size_t page, size_t pages) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen();
     const Island goal = client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{});
     const glm::vec2 way = goal.square - flat(worldPose(client.self(), client.boats()).position);
     const float size = std::min(0.50f * screen.y, 0.44f * screen.x), label = 0.22f * size;
     const glm::vec2 lo{0.5f * (screen.x - size), 0.5f * (screen.y - size - label) + 14.0f};
-    drawChart(client, goal, lo, size);
+    drawChart(ui, client, goal, lo, size);
     paper(draw, {lo.x + 0.03f * size, lo.y + size + 4.0f}, {lo.x + 0.97f * size, lo.y + size + label}, 2000u + job.id);
     const float x = lo.x + 0.5f * size, y = lo.y + size + 4.0f;
     const std::string what = itemTypes()[job.type].name;
@@ -322,13 +326,14 @@ void AdventureHud::drawDelivery(const GameClient& client, const Delivery& job, s
     hudText(draw, {x, y + 0.50f * label}, fade(kInk, 0.85f), glm::length(way) < 120.0f ? "You are there: the merchant is at the pier" : std::format("{} to the {}", distanceText(glm::length(way)), compassPoint(bearing(way))), 0.8f, 0.5f, false);
     const double now = client.adventure().time;
     hudText(draw, {x, y + 0.74f * label}, now > job.due ? kRed : fade(kInk, 0.85f), jobText(job, now), 0.8f, 0.5f, false);
-    hudText(draw, {x, y + label + 14.0f}, shade(255, 250, 235, 210), pages > 1 ? std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages) : "1  put it away", 0.8f);
+    prompt(ui, {x, y + label + 24.0f}, pages > 1 ? std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages) : "1  put it away", {.size = 17.0f});
 }
 
-void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float dt) {
+void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camera) {
+    const float dt = ui.dt();
     if (!client.playing() || !client.simulation()) return;
-    ImDrawList& draw = *ImGui::GetBackgroundDrawList();
-    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen();
     const AdventureState& a = client.adventure();
     const PlayerState& self = client.predicted();
 
@@ -345,90 +350,126 @@ void AdventureHud::draw(const GameClient& client, const FlyCamera& camera, float
         if (hidden) continue;
         const float twinkle = std::pow(std::max(std::sin(static_cast<float>(std::fmod(client.viewTime(), 1000.0)) * 2.6f + static_cast<float>(item.id)), 0.0f), 3.0f);
         const float r = 3.0f + 8.0f * twinkle;
-        const ImVec2 at{(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y};
-        const ImU32 c = fade(IM_COL32(255, 250, 220, 255), 0.35f + 0.65f * twinkle);
-        draw.AddLine({at.x - r, at.y}, {at.x + r, at.y}, c, 1.6f);
-        draw.AddLine({at.x, at.y - r}, {at.x, at.y + r}, c, 1.6f);
-        draw.AddCircleFilled(at, 1.8f, c);
+        const glm::vec2 at{(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y};
+        const Color c = fade(Color(255, 250, 220, 255), 0.35f + 0.65f * twinkle);
+        draw.line({at.x - r, at.y}, {at.x + r, at.y}, c, 1.6f);
+        draw.line({at.x, at.y - r}, {at.x, at.y + r}, c, 1.6f);
+        draw.circle(at, 1.8f, c);
     }
 
     // The outline of a piece of furniture: the one looked at, or the one in the hands where it would go
     const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
-    auto outline = [&](const ItemType& type, glm::vec3 position, float yaw, ImU32 color) {
+    auto outline = [&](const ItemType& type, glm::vec3 position, float yaw, Color color) {
         const Solid room = roomOf(type, position, yaw);
-        std::array<std::optional<ImVec2>, 8> corner;
+        std::array<std::optional<glm::vec2>, 8> corner;
         for (size_t i = 0; i < 8; ++i) {
             const glm::vec2 side = room.directionToWorld({(i & 1 ? 1.0f : -1.0f) * room.half.x, (i & 4 ? 1.0f : -1.0f) * room.half.z});
             const glm::vec4 clip = viewProj * glm::vec4(boat->toWorld(room.center + glm::vec3(side.x, (i & 2 ? 1.0f : -1.0f) * room.half.y, side.y)), 1.0f);
-            if (clip.w > 0.05f) corner[i] = ImVec2{(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y};
+            if (clip.w > 0.05f) corner[i] = glm::vec2{(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y};
         }
         for (size_t i = 0; i < 8; ++i)
             for (const size_t bit : {1u, 2u, 4u})
-                if (!(i & bit) && corner[i] && corner[i | bit]) draw.AddLine(*corner[i], *corner[i | bit], color, 2.0f);
+                if (!(i & bit) && corner[i] && corner[i | bit]) draw.line(*corner[i], *corner[i | bit], color, 2.0f);
     };
     if (boat && self.station < 0) {
-        if (const auto where = client.placement(); where && self.carrying) outline(itemTypes()[self.carrying - 1u], where->position, where->yaw, where->fits ? IM_COL32(150, 235, 130, 220) : IM_COL32(240, 80, 50, 220));
+        if (const auto where = client.placement(); where && self.carrying) outline(itemTypes()[self.carrying - 1u], where->position, where->yaw, where->fits ? Color(150, 235, 130, 220) : Color(240, 80, 50, 220));
         else if (const auto what = client.interaction(); what && what->kind == Interaction::Kind::PickUp)
-            if (const Fitting* f = client.fitting(what->target)) outline(f->spec(), f->position, f->yaw, IM_COL32(255, 225, 150, 200));
+            if (const Fitting* f = client.fitting(what->target)) outline(f->spec(), f->position, f->yaw, Color(255, 225, 150, 200));
     }
 
     std::optional<glm::vec2> target;
     if (!client.chart().course.empty()) target = client.chart().course.front();
     if (self.tool == Tool::Map && self.station < 0) {
         const size_t pages = a.hunts.size() + a.deliveries.size();
-        if (pages == 0) hudText(draw, {0.5f * screen.x, 0.42f * screen.y}, IM_COL32(255, 250, 235, 235), "No maps yet. Look for bottles on the beach, or ask the trader in a village.", 1.05f);
+        if (pages == 0) prompt(ui, {0.5f * screen.x, 0.42f * screen.y}, "No maps yet. Look for bottles on the beach, or ask the trader in a village.");
         else {
             const size_t page = m_page % pages;
             if (page >= a.hunts.size()) {
                 const Delivery& job = a.deliveries[page - a.hunts.size()];
-                drawDelivery(client, job, page, pages);
+                drawDelivery(ui, client, job, page, pages);
                 target = client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{}).square;
             } else {
             const Hunt& hunt = a.hunts[page];
-            drawMap(client, hunt, page, pages);
+            drawMap(ui, client, hunt, page, pages);
             const Island goal = client.world()->islandInCell(hunt.cellX, hunt.cellZ).value_or(Island{});
             if (glm::length(goal.center - flat(camera.position())) > 1.25f * goal.radius) target = goal.center;
             }
         }
-        if (!self.boat || compassAboard) drawCompass(client, camera, target);
+        if (!self.boat || compassAboard) drawCompass(ui, client, camera, target);
     } else if (boat && compassAboard && self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Helm) {
-        drawCompass(client, camera, target);
+        drawCompass(ui, client, camera, target);
     }
 
-    // What there is to hold, and the crew's purse
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass"};
-    static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
-    const float y = screen.y - 34.0f;
-    float left = 26.0f;
-    for (size_t i = 0; i < kTools.size(); ++i) {
-        const bool out = static_cast<size_t>(self.tool) == i;
-        std::string text = std::format("{}  {}", i + 1, kTools[i]);
-        if (const size_t maps = a.hunts.size() + a.deliveries.size(); i == 2 && maps > 0) text += std::format(" ({})", maps);
-        hudText(draw, {left, y}, out ? IM_COL32(255, 222, 140, 245) : IM_COL32(255, 250, 235, 175), text, 0.85f, 0.0f);
-        left += 30.0f + ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * kTextScale * 0.85f, 1e6f, 0.0f, text.c_str()).x;
-    }
-    const std::string gold = std::format("{} gold", a.gold);
-    const float width = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize() * kTextScale, 1e6f, 0.0f, gold.c_str()).x;
-    hudText(draw, {screen.x - 26.0f, y}, IM_COL32(255, 222, 140, 240), gold, 1.0f, 1.0f);
-    draw.AddCircleFilled({screen.x - 44.0f - width, y}, 10.0f, IM_COL32(150, 98, 20, 255));
-    draw.AddCircleFilled({screen.x - 44.5f - width, y - 1.0f}, 8.0f, IM_COL32(240, 186, 66, 255));
-
-    for (size_t i = 0; i < a.deliveries.size(); ++i) { // what is on its way, above the purse
-        const Delivery& job = a.deliveries[i];
-        const std::string to = islandName(*client.world(), client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{}));
-        const double rest = job.due - a.time;
-        hudText(draw, {screen.x - 26.0f, y - 32.0f - 27.0f * static_cast<float>(a.deliveries.size() - 1 - i)}, rest < 0.0 ? IM_COL32(255, 140, 110, 225) : rest < 60.0 ? IM_COL32(255, 205, 120, 235) : IM_COL32(255, 250, 235, 185),
-                std::format("{} to {}   {}", itemTypes()[job.type].name, to, rest < 0.0 ? "late" : clockText(rest)), 0.85f, 1.0f);
-    }
+    drawBelt(ui, client);
+    drawPurse(ui, client);
 
     for (Message& m : m_messages) m.age += dt;
     std::erase_if(m_messages, [](const Message& m) { return m.age > 6.0f; });
     if (self.tool == Tool::Map && a.hunts.size() + a.deliveries.size() > 0) return; // the map is in front of them
     float line = 0.17f * screen.y;
-    for (const Message& m : m_messages) {
-        const float alpha = std::min(m.age * 5.0f, 1.0f) * std::min((6.0f - m.age) * 1.2f, 1.0f);
-        hudText(draw, {0.5f * screen.x, line}, fade(IM_COL32(255, 236, 180, 255), alpha), m.text, 1.3f);
-        line += ImGui::GetFontSize() * kTextScale * 1.7f;
+    for (size_t i = 0; i < m_messages.size(); ++i) { // on strips of paper that unroll
+        const Message& m = m_messages[i];
+        const float alpha = std::min(m.age * 5.0f, 1.0f) * std::min((6.0f - m.age) * 1.2f, 1.0f), opened = 1.0f - std::pow(1.0f - std::min(m.age * 3.5f, 1.0f), 3.0f);
+        const TextStyle style{.size = 23.0f, .color = fade(kInk, alpha), .align = 0.5f, .wrap = 0.62f * screen.x};
+        const glm::vec2 extent = draw.measure(m.text, style);
+        const Rect strip{{0.5f * screen.x - (0.5f * extent.x + 30.0f) * opened, line - 0.5f * draw.lineHeight(style) - 8.0f}, {0.5f * screen.x + (0.5f * extent.x + 30.0f) * opened, line - 0.5f * draw.lineHeight(style) + extent.y + 8.0f}};
+        sheet(draw, strip, static_cast<float>(m.text.size() % 23), 3.0f, alpha);
+        draw.pushClip(strip.inset(8.0f, 0.0f));
+        draw.text({0.5f * screen.x, line}, m.text, style);
+        draw.popClip();
+        line += strip.height() + 9.0f;
+    }
+}
+
+// What there is to hold
+void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass"};
+    static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
+    Canvas& draw = ui.canvas;
+    const AdventureState& a = client.adventure();
+    const Ui::Scope scope(ui, "belt");
+    float x = 20.0f;
+    const float foot = ui.screen().y - 18.0f;
+    for (size_t i = 0; i < kTools.size(); ++i) {
+        const bool out = static_cast<size_t>(client.predicted().tool) == i;
+        const float up = ui.ease(ui.id(kTools[i]), out ? 1.0f : 0.0f, 16.0f), size = 46.0f + 10.0f * up;
+        const Rect slot{{x, foot - size}, {x + size, foot}};
+        const float alpha = 0.72f + 0.28f * up;
+        draw.shadow(slot, 8.0f, 8.0f, 0.45f);
+        draw.surface(slot, {.material = Material::Wood, .fill = ocean::ui::mix(kDarkWood, kWood, up), .radius = 8.0f, .border = 1.8f + 1.0f * up, .edge = ocean::ui::mix(kIron, {232, 180, 86}, up), .seed = static_cast<float>(i) * 1.7f, .glow = 0.55f * up, .alpha = alpha});
+        toolIcon(draw, static_cast<Tool>(i), slot.centre() + glm::vec2(1.0f, 2.0f), 0.31f * size, alpha);
+        draw.text(slot.lo + glm::vec2(5.0f, 9.0f), std::to_string(i + 1), {.size = 14.0f, .color = fade(kCream, alpha), .outline = 1.5f, .outlineColor = kIron});
+        if (const size_t maps = a.hunts.size() + a.deliveries.size(); static_cast<Tool>(i) == Tool::Map && maps > 0) { // how many
+            const glm::vec2 at = slot.hi - glm::vec2(5.0f, 6.0f);
+            draw.circle(at, 9.5f, kIron);
+            draw.circle(at, 8.0f, {190, 52, 30});
+            draw.text(at, std::to_string(maps), {.size = 14.0f, .align = 0.5f});
+        }
+        if (up > 0.02f) draw.text({x + 0.5f * size, slot.lo.y - 14.0f}, kTools[i], {.size = 17.0f, .color = fade(kGold, up), .align = 0.5f, .outline = 1.4f, .outlineColor = kIron});
+        x += size + 6.0f;
+    }
+}
+
+// The crew's gold, and above it what is on its way
+void AdventureHud::drawPurse(Ui& ui, const GameClient& client) {
+    Canvas& draw = ui.canvas;
+    const AdventureState& a = client.adventure();
+    const glm::vec2 corner = ui.screen() - glm::vec2(20.0f, 18.0f);
+    const float width = draw.measure(std::to_string(a.gold), {.size = 24.0f}).x + 68.0f;
+    const Rect purse{{corner.x - width, corner.y - 44.0f}, corner};
+    draw.shadow(purse, 8.0f, 8.0f, 0.45f);
+    draw.surface(purse, {.material = Material::Wood, .fill = kDarkWood, .radius = 8.0f, .border = 1.8f, .edge = kIron, .seed = 5.0f});
+    goldTag(draw, {purse.hi.x - 16.0f, purse.centre().y}, a.gold, 24.0f);
+    float y = purse.lo.y - 20.0f;
+    for (size_t i = a.deliveries.size(); i-- > 0;) {
+        const Delivery& job = a.deliveries[i];
+        const std::string to = islandName(*client.world(), client.world()->islandInCell(job.cellX, job.cellZ).value_or(Island{}));
+        const double rest = job.due - a.time;
+        const std::string text = std::format("{} to {}   {}", itemTypes()[job.type].name, to, rest < 0.0 ? "late" : clockText(rest));
+        const float w = textWidth(draw, text, 0.85f);
+        plate(draw, {{corner.x - w - 18.0f, y - 14.0f}, {corner.x + 4.0f, y + 14.0f}}, 0.85f);
+        hudText(draw, {corner.x - 7.0f, y}, rest < 0.0 ? Color(255, 140, 110) : rest < 60.0 ? kGold : kCream, text, 0.85f, 1.0f);
+        y -= 29.0f;
     }
 }
 
