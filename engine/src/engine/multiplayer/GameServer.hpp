@@ -57,6 +57,7 @@ public:
         double hours = 0.0;        // time of day
         bool paused = false;       // nobody is there
         size_t ships = 0;
+        std::string ship; // the first of them: BoatType::id
         std::vector<std::string> players;
     };
     Stats takeStats();
@@ -92,6 +93,8 @@ private:
     void receivePackets();
     void step();
     void stepClient(Client& client);
+    void appointChooser();
+    void chooseShip(uint16_t type, bool final);
     void sendConfig(const Client& client);
     void sendSnapshots();
 
@@ -115,6 +118,9 @@ private:
     uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
     bool m_pauseWhenEmpty = false;
+    bool m_choosing = false; // SessionConfig::chooseShip, and nobody has yet
+    uint8_t m_chooser = 0;   // who may
+    double m_waited = 0.0;   // seconds the others have been waiting for them
     const AddressToken m_tokens;
 
     UdpSocket m_socket;
