@@ -98,7 +98,8 @@ struct Village {
         for (int i = shore - 2; i < shore + kBerth; ++i)
             for (const float side : {1.0f, -1.0f}) bollards(on(static_cast<float>(i) + 0.88f, side * (half - 0.23f)), yaw);
         const glm::vec2 berth = on(static_cast<float>(shore) + 0.5f * kBerth, half);
-        ctx.layout.berth = Berth{{berth.x, kDeck, berth.y}, along};
+        ctx.layout.berth = Berth{{berth.x, kDeck, berth.y}, along, sea, kSection * (last - static_cast<float>(shore) - 0.5f * kBerth), grand ? 20.0f : 0.0f};
+        ctx.layout.berths.push_back(*ctx.layout.berth);
         ctx.layout.piers.push_back({{root.x, kDeck, root.y}, sea, kSection * last, half});
 
         // Arms at its head
@@ -131,6 +132,36 @@ struct Village {
                 const glm::vec2 a = on(s, side * (half - 0.15f)), b = on(s + 4.0f, side * (half - 0.15f));
                 ctx.strung(static_cast<int>(s) % 8 == 1 ? PropKind::StringLights : PropKind::BuntingLine, {a.x, kDeck + 2.3f, a.y}, {b.x, kDeck + 2.3f, b.y});
             }
+    }
+
+    // --- Another pier, plain and straight, with room for a ship on its outer side
+    void quay(float aside) {
+        constexpr float kDeep = -4.8f, kHalf = 1.25f;
+        constexpr int kBerth = 8;
+        const float outer = aside < 0.0f ? -1.0f : 1.0f;
+        float from = 0.0f;
+        while (from < 140.0f && ctx.height(square + along * aside + sea * from) > 0.95f) from += 0.5f;
+        const glm::vec2 foot = square + along * aside + sea * (from - 1.0f);
+        auto on = [&](float s, float side) { return foot + sea * (kSection * s) + along * side; };
+        auto deep = [&](int s) { return std::ranges::all_of(std::array{2.0f, 6.0f, 11.0f}, [&](float side) { return ctx.height(on(static_cast<float>(s), outer * side)) < kDeep; }); };
+        int shore = 3;
+        while (shore < 24 && !(deep(shore) && deep(shore + kBerth / 2) && deep(shore + kBerth))) ++shore;
+        if (shore == 24) return; // no use to anybody
+        const int sections = shore + kBerth;
+        const float yaw = yawFacing(sea);
+        for (int i = 0; i < sections; ++i) {
+            const glm::vec2 p = on(static_cast<float>(i) + 0.5f, 0.0f);
+            ctx.place(PropKind::Dock, {p.x, kDeck, p.y}, yaw);
+            ctx.clear(p, kHalf + 3.5f);
+            if (i % 4 == 1) lampOn(p - along * (outer * (kHalf - 0.15f)), along * outer);
+            if (i >= shore - 2)
+                for (const float side : {1.0f, -1.0f}) bollards(on(static_cast<float>(i) + 0.88f, side * (kHalf - 0.23f)), yaw);
+        }
+        const auto last = static_cast<float>(sections);
+        for (const float side : {-1.0f, 1.0f}) lampOn(on(last, side * (kHalf - 0.15f)) - sea * 0.25f, -along * side);
+        const glm::vec2 berth = on(static_cast<float>(shore) + 0.5f * kBerth, outer * kHalf);
+        ctx.layout.berths.push_back({{berth.x, kDeck, berth.y}, along * outer, sea, kSection * 0.5f * kBerth});
+        ctx.layout.piers.push_back({{foot.x, kDeck, foot.y}, sea, kSection * last, kHalf});
     }
 
     // --- Houses
@@ -438,6 +469,10 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style) {
     if (style.campfire) ctx.campfire(v.square + v.along * 5.5f);
     ctx.clear(v.square, 8.5f);
     v.pier();
+    const Rng asBefore = ctx.rng; // the rest of the village does not depend on how many piers there are
+    for (const float aside : v.is.quays)
+        if (aside != 0.0f) v.quay(aside);
+    ctx.rng = asBefore;
     v.houses();
     v.marketSquare();
     v.streets();

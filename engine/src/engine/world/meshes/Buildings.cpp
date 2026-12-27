@@ -202,6 +202,12 @@ void meshCleat(MeshBuilder& b) { // on a ship's rail, along her side
     b.tube({{0, 0.15f, -0.24f}, {0, 0.115f, -0.12f}, {0, 0.115f, 0.12f}, {0, 0.15f, 0.24f}}, {0.022f, 0.036f, 0.036f, 0.022f}, 7, [&](int, int) { return iron; }, MeshMaterial::Standard);
 }
 
+void meshGangplank(MeshBuilder& b) { // 1 m along +Z, walked on at y = 0, with cleats across to stop feet from slipping
+    const vec3 wood{0.42f, 0.32f, 0.20f};
+    for (const float x : {-0.24f, 0.0f, 0.24f}) b.box({x, -0.025f, 0.5f}, {0.115f, 0.022f, 0.5f}, jitterColor(b.rng(), wood, 0.15f), MeshMaterial::Standard);
+    for (const float z : {0.12f, 0.37f, 0.62f, 0.87f}) b.box({0, 0.006f, z}, {0.33f, 0.012f, 0.025f}, wood * 0.7f, MeshMaterial::Standard);
+}
+
 namespace {
 constexpr vec3 kRopeColor{0.50f, 0.38f, 0.22f};
 vec3 strand(int i, int k) { return kRopeColor * ((i + k) % 3 == 0 ? 0.66f : 1.05f); } // laid rope: a spiral of darker grooves

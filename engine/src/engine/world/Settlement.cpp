@@ -107,12 +107,12 @@ struct Drawing {
 } // namespace
 
 const std::vector<SettlementType>& settlementTypes() {
-    //                         houses    weight  island            ring  strand spine terraces fan   pier               bay   channel rise            stalls festoons paved lamps people
+    //                         houses    weight  island            ring  strand spine terraces fan   pier               bay   channel rise            stalls festoons paved lamps people quays
     static const std::vector<SettlementType> list{
-        {"hamlet",             {4, 6},   0.32f, {0.0f, 260.0f},    {0.5f, 0.5f, 0.0f, 0.0f, 0.0f},  PierKind::Plain,  48.0f, 17.0f, {0.0f, 0.05f},   1, 0.35f, false, 26.0f, 12},
-        {"village",            {7, 14},  0.45f, {115.0f, 480.0f},  {0.4f, 0.25f, 0.25f, 0.1f, 0.1f}, PierKind::Plain, 48.0f, 17.0f, {0.0f, 0.05f},   3, 0.85f, false, 24.0f, 16},
-        {"town",               {16, 30}, 0.60f, {200.0f, 480.0f},  {0.0f, 0.1f, 0.3f, 0.3f, 0.3f},  PierKind::Hooked, 58.0f, 20.0f, {0.015f, 0.055f}, 5, 1.0f, true, 21.0f, 28},
-        {"harbour town",       {36, 50}, 1.00f, {480.0f, 1.0e6f},  {0.0f, 0.0f, 0.0f, 0.5f, 0.5f},  PierKind::Grand,  92.0f, 42.0f, {0.03f, 0.06f},  6, 1.0f, true, 19.0f, 44},
+        {"hamlet",             {4, 6},   0.32f, {0.0f, 260.0f},    {0.5f, 0.5f, 0.0f, 0.0f, 0.0f},  PierKind::Plain,  48.0f, 17.0f, {0.0f, 0.05f},   1, 0.35f, false, 26.0f, 12, {}},
+        {"village",            {7, 14},  0.45f, {115.0f, 480.0f},  {0.4f, 0.25f, 0.25f, 0.1f, 0.1f}, PierKind::Plain, 48.0f, 17.0f, {0.0f, 0.05f},   3, 0.85f, false, 24.0f, 16, {24.0f, 0.0f}},
+        {"town",               {16, 30}, 0.60f, {200.0f, 480.0f},  {0.0f, 0.1f, 0.3f, 0.3f, 0.3f},  PierKind::Hooked, 58.0f, 20.0f, {0.015f, 0.055f}, 5, 1.0f, true, 21.0f, 28, {28.0f, 0.0f}},
+        {"harbour town",       {36, 50}, 1.00f, {480.0f, 1.0e6f},  {0.0f, 0.0f, 0.0f, 0.5f, 0.5f},  PierKind::Grand,  92.0f, 42.0f, {0.03f, 0.06f},  6, 1.0f, true, 19.0f, 44, {48.0f, -48.0f}},
     };
     return list;
 }
@@ -137,6 +137,7 @@ void planSettlement(Island& is, const WorldParams& params) {
     is.squareRadius = ring ? std::min(13.0f + 7.5f * std::sqrt(n), 46.0f) : 40.0f;
     is.bayRadius = std::clamp(R * 0.27f, 24.0f, type.bay);
     is.bay = is.center + is.villageDir * R * 0.92f;
+    for (size_t i = 0; i < is.quays.size(); ++i) is.quays[i] = std::abs(type.quays[i]) + 22.0f <= is.bayRadius ? type.quays[i] : 0.0f;
     // The square lies far enough from the water for a beach in between.
     is.square = is.bay - is.villageDir * (is.bayRadius + is.squareRadius * 0.55f + is.beachWidth);
     is.townCentre = is.square;
