@@ -17,6 +17,7 @@ void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
                      "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--save-file PATH] [--save-interval SECONDS]   (with --server)\n"
                      "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }

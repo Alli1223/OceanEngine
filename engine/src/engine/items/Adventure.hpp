@@ -110,10 +110,29 @@ bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const Bo
 // The village somebody is in, if it has been loaded.
 std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationWorld& sim);
 
+// What an Adventure keeps when the server stops (multiplayer/WorldSave.hpp).
+struct FamilyFittings {
+    std::string family; // of ships: BoatType::family
+    std::vector<Fitting> fittings;
+};
+struct AdventureSave {
+    AdventureState state; // but no events, chats and sightings: they are over in a moment
+    std::vector<FamilyFittings> fitted;
+    SeaChart chart;
+    std::vector<uint64_t> visited; // islands that have had their bottle
+    uint16_t nextItem = 1, nextHunt = 1, nextEvent = 1, nextDelivery = 1;
+    uint32_t revision = 0; // of the furniture
+    uint32_t luck = 0;     // for the dice, or every restart would throw the same again
+};
+
 class Adventure {
 public:
     explicit Adventure(uint32_t seed);
     void newWorld(); // keeps the gold and the furniture
+
+    AdventureSave save() const; // nobody holds anything: people come back with empty hands
+    // sameWorld: otherwise only the gold and the furniture are taken over, as in newWorld().
+    void restore(const AdventureSave& save, bool sameWorld);
 
     // Gives every boat her furniture: as delivered the first time, as left after that. A ship is
     // known by her family, so a new coat of paint or a day on another ship changes nothing.
