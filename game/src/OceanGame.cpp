@@ -601,7 +601,7 @@ void OceanGame::updatePlayer(float dt) {
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     m_boatView.setCourse(m_client && !m_client->chart().course.empty() ? std::optional(m_client->chart().course.front()) : std::nullopt);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, m_clock, dt,
-                      {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
+                      {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr, m_camera.position());
     if (!started || !m_client->simulation()) {
         m_itemView.clear();
         return;
@@ -623,6 +623,7 @@ void OceanGame::updatePlayer(float dt) {
         if (const auto e = m_eating.find(h.id); e != m_eating.end()) h.eating = e->second > 0.0f;
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
+    m_itemView.crews(m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held, m_client->rack());
     m_itemView.chart(m_client->chart(), m_client->ships(), m_client->boats(), *m_client->world(), eye);
     if (const auto piece = m_furniture.shown()) m_itemView.show(*piece, eye, m_clock);
@@ -770,7 +771,7 @@ void OceanGame::applyCameraPreset(int preset) {
     }
     case 9: { // the ship, seen from outside; follows her
         if (!m_client || m_client->boats().empty()) break;
-        const ocean::BoatState& boat = m_client->boats().front();
+        const ocean::BoatState& boat = watchedShip();
         if (m_options.aboard) { // a fixed spot on board
             const glm::vec3 eye{*m_options.aboard}, ahead{std::sin(glm::radians(m_options.aboard->w)), -0.18f, std::cos(glm::radians(m_options.aboard->w))};
             m_camera.lookAt(boat.toWorld(eye), boat.toWorld(eye + ahead));
@@ -841,7 +842,24 @@ void OceanGame::teleportToNextIsland() {
                                        [&](const auto& a, const auto& b) { return score(a) < score(b); }));
 }
 
+// --watch trader, or one that is at a pier, at sea or waiting; otherwise the crew's own ship
+const ocean::BoatState& OceanGame::watchedShip() {
+    const std::vector<ocean::BoatState>& boats = m_client->boats();
+    if (!m_watch.starts_with("trader")) return boats.front();
+    const ocean::BoatState* best = nullptr;
+    const auto away = [&](const ocean::BoatState& b) { return b.id == m_watchedShip ? -1.0f : glm::length(b.position - boats.front().position); }; // stays with one for as long as she fits
+    for (const ocean::BoatState& b : boats) {
+        using enum ocean::TradeTask;
+        const ocean::TradeTask task = b.trading.task;
+        const bool wanted = ocean::isTrader(b.id) && (m_watch == "trader" || (m_watch == "trader-at-pier" && b.trading.alongside()) || (m_watch == "trader-at-sea" && task == Sailing) || (m_watch == "trader-waiting" && task == Waiting && b.holding));
+        if (wanted && (!best || away(b) < away(*best))) best = &b;
+    }
+    if (best) m_watchedShip = best->id;
+    return best ? *best : boats.front();
+}
+
 void OceanGame::watchWildlife() {
+    if (m_watch.starts_with("trader")) return applyCameraPreset(9);
     if (m_watch.empty()) return;
     if (m_watch == "fish") { // the nearest shoal in the sea, from close by
         const auto all = m_itemView.fishing().swimmers();

@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
                      "usage: ocean_server [--port N] [--seed N] [--ship galleon|galleon-80s|sloop]\n"
                      "                    [--weather dynamic|clear|rain|gale|storm|fog] [--time HOURS] [--freeze-time]\n"
                      "                    [--world name=value]... [--sim name=value]...\n"
+                     "                    [--traders N]          (ships of the islanders, 0 to 12; 6 unless told otherwise)\n"
                      "                    [--status-file PATH]   (state as JSON, every second)\n"
                      "                    [--save-file PATH]     (the world is kept there, and goes on from there)\n"
                      "                    [--save-interval SECONDS]   (30 unless told otherwise)\n"

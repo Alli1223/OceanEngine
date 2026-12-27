@@ -41,6 +41,7 @@ struct SettlementType {
     bool paved;
     float lamps;      // metres between street lights
     int people;       // at most
+    std::array<float, 2> quays; // more piers for ships: metres to the side of the main one, 0 = none. Only where the bay is wide enough
 };
 const std::vector<SettlementType>& settlementTypes();
 

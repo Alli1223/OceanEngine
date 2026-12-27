@@ -137,6 +137,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Cleat,          "cleat",          150,    40,     0,     0,     [](B& b, int) { meshCleat(b); }},
     {K::Rope,           "mooring line",   250,    60,     0,     0,     [](B& b, int) { meshRope(b); }},
     {K::RopeLoop,       "rope loop",      150,    40,     0,     0,     [](B& b, int) { meshRopeLoop(b); }},
+    {K::Gangplank,      "gangplank",      300,    60,     0,     0,     [](B& b, int) { meshGangplank(b); }},
     {K::GalleonHull,    "galleon",        2500,   500,    0,     0,     [](B& b, int) { meshGalleonHull(b, ShipStyle::Wooden); }},
     {K::GalleonInterior, "cabins",        90,     0,      0,     0,     [](B& b, int) { meshGalleonInterior(b, ShipStyle::Wooden); }},
     {K::GalleonSail,    "galleon's sail", 2500,   500,    0,     0,     [](B& b, int) { meshGalleonSail(b, ShipStyle::Wooden, true); }},

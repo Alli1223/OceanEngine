@@ -27,6 +27,20 @@ struct MooringLine {
     float length = 0.0f;  // of rope between it and the cleat; the crew takes up the slack
 };
 
+// What a trading ship of the islanders is about (traffic/TradeFleet.hpp).
+enum class TradeTask : uint8_t { Unloading, Clearing, Stocking, Loading, Ready, Leaving, Sailing, Waiting, Entering, Count };
+struct Trading {
+    TradeTask task = TradeTask::Sailing;
+    uint8_t good = 0;      // index into itemTypes() + 1; 0 = nothing
+    float aboard = 0.0f;   // crates of it on deck; with a fraction, somebody is on their way with one
+    float ashore = 0.0f;   // and on the pier next to her
+    float side = 1.0f;     // where the pier is: 1 = to port
+    int16_t cellX = 0, cellZ = 0; // the island she is bound for, or lies at
+    bool alongside() const { return task <= TradeTask::Ready; }
+};
+inline constexpr uint16_t kFirstTrader = 0x100; // ids below are the crew's own ships
+constexpr bool isTrader(uint16_t boat) { return boat >= kFirstTrader; }
+
 inline constexpr uint8_t kPatched = 4; // BoatState::leaks: 0 = sound, 1..3 = a hole of that size
 struct Blow {
     glm::vec3 at{0.0f}; // boat space
@@ -61,6 +75,8 @@ struct BoatState {
 
     uint8_t bell = 0;    // counts the strokes
     double rung = -1e9;  // when the last one was; server only
+
+    Trading trading; // only of the islanders' ships
 
     std::shared_ptr<const std::vector<Solid>> fitted; // hull and furniture; none = just the hull
 
