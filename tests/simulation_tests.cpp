@@ -41,6 +41,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 using namespace ocean;
 
@@ -3868,10 +3869,13 @@ void sharedUse() {
     std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
     std::array<PlayerControls, 2> controls;
+    auto last = std::chrono::steady_clock::now();
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {};
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - std::exchange(last, now)).count(); // sleeping takes longer on some systems
+            for (size_t k = 0; k < 2; ++k) clients[k].update(dt, controls[k]), controls[k].use = false, controls[k].look = {};
         }
     };
     run(3.0);
