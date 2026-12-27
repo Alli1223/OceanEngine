@@ -2,10 +2,7 @@
 
 #include <imgui.h>
 
-#include <algorithm>
-#include <charconv>
 #include <format>
-#include <optional>
 
 namespace game {
 
@@ -80,13 +77,6 @@ void drawType(Editor& e, ocean::IslandType& type) {
     }
 }
 
-template <typename T> std::optional<T> parse(std::string_view text) {
-    T v{};
-    const auto r = std::from_chars(text.data(), text.data() + text.size(), v);
-    if (r.ec != std::errc{} || r.ptr != text.data() + text.size()) return std::nullopt;
-    return v;
-}
-
 } // namespace
 
 bool drawWorldSettings(ocean::WorldParams& p) {
@@ -148,59 +138,6 @@ bool drawWorldSettings(ocean::WorldParams& p) {
     ImGui::Separator();
     ImGui::PopItemWidth();
     return e.changed && automatic;
-}
-
-bool setWorldParam(ocean::WorldParams& p, std::string_view name, std::string_view value) {
-    // Named choices for the home island
-    if (name == "home") {
-        for (size_t i = 0; i < p.types.size(); ++i)
-            if (p.types[i].id == value) {
-                p.homeType = static_cast<int>(i);
-                return true;
-            }
-        return false;
-    }
-    auto coverFrom = [](std::string_view s) -> std::optional<size_t> {
-        for (size_t i = 0; i < kIslandCovers.size(); ++i)
-            if (s == kIslandCovers[i].name || (s == "forest" && i == static_cast<size_t>(ocean::IslandCover::Forest))) return i;
-        return std::nullopt;
-    };
-    if (name == "cover") {
-        const auto c = coverFrom(value);
-        if (c) p.homeCover = static_cast<ocean::IslandCover>(*c);
-        return c.has_value();
-    }
-
-    const auto number = parse<float>(value);
-    if (!number) return false;
-    const float v = std::max(*number, 0.0f);
-    if (const auto c = coverFrom(name)) {
-        p.coverWeights[*c] = v;
-        return true;
-    }
-    for (ocean::IslandType& t : p.types)
-        if (t.id == name) {
-            t.weight = v;
-            return true;
-        }
-    if (name == "village") p.homeVillage = v != 0.0f;
-    else if (name == "size") p.homeRadius = std::max(v, 30.0f);
-    else if (name == "villages") p.villageChance = v;
-    else if (name == "houses-min") p.villageHouses.min = static_cast<int>(v);
-    else if (name == "houses-max") p.villageHouses.max = static_cast<int>(v);
-    else if (name == "trees") p.treeDensity = v;
-    else if (name == "plants") p.plantDensity = v;
-    else if (name == "rocks") p.rockDensity = v;
-    else if (name == "marine") p.marineDensity = v;
-    else if (name == "landmarks") p.featureChance = v;
-    else if (name == "coast") p.coastDetail = v;
-    else if (name == "chance") p.islandChance = v;
-    else if (name == "spacing") p.cellSize = std::max(v, 300.0f);
-    else if (name == "giants") p.giantChance = v;
-    else if (name == "size-min") p.radius.min = std::max(v, 30.0f);
-    else if (name == "size-max") p.radius.max = std::max(v, 30.0f);
-    else return false;
-    return true;
 }
 
 std::string describeIsland(const ocean::WorldGenerator& world, const ocean::Island& island) {

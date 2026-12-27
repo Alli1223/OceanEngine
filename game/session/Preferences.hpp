@@ -1,0 +1,27 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace game {
+
+// What the menu remembers between runs. A small text file, one "key = value" per line.
+struct Preferences {
+    static constexpr size_t kMaxServers = 6;
+
+    std::string name;
+    std::vector<std::string> servers; // addresses as typed, the latest first
+
+    void remember(const std::string& server); // moves it to the front
+    void forget(const std::string& server);
+
+    // Missing or damaged files yield defaults: nothing here is worth failing for.
+    static Preferences load(const std::filesystem::path& path = defaultPath());
+    bool save(const std::filesystem::path& path = defaultPath()) const;
+    static std::filesystem::path defaultPath(); // empty if there is no home directory
+};
+
+std::string trimmed(const std::string& text);
+
+} // namespace game

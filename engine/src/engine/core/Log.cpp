@@ -3,7 +3,9 @@
 #include <chrono>
 #include <cstdio>
 #include <mutex>
-#include <print>
+#include <string>
+
+#include <unistd.h>
 
 namespace ocean::log {
 
@@ -32,7 +34,9 @@ void write(Level level, std::string_view message) {
         std::chrono::duration<double>(std::chrono::steady_clock::now() - g_start).count();
     const LevelStyle style = styleFor(level);
     std::scoped_lock lock(g_mutex);
-    std::println(stderr, "{}[{:8.3f}] {}\x1b[0m {}", style.color, seconds, style.tag, message);
+    static const bool colored = isatty(STDERR_FILENO) != 0; // not into log files
+    const std::string line = std::format("{}[{:8.3f}] {}{} {}\n", colored ? style.color : "", seconds, style.tag, colored ? "\x1b[0m" : "", message);
+    std::fputs(line.c_str(), stderr);
 }
 
 } // namespace ocean::log

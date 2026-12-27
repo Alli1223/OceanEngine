@@ -1,7 +1,7 @@
 # Headless: no window or GPU needed. Run with: ctest --test-dir build/release --output-on-failure
 add_executable(ocean_tests simulation_tests.cpp)
-target_link_libraries(ocean_tests PRIVATE Ocean::Engine)
+target_link_libraries(ocean_tests PRIVATE ocean_session)
 ocean_set_warnings(ocean_tests)
-foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items furnishing furniture_shop shared_furniture damage shared_damage trade shared_trade settlements villagers shared_talk sounds soundscape mooring_sloop mooring_galleon grounding walking rigging trim bell lookout shared_lookout sea_chart shared_chart boarding ashore restart docked config tie_up session bad_network)
+foreach(name floating sailing slamming weather big_ship rooms fleet anchor piers houses visits items treasure shared_items furnishing furniture_shop shared_furniture damage shared_damage trade shared_trade settlements villagers shared_talk sounds soundscape mooring_sloop mooring_galleon grounding walking rigging trim bell lookout shared_lookout sea_chart shared_chart boarding ashore restart docked config tie_up session bad_network handshake hostile_input pause full_server preferences)
     add_test(NAME ${name} COMMAND ocean_tests ${name})
 endforeach()

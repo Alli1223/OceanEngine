@@ -17,6 +17,7 @@
 // Multiplayer protocol, over UDP.
 //
 //   client -> server  Hello      (repeated until the configuration has arrived)
+//   server -> client  Challenge  a token to put into the next Hello (AddressToken.hpp)
 //   server -> client  Config     world, sea and clock, in parts
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
@@ -29,7 +30,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0e; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0f; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -39,7 +40,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
