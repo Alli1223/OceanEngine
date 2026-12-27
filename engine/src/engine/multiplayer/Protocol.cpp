@@ -31,6 +31,7 @@ template <class S> void serializeWorld(S& s, WorldParams& w) {
     s.value(w.homeType);
     s.value(w.homeCover);
     s.value(w.homeVillage);
+    s.value(w.homeHouses);
     auto types = static_cast<uint8_t>(w.types.size());
     s.value(types);
     if constexpr (S::kReading) {

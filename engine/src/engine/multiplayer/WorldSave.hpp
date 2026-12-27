@@ -19,7 +19,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 2; // 2: fishing
+inline constexpr uint32_t kWorldSaveVersion = 3; // 2: fishing, 3: the choice of a ship
 
 struct WorldSave {
     uint32_t seed = 0;
@@ -27,6 +27,7 @@ struct WorldSave {
     double time = 0.0;          // of the sea clock
     double hours = 0.0;         // SessionConfig::hoursAt() it
     std::vector<BoatState> boats;
+    bool shipChosen = true; // the first of them, by a player
     AdventureSave adventure;
 };
 

@@ -15,6 +15,7 @@ BoatType galleon(ShipStyle style) {
     b.family = "galleon";
     b.id = cute ? "galleon-80s" : "galleon";
     b.name = cute ? "Galleon (Cute 80s)" : "Galleon";
+    b.about = cute ? "The same great ship in bright paint, with tiles and hearts." : "Three masts, a cabin, a galley and bunks below. Room for a whole crew.";
     b.hull.fullness = 0.3f;
     // width: half the beam at the height of the main deck
     auto section = [&](float z, float width, float keel, float rim) {

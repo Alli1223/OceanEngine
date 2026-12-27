@@ -42,6 +42,7 @@ struct WorldParams {
     IslandCover homeCover = IslandCover::Wooded;
     bool homeVillage = true;
     float homeRadius = 210.0f;
+    int homeHouses = 0; // in its harbour town, if it is large enough for one; 0 = as many as they usually have
 };
 
 // Land added to, or sea cut out of, an island: a capsule relative to its centre.

@@ -45,6 +45,8 @@ public:
     // What they look like: before connect() how they arrive, later a wish that is only granted at a barber's
     void setLook(const Appearance& look);
     const Appearance& look() const { return m_look; } // as everybody sees them
+    uint8_t choosing() const { return m_choosing; } // the player who is picking the ship, or 0
+    void chooseShip(uint16_t type, bool final);     // if that is us
     void lookAround(glm::vec3 p); // also load what is around p: the view may be far from the player
 
     Status status() const { return m_status; }
@@ -113,6 +115,7 @@ private:
     void interpolateOthers(float dt);
     void sendHello();
     void sendLook(double now);
+    void sendShip(double now);
     void updateAdventure();
     void sendInputs();
     double now() const;
@@ -124,6 +127,9 @@ private:
     Appearance m_look = Appearance::ordinary();
     std::optional<Appearance> m_wish; // asked for, not granted yet
     double m_wishedAt = 0.0, m_lastWish = 0.0;
+    uint8_t m_choosing = 0;
+    std::optional<std::pair<uint16_t, bool>> m_ship; // asked for: which, and whether that is final
+    double m_lastShip = 0.0;
     uint64_t m_session = 0;
     uint64_t m_token = 0; // from the server's challenge
     Status m_status = Status::Connecting;

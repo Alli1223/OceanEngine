@@ -2,4 +2,4 @@
 # All of them: ocean_server --help
 OCEAN_SERVER_ARGS="--port 27500"
 # Example:
-# OCEAN_SERVER_ARGS="--port 27500 --seed 1234 --ship galleon-80s --weather clear --world size=250"
+# OCEAN_SERVER_ARGS="--port 27500 --seed 1234 --ship galleon-80s --weather clear"
