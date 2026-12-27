@@ -490,6 +490,15 @@ const BoatState* TradeFleet::inTheWay(const Trader& t, const Surroundings& aroun
         const glm::vec2 to = o.at - t.at;
         const bool following = glm::dot(ahead(o.heading), way) > 0.5f && glm::dot(to, way) > 0.0f; // whoever overtakes keeps clear
         const Outline there = outline(o.at, o.heading, o.boat.type);
+        if (!hauled && t.speed > 0.3f && o.speed > 0.3f) { // where will both be in a moment? Whoever goes first only looks as far as she needs to stop
+            const float now = gap(here, there);
+            const glm::vec2 mv = way * t.speed, ov = ahead(o.heading) * o.speed;
+            for (const float s : {1.0f, 2.0f, 3.0f, 4.5f, 6.0f, 8.0f}) {
+                if (mine && s > 0.8f * t.speed) break;
+                const float then = gap({here.a + mv * s, here.b + mv * s, here.radius}, {there.a + ov * s, there.b + ov * s, there.radius});
+                if (then < 2.0f && then < now - 0.02f) return &o.boat;
+            }
+        }
         if (mine && !following && std::abs(o.speed) > 0.3f && !(gap(here, there) < 6.0f + 0.6f * t.speed * t.speed && glm::dot(to, way) > 0.0f)) continue; // she will give way
         if (meets(there)) return &o.boat;
     }
@@ -518,6 +527,43 @@ float TradeFleet::giveWay(const Trader& t, const Surroundings& around) const {
     return turn;
 }
 
+// The last resort: whatever else goes wrong, no step brings two ships closer than this.
+const BoatState* TradeFleet::touching(const Trader& t, glm::vec2 wasAt, float wasHeading, const Surroundings& around) const {
+    constexpr float kClose = 1.0f;
+    const Outline before = outline(wasAt, wasHeading, t.boat.type), now = outline(t.at, t.heading, t.boat.type);
+    const auto closes = [&](const Outline& other) {
+        const float left = gap(now, other);
+        return left < kClose && left < gap(before, other);
+    };
+    for (const BoatState& b : around.boats)
+        if (closes(outline(b))) return &b;
+    for (const Trader& o : m_traders)
+        if (&o != &t && closes(outline(o.at, o.heading, o.boat.type))) return &o.boat;
+    return nullptr;
+}
+
+// Two ships that wait for each other would do so for ever: one of them is towed aside.
+bool TradeFleet::haulOff(Trader& t, glm::vec2 from, const Surroundings& around) {
+    if (t.legs.empty() || t.legs.front().kind == Leg::Kind::Shift || t.legs.front().kind == Leg::Kind::Line) return false; // no room between the piers
+    const float half = boatModel(t.boat.type).halfLength, away = headingOf(t.at - from + glm::vec2(1e-3f, 0.0f));
+    const auto roomy = [&](glm::vec2 at) {
+        for (const float s : {-1.0f, 0.0f, 1.0f})
+            if (around.sim.world->height(at + ahead(t.heading) * (s * half)) > -5.0f) return false;
+        const Outline there = outline(at, t.heading, t.boat.type), here = outline(t.at, t.heading, t.boat.type);
+        const auto clear = [&](const Outline& other) { return gap(there, other) > std::min(3.0f, gap(here, other) + 0.5f); };
+        return std::ranges::all_of(around.boats, [&](const BoatState& b) { return clear(outline(b)); }) &&
+               std::ranges::all_of(m_traders, [&](const Trader& o) { return &o == &t || clear(outline(o.at, o.heading, o.boat.type)); });
+    };
+    for (const float far : {28.0f, 14.0f})
+        for (const float turn : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.7f, -1.7f}) {
+            const glm::vec2 way = ahead(away + turn) * far;
+            if (!roomy(t.at + 0.33f * way) || !roomy(t.at + 0.67f * way) || !roomy(t.at + way)) continue;
+            t.legs.push_front({.kind = Leg::Kind::Shift, .to = t.at + way, .heading = t.heading, .speed = 1.2f});
+            return true;
+        }
+    return false;
+}
+
 void TradeFleet::move(Trader& t, const Surroundings& around, float dt) {
     const BoatType& type = t.boat.spec();
     if (t.legs.empty() || (t.legs.front().kind != Leg::Kind::Turn && (t.boat.cable > 0.0f || t.boat.holding))) { // lies still, or weighs anchor first
@@ -526,6 +572,8 @@ void TradeFleet::move(Trader& t, const Surroundings& around, float dt) {
         return;
     }
     const BoatState* other = inTheWay(t, around);
+    const glm::vec2 wasAt = t.at;
+    const float wasHeading = t.heading;
     t.stopped = other ? t.stopped + dt : 0.0f;
     if (other && t.stopped > kDocile && t.boat.trading.task == TradeTask::Sailing && !t.next) { // round her
         const Harbour* h = harbour(t.port);
@@ -536,6 +584,10 @@ void TradeFleet::move(Trader& t, const Surroundings& around, float dt) {
         }
         t.next = t.port;
         t.voyage = plan(t.at, h->mouth, {{flat(other->position), 60.0f}}, around);
+    }
+    if (other && t.stopped > (t.inHarbour ? 45.0f : 20.0f)) { // the one between the piers waits longer for the other to make way
+        t.stopped = 0.0f;
+        haulOff(t, flat(other->position), around);
     }
 
     const Leg& leg = t.legs.front();
@@ -578,6 +630,17 @@ void TradeFleet::move(Trader& t, const Surroundings& around, float dt) {
         if (leg.kind == Leg::Kind::Shift && far > 1e-4f) t.at += left / far * std::min(t.speed * dt, far);
         done = std::abs(off) < 0.015f && (leg.kind == Leg::Kind::Turn || far < 0.03f);
     }
+    if (const BoatState* close = touching(t, wasAt, wasHeading, around)) {
+        t.at = wasAt, t.heading = wasHeading;
+        t.speed = t.turning = 0.0f;
+        t.held += dt;
+        if (t.held > 6.0f) { // neither can go on as they are: she is hauled off a little
+            t.held = 0.0f;
+            haulOff(t, flat(close->position), around);
+        }
+        return;
+    }
+    t.held = 0.0f;
     if (done) t.legs.pop_front();
 }
 
