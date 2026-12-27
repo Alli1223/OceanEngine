@@ -2,16 +2,22 @@
 
 #include "engine/core/Log.hpp"
 
-#include <arpa/inet.h>
 #include <cerrno>
 #include <charconv>
 #include <cstring>
-#include <fcntl.h>
 #include <format>
+
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 namespace ocean {
 
@@ -23,6 +29,41 @@ sockaddr_in toNative(const NetAddress& a) {
     s.sin_port = htons(a.port);
     return s;
 }
+
+// Where Windows sockets differ from POSIX.
+#if defined(_WIN32)
+using Socket = SOCKET;
+constexpr int kSendFlags = 0;
+void startSockets() {
+    static const bool started = [] {
+        WSADATA data;
+        return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+    }();
+    if (!started) log::error("Network: Windows sockets do not start");
+}
+void closeSocket(std::intptr_t s) { closesocket(static_cast<Socket>(s)); }
+Socket openSocket() {
+    startSockets();
+    const Socket s = socket(AF_INET, SOCK_DGRAM, 0);
+    u_long nonBlocking = 1;
+    if (s != INVALID_SOCKET) ioctlsocket(s, FIONBIO, &nonBlocking);
+    return s;
+}
+// An earlier packet found nobody listening there (yet).
+bool isPassingError() { return WSAGetLastError() == WSAECONNRESET || WSAGetLastError() == WSAENETRESET; }
+#else
+using Socket = int;
+constexpr int kSendFlags = MSG_NOSIGNAL;
+void startSockets() {}
+void closeSocket(std::intptr_t s) { close(static_cast<Socket>(s)); }
+Socket openSocket() {
+    const Socket s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (s >= 0) fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
+    return s;
+}
+// An earlier packet found nobody listening there (yet), or a signal came.
+bool isPassingError() { return errno == ECONNREFUSED || errno == EINTR; }
+#endif
 } // namespace
 
 std::string NetAddress::toString() const {
@@ -39,6 +80,7 @@ std::optional<NetAddress> resolveAddress(const std::string& text, uint16_t defau
         if (r.ec != std::errc{} || r.ptr != end || port == 0) return std::nullopt;
     }
     if (host.empty()) return std::nullopt;
+    startSockets();
     addrinfo hints{}, *found = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
@@ -51,24 +93,24 @@ std::optional<NetAddress> resolveAddress(const std::string& text, uint16_t defau
 
 UdpSocket::UdpSocket() : m_buffer(65536) {}
 UdpSocket::~UdpSocket() {
-    if (m_socket >= 0) close(m_socket);
+    if (m_socket >= 0) closeSocket(m_socket);
 }
 
 bool UdpSocket::bind(uint16_t port) {
-    if (m_socket >= 0) close(m_socket);
-    m_socket = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (m_socket >= 0) closeSocket(m_socket);
+    const Socket opened = openSocket();
+    m_socket = static_cast<std::intptr_t>(opened);
     if (m_socket < 0) return false;
-    fcntl(m_socket, F_SETFL, fcntl(m_socket, F_GETFL, 0) | O_NONBLOCK);
     const int size = 1 << 20;
-    setsockopt(m_socket, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+    setsockopt(opened, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&size), sizeof(size));
     sockaddr_in s = toNative({INADDR_ANY, port});
-    if (::bind(m_socket, reinterpret_cast<const sockaddr*>(&s), sizeof(s)) != 0) {
-        close(m_socket);
+    if (::bind(opened, reinterpret_cast<const sockaddr*>(&s), sizeof(s)) != 0) {
+        closeSocket(m_socket);
         m_socket = -1;
         return false;
     }
     socklen_t length = sizeof(s);
-    getsockname(m_socket, reinterpret_cast<sockaddr*>(&s), &length);
+    getsockname(opened, reinterpret_cast<sockaddr*>(&s), &length);
     m_port = ntohs(s.sin_port);
     return true;
 }
@@ -76,7 +118,7 @@ bool UdpSocket::bind(uint16_t port) {
 void UdpSocket::sendNow(const NetAddress& to, std::span<const uint8_t> data) {
     const sockaddr_in s = toNative(to);
     // Lost packets are expected and handled by the protocol; a full buffer is just that.
-    [[maybe_unused]] const auto sent = sendto(m_socket, data.data(), data.size(), MSG_NOSIGNAL, reinterpret_cast<const sockaddr*>(&s), sizeof(s));
+    [[maybe_unused]] const auto sent = sendto(static_cast<Socket>(m_socket), reinterpret_cast<const char*>(data.data()), static_cast<int>(data.size()), kSendFlags, reinterpret_cast<const sockaddr*>(&s), sizeof(s));
 }
 
 void UdpSocket::send(const NetAddress& to, std::span<const uint8_t> data) {
@@ -104,8 +146,8 @@ std::optional<std::pair<NetAddress, std::span<const uint8_t>>> UdpSocket::receiv
     for (;;) {
         sockaddr_in s{};
         socklen_t length = sizeof(s);
-        const ssize_t n = recvfrom(m_socket, m_buffer.data(), m_buffer.size(), 0, reinterpret_cast<sockaddr*>(&s), &length);
-        if (n < 0 && (errno == ECONNREFUSED || errno == EINTR)) continue; // nobody listening there (yet)
+        const auto n = recvfrom(static_cast<Socket>(m_socket), reinterpret_cast<char*>(m_buffer.data()), static_cast<int>(m_buffer.size()), 0, reinterpret_cast<sockaddr*>(&s), &length);
+        if (n < 0 && isPassingError()) continue;
         if (n < 0) return std::nullopt;
         return std::pair{NetAddress{ntohl(s.sin_addr.s_addr), ntohs(s.sin_port)}, std::span<const uint8_t>(m_buffer.data(), static_cast<size_t>(n))};
     }

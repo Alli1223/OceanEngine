@@ -4,7 +4,12 @@
 #include "engine/net/ByteStream.hpp"
 
 #include <fcntl.h>
+#if defined(_WIN32)
+#include <io.h>
+#include <sys/stat.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -140,18 +145,37 @@ template <class S> void everything(S& s, WorldSave& save) {
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 
+#if defined(_WIN32)
+int createFile(const std::filesystem::path& path) { return ::_wopen(path.c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY | _O_NOINHERIT, _S_IREAD | _S_IWRITE); }
+auto writeSome(int file, std::span<const uint8_t> data) { return ::_write(file, data.data(), static_cast<unsigned>(data.size())); }
+bool flushToDisk(int file) { return ::_commit(file) == 0; }
+bool closeFile(int file) { return ::_close(file) == 0; }
+void flushFolder(const std::filesystem::path&) {} // NTFS keeps names in its journal
+#else
+int createFile(const std::filesystem::path& path) { return ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644); }
+auto writeSome(int file, std::span<const uint8_t> data) { return ::write(file, data.data(), data.size()); }
+bool flushToDisk(int file) { return ::fsync(file) == 0; }
+bool closeFile(int file) { return ::close(file) == 0; }
+void flushFolder(const std::filesystem::path& folder) {
+    if (const int f = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); f >= 0) {
+        ::fsync(f);
+        ::close(f);
+    }
+}
+#endif
+
 // Until it is really on the disk, not just on its way there.
 bool writeThrough(const std::filesystem::path& path, std::span<const uint8_t> data) {
-    const int file = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    const int file = createFile(path);
     if (file < 0) return false;
     bool ok = true;
     while (ok && !data.empty()) {
-        const ssize_t n = ::write(file, data.data(), data.size());
+        const auto n = writeSome(file, data);
         if (n > 0) data = data.subspan(static_cast<size_t>(n));
         else ok = n < 0 && errno == EINTR;
     }
-    ok = ok && ::fsync(file) == 0;
-    return ::close(file) == 0 && ok;
+    ok = ok && flushToDisk(file);
+    return closeFile(file) && ok;
 }
 
 } // namespace
@@ -212,10 +236,7 @@ bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> 
     if (!writeThrough(fresh, data)) return false;
     std::filesystem::rename(fresh, path, error);
     if (error) return false;
-    if (const int f = ::open(folder.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC); f >= 0) { // the new name, too
-        ::fsync(f);
-        ::close(f);
-    }
+    flushFolder(folder); // the new name, too
     return true;
 }
 
