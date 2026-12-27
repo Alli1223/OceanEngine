@@ -634,7 +634,7 @@ void bathtub(Painter& b) {
     }
     for (const float x : {-0.26f, 0.26f}) for (const float z : {-0.50f, 0.50f}) ball(b, {x, 0.06f, z}, {0.055f, 0.065f, 0.055f}, b.c.gold, 1);
     if (b.c.toys) { // the duck
-    const vec3 d{0.05f, 0.555f, 0.50f};
+    const vec3 d{0.16f, 0.555f, -0.46f};
     ball(b, d, {0.075f, 0.055f, 0.095f}, vec3(0.90f, 0.62f, 0.06f));
     ball(b, d + vec3(0, 0.085f, 0.045f), vec3(0.052f), vec3(0.90f, 0.62f, 0.06f));
     ball(b, d + vec3(0, 0.077f, 0.100f), {0.026f, 0.012f, 0.026f}, vec3(0.85f, 0.25f, 0.04f), 1);
@@ -926,6 +926,53 @@ void anvil(Painter& b) { // on its block, with a horseshoe on the go
     for (int i = 0; i < 9; ++i) { const float a = kPi * (0.15f + 0.2125f * static_cast<float>(i)); ball(b, {0.06f + 0.055f * std::sin(a), 0.80f, 0.06f * std::cos(a)}, {0.018f, 0.012f, 0.018f}, vec3(0.75f, 0.20f, 0.05f), 0); }
     rod(b, {0.02f, 0.81f, 0.08f}, {0.26f, 0.83f, 0.20f}, 0.013f, 0.013f, b.c.walnut * 1.8f, 6); // hammer
     b.box({0.02f, 0.825f, 0.08f}, {0.028f, 0.03f, 0.055f}, b.c.steel * 1.5f, kStd);
+}
+void barberChair(Painter& b) { // a heavy iron foot, a deep seat, a rest for the neck
+    const vec3 cloth = b.c.leather, iron = b.c.steel;
+    lathe(b, {0, 0, 0}, {{0.27f, 0.0f}, {0.27f, 0.025f}, {0.20f, 0.05f}, {0.07f, 0.09f}, {0.055f, 0.33f}, {0.12f, 0.36f}}, iron, 20);
+    ring(b, {0, 0.055f, 0}, {0, 1, 0}, 0.235f, 0.012f, b.c.gold, 28);
+    b.box({0, 0.375f, 0.02f}, {0.26f, 0.022f, 0.26f}, b.c.walnut * 1.4f, kStd);
+    cushion(b, {0, 0.46f, 0.04f}, {0.27f, 0.075f, 0.28f}, cloth, 4.0f, 3);
+    cushion(b, {0, 0.83f, -0.27f}, {0.255f, 0.34f, 0.075f}, cloth * 1.05f, 4.0f, 3);
+    for (const float up : {0.68f, 0.83f, 0.98f}) for (const float x : {-0.11f, 0.0f, 0.11f}) ball(b, {x, up, -0.195f}, vec3(0.011f), b.c.gold, 1);
+    rod(b, {0, 1.14f, -0.29f}, {0, 1.27f, -0.31f}, 0.016f, 0.016f, iron * 1.4f, 8);
+    cushion(b, {0, 1.31f, -0.29f}, {0.135f, 0.060f, 0.055f}, cloth, 3.0f, 2);
+    for (const float x : {-0.31f, 0.31f}) {
+        rod(b, {x, 0.40f, 0.20f}, {x, 0.67f, 0.22f}, 0.016f, 0.016f, iron * 1.4f, 8);
+        rod(b, {x, 0.40f, -0.20f}, {x, 0.67f, -0.24f}, 0.016f, 0.016f, iron * 1.4f, 8);
+        b.box({x, 0.68f, 0.0f}, {0.045f, 0.020f, 0.27f}, b.c.walnut * 1.6f, kStd);
+        rod(b, {0.65f * x, 0.37f, 0.24f}, {0.60f * x, 0.14f, 0.42f}, 0.014f, 0.014f, iron * 1.4f, 8);
+    }
+    b.box({0, 0.135f, 0.44f}, {0.20f, 0.014f, 0.085f}, iron, kStd, {1, 0, 0}, {0, 1, -0.25f});
+    b.box({0.30f, 0.735f, -0.10f}, {0.075f, 0.040f, 0.12f}, b.c.white, kStd); // a towel
+}
+void barberMirror(Painter& b) { // a cabinet with everything to hand, and a mirror over it
+    const vec3 wood = b.c.honey;
+    b.box({0, 0.41f, 0}, {0.65f, 0.38f, 0.20f}, wood, kStd);
+    b.box({0, 0.03f, -0.01f}, {0.62f, 0.03f, 0.18f}, b.c.walnut, kStd);
+    b.box({0, 0.82f, 0.01f}, {0.68f, 0.025f, 0.22f}, b.c.white, kStd);
+    for (const float x : {-0.42f, 0.0f, 0.42f}) {
+        b.box({x, 0.66f, 0.203f}, {0.185f, 0.085f, 0.008f}, wood * 1.25f, kStd);
+        b.box({x, 0.31f, 0.203f}, {0.185f, 0.225f, 0.008f}, wood * 1.18f, kStd);
+        ball(b, {x, 0.66f, 0.222f}, vec3(0.016f), b.c.gold, 1);
+        ball(b, {x + 0.13f, 0.36f, 0.222f}, vec3(0.014f), b.c.gold, 1);
+    }
+    // The mirror: a plain frame with a carved top
+    b.box({0, 1.44f, -0.19f}, {0.50f, 0.52f, 0.022f}, b.c.walnut * 1.7f, kStd);
+    b.box({0, 1.44f, -0.166f}, {0.435f, 0.455f, 0.004f}, b.c.sky * 1.35f, kStd);
+    for (const auto& [k, wide] : {std::pair(-0.16f, 0.045f), std::pair(-0.03f, 0.016f)}) b.box({k, 1.50f, -0.1615f}, {wide, 0.27f, 0.0025f}, b.c.white * 1.1f, kStd, {1, 0, 0}, {0.45f, 1, 0}); // light on the glass
+    lathe(b, {0, 1.96f, -0.19f}, {{0.16f, 0.0f}, {0.13f, 0.05f}, {0.05f, 0.09f}, {0.02f, 0.12f}}, b.c.walnut * 1.7f, 12);
+    ball(b, {0, 2.09f, -0.19f}, vec3(0.03f), b.c.gold, 1);
+    // Bottles, a bowl with its brush, scissors and a comb
+    for (int i = 0; i < 4; ++i) bottle(b, {-0.58f + 0.115f * static_cast<float>(i), 0.845f, -0.08f + 0.05f * static_cast<float>(i % 2)}, kGlass[static_cast<size_t>(i) % 5], 0.80f + 0.12f * static_cast<float>(i % 3));
+    lathe(b, {0.42f, 0.845f, -0.02f}, {{0.040f, 0.0f}, {0.070f, 0.03f}, {0.082f, 0.075f}, {0.074f, 0.076f}, {0.055f, 0.03f}}, b.c.sea, 16);
+    ball(b, {0.42f, 0.905f, -0.02f}, {0.060f, 0.022f, 0.060f}, b.c.white * 1.1f, 2);
+    rod(b, {0.44f, 0.90f, -0.01f}, {0.52f, 1.01f, 0.02f}, 0.013f, 0.017f, b.c.walnut * 1.8f, 8);
+    for (const float s : {-1.0f, 1.0f}) {
+        rod(b, {0.10f - 0.045f * s, 0.852f, 0.05f}, {0.10f + 0.050f * s, 0.852f, 0.17f}, 0.006f, 0.003f, b.c.steel * 2.0f, 5);
+        ring(b, {0.10f - 0.060f * s, 0.852f, 0.035f}, {0, 1, 0}, 0.020f, 0.005f, b.c.steel * 1.6f, 10);
+    }
+    b.box({0.25f, 0.852f, 0.10f}, {0.075f, 0.005f, 0.018f}, b.c.walnut * 1.5f, kStd, {1, 0, 0.3f});
 }
 void loom(Painter& b) { // the front beam towards +Z, where the weaver stands
     const vec3 wood = b.c.honey * 1.1f, dark = b.c.walnut * 1.6f;
@@ -1435,6 +1482,8 @@ void furnish(Painter& b, const Furnishing& f) {
     case F::ShipModel: shipModel(b); break;
     case F::WallChart: wallChart(b); break;
     case F::Anvil: anvil(b); break;
+    case F::BarberChair: barberChair(b); break;
+    case F::BarberMirror: barberMirror(b); break;
     case F::Loom: loom(b); break;
     case F::Millstone: millstone(b); break;
     case F::ChartTable: chartTable(b); break;

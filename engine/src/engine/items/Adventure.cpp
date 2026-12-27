@@ -50,7 +50,9 @@ std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationW
     return island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
 }
 
-std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries, std::span<const Chat> chats, std::span<const uint32_t> taken) {
+namespace {
+// With things that lie about and with people
+std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries, std::span<const Chat> chats, std::span<const uint32_t> taken) {
     if (state.station >= 0 || state.mode == PlayerMode::Climb) return std::nullopt;
     const PlayerPose pose = worldPose(state, boats);
     const glm::vec3 eye = pose.position + glm::vec3(0.0f, kEyeHeight, 0.0f);
@@ -66,7 +68,7 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
                 const float aim = aimAt(t.position + glm::vec3(0.0f, 1.1f, 0.0f));
                 if (glm::length(t.position - pose.position) > kTalkReach || aim < 0.45f) continue;
                 const auto target = static_cast<uint16_t>(kTownsperson | i);
-                if (t.role == TownRole::FurnitureSeller) {
+                if (t.role == TownRole::FurnitureSeller || t.role == TownRole::Barber) {
                     if (!full) return Interaction{Interaction::Kind::Browse, target, aim};
                     continue;
                 }
@@ -120,6 +122,16 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
         if (f && (state.tool == Tool::Hammer || !f->spec().furniture())) return Interaction{Interaction::Kind::PickUp, f->id, 1.0f};
     }
     return best;
+}
+} // namespace
+
+std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries, std::span<const Chat> chats, std::span<const uint32_t> taken, std::span<const Seat> seats) {
+    if (state.use) return std::nullopt;
+    const auto what = findCompany(player, state, items, ships, boats, sim, deliveries, chats, taken);
+    if (state.carrying || state.tool == Tool::Hammer || (what && (what->kind == Interaction::Kind::PickUp || what->kind == Interaction::Kind::Read || what->kind == Interaction::Kind::Chart))) return what;
+    const auto place = findUse(state, ships, boats, sim, seats);
+    if (!place || (what && place->aim < what->aim + 0.03f)) return what; // people first, unless it is the chair beside them that is looked at
+    return Interaction{Interaction::Kind::Use, static_cast<uint16_t>(kUsable | place->use), place->aim};
 }
 
 std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim) {
@@ -254,6 +266,8 @@ bool Adventure::takeUp(uint8_t id, PlayerState& p, uint16_t fitting, std::span<c
     const auto it = std::ranges::find(ship->fittings, fitting, &Fitting::id);
     if (it == ship->fittings.end()) return false;
     const Fitting f = *it;
+    for (const auto& [who, seat] : m_seats) // not from under somebody
+        if (seat.boat == p.boat && glm::length(seat.piece - f.position) < 0.05f) return false;
     ItemState* item = spawn(f.type, f.position, p.boat, f.worth);
     if (!item) return false;
     item->holder = id;
@@ -264,6 +278,33 @@ bool Adventure::takeUp(uint8_t id, PlayerState& p, uint16_t fitting, std::span<c
     settleFittings(f, boat->spec(), ship->fittings);
     changed(*ship);
     return true;
+}
+
+std::vector<Seat> Adventure::seats() const {
+    std::vector<Seat> all;
+    for (const auto& [who, seat] : m_seats) all.push_back(seat);
+    return all;
+}
+
+void Adventure::sitDown(uint8_t id, PlayerState& p, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const auto place = findUse(p, m_ships, boats, sim, seats());
+    if (!place || place->use != use) return;
+    p.rise = p.position;
+    p.position = place->position;
+    p.velocity = glm::vec3(0.0f);
+    p.useYaw = place->yaw;
+    p.use = static_cast<uint8_t>(use + 1);
+    p.tool = Tool::Hands;
+    p.acting = false;
+    m_seats[id] = {p.boat, p.position, useOrigin(uses()[use], p.position, p.useYaw)};
+}
+
+uint16_t Adventure::fit(uint16_t boat, uint8_t type, glm::vec3 position, float yaw) {
+    FittedBoat* ship = shipOf(boat);
+    if (!ship || ship->fittings.size() >= kMaxFittings) return 0;
+    ship->fittings.push_back(rounded({newId(), type, 0, position, yaw}));
+    changed(*ship);
+    return ship->fittings.back().id;
 }
 
 // To the whole crew. The same thing again only shows it for longer.
@@ -576,12 +617,20 @@ void Adventure::leave(uint8_t id) {
     for (ItemState& item : m_state.items)
         if (item.holder == id) item.holder = 0; // falls where they stood
     m_hands.erase(id);
+    m_seats.erase(id);
 }
 
 void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats, SimulationWorld& sim) {
     Hands& hands = m_hands[id];
     const bool pressed = (in.buttons & buttons::Act) && !hands.acting;
     hands.acting = (in.buttons & buttons::Act) != 0;
+
+    if (p.use) {
+        if (!p.boat && in.sequence % 30 == 0 && villagerAt(p.position, sim)) p.use = 0, p.position = p.rise; // they have come home to their own bed
+        if (p.use && !((in.buttons & buttons::Order) && in.target == orderFor(Order::CallOut, 0))) return;
+    }
+    if (!p.use) m_seats.erase(id);
+    if ((in.buttons & buttons::Grab) && in.target >= kUsable) return sitDown(id, p, static_cast<uint8_t>(in.target & 0xffu), boats, sim);
 
     if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in, boats, sim);
     if (p.carrying && pressed && p.station < 0 && itemTypes()[p.carrying - 1u].furniture()) { // nobody throws a piano
@@ -619,6 +668,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 break;
             case Interaction::Kind::Browse:
             case Interaction::Kind::Chart: break; // see Order
+            case Interaction::Kind::Use:
             case Interaction::Kind::Talk:
             case Interaction::Kind::Give: break; // see above
             case Interaction::Kind::PickUp:

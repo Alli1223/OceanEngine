@@ -60,6 +60,7 @@ private:
         uint8_t id = 0;
         std::string name;
         PlayerState state;
+        Appearance look;
         std::vector<PlayerInput> queue; // in order, not yet applied
         uint32_t lastSequence = 0;      // applied
         double lastViewTime = 0.0;

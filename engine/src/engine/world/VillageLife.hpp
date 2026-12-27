@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/characters/Outfits.hpp"
 #include "engine/world/Props.hpp"
 #include "engine/world/Scatter.hpp"
 #include "engine/world/WalkMap.hpp"
@@ -30,7 +31,7 @@ struct DayClock {
 };
 
 enum class Doing : uint8_t { Sleep, Rest, Cook, Sweep, Garden, Tend, Fish, Keep, Browse, Chat, Bench, Drink, Look, Play, Count };
-// How arms and legs are held: shaders/include/mesh.glsl
+// Roughly how arms and legs are held; items/VillageView.cpp makes motions of it
 enum class Posture : uint8_t { Stand, Carry, Sit, Sip, Wave, Broom, Rod, Gesture, Asleep };
 struct DoingInfo {
     const char* saying; // "is ..."
@@ -57,7 +58,7 @@ struct Calling {
         Doing doing;
     };
     std::vector<Hour> day; // in order, ends with going to bed
-    std::vector<PropKind> looks;
+    std::vector<Outfit> looks;
     float pace = 1.1f; // m/s
     float weight = 1.0f; // how many there are of them
     PropKind needs = PropKind::Count; // only where there is one of these
@@ -69,7 +70,7 @@ struct Villager {
     std::string name;
     uint32_t seed = 0;
     uint8_t calling = 0;
-    PropKind look = PropKind::VillagerFarmer;
+    Outfit look = Outfit::Farmer;
     float size = 1.0f, pace = 1.1f, tint = 0.0f;
     int home = -1;
     struct Stop {

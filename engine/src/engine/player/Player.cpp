@@ -3,6 +3,7 @@
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Mooring.hpp"
 #include "engine/items/ItemType.hpp"
+#include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -138,12 +139,25 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         if (const float sea = env.sea.height({feet.x, feet.z}); sea > feet.y + 0.3f) {
             changeFrame(p, 0, env.boats);
             p.station = -1;
+            p.use = 0;
             p.mode = PlayerMode::Swim;
             p.grounded = false;
             p.position.y = std::max(p.position.y, sea - kFloatDepth);
             p.velocity = glm::vec3(0.0f);
             return;
         }
+    }
+
+    // --- Furniture ----------------------------------------------------------------------------
+    if (p.use > uses().size()) p.use = 0;
+    if (p.use) {
+        const bool walksOff = !restful(uses()[p.use - 1u]) && std::abs(in.moveX) + std::abs(in.moveY) > 0.1f;
+        if ((in.buttons & (buttons::Use | buttons::Jump)) || walksOff) p.use = 0, p.position = p.rise;
+        p.tool = Tool::Hands;
+        p.acting = false;
+        p.velocity = glm::vec3(0.0f);
+        p.grounded = true;
+        return;
     }
 
     // --- Stations -----------------------------------------------------------------------------

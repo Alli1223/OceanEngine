@@ -90,4 +90,19 @@ void meshBlanket(MeshBuilder& b) { // over somebody lying down: feet at z = 0, c
     for (int k = 0; k < kWide; ++k) b.flatTri({0, 0, 0.13f}, at(0, k + 1), at(0, k), wool, kStd);
 }
 
+void meshApple(MeshBuilder& b) {
+    b.sphere({0, 0, 0}, {0.043f, 0.040f, 0.043f}, 2, [](vec3 d) { return d.x + 0.4f * d.y > 0.55f ? vec3(0.55f, 0.42f, 0.10f) : vec3(0.52f, 0.06f, 0.035f); }, kStd);
+    rod(b, {0, 0.034f, 0}, {0.006f, 0.058f, 0}, 0.004f, 0.003f, kAsh * 0.5f, 5);
+}
+
+void meshOpenBook(MeshBuilder& b) { // lies open, +Y out of the pages, +Z the top of the page, the spine at the origin
+    const vec3 leather{0.22f, 0.07f, 0.05f}, paper{0.74f, 0.66f, 0.50f}, ink{0.12f, 0.09f, 0.07f};
+    for (const float s : {-1.0f, 1.0f}) {
+        const vec3 along = glm::normalize(vec3(s, 0.22f, 0.0f)), up = glm::normalize(vec3(-0.22f * s, 1.0f, 0.0f));
+        b.box(0.075f * along, {0.078f, 0.004f, 0.105f}, leather, kStd, along, up);
+        b.box(0.072f * along + 0.011f * up, {0.070f, 0.008f, 0.098f}, paper, kStd, along, up);
+        for (int i = 0; i < 7; ++i) b.box(0.072f * along + 0.0195f * up + vec3(0, 0, 0.072f - 0.022f * static_cast<float>(i)), {i % 4 == 3 ? 0.036f : 0.054f, 0.0006f, 0.003f}, ink * 2.0f, kStd, along, up);
+    }
+}
+
 } // namespace ocean

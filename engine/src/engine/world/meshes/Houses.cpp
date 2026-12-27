@@ -439,9 +439,25 @@ void roof(Painter& b, const HouseType& h, bool detailed) {
 void signBoard(Painter& b, const HouseType& h) { // hangs from a bracket over the door
     if (h.sign == HouseSign::None) return;
     const HouseOpening& door = h.mainDoor();
-    const float x = door.at + h.hinge() * (0.5f * door.width + 0.40f), y = h.floor + 2.42f, z = h.half.y + h.porch;
+    const float x = door.at + h.hinge() * (0.5f * door.width + (h.sign == HouseSign::Pole ? 1.05f : 0.40f)), y = h.floor + 2.42f, z = h.half.y + h.porch;
     rod(b, {x, y, z}, {x, y, z + 0.95f}, 0.022f, 0.018f, kIron * 1.6f);
     rod(b, {x, y - 0.35f, z}, {x, y, z + 0.55f}, 0.014f, 0.014f, kIron * 1.6f);
+    if (h.sign == HouseSign::Pole) { // a barber's: striped, on the bracket
+        const vec3 top{x, y - 0.08f, z + 0.55f};
+        for (const float end : {0.0f, -0.62f}) lathe(b, top + vec3(0, end - 0.02f, 0), {{0.050f, 0.0f}, {0.078f, 0.015f}, {0.078f, 0.045f}, {0.050f, 0.06f}}, vec3(0.50f, 0.34f, 0.12f), 14);
+        ball(b, top + vec3(0, 0.055f, 0), vec3(0.040f), {0.50f, 0.34f, 0.12f}, 2);
+        ball(b, top + vec3(0, -0.655f, 0), vec3(0.040f), {0.50f, 0.34f, 0.12f}, 2);
+        rod(b, top + vec3(0, -0.60f, 0), top, 0.055f, 0.055f, vec3(0.62f, 0.57f, 0.47f), 16);
+        for (int stripe = 0; stripe < 2; ++stripe) {
+            std::vector<vec3> spine;
+            for (int i = 0; i <= 40; ++i) {
+                const float t = static_cast<float>(i) / 40.0f, a = kPi * (3.0f * t + static_cast<float>(stripe));
+                spine.push_back(top + vec3(0.050f * std::cos(a), -0.58f + 0.56f * t, 0.050f * std::sin(a)));
+            }
+            b.tube(spine, std::vector<float>(spine.size(), 0.021f), 8, [&](int, int) { return stripe ? vec3(0.07f, 0.13f, 0.17f) : vec3(0.36f, 0.07f, 0.045f); }, kStd);
+        }
+        return;
+    }
     for (const float s : {0.25f, 0.80f}) rod(b, {x, y, z + s}, {x, y - 0.10f, z + s}, 0.007f, 0.007f, kIron * 1.6f, 4);
     const vec3 c{x, y - 0.36f, z + 0.525f};
     b.box(c, {0.022f, 0.26f, 0.34f}, vec3(0.38f, 0.228f, 0.130f), kStd);
@@ -490,6 +506,7 @@ void signBoard(Painter& b, const HouseType& h) { // hangs from a bracket over th
             for (const float up : {-0.12f, 0.12f}) b.box(p + vec3(0, up, 0), {0.012f, 0.022f, 0.10f}, gold, kStd);
             for (int i = 0; i < 6; ++i) b.box(p + vec3(0, -0.08f + 0.032f * static_cast<float>(i), 0), {0.012f, 0.014f, 0.068f}, vec3(0.42f, 0.13f, 0.09f) * (i % 2 ? 0.8f : 1.05f), kStd);
             break;
+        case HouseSign::Pole:
         case HouseSign::None: break;
         }
     }
