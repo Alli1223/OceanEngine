@@ -1,6 +1,7 @@
 #include "engine/multiplayer/GameServer.hpp"
 
 #include "engine/items/Trade.hpp"
+#include "engine/core/FineTimer.hpp"
 #include "engine/core/Log.hpp"
 #include "engine/core/Time.hpp"
 #include "engine/boats/Mooring.hpp"
@@ -253,6 +254,7 @@ void GameServer::refloat(size_t which) {
 }
 
 void GameServer::run(std::stop_token stop) {
+    const FineTimer fineTimer;
     using Clock = std::chrono::steady_clock;
     const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kServerStep));
     auto next = Clock::now();

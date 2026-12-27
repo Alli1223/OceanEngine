@@ -19,7 +19,7 @@ target_compile_definitions(ocean_core PUBLIC
     GLM_FORCE_RADIANS)
 if(WIN32)
     target_compile_definitions(ocean_core PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_link_libraries(ocean_core PUBLIC ws2_32)
+    target_link_libraries(ocean_core PUBLIC ws2_32 winmm)
 endif()
 ocean_set_warnings(ocean_core)
 
