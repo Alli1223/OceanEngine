@@ -1,8 +1,10 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/characters/Appearance.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/world/VillageLife.hpp"
@@ -22,6 +24,7 @@
 //   client -> server  Input      60 / s, with every input not yet acknowledged
 //   server -> client  Snapshot   30 / s, complete state
 //   server -> client  Adventure  30 / s, items, maps and gold: complete state too
+//   client -> server  Look       what they want to look like: only heard at a barber's, repeated until the snapshots show it
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   both              Bye
 //
@@ -30,7 +33,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f0f; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f11; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -40,7 +43,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -74,12 +77,14 @@ struct SessionConfig {
 };
 std::vector<uint8_t> encodeConfig(const SessionConfig& config);
 bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out);
+std::vector<uint8_t> encodeWorld(const WorldParams& world); // the part of it that islands are made from
 bool sameWorld(const SessionConfig& a, const SessionConfig& b);
 
 struct PlayerSnapshot {
     uint8_t id = 0;
     std::string name;
     PlayerState state;
+    Appearance look;
 };
 struct Snapshot {
     double time = 0.0;
@@ -143,9 +148,17 @@ template <class S> void serialize(S& s, BoatState& m) {
     }
 }
 
+template <class S> void serialize(S& s, Appearance& m) {
+    std::array<uint8_t, kLookBytes> bytes{};
+    if constexpr (!S::kReading) bytes = packed(m);
+    for (uint8_t& b : bytes) s.value(b);
+    if constexpr (S::kReading) m = unpacked(bytes);
+}
+
 template <class S> void serialize(S& s, PlayerSnapshot& m) {
     s.value(m.id);
     s.text(m.name, kMaxNameLength);
+    serialize(s, m.look);
     PlayerState& p = m.state;
     s.value(p.boat);
     s.vec(p.position);
@@ -163,6 +176,9 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
     s.value(p.acting);
     s.value(p.bucketFull);
+    s.value(p.use);
+    if (p.use) s.value(p.useYaw), s.vec(p.rise);
+    if (p.use > uses().size()) p.use = 0;
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {

@@ -23,6 +23,8 @@ struct SessionOptions {
     uint16_t port = ocean::kDefaultPort;
     std::string ship = "galleon"; // boat type to start on
     std::string statusFile;       // the dedicated server writes its state here every second, as JSON
+    std::string saveFile;         // the dedicated server keeps its world here; empty = nowhere
+    float saveInterval = 30.0f;   // seconds
     double startTime = 0.0;       // seconds the sea clock starts at (tests)
     ocean::WeatherMode weather = ocean::WeatherMode::Dynamic;
     std::vector<std::pair<std::string, float>> simOverrides;         // --sim name=value

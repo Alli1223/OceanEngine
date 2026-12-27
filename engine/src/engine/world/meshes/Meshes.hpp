@@ -107,10 +107,6 @@ void meshCoursePointer(MeshBuilder&);
 void meshChartPiece(MeshBuilder&, PropKind kind);
 void meshSpyglass(MeshBuilder&);
 
-// Sailors.cpp
-void meshSailor(MeshBuilder&, int look);
-enum class VillagerLook : uint8_t { Farmer, Matron, Elder, Granny, Fisher, Cook, Weaver, Boy, Girl, Count };
-void meshVillager(MeshBuilder&, VillagerLook look);
 // Tools.cpp: what villagers have in their hands
 void meshBroom(MeshBuilder&);
 void meshWateringCan(MeshBuilder&);
@@ -119,6 +115,8 @@ void meshBasket(MeshBuilder&);
 void meshMug(MeshBuilder&);
 void meshHandLantern(MeshBuilder&);
 void meshBlanket(MeshBuilder&);
+void meshApple(MeshBuilder&);
+void meshOpenBook(MeshBuilder&);
 
 // Items.cpp
 void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furniture on its own

@@ -67,6 +67,14 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},
     {S::Hail, "shout from a lookout", G::People, -19, 5, false, 6, 170, 0.35f, sounds::hail},
 
+    {S::Flush, "flushing", G::People, -22, 2, false, 2.5f, 45, 0.25f, sounds::flush},
+    {S::Snore, "snoring", G::People, -27, 5, false, 1.5f, 16, 0.12f, sounds::snore},
+    {S::Bite, "biting into an apple", G::People, -29, 4, false, 1.5f, 18, 0.1f, sounds::bite},
+    {S::Gulp, "drinking", G::People, -31, 3, false, 1.5f, 14, 0.1f, sounds::gulp},
+    {S::Clack, "wood on wood", G::People, -27, 5, false, 2, 28, 0.2f, sounds::clack},
+    {S::Piano, "piano", G::People, -20, 1, true, 3, 75, 0.3f, sounds::piano},
+    {S::Gramophone, "gramophone", G::People, -22, 1, true, 3, 60, 0.25f, sounds::gramophone},
+
     {S::Gull, "seagull", G::Wildlife, -19, 9, false, 12, 330, 0.35f, sounds::gull},
     {S::Songbird, "songbird", G::Wildlife, -24, 12, false, 8, 150, 0.35f, sounds::songbird},
     {S::Parrot, "parrot", G::Wildlife, -22, 6, false, 10, 220, 0.4f, sounds::parrot},

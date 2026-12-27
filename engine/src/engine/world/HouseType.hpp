@@ -29,7 +29,7 @@ enum class Side : uint8_t { Front, Back, Left, Right }; // +Z, -Z, -X, +X
 enum class WallFinish : uint8_t { Planks, Clapboard, Timbered, Stone, Bamboo, Logs, Shakes, Plaster };
 enum class RoofShape : uint8_t { GableX, GableZ, Hip }; // the axis the ridge runs along
 enum class RoofCover : uint8_t { Thatch, Shingles, Slate, Tiles, Turf };
-enum class HouseSign : uint8_t { None, Mug, Bread, Anchor, Fish, Book, Horseshoe, Wheat, Spool };
+enum class HouseSign : uint8_t { None, Mug, Bread, Anchor, Fish, Book, Horseshoe, Wheat, Spool, Pole };
 enum class HouseUse : uint8_t { Home, Inn, Shop, Bakery, Workshop }; // what people do there (VillageLife.cpp)
 
 struct HouseOpening {
@@ -148,5 +148,7 @@ HouseType windmill();
 HouseType weaversHouse();
 HouseType netLoft();
 HouseType tradingPost();
+HouseType barberShop();
+HouseType barberHut();
 
 } // namespace ocean

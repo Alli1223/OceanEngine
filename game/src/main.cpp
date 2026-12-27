@@ -16,7 +16,8 @@ namespace {
 void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
-                     "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--show PAGE] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--save-file PATH] [--save-interval SECONDS]   (with --server)\n"
                      "             [--clock SECONDS] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
@@ -81,9 +82,25 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             options.give = std::string(next());
             if (std::ranges::find(ocean::itemTypes(), options.give, &ocean::ItemType::id) == ocean::itemTypes().end()) return false;
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart"};
+            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
+        } else if (arg == "--post") {
+            float n = 0.0f;
+            if (!game::parseNumber(next(), n) || n < 0.0f) return false;
+            options.post = static_cast<int>(n);
+        } else if (arg == "--use" || arg == "--use-ashore") {
+            options.useAshore = arg == "--use-ashore";
+            options.use = std::string(next());
+            const auto piece = std::ranges::find(ocean::itemTypes(), options.use.substr(0, options.use.find_first_of(":@")), &ocean::ItemType::id);
+            if (piece == ocean::itemTypes().end() || !piece->furniture()) return false;
+        } else if (arg == "--meet") {
+            options.meet = std::string(next());
+            if (!options.cameraPreset) options.cameraPreset = 8;
+        } else if (arg == "--stage") {
+            options.stage.emplace_back(next());
+            if (!game::CharacterStage::valid(options.stage.back())) return false;
+            if (!options.cameraPreset) options.cameraPreset = 8;
         } else if (arg == "--treasure-map") {
             options.treasureMap = true;
         } else if (arg == "--mute") {

@@ -4,6 +4,7 @@
 #include "LookoutHud.hpp"
 #include "SpeechBubbles.hpp"
 #include "FurniturePanel.hpp"
+#include "CharacterStage.hpp"
 #include "ChartPanel.hpp"
 #include "TradePanel.hpp"
 #include "Menu.hpp"
@@ -76,7 +77,12 @@ struct LaunchOptions : SessionOptions {
     int holes = 0;            // host: start with this many in the hull
     float flood = 0.0f;       // host: and this full of water, 0..1
     bool fullStore = false;   // host: one of every piece of furniture in the ship's store
-    std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart
+    std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart, creator, barber
+    std::optional<int> post;  // host: our player at this station of the ship, steering or hauling (BoatType::stations)
+    std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
+    bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
+    std::string meet;         // free camera in front of a villager at home who is doing this (part of DoingInfo::saying)
+    std::vector<std::string> stage; // free camera with a row of characters (CharacterStage.hpp); a sequence of pictures shows them in turn
     int crew = 0;             // extra clients that just stand there (tests)
 };
 
@@ -109,6 +115,10 @@ private:
     bool hosting() const { return m_server != nullptr; }
     PlayerSettings playerSettings() const;
     void apply(const PlayerSettings& settings);
+    void sitDown();        // at the barber's
+    void closePanels();
+    void meet();           // LaunchOptions::meet
+    void showLooks(float dt); // whoever is being dressed, in front of the camera
     void showAtOnce();     // LaunchOptions::show
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -145,6 +155,10 @@ private:
     std::unique_ptr<ocean::GameClient> m_client;
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
+    ocean::Appearance m_look = ocean::Appearance::ordinary(); // of the player: chosen in the menu, or at a barber's
+    std::optional<CharacterStage> m_stage; // LaunchOptions::stage
+    size_t m_staged = 0;
+    bool m_dressing = false; // the menu has the camera at the person being dressed
     ocean::ItemView m_itemView;
     AdventureHud m_adventureHud;
     SpeechBubbles m_speech;
@@ -152,10 +166,17 @@ private:
     Spyglass m_glass;
     float m_fovY = 1.0f; // of the naked eye
     float m_mouseSpeed = 1.0f, m_interfaceSize = 1.0f;
+    UseView m_useView;
+    int m_useStep = 0;
+    glm::vec3 m_eyes{0.0f, 1.6f, 0.0f}; // of our player over their feet, following how they sit or lie
+    void startUsing(ocean::PlayerControls& controls);
+    int m_postStep = 0; // of LaunchOptions::post
     int m_showStep = 0; // of showAtOnce()
     FurniturePanel m_furniture;
     TradePanel m_trade;
     ChartPanel m_chart;
+    LookEditor m_barber;           // at the barber's: the look is sent when they are happy with it
+    LookEditor::Spot m_mirror;     // where one stands meanwhile
     uint16_t m_order = 0; // for the server, with the next step
     glm::vec2 m_mark{0.0f};
     int m_turn = 0;       // of what is about to be put down

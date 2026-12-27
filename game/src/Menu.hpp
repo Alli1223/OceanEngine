@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LookEditor.hpp"
 #include "PlayerSettings.hpp"
 #include "Preferences.hpp"
 #include "Widgets.hpp"
@@ -16,7 +17,7 @@ namespace game {
 // wants; OceanGame does it.
 class Menu {
 public:
-    enum class Page : uint8_t { Closed, Title, Join, Connecting, Pause, Settings };
+    enum class Page : uint8_t { Closed, Title, Join, Connecting, Pause, Settings, Look };
     enum class Action : uint8_t { None, Host, Join, Cancel, Resume, Leave, Quit };
 
     // What is going on, to be shown.
@@ -42,16 +43,20 @@ public:
     std::string name() const { return trimmed(m_name); }
 
     Preferences preferences;
+    LookEditor look; // open while its page is
 
 private:
     Action drawTitle(Ui& ui, const Info& info);
     Action drawJoin(Ui& ui);
+    Action drawLook(Ui& ui);
     Action drawConnecting(Ui& ui, const Info& info);
     Action drawPause(Ui& ui, const Info& info);
     void drawSettings(Ui& ui, PlayerSettings& settings);
 
     static constexpr size_t kMaxAddress = 255;
-    Page m_page = Page::Closed, m_back = Page::Title; // m_back: where the settings were opened from
+    static constexpr const char* kDefaultServer = ""; // filled in until another has been joined
+    Page m_page = Page::Closed, m_back = Page::Title; // m_back: where the settings or the looks were opened from
+    Action m_after = Action::None; // what they wanted before they were asked for their looks
     double m_openFor = 0.0;
     bool m_appearing = false; // first frame of a page
     std::string m_address, m_name;

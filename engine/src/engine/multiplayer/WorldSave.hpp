@@ -1,0 +1,53 @@
+#pragma once
+
+#include "engine/boats/Boat.hpp"
+#include "engine/items/Adventure.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+// A server's world in a file, so that it outlives a restart. The world itself is made from its
+// settings and the sea from the clock, so only what the crew has changed is kept.
+//
+// The file: "OCEANSAV", the version of the layout, the length and a checksum of the rest, then
+// the rest (WorldSave.cpp). Kinds of things and ships go by their names, not their numbers, so
+// more of them can be added without a new version. For any other change: raise
+// kWorldSaveVersion, and keep reading the older ones.
+namespace ocean {
+
+inline constexpr uint32_t kWorldSaveVersion = 1;
+
+struct WorldSave {
+    uint32_t seed = 0;
+    std::vector<uint8_t> world; // encodeWorld(): ships, cargo and maps only make sense in the same one
+    double time = 0.0;          // of the sea clock
+    double hours = 0.0;         // SessionConfig::hoursAt() it
+    std::vector<BoatState> boats;
+    AdventureSave adventure;
+};
+
+std::vector<uint8_t> encodeWorldSave(const WorldSave& save);
+
+enum class LoadResult : uint8_t {
+    Loaded,
+    Missing,
+    Damaged,
+    OtherVersion, // from a newer server
+    Unreadable,   // it is there, but the system won't let us read it
+};
+LoadResult decodeWorldSave(std::span<const uint8_t> data, WorldSave& out); // out changes only if Loaded
+LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out);
+
+// The old file stays until the new one is safely on the disk: a crash leaves one or the other.
+// Refuses data that could not be read back.
+bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data);
+
+// Gives the file a second name, beside it, that is not in use yet: path.why, path.why-2, ...
+// Returns that name, or nothing if it did not work.
+std::optional<std::filesystem::path> keepCopy(const std::filesystem::path& path, const std::string& why);
+
+} // namespace ocean

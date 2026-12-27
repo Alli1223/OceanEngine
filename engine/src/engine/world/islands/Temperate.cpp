@@ -100,7 +100,7 @@ IslandType temperateIsland() {
          .groupSize = {3, 6}, .height = {-60.0f, -9.0f}, .range = 45.0f, .speed = 5.5f, .needsPlants = false, .viewDistance = 500.0f},
     };
 
-    t.village.landmarks = {K::Tavern, K::GeneralStore, K::StoneCottage, K::Windmill, K::Smithy, K::Bookshop, K::WeaversHouse};
+    t.village.landmarks = {K::Tavern, K::GeneralStore, K::BarberShop, K::StoneCottage, K::Windmill, K::Smithy, K::Bookshop, K::WeaversHouse};
     t.village.houses = {{K::Cottage, 1.3f}, {K::House, 1.2f}, {K::LogCabin, 1.0f}, {K::Farmhouse, 0.9f}, {K::CaptainsHouse, 0.7f}, {K::NetLoft, 0.5f}, {K::WeaversHouse, 0.3f}, {K::Bookshop, 0.2f}, {K::Smithy, 0.15f}, {K::StoneCottage, 0.2f}, {K::Tavern, 0.12f}, {K::BoatShed, 0.2f}};
     t.village.market = {K::MarketStall, K::Cart, K::FishStall};
     t.village.gardens = {K::FlowerBed, K::FlowerBed, K::Vegetables};

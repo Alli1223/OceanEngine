@@ -41,6 +41,7 @@ struct Village {
         float radius;
     };
     std::vector<Plot> plots{};
+    std::vector<Townsperson> barbers{};
     float start = 0.0f; // of the pier, from the square
     glm::vec2 root{0.0f};
 
@@ -147,6 +148,11 @@ struct Village {
         const float ground = std::max(high - 0.3f * type.floor, ctx.height(p) - 0.1f);
         plots.push_back({p, footprint});
         const glm::vec2 door = ctx.house(type, {p.x, ground, p.y}, yaw);
+        for (const Furnishing& f : type.furniture) // a barber stands behind their chair
+            if (f.kind == Furniture::BarberChair) {
+                const glm::vec2 local = glm::vec2(f.at.x, f.at.z) - 0.70f * facing(f.yaw), at = p + side * local.x + front * local.y;
+                barbers.push_back({TownRole::Barber, {at.x, ground + f.at.y, at.y}, yaw + f.yaw, hashCombine(is.seed, 90 + static_cast<uint32_t>(plots.size()))});
+            }
 
         // A path to the street or the square
         const glm::vec2 home = is.streetCount ? toStreet(door) : square + glm::normalize(door - square) * 8.0f, step = home - door;
@@ -436,6 +442,7 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style) {
     v.marketSquare();
     v.streets();
     v.beach();
+    ctx.layout.people.insert(ctx.layout.people.end(), v.barbers.begin(), v.barbers.end());
 }
 
 } // namespace ocean

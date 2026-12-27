@@ -1,5 +1,6 @@
 #include "engine/audio/Soundscape.hpp"
 
+#include "engine/characters/Motions.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -116,7 +117,7 @@ private:
             w.phase = 2.4f; // the first step comes soon after setting off
             return;
         }
-        w.phase += (2.2f + 1.5f * speed) * scene.dt; // in step with the legs (BoatView)
+        w.phase += glm::pi<float>() * stepsPerSecond(speed) * scene.dt; // in step with the legs
         if (w.phase > glm::pi<float>()) {
             w.phase -= glm::pi<float>();
             step(scene, stage, p, feet, gain * std::clamp(0.55f + 0.1f * speed, 0.5f, 1.15f));

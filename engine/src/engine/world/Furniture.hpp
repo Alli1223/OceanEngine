@@ -23,7 +23,7 @@ enum class Furniture : uint8_t {
     FourPoster, NightStand, DressingTable,
     TableLantern, FlowerVase, ShipModel, WallChart,
     // Of a trade
-    Anvil, Loom, Millstone,
+    Anvil, Loom, Millstone, BarberChair, BarberMirror,
     // With the crew's chart on it (items/SeaChart.hpp)
     ChartTable, ChartStand,
 };
@@ -96,6 +96,8 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::Anvil: return {0.42f, 0.85f, 0.26f};
     case F::Loom: return {0.80f, 1.60f, 0.52f};
     case F::Millstone: return {0.62f, 0.90f, 0.62f};
+    case F::BarberChair: return {0.34f, 0.56f, 0.42f};
+    case F::BarberMirror: return {0.68f, 0.86f, 0.23f};
     case F::ChartTable: return {0.86f, 0.86f, 0.58f};
     case F::ChartStand: return {0.42f, 1.02f, 0.30f};
     default: return {0.0f, 0.0f, 0.0f};

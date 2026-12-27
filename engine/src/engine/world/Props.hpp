@@ -30,7 +30,7 @@ enum class PropKind : uint16_t {
     LogCabin, LogCabinInside, Farmhouse, FarmhouseInside, CaptainsHouse, CaptainsHouseInside, Longhouse, LonghouseInside,
     WhiteHouse, WhiteHouseInside, BeachHouse, BeachHouseInside, TallHut, TallHutInside, Bookshop, BookshopInside,
     Smithy, SmithyInside, Windmill, WindmillInside, WeaversHouse, WeaversHouseInside, NetLoft, NetLoftInside,
-    TradingPost, TradingPostInside,
+    TradingPost, TradingPostInside, BarberShop, BarberShopInside, BarberHut, BarberHutInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
@@ -40,9 +40,7 @@ enum class PropKind : uint16_t {
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
-    Sailor, SailorBandana, SailorStraw, SailorBeard,
-    VillagerFarmer, VillagerMatron, VillagerElder, VillagerGranny, VillagerFisher, VillagerCook, VillagerWeaver, VillagerBoy, VillagerGirl,
-    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket,
+    Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer, Spyglass,
