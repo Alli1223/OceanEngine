@@ -1,0 +1,42 @@
+[Unit]
+Description=Ocean game server status page
+Documentation=https://github.com/Alli1223/OceanEngine
+After=network.target
+
+[Service]
+# Options are in /etc/default/ocean-status
+EnvironmentFile=-/etc/default/ocean-status
+ExecStart=/usr/bin/python3 -I /usr/local/lib/ocean-status/ocean_status.py $OCEAN_STATUS_ARGS
+Restart=on-failure
+RestartSec=3
+
+# It only reads. The game must not suffer from it.
+Nice=10
+DynamicUser=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+MemoryMax=100M
+TasksMax=48
+
+[Install]
+WantedBy=multi-user.target

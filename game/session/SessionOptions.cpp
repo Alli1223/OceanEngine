@@ -34,6 +34,9 @@ ArgResult parseSessionArg(std::string_view arg, const std::function<std::string_
         options.worldOverrides.emplace_back(std::string(kv.substr(0, eq)), std::string(kv.substr(eq + 1)));
     } else if (arg == "--port") {
         if (!parseNumber(next(), options.port)) return ArgResult::Bad;
+    } else if (arg == "--status-file") {
+        options.statusFile = next();
+        if (options.statusFile.empty()) return ArgResult::Bad;
     } else if (arg == "--clock") {
         float seconds = 0.0f;
         if (!parseNumber(next(), seconds)) return ArgResult::Bad;

@@ -7,7 +7,7 @@ After=network-online.target
 [Service]
 # Options are in /etc/default/ocean-server
 EnvironmentFile=-/etc/default/ocean-server
-ExecStart=/usr/local/bin/ocean_server $OCEAN_SERVER_ARGS
+ExecStart=/usr/local/bin/ocean_server --status-file /run/ocean-server/status.json $OCEAN_SERVER_ARGS
 Restart=on-failure
 RestartSec=3
 
@@ -35,7 +35,9 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
-UMask=0077
+# For the status page: status.json, readable by everybody
+RuntimeDirectory=ocean-server
+UMask=0022
 MemoryMax=1200M
 TasksMax=64
 

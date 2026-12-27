@@ -6,12 +6,50 @@
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string_view>
 #include <thread>
+#include <utility>
 
 namespace game {
 
 namespace {
 volatile std::sig_atomic_t stopRequested = 0;
+
+std::string jsonText(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) < 32) {
+            out += std::format("\\u{:04x}", static_cast<unsigned>(static_cast<unsigned char>(c)));
+            continue;
+        }
+        if (c == '"' || c == '\\') out += '\\';
+        out += c;
+    }
+    return out + '"';
+}
+
+// Whoever reads it sees the old state or the new one, never half of one.
+bool replaceFile(const std::string& path, const std::string& text) {
+    const std::string fresh = path + ".new";
+    std::ofstream file(fresh, std::ios::trunc);
+    file << text;
+    file.close();
+    std::error_code error;
+    if (file) std::filesystem::rename(fresh, path, error);
+    return file && !error;
+}
+}
+
+std::string statusJson(const ocean::GameServer::Stats& s, double ticksPerSecond, double uptime, const SessionOptions& options, uint32_t seed) {
+    std::string players;
+    for (const std::string& name : s.players) players += (players.empty() ? "" : ",") + jsonText(name);
+    return std::format("{{\"tick_rate\":{:.2f},\"tick_target\":{:.0f},\"step_ms\":{:.3f},\"slowest_step_ms\":{:.3f},\"uptime\":{:.0f},\"paused\":{},\"world_time\":{:.0f},\"hour\":{:.2f},"
+                       "\"ships\":{},\"players\":[{}],\"max_players\":{},\"seed\":{},\"ship\":{},\"weather\":{},\"port\":{},\"protocol\":{}}}\n",
+                       ticksPerSecond, 1.0 / ocean::kServerStep, s.stepMs, s.slowestStepMs, uptime, s.paused, s.time, s.hours, s.ships, players, ocean::kMaxPlayers, seed, jsonText(options.ship),
+                       jsonText(ocean::weatherModeName(options.weather)), options.port, ocean::kProtocolMagic);
 }
 
 int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions& conditions) {
@@ -24,7 +62,23 @@ int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions
     server.setPauseWhenEmpty(true);
     if (!server.start(options.port)) return EXIT_FAILURE;
     ocean::log::info("Server: world seed {}, ship {}, weather {}, room for {} players", config.world.seed, options.ship, ocean::weatherModeName(options.weather), ocean::kMaxPlayers);
-    while (!stopRequested) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    using Clock = std::chrono::steady_clock;
+    const auto began = Clock::now();
+    auto last = began;
+    uint64_t steps = server.takeStats().steps;
+    bool complained = false;
+    while (!stopRequested) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto now = Clock::now();
+        const double passed = std::chrono::duration<double>(now - last).count();
+        if (options.statusFile.empty() || passed < 1.0) continue;
+        const ocean::GameServer::Stats stats = server.takeStats();
+        const double rate = static_cast<double>(stats.steps - std::exchange(steps, stats.steps)) / passed;
+        last = now;
+        const bool written = replaceFile(options.statusFile, statusJson(stats, rate, std::chrono::duration<double>(now - began).count(), options, config.world.seed));
+        if (!written && !complained) ocean::log::error("Server: cannot write {}", options.statusFile);
+        complained = !written;
+    }
     ocean::log::info("Server: stopping");
     return EXIT_SUCCESS;
 }

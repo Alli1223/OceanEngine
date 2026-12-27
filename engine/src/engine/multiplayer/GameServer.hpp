@@ -41,6 +41,17 @@ public:
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
     float stepMilliseconds() const;
+    struct Stats {
+        uint64_t steps = 0;        // since the start, also while paused
+        float stepMs = 0.0f;       // average
+        float slowestStepMs = 0.0f; // since the last call
+        double time = 0.0;         // of the sea clock
+        double hours = 0.0;        // time of day
+        bool paused = false;       // nobody is there
+        size_t ships = 0;
+        std::vector<std::string> players;
+    };
+    Stats takeStats();
 
 private:
     struct Client {
@@ -86,7 +97,8 @@ private:
     std::map<NetAddress, Client> m_clients;
     double m_time = 0.0;
     uint64_t m_tick = 0;
-    float m_stepMs = 0.0f;
+    float m_stepMs = 0.0f, m_slowestMs = 0.0f;
+    uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
     bool m_pauseWhenEmpty = false;
     const AddressToken m_tokens;

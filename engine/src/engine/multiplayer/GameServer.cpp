@@ -112,6 +112,12 @@ float GameServer::stepMilliseconds() const {
     std::scoped_lock lock(m_mutex);
     return m_stepMs;
 }
+GameServer::Stats GameServer::takeStats() {
+    std::scoped_lock lock(m_mutex);
+    Stats s{.steps = m_steps, .stepMs = m_stepMs, .slowestStepMs = std::exchange(m_slowestMs, 0.0f), .time = m_time, .hours = std::fmod(m_config.hoursAt(m_time), 24.0), .paused = m_pauseWhenEmpty && m_clients.empty(), .ships = m_boats.size(), .players = {}};
+    for (const auto& [address, client] : m_clients) s.players.push_back(client.name);
+    return s;
+}
 
 void GameServer::buildWorld() {
     m_encodedConfig = encodeConfig(m_config);
@@ -194,7 +200,10 @@ void GameServer::run(std::stop_token stop) {
             std::scoped_lock lock(m_mutex);
             Stopwatch watch;
             step();
-            m_stepMs += (static_cast<float>(watch.milliseconds()) - m_stepMs) * 0.02f;
+            const auto ms = static_cast<float>(watch.milliseconds());
+            m_stepMs += (ms - m_stepMs) * 0.02f;
+            m_slowestMs = std::max(m_slowestMs, ms);
+            ++m_steps;
         }
         next += period;
         if (Clock::now() > next + std::chrono::milliseconds(250)) next = Clock::now(); // was suspended: don't race to catch up

@@ -1,6 +1,7 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
 #include "engine/boats/Damage.hpp"
+#include <DedicatedServer.hpp>
 #include <Preferences.hpp>
 
 #include <engine/audio/Mixer.hpp>
@@ -1659,6 +1660,16 @@ void pauseWhenEmpty() {
         check(client.playing() && client.predicted().boat == 1 && server.time() > 4.0, "it runs while somebody plays");
     }
     wait(0.3f);
+    server.takeStats();
+    const auto asked = std::chrono::steady_clock::now();
+    const uint64_t before = server.takeStats().steps;
+    wait(1.0f);
+    const GameServer::Stats idle = server.takeStats();
+    const double rate = static_cast<double>(idle.steps - before) / std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
+    std::printf("  %.1f steps a second when empty\n", rate);
+    check(idle.paused && idle.players.empty() && rate > 50.0 && rate < 65.0, "it reports its rate");
+    const std::string json = game::statusJson({.players = {"A \"quoted\\ name"}}, 60.0, 1.0, {}, 7);
+    check(json.find(R"("players":["A \"quoted\\ name"])") != std::string::npos && json.find(R"("seed":7)") != std::string::npos, "and names cannot break the JSON");
     const double left = server.time();
     wait(0.5f);
     check(server.playerCount() == 0 && server.time() == left, "and stops when they leave");

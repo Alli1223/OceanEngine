@@ -1,0 +1,3 @@
+# Options of the status page. After a change: sudo systemctl restart ocean-status
+# --port N     --bind ADDRESS     --public (also answer addresses outside the local network)
+OCEAN_STATUS_ARGS="--port 8080"
