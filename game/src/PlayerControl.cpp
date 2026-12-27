@@ -219,6 +219,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             gauge(-1.0f, sail.lowered * 2.0f - 1.0f, y);
             // The yard from above, and where the wind would like it
             const float most = boat->spec().sails[station.index].maxAngle;
+            const char* spar = boat->spec().sails[station.index].boom > 0.0f ? "sail" : "yard";
             const glm::vec2 wind = client.sea() ? client.sea()->windDirection() : glm::vec2(0.0f, 1.0f);
             const SailTrim trim = sailTrim(*boat, station.index, wind);
             const bool set = trim.set > 0.85f && sail.lowered > 0.05f;
@@ -231,8 +232,8 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             lines = {sail.lowered <= 0.05f ? std::string("The sail is furled")
                      : trim.reach <= 0.05f ? "Too close to the wind to fill it"
                      : set ? "Well trimmed: she draws her best"
-                     : std::format("Turn the yard to {}", best > sail.angle ? "port (A)" : "starboard (D)"),
-                     "S  lower   W  raise     A / D  turn the yard     F  let go"};
+                     : std::format("Turn the {} to {}", spar, best > sail.angle ? "port (A)" : "starboard (D)"),
+                     std::format("S  lower   W  raise     A / D  turn the {}     F  let go", spar)};
             break;
         }
         case StationKind::Pump:

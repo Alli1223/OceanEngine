@@ -80,6 +80,26 @@ restart. The systemd service does so by itself; a server started by hand only if
   server does not start.
 - To begin again from nothing, stop the server and delete `world.sav`. To make a backup, copy it.
 
+## Ships
+
+`--ship NAME` chooses the ship to start on; with the fleet, one of every other kind lies at
+anchor nearby. The host can change ships in the menu.
+
+| `NAME` | Ship |
+|---|---|
+| `sloop` | small and quick, one sail |
+| `galleon`, `galleon-80s` | the big one, with rooms on three decks, for a full crew |
+| `barge` | Dutch barge: as long as the galleon, one sail for a crew of one to three, an iron hull that takes twice the knocks, a wide hold and a home aft |
+| `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
+
+A ship is a `BoatType` in `engine/src/engine/boats/types`. One with rooms has a layout header
+beside it (`BargeLayout.hpp`): decks, walls, doors, stairs, rails and furniture, from which both
+the collision and the meshes are made. A sail with a `boom` swings about its mast; one without
+hangs from a yard. To look at one from outside, or from a spot aboard:
+
+    ocean --host --ship junk --at-anchor --camera 9 --ship-angle 60
+    ocean --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`

@@ -72,7 +72,9 @@ void springLeak(BoatState& boat, glm::vec3 near, int size) {
 
 DamageEvent stepDamage(BoatState& boat, float storm, bool manned, Rng& rng, float dt) {
     const Flood& flood = boat.spec().flood;
-    const Blow blow = std::exchange(boat.blow, {});
+    const float tough = boat.spec().toughness;
+    Blow blow = std::exchange(boat.blow, {});
+    blow.speed /= tough;
     if (boat.water >= 1.0f) { // past saving
         boat.water = std::min(boat.water + dt / kFounderSeconds, 2.0f);
         return boat.water >= 2.0f ? DamageEvent::Lost : DamageEvent::None;
@@ -85,7 +87,7 @@ DamageEvent stepDamage(BoatState& boat, float storm, bool manned, Rng& rng, floa
         springLeak(boat, blow.at, blow.speed > 6.5f ? 3 : blow.speed > 4.2f ? 2 : 1);
         event = DamageEvent::Holed;
     }
-    if (manned && storm > 0.6f && openLeaks(boat) < 2 && rng.chance(dt * (storm - 0.5f) / 55.0f)) { // a seam opens
+    if (manned && storm > 0.6f && openLeaks(boat) < 2 && rng.chance(dt * (storm - 0.5f) / (55.0f * tough))) { // a seam opens
         const auto site = static_cast<size_t>(rng.rangeInt(0, static_cast<int>(siteCount(boat)) - 1));
         springLeak(boat, boat.spec().leakSites[site].position, 1);
         event = DamageEvent::Holed;

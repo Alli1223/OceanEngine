@@ -79,7 +79,7 @@ void main() {
     if (foliage && dot(N, V) < 0.0) N = -N; // two-sided leaves
     if (!gl_FrontFacing && !foliage) N = -N;
 
-    vec3 color = litSurface(f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, 0.08, 40.0, 0.0);
+    vec3 color = litSurface(f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, inMaterial == kMatMetal ? 0.32 : 0.08, inMaterial == kMatMetal ? 24.0 : 40.0, 0.0);
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
     outColor = vec4(color, 1.0);
 }
