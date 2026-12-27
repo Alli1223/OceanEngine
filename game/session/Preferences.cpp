@@ -33,8 +33,12 @@ void Preferences::remember(const std::string& server) {
 void Preferences::forget(const std::string& server) { std::erase(servers, server); }
 
 std::filesystem::path Preferences::defaultPath() {
+#if defined(_WIN32)
+    if (const wchar_t* data = _wgetenv(L"APPDATA"); data && *data) return std::filesystem::path(data) / "Ocean" / "menu.conf";
+#else
     if (const char* config = std::getenv("XDG_CONFIG_HOME"); config && *config) return std::filesystem::path(config) / "ocean" / "menu.conf";
     if (const char* home = std::getenv("HOME"); home && *home) return std::filesystem::path(home) / ".config" / "ocean" / "menu.conf";
+#endif
     return {};
 }
 

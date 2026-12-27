@@ -28,7 +28,7 @@ struct NetConditions {
     float loss = 0.0f;                   // 0..1
 };
 
-// Non-blocking IPv4 UDP socket (POSIX).
+// Non-blocking IPv4 UDP socket.
 class UdpSocket : NonMovable {
 public:
     UdpSocket();
@@ -52,7 +52,7 @@ private:
     void sendNow(const NetAddress& to, std::span<const uint8_t> data);
     void flushDelayed();
 
-    int m_socket = -1;
+    std::intptr_t m_socket = -1; // a file descriptor, or a SOCKET on Windows
     uint16_t m_port = 0;
     std::vector<uint8_t> m_buffer;
     NetConditions m_conditions;
