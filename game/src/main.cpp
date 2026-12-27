@@ -19,7 +19,7 @@ void printUsage() {
                      "             [--sim name=value] [--world name=value]\n"
                      "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--save-file PATH] [--save-interval SECONDS]   (with --server)\n"
-                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
+                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
 
@@ -87,7 +87,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--fish") {
             options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "tackle-shop"};
+            constexpr std::array kPages{"title", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "tackle-shop", "ship"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
         } else if (arg == "--post") {

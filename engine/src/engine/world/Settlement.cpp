@@ -127,6 +127,7 @@ void planSettlement(Island& is, const WorldParams& params) {
     const IntRange limit{params.villageHouses.min, std::max(params.villageHouses.min, params.villageHouses.max)};
     const int room = std::max(static_cast<int>(R * R / 720.0f), 3);
     is.houses = std::min(std::clamp(rng.rangeInt(type.houses.min, type.houses.max), limit.min, limit.max), room);
+    if (is.cellX == 0 && is.cellZ == 0 && params.homeHouses > 0 && is.giant()) is.houses = std::min(params.homeHouses, room);
     is.plan = static_cast<StreetPlan>(choose(type.plans, rng.uniform(), [](float w) { return w; }));
     if (is.plan == StreetPlan::Ring && is.houses > 14) is.plan = StreetPlan::Terraces;
     is.rise = rng.range(type.rise.min, type.rise.max);

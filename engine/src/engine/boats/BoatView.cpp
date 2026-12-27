@@ -46,6 +46,7 @@ void BoatView::update(std::span<const BoatState> boats, double time, float dt, g
             b.speed += (-34.0f * std::sin(b.angle) - 1.1f * b.speed) * 0.25f * std::min(dt, 0.05f);
             b.angle += b.speed * 0.25f * std::min(dt, 0.05f);
         }
+        swingBooms(boat, wind, dt);
         addBoat(boat, wind);
         addDamage(boat, time, dt);
         if (boat.awash()) continue; // nothing keeps the sea out any more
@@ -55,6 +56,23 @@ void BoatView::update(std::span<const BoatState> boats, double time, float dt, g
     }
     m_ropes.update(boats, dt, wind, sea);
     addRopes(boats);
+}
+
+// A boom lies across the way its sail faces, on the lee side. With the wind from astern it goes
+// over to the other side, which takes a moment.
+void BoatView::swingBooms(const BoatState& boat, glm::vec2 wind, float dt) {
+    constexpr float kWidest = 1.15f, kSwing = 0.9f; // clear of the shrouds; radians per second
+    const auto [it, fresh] = m_booms.try_emplace(boat.id);
+    const float abeam = glm::dot(wind, glm::vec2(std::cos(boat.heading()), -std::sin(boat.heading()))); // blows to port
+    for (size_t i = 0; i < boat.spec().sails.size(); ++i) {
+        if (boat.spec().sails[i].boom <= 0.0f) continue;
+        float& boom = it->second[i];
+        const float faces = boat.sails[i].angle;
+        const float side = std::abs(faces) > 0.08f ? faces : std::abs(abeam) > 0.12f || boom == 0.0f ? abeam : boom;
+        const float out = std::clamp(glm::half_pi<float>() - std::abs(faces), 0.0f, kWidest) * glm::smoothstep(0.02f, 0.25f, boat.sails[i].lowered);
+        const float target = side < 0.0f ? -out : out;
+        boom = fresh ? target : boom + std::clamp(target - boom, -kSwing * dt, kSwing * dt);
+    }
 }
 
 void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
@@ -92,6 +110,18 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
             params = {0.5f, sail.lowered, 0.25f + 0.85f * filled, 1.0f - glm::smoothstep(0.1f, 0.6f, filled)}; // w: it flutters
             break;
         }
+        case PartMotion::Boom:
+        case PartMotion::BoomSail:
+        case PartMotion::BoomFurled: {
+            const float boom = m_booms[boat.id][part.index];
+            rotation = rotation * turn(glm::half_pi<float>() - boom, kY);
+            if (part.motion == PartMotion::BoomFurled) params = {0.5f, 1.0f - 0.92f * sail.lowered, 1.0f, 0.0f};
+            if (part.motion != PartMotion::BoomSail) break;
+            const float yaw = boat.heading() + sail.angle;
+            const float filled = std::max(glm::dot(wind, glm::vec2(std::sin(yaw), std::cos(yaw))), 0.0f);
+            params = {0.5f, sail.lowered, (0.25f + 0.85f * filled) * std::clamp(boom / 0.25f, -1.0f, 1.0f), 1.0f - glm::smoothstep(0.1f, 0.6f, filled)}; // it bellies to leeward
+            break;
+        }
         case PartMotion::Flag: rotation = turn(std::atan2(wind.x, wind.y), kY); params.w = 1.7f; break;
         case PartMotion::Anchor: {
             if (boat.cable <= 0.0f) break; // stowed at the hawse
@@ -114,19 +144,21 @@ void BoatView::addBoat(const BoatState& boat, glm::vec2 wind) {
         }
         }
         // Unfurled cloth only: the yard mesh carries the furled part.
-        if (part.motion != PartMotion::SailCloth || sail.lowered > 0.02f) add(part.mesh, position, rotation, params, part.scale);
+        if ((part.motion != PartMotion::SailCloth && part.motion != PartMotion::BoomSail) || sail.lowered > 0.02f) add(part.mesh, position, rotation, params, part.scale);
     }
     for (size_t i = 0; i < type.sails.size(); ++i) { // the ropes that turn the yards
         const SailSpec& spec = type.sails[i];
-        if (spec.yardHalf <= 0.0f) continue;
-        const glm::quat swing = turn(boat.sails[i].angle, kY);
-        for (const float side : {1.0f, -1.0f}) {
-            const glm::vec3 from = boat.toWorld(spec.brace * glm::vec3(side, 1.0f, 1.0f)), to = boat.toWorld(spec.mast + swing * glm::vec3(side * spec.yardHalf, 0.0f, 0.0f));
+        const auto rope = [&](glm::vec3 a, glm::vec3 b) {
+            const glm::vec3 from = boat.toWorld(a), to = boat.toWorld(b);
             const float length = glm::length(to - from);
             const glm::vec3 dir = (to - from) / length;
             const glm::quat along = glm::rotation(kZ, dir);
             for (int k = 0; k < static_cast<int>(std::ceil(length)); ++k) add(PropKind::Brace, from + dir * std::min(static_cast<float>(k), length - 1.0f), along, still);
-        }
+        };
+        if (spec.boom > 0.0f) rope(spec.sheet, spec.mast + turn(glm::half_pi<float>() - m_booms[boat.id][i], kY) * glm::vec3(spec.boom, 0.0f, 0.0f));
+        if (spec.yardHalf <= 0.0f) continue;
+        const glm::quat swing = turn(boat.sails[i].angle, kY);
+        for (const float side : {1.0f, -1.0f}) rope(spec.brace * glm::vec3(side, 1.0f, 1.0f), spec.mast + swing * glm::vec3(side * spec.yardHalf, 0.0f, 0.0f));
     }
     for (const glm::vec3& lantern : type.lanterns)
         m_lights.push_back({.position = boat.toWorld(lantern), .radius = 8.0f, .color = {1.0f, 0.60f, 0.28f}, .intensity = 1.5f, .flicker = 0.25f, .seed = lantern.z});

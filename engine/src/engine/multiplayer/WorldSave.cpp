@@ -181,6 +181,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.time);
     s.value(save.hours);
     list(s, save.boats, [&](BoatState& v) { ship(s, v); });
+    if (version >= 3) s.value(save.shipChosen);
     adventure(s, save.adventure, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
