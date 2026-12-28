@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/items/Reputation.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/vec2.hpp>
@@ -10,12 +11,12 @@
 
 // Buying cheap here and selling dear there, and parcels to take from one village to another.
 // Prices and offers follow from the island, the time and what has been traded, so that
-// client and server work them out alike. Goods and parcels are rows of itemTypes().
+// client and server work them out alike. What the village thinks of the crew counts too (Reputation.hpp). Goods and parcels are rows of itemTypes().
 namespace ocean {
 
 inline constexpr double kMarketSeconds = 600.0; // how long prices and offers stand
 inline constexpr float kTradeReach = 4000.0f;   // how far news of other villages travels, metres
-inline constexpr size_t kMaxDeliveries = 4, kMaxGluts = 16, kMaxTaken = 12, kOffers = 3;
+inline constexpr size_t kMaxDeliveries = 4, kMaxGluts = 16, kMaxTaken = 12, kOffers = 3; // and one more for friends
 inline constexpr float kLatePay = 0.4f;
 
 // The market remembers what the crew has sold it lately (below 0) or bought (above).
@@ -47,9 +48,9 @@ struct Delivery {
 
 int marketPeriod(double time);
 bool madeHere(const WorldGenerator& world, const Island& island, uint8_t type);
-Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, double time, std::span<const Glut> gluts);
+Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, double time, std::span<const Glut> gluts, std::span<const Standing> standings = {});
 std::vector<Island> villagesAround(const WorldGenerator& world, glm::vec2 p, float reach = kTradeReach); // nearest first
-std::vector<Offer> offersAt(const WorldGenerator& world, const Island& island, double time, std::span<const uint32_t> taken);
+std::vector<Offer> offersAt(const WorldGenerator& world, const Island& island, double time, std::span<const uint32_t> taken, std::span<const Standing> standings = {});
 uint16_t payment(const Delivery& delivery, double time);
 
 } // namespace ocean

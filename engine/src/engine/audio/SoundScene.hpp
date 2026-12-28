@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -58,6 +59,7 @@ struct SoundScene {
     glm::vec2 windDirection{1.0f, 0.0f};
     Lightning lightning;
     float night = 0.0f; // 0..1
+    std::optional<glm::vec3> music; // the gramophone of a festival nearby
 
     // --- Worked out by the Soundscape, for the layers to share
     float gust = 0.5f;     // the wind now, 0..1: everything that moves in it goes along

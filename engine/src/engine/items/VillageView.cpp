@@ -11,6 +11,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace ocean {
@@ -31,14 +32,51 @@ Motion trade(PropKind by, float clock, float tint) {
 }
 } // namespace
 
+// Flags and lights over the square, unless they hang there all year round, and music
+void ItemView::decorate(const Island& island, const IslandLayout& layout, const VillageLife& life, const WorldGenerator& world, float clock) {
+    constexpr int kPoles = 8;
+    constexpr glm::vec4 kPlain{0.5f, 0.0f, 1.0f, 0.0f};
+    add(itemTypes()[itemType("gramophone")].mesh, life.music, turn(life.musicYaw, kY), kPlain);
+    const glm::vec3 middle{island.square.x, world.height(island.square) + 2.9f, island.square.y};
+    for (int i = 0; i < 3; ++i) {
+        const float a = glm::two_pi<float>() * static_cast<float>(i) / 3.0f;
+        m_lights.push_back({.position = middle + 5.0f * glm::vec3(std::cos(a), 0.0f, std::sin(a)), .radius = 11.0f, .color = {1.0f, 0.62f, 0.30f}, .intensity = 3.4f, .flicker = 0.06f, .seed = 0.3f * static_cast<float>(i)});
+    }
+    const auto permanent = [&](const PlacedProp& p) { return p.kind == PropKind::FestoonPole && glm::length(glm::vec2(p.instance.positionScale.x, p.instance.positionScale.z) - island.square) < 10.0f; };
+    if (std::ranges::any_of(layout.props, permanent)) return;
+    std::array<glm::vec3, kPoles> hook{};
+    for (int i = 0; i < kPoles; ++i) {
+        const float a = std::atan2(island.villageDir.y, island.villageDir.x) + glm::two_pi<float>() * (static_cast<float>(i) + 0.5f) / kPoles;
+        const glm::vec2 p = island.square + 9.4f * glm::vec2(std::cos(a), std::sin(a));
+        const glm::vec3 foot{p.x, world.height(p), p.y};
+        add(PropKind::FestoonPole, foot, turn(0.0f, kY), kPlain);
+        hook[static_cast<size_t>(i)] = foot + glm::vec3(0.0f, 3.25f, 0.0f);
+    }
+    const auto string = [&](PropKind kind, glm::vec3 from, glm::vec3 to) { // they are 8 m long, along +Z
+        const glm::vec3 d = to - from;
+        const float sway = 0.03f * std::sin(1.3f * clock + from.x);
+        add(kind, from, turn(std::atan2(d.x, d.z), kY) * turn(-std::atan2(d.y, glm::length(glm::vec2(d.x, d.z))), kX) * turn(sway, {0, 0, 1}), kPlain, glm::length(d) / 8.0f);
+    };
+    const bool fire = std::ranges::any_of(layout.props, [&](const PlacedProp& p) { return p.kind == PropKind::Campfire && glm::length(glm::vec2(p.instance.positionScale.x, p.instance.positionScale.z) - island.square) < 3.0f; });
+    for (size_t i = 0; i < kPoles; ++i) {
+        string(i % 2 ? PropKind::BuntingLine : PropKind::StringLights, hook[i], hook[(i + 1) % kPoles]);
+        if (fire || i >= kPoles / 2) continue; // not over an open fire
+        const glm::vec3 far = hook[i + kPoles / 2], top = 0.5f * (hook[i] + far) + glm::vec3(0.0f, 0.35f, 0.0f);
+        string(i % 2 ? PropKind::StringLights : PropKind::BuntingLine, hook[i], top);
+        string(i % 2 ? PropKind::StringLights : PropKind::BuntingLine, far, top);
+    }
+}
+
 void ItemView::villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt) {
     const auto island = sim.world->nearestIsland({eye.position.x, eye.position.z}, 250.0f);
     const auto life = island && island->village ? sim.colliders->life(*island) : nullptr;
     if (!life) return;
     const auto clock = static_cast<float>(std::fmod(time, 3600.0));
+    if (sim.celebrating(*island, time))
+        if (const auto layout = sim.colliders->layoutIfReady(*island)) decorate(*island, *layout, *life, *sim.world, clock);
     for (size_t i = 0; i < life->people.size(); ++i) {
         const Villager& v = life->people[i];
-        const VillagerPose p = life->pose(i, villagerTime(adventure.chats, *island, i, time), sim.clock);
+        const VillagerPose p = sim.pose(*island, *life, i, villagerTime(adventure.chats, *island, i, time));
         const float away = glm::length(p.position - eye.position);
         if (away > (p.indoors ? kFarIndoors : kFar)) continue;
         const Chat* chat = chatWith(adventure.chats, *island, i);
@@ -66,7 +104,7 @@ void ItemView::villagers(const AdventureState& adventure, std::span<const Person
                 const glm::vec3 d = worldPose(person.state, boats).position - p.position;
                 if (std::abs(d.y) > 1.5f || glm::length(d) >= nearest) continue;
                 nearest = glm::length(d), act.lookAt = p.position + d + glm::vec3(0.0f, 1.45f, 0.0f);
-                if (!walking && !sits && !edge && (talking || p.doing != Doing::Keep)) act.heading = std::atan2(d.x, d.z);
+                if (!walking && !sits && !edge && (talking || (p.doing != Doing::Keep && p.doing != Doing::Dance))) act.heading = std::atan2(d.x, d.z);
             }
 
         // --- What the hands do
@@ -92,6 +130,7 @@ void ItemView::villagers(const AdventureState& adventure, std::span<const Person
             case Doing::Bench:
             case Doing::Rest: act.hands = LapHands; break;
             case Doing::Look: act.hands = v.tint < 0.35f ? HandsOnHips : None; break;
+            case Doing::Dance: act.hands = Dance; break;
             case Doing::Play: act.hands = p.posture == Posture::Wave && v.tint < 0.6f ? Wave : None; break;
             default: break;
             }

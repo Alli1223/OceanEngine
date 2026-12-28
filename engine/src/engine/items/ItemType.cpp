@@ -27,6 +27,8 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "mail-sack", .name = "a sack of mail", .mesh = PropKind::MailSack, .radius = 0.24f, .height = 0.52f, .grip = 0.5f, .draught = 0.15f, .carrySpeed = 0.90f, .throwSpeed = 5.0f, .parcel = true},
         {.id = "hen-crate", .name = "a hen in a crate", .mesh = PropKind::HenCrate, .radius = 0.29f, .height = 0.42f, .draught = 0.12f, .carrySpeed = 0.82f, .throwSpeed = 3.0f, .parcel = true},
         {.id = "glass-crate", .name = "a crate of glassware", .mesh = PropKind::GlassCrate, .radius = 0.29f, .height = 0.34f, .carrySpeed = 0.75f, .throwSpeed = 3.0f, .parcel = true, .fragile = true},
+        {.id = "wedding-cake", .name = "a wedding cake", .mesh = PropKind::WeddingCake, .radius = 0.29f, .height = 0.49f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.70f, .throwSpeed = 3.0f, .parcel = true, .fragile = true, .special = true},
+        {.id = "strongbox", .name = "the village strongbox", .mesh = PropKind::Strongbox, .radius = 0.30f, .height = 0.34f, .grip = 0.32f, .draught = 0.26f, .carrySpeed = 0.62f, .throwSpeed = 3.0f, .parcel = true, .special = true},
     };
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];

@@ -149,6 +149,16 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::PierFull: text = me ? "There is no more room here: take something aboard first" : ""; break;
         case EventKind::Knocked: text = std::format("Careful, the glass! {} % is still whole", e.value); break;
         case EventKind::WishGranted: text = std::format("\"Oh, thank you!\"  {} gold", e.value); break;
+        case EventKind::RegardRose:
+        case EventKind::FestivalCalled:
+            if (e.value < a.standings.size()) {
+                const Standing& s = a.standings[e.value];
+                const std::string place = islandName(*client.world(), client.world()->islandInCell(s.cellX, s.cellZ).value_or(Island{}));
+                if (e.kind == EventKind::RegardRose) text = std::format("On {} you are {} now", place, regardInfo(regardFor(s.points)).saying) + (regardFor(s.points) == Regard::Friend ? ": the merchant has special things for you to take" : ": better prices for you");
+                else text = std::format("{} will hold a festival for you, {}!", place, festivalText(s, client.simulation()->clock.hoursAt(a.time)));
+            }
+            break;
+        case EventKind::FestivalPresent: text = std::format("\"To the crew!\"  The village has collected {} gold for you", e.value); break;
         case EventKind::Called:
             if (const auto s = std::ranges::find(a.sightings, e.value, &Sighting::id); s != a.sightings.end()) text = sightMessage(client, *s, who);
             break;

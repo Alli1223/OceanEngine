@@ -50,7 +50,7 @@ enum class PropKind : uint16_t {
     // Things to find and to use (engine/items)
     ChestSmall, Chest, ChestGrand, Bottle, Shovel, MapScroll, DugHole,
     LeakHole, LeakPatch, WaterDrop, BilgeWater, BilgePump, PumpHandle, Bucket, BucketFull, Hammer, Spyglass,
-    RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate,
+    RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate, WeddingCake, Strongbox,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly, Hen,
     Count

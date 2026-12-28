@@ -36,6 +36,7 @@ struct ItemType {
     std::string home;      // the type of island it is made on; empty = here and there
     bool parcel = false;   // something to deliver
     bool fragile = false;  // knocks cost money
+    bool special = false;  // a parcel only friends are trusted with (Reputation.hpp)
     int piece = -1;        // furniture: the row in kPieces
     int fish = -1;         // FishKind; ItemState::worth is then its weight, see packFish()
 

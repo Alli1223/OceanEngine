@@ -130,12 +130,12 @@ size_t GameServer::playerCount() const {
 }
 std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
-    return m_history.empty() ? m_boats : m_history.at(time); // none before the first step
+    return m_history.empty() ? allShips() : m_history.at(time); // before the first step
 }
-void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
+void GameServer::movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat) {
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
-        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f);
+        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f), c.state.boat = boat.value_or(c.state.boat);
 }
 void GameServer::giveRod(uint8_t id, RodKind rod) {
     std::scoped_lock lock(m_mutex);

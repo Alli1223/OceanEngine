@@ -95,7 +95,7 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
                 std::optional<Interaction> met;
                 for (size_t i = 0; i < life->people.size(); ++i) {
                     if (full && std::ranges::none_of(wishes, [&](const Wish& w) { return w.villager == i && w.type == held->type; })) continue;
-                    const VillagerPose p = life->pose(i, villagerTime(chats, *island, i, now), sim.clock);
+                    const VillagerPose p = sim.pose(*island, *life, i, villagerTime(chats, *island, i, now));
                     const glm::vec3 chest = p.position + (p.lying ? glm::vec3(0.0f, 0.3f, 0.0f) : glm::vec3(0.0f, 1.1f * life->people[i].size, 0.0f));
                     if (glm::length(p.position - pose.position) > kTalkReach) continue;
                     if (const float aim = aimAt(chest); aim > (met ? met->aim : 0.72f)) met = Interaction{full ? Interaction::Kind::Give : Interaction::Kind::Talk, static_cast<uint16_t>(kVillager | i), aim};
@@ -161,7 +161,7 @@ std::optional<MetVillager> villagerFor(uint16_t target, glm::vec3 near, const Si
     auto life = island && island->village ? sim.colliders->life(*island) : nullptr;
     const size_t who = target & ~kVillager;
     if (!life || who >= life->people.size()) return std::nullopt;
-    const VillagerPose pose = life->pose(who, villagerTime(chats, *island, who, sim.sea->time()), sim.clock);
+    const VillagerPose pose = sim.pose(*island, *life, who, villagerTime(chats, *island, who, sim.sea->time()));
     return MetVillager{std::move(life), *island, who, pose};
 }
 
@@ -250,12 +250,14 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_state.deliveries = s.state.deliveries;
     m_state.gluts = s.state.gluts;
     m_state.taken = s.state.taken;
+    m_state.standings = s.state.standings;
     keepLast(m_state.items, kMaxItems);
     keepLast(m_state.hunts, kMaxHunts);
     keepLast(m_state.holes, kMaxHoles);
     keepLast(m_state.deliveries, kMaxDeliveries);
     keepLast(m_state.gluts, kMaxGluts);
     keepLast(m_state.taken, kMaxTaken);
+    keepLast(m_state.standings, kMaxStandings);
     m_chart.islands = s.chart.islands;
     m_chart.course = s.chart.course;
     keepLast(m_chart.islands, kMaxCharted);
@@ -554,7 +556,7 @@ void Adventure::trade(uint8_t id, PlayerState& p, Order what, uint8_t which, std
     const double now = sim.sea->time();
     if (what == Order::BuyGoods) {
         if (which >= itemTypes().size()) return;
-        const uint16_t price = quote(*sim.world, *island, which, now, m_state.gluts).buy;
+        const uint16_t price = quote(*sim.world, *island, which, now, m_state.gluts, m_state.standings).buy;
         if (price == 0) return;
         if (m_state.gold < price) return tell(EventKind::CannotAfford, id, which);
         if (!handOver(id, p, which, 0, merchant)) return;
@@ -563,7 +565,7 @@ void Adventure::trade(uint8_t id, PlayerState& p, Order what, uint8_t which, std
         return tell(EventKind::BoughtGoods, id, which);
     }
     if (which >> 4 != (marketPeriod(now) & 15)) return; // that one was taken down a moment ago
-    const auto offers = offersAt(*sim.world, *island, now, m_state.taken);
+    const auto offers = offersAt(*sim.world, *island, now, m_state.taken, m_state.standings);
     const auto offer = std::ranges::find(offers, static_cast<uint8_t>(which & 15), &Offer::index);
     if (offer == offers.end()) return;
     if (m_state.deliveries.size() >= kMaxDeliveries) return tell(EventKind::TooManyJobs, id);
@@ -589,13 +591,14 @@ void Adventure::talk(const MetVillager& to, const SimulationWorld& sim) {
     line = static_cast<uint8_t>(line % 250 + 1);
     m_state.chats.push_back({x, z, who, line, held, now + kSpeakSeconds});
     keepLast(m_state.chats, kMaxChats);
-    if (const Talk said = gossip(sim, to.island, *to.life, to.who, line, now, m_state.gluts, m_state.taken); said.about) m_chart.learn(*said.about, Known::Heard);
+    if (const Talk said = gossip(sim, to.island, *to.life, to.who, line, now, m_state.gluts, m_state.taken, m_state.standings); said.about) m_chart.learn(*said.about, Known::Heard);
 }
 
-void Adventure::grant(uint8_t id, PlayerState& p, const MetVillager& to, const WorldGenerator& world, double now) {
+void Adventure::grant(uint8_t id, PlayerState& p, const MetVillager& to, const SimulationWorld& sim) {
+    const double now = sim.sea->time();
     const auto goods = std::ranges::find(m_state.items, id, &ItemState::holder);
     if (goods == m_state.items.end()) return;
-    for (const Wish& w : wishesAt(world, to.island, *to.life, now, m_state.taken)) {
+    for (const Wish& w : wishesAt(*sim.world, to.island, *to.life, now, m_state.taken, m_state.standings)) {
         if (w.villager != to.who || w.type != goods->type) continue;
         m_state.gold += w.pays;
         m_state.taken.push_back(w.key);
@@ -603,7 +606,47 @@ void Adventure::grant(uint8_t id, PlayerState& p, const MetVillager& to, const W
         m_state.items.erase(goods);
         p.carrying = 0;
         tell(EventKind::WishGranted, id, w.pays);
+        please(to.island, kPointsWish, id, sim);
         return;
+    }
+}
+
+// --- What they think of the crew
+
+void Adventure::please(const Island& island, int points, uint8_t player, const SimulationWorld& sim) {
+    std::vector<Standing>& all = m_state.standings;
+    const auto x = static_cast<int16_t>(island.cellX), z = static_cast<int16_t>(island.cellZ);
+    auto it = std::ranges::find_if(all, [&](const Standing& s) { return s.cellX == x && s.cellZ == z; });
+    if (it == all.end()) {
+        if (all.size() >= kMaxStandings) all.erase(std::ranges::min_element(all, {}, &Standing::points)); // where they are least known
+        it = all.insert(all.end(), Standing{.cellX = x, .cellZ = z});
+    }
+    const int before = it->points, after = std::min(before + points, 0xffff);
+    it->points = static_cast<uint16_t>(after);
+    const auto which = static_cast<uint16_t>(it - all.begin());
+    if (regardFor(after) != regardFor(before)) tell(EventKind::RegardRose, player, which);
+    if (festivalsEarned(after) <= festivalsEarned(before)) return;
+    const double hours = sim.clock.hoursAt(sim.sea->time());
+    if (it->festival != kNoFestival && hours < 24.0 * it->festival + static_cast<double>(kFestivalUntil)) return; // they are looking forward to one already
+    it->festival = nextFestival(*it, sim.sea->time(), sim.clock);
+    it->thanked = false;
+    tell(EventKind::FestivalCalled, player, which);
+}
+
+// The first of the crew to come to the festival gets the present for all of them.
+void Adventure::celebrate(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    for (Standing& s : m_state.standings) {
+        if (s.thanked || !Festival{s.cellX, s.cellZ, s.festival}.on(sim.clock.hoursAt(sim.sea->time()))) continue;
+        const auto island = sim.world->islandInCell(s.cellX, s.cellZ);
+        if (!island) continue;
+        for (const Person& person : people) {
+            if (glm::length(flat(worldPose(*person.state, boats).position) - island->square) > 11.0f) continue;
+            s.thanked = true;
+            const uint16_t present = festivalPresent(regardFor(s.points));
+            m_state.gold += present;
+            tell(EventKind::FestivalPresent, person.id, present);
+            break;
+        }
     }
 }
 
@@ -620,7 +663,7 @@ void Adventure::makeWay(std::span<const Person> people, std::span<const BoatStat
         if (!life) continue;
         for (size_t i = 0; i < life->people.size(); ++i) {
             const double held = villagerTime(m_state.chats, *island, i, now);
-            const VillagerPose pose = life->pose(i, held, sim.clock);
+            const VillagerPose pose = sim.pose(*island, *life, i, held);
             const glm::vec3 d = here - pose.position;
             if (!pose.walking || std::abs(d.y) > 1.2f || glm::length(flat(d)) > 1.0f || glm::dot(flat(d), flat(ahead(pose.yaw))) < 0.15f || now - held > 25.0) continue;
             const Chat* c = chatWith(m_state.chats, *island, i);
@@ -772,7 +815,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
         const glm::vec3 here = worldPose(p, boats).position;
         const auto met = p.boat ? std::nullopt : villagerFor(in.target, here, sim, m_state.chats);
         if (!met || glm::length(met->pose.position - here) > kTalkReach + 1.0f) return;
-        if (p.carrying) grant(id, p, *met, *sim.world, sim.sea->time());
+        if (p.carrying) grant(id, p, *met, sim);
         else talk(*met, sim);
         return;
     }
@@ -819,6 +862,8 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 const uint16_t pay = payment(*job, now);
                 m_state.gold += pay;
                 tell(now > job->due ? EventKind::DeliveredLate : EventKind::Delivered, id, pay);
+                const int trust = now > job->due ? kPointsLate : itemTypes()[job->type].special ? kPointsSpecial : kPointsDelivery;
+                if (const auto island = sim.world->islandInCell(job->cellX, job->cellZ)) please(*island, std::max(trust * job->condition / 100, 1), id, sim);
                 m_state.deliveries.erase(job);
                 m_state.items.erase(parcel);
                 p.carrying = 0;
@@ -828,10 +873,11 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 if (const auto goods = std::ranges::find(m_state.items, id, &ItemState::holder); goods != m_state.items.end() && goods->spec().goods()) {
                     const auto island = sim.world->nearestIsland(here, 100.0f);
                     if (!island) break;
-                    const uint16_t price = quote(*sim.world, *island, goods->type, sim.sea->time(), m_state.gluts).sell;
+                    const uint16_t price = quote(*sim.world, *island, goods->type, sim.sea->time(), m_state.gluts, m_state.standings).sell;
                     m_state.gold += price;
                     press(*island, goods->type, -1);
                     tell(EventKind::SoldGoods, id, price);
+                    if (!madeHere(*sim.world, *island, goods->type)) please(*island, kPointsSale, id, sim);
                     m_state.items.erase(goods);
                     p.carrying = 0;
                     break;
@@ -839,7 +885,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 if (const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder); fish != m_state.items.end() && fish->spec().isFish()) {
                     const auto island = sim.world->nearestIsland(here, 100.0f);
                     if (!island) break;
-                    const uint16_t price = fishOffer(*fish, *island, m_state.gluts);
+                    const uint16_t price = fishOffer(*fish, *island, m_state.gluts, m_state.standings);
                     m_state.gold += price;
                     press(*island, fish->type, -1);
                     tell(EventKind::SoldFish, id, price);
@@ -968,6 +1014,7 @@ void Adventure::washUpBottle(const Island& island, glm::vec2 visitor, Simulation
 }
 
 void Adventure::step(std::span<const Person> people, std::span<const BoatState> boats, SimulationWorld& sim, float dt) {
+    sim.festivals = festivalsOf(m_state.standings);
     m_motions.clear();
     for (const BoatState& boat : boats) {
         const auto [it, fresh] = m_boats.try_emplace(boat.id);
@@ -1035,6 +1082,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
     if (m_sinceLook > 1.0f) {
         m_sinceLook = 0.0f;
         lookAfterDeliveries(people);
+        celebrate(people, boats, sim);
         keepChart(people, boats, sim);
         for (const Person& person : people) {
             const glm::vec2 p = flat(worldPose(*person.state, boats).position);

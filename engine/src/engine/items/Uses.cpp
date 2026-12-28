@@ -100,7 +100,7 @@ std::vector<vec3> villagersNear(vec3 p, const SimulationWorld& sim) {
     const auto life = island && island->village ? sim.colliders->life(*island) : nullptr;
     if (!life) return there;
     for (size_t i = 0; i < life->people.size(); ++i)
-        if (const VillagerPose v = life->pose(i, sim.sea->time(), sim.clock); !v.walking && glm::length(v.position - p) < 4.0f) there.push_back(v.position);
+        if (const VillagerPose v = sim.pose(*island, *life, i, sim.sea->time()); !v.walking && glm::length(v.position - p) < 4.0f) there.push_back(v.position);
     return there;
 }
 bool same(vec3 a, vec3 b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)) < 0.45f && std::abs(a.y - b.y) < 0.5f; }

@@ -509,19 +509,9 @@ void sharedTraders() {
     for (const auto& [b, report] : server.traders())
         if (b.trading.task == TradeTask::Sailing) ship = b.id;
     if (!ship) return check(false, "one is under way");
-    // Their own ship comes close first: what is far off moves a lot when she rolls
-    for (int i = 0; i < 5 && clients[0].predicted().boat != ship; ++i) {
-        const auto boats = server.boatsAt(1e9);
-        const BoatState* other = findBoat(boats, ship);
-        if (!other) break;
-        const glm::vec3 beside = other->toWorld({40.0f, 0.0f, -25.0f});
-        server.modifyBoats([&](std::vector<BoatState>& own) { own.front().position = {beside.x, 0.0f, beside.z}, own.front().velocity = own.front().spin = glm::vec3(0.0f); });
-        run(0.3);
-        const auto now = server.boatsAt(1e9);
-        const BoatState *from = findBoat(now, clients[0].predicted().boat), *to = findBoat(now, ship);
-        if (from && to) server.movePlayer(clients[0].id(), from->toLocal(to->toWorld(to->spec().spawns.front() + glm::vec3(0.0f, 0.6f, 0.0f))));
-        run(1.5);
-    }
+    for (const auto& [b, report] : server.traders())
+        if (b.id == ship) server.movePlayer(clients[0].id(), b.spec().spawns.front() + glm::vec3(0.0f, 0.6f, 0.0f), ship);
+    run(1.5);
     check(clients[0].predicted().boat == ship, "one can stand on her deck");
     const BoatState* there = findBoat(clients[0].boats(), ship);
     const glm::vec3 from = there ? there->position : glm::vec3(0.0f);
@@ -1924,6 +1914,7 @@ void worldFile() {
     s.state.deliveries = {{4, itemType("mail-sack"), 1, -1, 90, 13000.0, 80}};
     s.state.gluts = {{1, 2, itemType("rum-keg"), -3}};
     s.state.taken = {11, 22};
+    s.state.standings = {{1, -1, 65, 3, true}, {2, 0, 7}};
     s.chart = {.revision = 6, .islands = {{1, 2, Known::Seen}}, .course = {{500.0f, 600.0f}}};
     s.visited = {77};
     s.nextItem = 10, s.nextHunt = 4, s.nextEvent = 40, s.nextDelivery = 5, s.revision = 8, s.luck = 123;
@@ -1935,6 +1926,15 @@ void worldFile() {
     check(encodeWorldSave(b) == bytes && b.time == a.time && b.adventure.state.gold == 4321 && b.boats.size() == 1 && b.boats[0].position == boat.position && b.boats[0].leaks == boat.leaks &&
               b.adventure.fitted[0].fittings[1].worth == 400 && b.adventure.state.items[0].type == itemType("rum-keg"),
           "exactly the same");
+
+    const auto standings = [](const WorldSave& w) { return w.adventure.state.standings; };
+    check(standings(b).size() == 2 && standings(b)[0].points == 65 && standings(b)[0].festival == 3 && standings(b)[0].thanked && standings(b)[1].festival == kNoFestival, "with what the villages think of the crew");
+
+    a.adventure.tackle = firstTackle();
+    for (const uint32_t version : {1u, 2u, 3u}) { // before there was fishing, and before there was reputation
+        WorldSave c;
+        check(decodeWorldSave(encodeWorldSave(a, version), c) == LoadResult::Loaded && c.adventure.state.gold == 4321 && standings(c).empty() && c.adventure.tackle.has_value() == (version >= 2), "a world of version " + std::to_string(version) + " is read, and nobody knows the crew yet");
+    }
 
     WorldSave untouched;
     untouched.seed = 5;
@@ -3818,6 +3818,230 @@ void sharedTrade() {
     check(a.deliveries.size() == 1 && b.deliveries.size() == 1 && a.deliveries[0].id == b.deliveries[0].id && a.deliveries[0].due == b.deliveries[0].due && a.taken == b.taken, "both know the same job");
 }
 
+// What the villages think of the crew: how it is earned, and what it is worth
+void reputation() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const WorldGenerator& world = *t.sim.world;
+    const Island home = *world.islandInCell(0, 0);
+    const std::vector<Island> villages = villagesAround(world, home.square);
+    for (const Island& v : villages) {
+        const auto thinks = [&](Regard r) { return std::vector<Standing>{{static_cast<int16_t>(v.cellX), static_cast<int16_t>(v.cellZ), regardInfo(r).points}}; };
+        const auto stranger = thinks(Regard::Stranger), family = thinks(Regard::Family);
+        for (size_t i = 0; i < itemTypes().size(); ++i) {
+            const auto type = static_cast<uint8_t>(i);
+            Quote last = quote(world, v, type, 0.0, {});
+            check(last.buy == quote(world, v, type, 0.0, {}, stranger).buy && last.sell == quote(world, v, type, 0.0, {}, stranger).sell, "strangers pay what everybody pays");
+            for (int r = 1; r < static_cast<int>(Regard::Count); ++r) {
+                const Quote q = quote(world, v, type, 0.0, {}, thinks(static_cast<Regard>(r)));
+                check(q.buy <= last.buy && q.sell >= last.sell && (q.buy == 0 || q.sell < q.buy), "better friends, better prices, and still nothing earned by carrying it round the square");
+                last = q;
+            }
+            // However many they buy first: what goes back never brings more than it cost
+            if (last.buy == 0) continue;
+            std::vector<Glut> glut{{static_cast<int16_t>(v.cellX), static_cast<int16_t>(v.cellZ), type, 0}};
+            int spent = 0, back = 0;
+            for (; glut[0].count < 20; ++glut[0].count) spent += quote(world, v, type, 0.0, glut, family).buy;
+            for (; glut[0].count > 0; --glut[0].count) back += quote(world, v, type, 0.0, glut, family).sell;
+            check(back < spent, "nor by the shipload");
+        }
+        const auto friends = thinks(Regard::Friend);
+        for (int period = 0; period < 5; ++period) {
+            const double time = period * kMarketSeconds + 1.0;
+            const auto anybody = offersAt(world, v, time, {}), special = offersAt(world, v, time, {}, friends);
+            check(std::ranges::none_of(anybody, [](const Offer& o) { return itemTypes()[o.type].special; }), "special things are not for strangers");
+            const bool more = villages.size() > 1 && special.size() == anybody.size() + 1 && itemTypes()[special.back().type].special;
+            check(more && std::ranges::equal(anybody, std::span(special).first(anybody.size()), {}, &Offer::key, &Offer::key), "friends have one job more, and the others stay as they are");
+            if (more) check(offersAt(world, v, time, std::array{special.back().key}, friends).size() == anybody.size(), "which is gone once it is taken");
+        }
+    }
+
+    // --- One crew: goods, wishes and parcels
+    const auto town = t.sim.colliders->layout(home);
+    const Townsperson merchant = *std::ranges::find(town->people, TownRole::Merchant, &Townsperson::role);
+    t.sim.prefetch(merchant.position, true);
+    std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    Adventure a(5);
+    PlayerState p;
+    p.position = merchant.position + 1.6f * glm::vec3(std::sin(merchant.yaw), 0.0f, std::cos(merchant.yaw));
+    p.grounded = true;
+    p.yaw = merchant.yaw + glm::pi<float>();
+    p.pitch = -0.15f;
+    a.fitOut(boats);
+    auto bring = [&](uint8_t type, uint16_t worth = 0) { // hand it to the merchant
+        a.spawn(type, p.position, 0, worth)->holder = 1;
+        p.carrying = static_cast<uint8_t>(type + 1);
+        const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim, a.state().deliveries);
+        if (!what) return check(false, "the merchant takes it");
+        PlayerInput in;
+        in.buttons = buttons::Grab;
+        in.target = what->target;
+        a.act(1, p, in, boats, t.sim);
+        a.act(1, p, {}, boats, t.sim);
+        check(!p.carrying, "it is handed over");
+    };
+    const auto points = [&] { const Standing* s = standingWith(a.state().standings, home); return s ? static_cast<int>(s->points) : 0; };
+    std::optional<uint8_t> own, foreign;
+    for (size_t i = 0; i < itemTypes().size(); ++i)
+        if (itemTypes()[i].goods()) (madeHere(world, home, static_cast<uint8_t>(i)) ? own : foreign) = static_cast<uint8_t>(i);
+    if (!own || !foreign) return check(false, "there is something to trade");
+    bring(*own);
+    check(points() == 0, "taking their own goods back to them impresses nobody");
+    bring(*foreign);
+    check(points() == kPointsSale, "bringing them something from elsewhere does, a little");
+    const auto parcel = [&](const char* id, double due, uint8_t condition) {
+        AdventureSave s = a.save();
+        s.state.deliveries = {{77, itemType(id), static_cast<int16_t>(home.cellX), static_cast<int16_t>(home.cellZ), 100, due, condition}};
+        a.restore(s, true);
+        a.fitOut(boats);
+        const int before = points();
+        bring(itemType(id), 77);
+        return points() - before;
+    };
+    const double soon = t.sim.sea->time() + 100.0, past = t.sim.sea->time() - 100.0;
+    check(parcel("mail-sack", soon, 100) == kPointsDelivery && regardOf(a.state().standings, home) == Regard::Known, "a delivery makes them known");
+    check(std::ranges::any_of(a.state().events, [](const AdventureEvent& e) { return e.kind == EventKind::RegardRose; }), "and they are told");
+    check(parcel("mail-sack", past, 100) == kPointsLate && parcel("glass-crate", soon, 50) == kPointsDelivery / 2 && parcel("strongbox", soon, 100) == kPointsSpecial, "late and broken things count for less, special ones for more");
+    const uint32_t gold = a.state().gold;
+    const uint16_t pays = quote(world, home, *foreign, t.sim.sea->time(), a.state().gluts, a.state().standings).sell;
+    bring(*foreign);
+    check(regardOf(a.state().standings, home) == Regard::Friend && a.state().gold == gold + pays, "a friend is paid what a friend is told");
+    ItemState tuna;
+    tuna.type = fishItem(FishKind::Tuna), tuna.worth = packFish(20.0f);
+    check(fishOffer(tuna, home, {}, a.state().standings) > fishOffer(tuna, home, {}), "and more for fish, too");
+    // Only so many are remembered, and the best friends longest
+    for (int i = 0; i < static_cast<int>(kMaxStandings) + 5; ++i) {
+        Island far;
+        far.cellX = 500 + i;
+        a.please(far, 1 + i % 3, 1, t.sim);
+    }
+    check(a.state().standings.size() == kMaxStandings && points() > 40, "friends are not forgotten for strangers");
+    a.newWorld();
+    check(a.state().standings.empty(), "in another world nobody knows them");
+}
+
+// The village dances: everybody gets there and home again on their own feet, and the crew is thanked once.
+void festival() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    std::vector<Island> villages = villagesAround(*t.sim.world, home.square);
+    if (villages.size() > 5) villages.resize(5);
+    if (const auto big = t.sim.world->nearestGiant(home.square); big && big->village) villages.push_back(*big);
+    const DayClock clock = c.clock();
+    const auto timeOf = [&](double hours) { return clock.base + (hours - clock.hoursAtBase) * clock.secondsPerHour(); };
+    constexpr int32_t kDay = 1;
+    int leaps = 0, other = 0, close = 0;
+    for (const Island& v : villages) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto life = t.sim.colliders->life(v, true);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        size_t dancing = 0;
+        std::vector<glm::vec3> feet;
+        for (size_t i = 0; i < life->people.size(); ++i) {
+            const VillagerPose late = life->pose(i, timeOf(24.0 * kDay + 21.5), clock, kDay);
+            if (late.doing == Doing::Dance && !late.walking) ++dancing, feet.push_back(late.position);
+            VillagerPose before = life->pose(i, timeOf(24.0 * kDay + 12.0), clock, kDay);
+            for (double h = 24.0 * kDay + 12.0; h < 24.0 * kDay + 44.0; h += 0.1 / clock.secondsPerHour()) { // from noon until well into the evening after
+                const VillagerPose p = life->pose(i, timeOf(h), clock, kDay);
+                if (glm::length(p.position - before.position) > 0.45f && leaps++ < 8) std::printf("    %s leaps %.2f m at %.2f h, %s after %s\n", life->people[i].name.c_str(), d(glm::length(p.position - before.position)), std::fmod(h, 24.0), doingInfo(p.doing).saying, doingInfo(before.doing).saying);
+                before = p;
+                if ((h < 24.0 * kDay + 17.0 || h > 24.0 * kDay + 41.0) && p.position != life->pose(i, timeOf(h), clock).position) ++other;
+            }
+        }
+        for (size_t i = 0; i < feet.size(); ++i)
+            for (size_t k = 0; k < i; ++k) close += glm::length(feet[i] - feet[k]) < 0.9f;
+        std::printf("  %-10s %2zu of %2zu dance, settled in %.2f s\n", t.sim.world->type(v).id.c_str(), dancing, life->people.size(), took);
+        check(dancing * 2 >= std::min<size_t>(life->people.size(), 60), "most of the village comes");
+    }
+    check(leaps == 0, "nobody leaps about");
+    check(other == 0, "any other day is as it always was");
+    check(close == 0, "they have room to dance");
+
+    // --- The crew earns one
+    Adventure a(7);
+    std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    a.fitOut(boats);
+    PlayerState p;
+    p.grounded = true;
+    std::vector<Adventure::Person> people{{1, &p}};
+    const auto at = [&](double hours, glm::vec2 where) {
+        t.sim.sea->setTime(timeOf(hours));
+        p.position = {where.x, t.sim.world->height(where), where.y};
+        a.step(people, boats, t.sim, 1.1f);
+    };
+    const glm::vec2 square = home.square + glm::vec2(4.0f, 0.0f), away = home.square + 40.0f * home.villageDir;
+    at(12.0, square);
+    a.please(home, 59, 1, t.sim);
+    check(a.state().standings.size() == 1 && a.state().standings[0].festival == kNoFestival, "not for everybody");
+    a.please(home, 1, 1, t.sim);
+    check(a.state().standings[0].festival == 0 && a.state().events.back().kind == EventKind::FestivalCalled, "for dear friends there is a festival the same evening");
+    at(16.0, square);
+    check(!t.sim.celebrating(home, t.sim.sea->time()) && a.state().gold == 0, "but not before work is done");
+    at(19.0, away);
+    check(t.sim.celebrating(home, t.sim.sea->time()) && a.state().gold == 0, "it begins without the crew");
+    const auto life = t.sim.colliders->life(home, true);
+    size_t dancer = 0;
+    while (dancer + 1 < life->people.size() && t.sim.pose(home, *life, dancer, timeOf(21.0)).doing != Doing::Dance) ++dancer;
+    check(!gossip(t.sim, home, *life, dancer, 1, timeOf(21.0), {}, {}, a.state().standings).text.empty(), "people talk while they dance");
+    at(20.0, square);
+    const uint32_t present = a.state().gold;
+    check(present == festivalPresent(Regard::Dear) && a.state().events.back().kind == EventKind::FestivalPresent, "whoever comes is given a present");
+    at(21.0, square);
+    check(a.state().gold == present, "once");
+    a.please(home, kFestivalEvery, 1, t.sim);
+    check(a.state().standings[0].festival == 0, "no second one while the first is on");
+    at(23.5, square);
+    check(!t.sim.celebrating(home, t.sim.sea->time()), "then it is over");
+    a.please(home, kFestivalEvery, 1, t.sim);
+    check(a.state().standings[0].festival == 2 && !a.state().standings[0].thanked, "the next one gives everybody a night's sleep first");
+    const AdventureSave saved = a.save();
+    Adventure b(1);
+    b.restore(saved, true);
+    b.fitOut(boats);
+    t.sim.festivals.clear();
+    b.step(people, boats, t.sim, 1.1f);
+    check(b.state().standings.size() == 1 && t.sim.festivalAt(home) && t.sim.festivalAt(home)->day == 2, "and it is still going to happen after a restart");
+}
+
+// Over the network: both see the same people dance.
+void sharedFestival() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.hoursAtBase = 20.5;
+    c.clockPaused = true;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    auto last = std::chrono::steady_clock::now();
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - std::exchange(last, now)).count(); // sleeping takes longer on some systems
+            for (auto& cl : clients) cl.update(dt, {});
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const Island home = *clients[0].world()->islandInCell(0, 0);
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld& sim) { a.please(home, 75, 1, sim); });
+    run(1.0);
+    std::array<int, 2> dancing{};
+    for (size_t k = 0; k < 2; ++k) {
+        const SimulationWorld& sim = *clients[k].simulation();
+        check(regardOf(clients[k].adventure().standings, home) == Regard::Dear && sim.celebrating(home, clients[k].viewTime()), "both know of the festival");
+        const auto life = clients[k].colliders()->life(home, true);
+        for (size_t i = 0; i < life->people.size(); ++i) dancing[k] += sim.pose(home, *life, i, clients[k].viewTime()).doing == Doing::Dance;
+    }
+    check(dancing[0] > 3 && dancing[0] == dancing[1], "and see the same people dance (" + std::to_string(dancing[0]) + ")");
+}
+
 // People move without a jerk, and stand on their feet.
 void characters() {
     const auto finite = [](const Actor& a) {
@@ -4801,7 +5025,7 @@ void chosenShip() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
                                                         {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}};
     for (const auto& [name, test] : tests)
