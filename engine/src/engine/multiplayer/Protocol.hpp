@@ -35,7 +35,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f32; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f41; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 4;
@@ -292,6 +292,13 @@ template <class S> void serialize(S& s, Glut& m) {
     s.value(m.type);
     s.value(m.count);
 }
+template <class S> void serialize(S& s, Standing& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.points);
+    s.value(m.festival);
+    s.value(m.thanked);
+}
 template <class S> void serialize(S& s, uint32_t& m) { s.value(m); }
 template <class S> void serialize(S& s, Chat& m) {
     s.value(m.cellX);
@@ -359,6 +366,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.taken, kMaxTaken);
     serializeList(s, m.chats, kMaxChats);
     serializeList(s, m.sightings, kMaxSightings);
+    serializeList(s, m.standings, kMaxStandings);
     serializeList(s, m.lines, kMaxFishingLines);
     serializeList(s, m.strays, kMaxStrays);
 }
@@ -440,6 +448,11 @@ struct SimulationWorld {
     std::unique_ptr<SeaSurface> sea;
     DayClock clock;
     std::unique_ptr<WorldColliders> colliders;
+    std::vector<Festival> festivals; // from the AdventureState, for everybody who asks where villagers are
+
+    const Festival* festivalAt(const Island& island) const; // the latest, or the next
+    bool celebrating(const Island& island, double time) const;
+    VillagerPose pose(const Island& island, const VillageLife& life, size_t who, double time) const;
 };
 
 // Recent past of the boats, to see them as they were at any moment in between.

@@ -30,7 +30,16 @@ struct DayClock {
     double secondsPerHour() const { return dayMinutes > 0.0f ? static_cast<double>(dayMinutes) * 2.5 : 60.0; }
 };
 
-enum class Doing : uint8_t { Sleep, Rest, Cook, Sweep, Garden, Tend, Fish, Keep, Browse, Chat, Bench, Drink, Look, Play, Count };
+// An evening on which the whole village dances on its square. They come as they finish work, so it
+// fills up from kFestivalFrom on, and at kFestivalUntil they go home.
+inline constexpr float kFestivalFrom = 17.0f, kFestivalUntil = 23.0f; // hours
+struct Festival {
+    int16_t cellX = 0, cellZ = 0; // of the island
+    int32_t day = 0;              // DayClock::hoursAt() / 24, rounded down
+    bool on(double hours) const { return hours >= 24.0 * day + static_cast<double>(kFestivalFrom) && hours < 24.0 * day + static_cast<double>(kFestivalUntil); }
+};
+
+enum class Doing : uint8_t { Sleep, Rest, Cook, Sweep, Garden, Tend, Fish, Keep, Browse, Chat, Bench, Drink, Look, Play, Dance, Count };
 // Roughly how arms and legs are held; items/VillageView.cpp makes motions of it
 enum class Posture : uint8_t { Stand, Carry, Sit, Sip, Wave, Broom, Rod, Gesture, Asleep };
 struct DoingInfo {
@@ -80,6 +89,7 @@ struct Villager {
         std::vector<float> along;   // metres to each point
     };
     std::vector<Stop> day;
+    std::vector<Stop> festive; // the same with a festival in it; empty if they don't go
     const Calling& job() const { return callings()[calling]; }
 };
 
@@ -102,8 +112,11 @@ struct VillageLife {
     std::vector<float> loopAlong;
     std::vector<glm::vec3> hens; // where they scratch about: xyz
     int homes = 0;
+    glm::vec3 music{0.0f}; // where the gramophone stands when there is a festival
+    float musicYaw = 0.0f;
 
-    VillagerPose pose(size_t who, double time, const DayClock& clock) const;
+    // festival: the day of the latest or the next one here, if any
+    VillagerPose pose(size_t who, double time, const DayClock& clock, std::optional<int32_t> festival = {}) const;
     // A hen: position and yaw; pecking 0..1
     struct Hen {
         glm::vec3 position;

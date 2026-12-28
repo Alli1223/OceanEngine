@@ -113,6 +113,19 @@ void SimulationWorld::configure(const SessionConfig& config) {
     clock = config.clock();
 }
 
+const Festival* SimulationWorld::festivalAt(const Island& island) const {
+    const auto it = std::ranges::find_if(festivals, [&](const Festival& f) { return f.cellX == island.cellX && f.cellZ == island.cellZ; });
+    return it != festivals.end() ? &*it : nullptr;
+}
+bool SimulationWorld::celebrating(const Island& island, double time) const {
+    const Festival* f = festivalAt(island);
+    return f && f->on(clock.hoursAt(time));
+}
+VillagerPose SimulationWorld::pose(const Island& island, const VillageLife& life, size_t who, double time) const {
+    const Festival* f = festivalAt(island);
+    return life.pose(who, time, clock, f ? std::optional(f->day) : std::nullopt);
+}
+
 void SimulationWorld::prefetch(glm::vec3 p, bool wait) {
     sea->prefetch({p.x, p.z}, wait);
     colliders->prefetch({p.x, p.z}, wait);

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 
 namespace ocean {
 
@@ -360,6 +361,62 @@ struct Settling {
             room(static_cast<uint8_t>(pick));
         }
     }
+
+    // --- A festival: once round the square, and home when it is over
+
+    void celebrate() {
+        const float sea = std::atan2(island.villageDir.y, island.villageDir.x);
+        const glm::vec2 stand = island.square + glm::vec2(std::cos(sea), std::sin(sea)) * 3.3f; // where there is no bench
+        life.music = {stand.x, ground(stand), stand.y};
+        life.musicYaw = std::atan2(island.villageDir.x, island.villageDir.y);
+        std::vector<glm::vec3> taken{life.music};
+        for (const Townsperson& t : layout.people) taken.push_back(t.position);
+        std::vector<Spot> places;
+        for (const float radius : {5.0f, 6.1f, 4.1f, 7.4f, 8.6f}) {
+            const int around = static_cast<int>(kTau * radius / 1.25f);
+            std::vector<uint32_t> order(static_cast<size_t>(around)); // all round at first, then in between
+            std::iota(order.begin(), order.end(), 0u);
+            std::ranges::sort(order, {}, [&](uint32_t i) { return std::fmod(static_cast<float>(i) * 0.618034f, 1.0f); });
+            for (const uint32_t i : order) {
+                const float a = sea + kTau * (static_cast<float>(i) + 0.5f) / static_cast<float>(around);
+                const glm::vec2 d{std::cos(a), std::sin(a)}, p = island.square + d * radius;
+                const auto free = map.nearest({p.x, ground(p), p.y}, 0.3f);
+                if (!free || std::ranges::any_of(taken, [&](const glm::vec3& o) { return glm::length(o - *free) < 1.05f; })) continue;
+                taken.push_back(*free);
+                places.push_back({.doing = D::Dance, .foot = *free, .at = *free, .yaw = std::atan2(-d.x, -d.y)});
+            }
+        }
+        size_t next = 0;
+        for (Villager& v : life.people) {
+            if (next == places.size()) return;
+            if (invite(v, places[next])) ++next;
+        }
+    }
+
+    // They go at the hour at which they would have done something else, so that until then, and once
+    // they are home, a day with a festival is like any other.
+    bool invite(Villager& v, const Spot& place) {
+        constexpr float kLatest = 21.0f, kSoon = 1.5f;
+        const auto hoursIn = [](float hour) { return since(kFestivalFrom, hour); };
+        std::vector<const Villager::Stop*> evening, rest; // in order, from the afternoon on
+        for (const Villager::Stop& s : v.day) (hoursIn(s.from) < hoursIn(kFestivalUntil) + kSoon ? evening : rest).push_back(&s);
+        const auto inOrder = [&](const Villager::Stop* s) { return hoursIn(s->from); };
+        std::ranges::sort(evening, {}, inOrder);
+        std::ranges::sort(rest, {}, inOrder);
+        if (evening.empty() || rest.empty() || hoursIn(evening.front()->from) > hoursIn(kLatest)) return false; // somebody has to mind the inn
+        const Villager::Stop& last = *evening.back();
+        const auto spot = static_cast<uint16_t>(life.spots.size());
+        Villager::Stop there{.from = evening.front()->from, .spot = spot, .way = map.route(life.spots[rest.back()->spot].foot, place.foot)};
+        Villager::Stop back{.from = kFestivalUntil + 0.2f * v.tint, .spot = last.spot, .way = map.route(place.foot, life.spots[last.spot].foot)};
+        if (there.way.size() < 2 || back.way.size() < 2) return false;
+        there.along = measure(there.way);
+        back.along = measure(back.way);
+        life.spots.push_back(place);
+        for (const Villager::Stop* s : rest) v.festive.push_back(*s);
+        v.festive.push_back(std::move(there));
+        v.festive.push_back(std::move(back));
+        return true;
+    }
     template <class T> static std::vector<T> uniqueOf(std::vector<T> v) {
         std::ranges::sort(v);
         v.erase(std::unique(v.begin(), v.end()), v.end());
@@ -385,6 +442,7 @@ const DoingInfo& doingInfo(Doing doing) {
         {"having a drink", Posture::Sip, K::Mug},
         {"looking out to sea", Posture::Stand, {}},
         {"playing", Posture::Stand, {}},
+        {"dancing", Posture::Stand, {}},
     }};
     return info[static_cast<size_t>(doing)];
 }
@@ -460,19 +518,23 @@ VillageLife settleVillage(const WorldGenerator& world, const Island& island, con
     s.ground = site.ground;
     s.findPlaces();
     s.settle();
+    s.celebrate();
     return life;
 }
 
-VillagerPose VillageLife::pose(size_t who, double time, const DayClock& clock) const {
+VillagerPose VillageLife::pose(size_t who, double time, const DayClock& clock, std::optional<int32_t> festival) const {
     const Villager& v = people[who];
-    const float hour = hourOf(clock.hoursAt(time));
+    const double hours = clock.hoursAt(time);
+    const float hour = hourOf(hours);
+    const double into = festival ? hours - 24.0 * *festival - static_cast<double>(kFestivalFrom) : -1.0;
+    const std::vector<Villager::Stop>& day = into >= 0.0 && into < 24.0 && !v.festive.empty() ? v.festive : v.day;
     size_t now = 0;
-    for (size_t i = 1; i < v.day.size(); ++i)
-        if (since(v.day[i].from, hour) < since(v.day[now].from, hour)) now = i;
-    const Villager::Stop& stop = v.day[now];
-    const Spot &spot = spots[stop.spot], &last = spots[v.day[(now + v.day.size() - 1) % v.day.size()].spot];
+    for (size_t i = 1; i < day.size(); ++i)
+        if (since(day[i].from, hour) < since(day[now].from, hour)) now = i;
+    const Villager::Stop& stop = day[now];
+    const Spot &spot = spots[stop.spot], &last = spots[day[(now + day.size() - 1) % day.size()].spot];
     const auto perHour = static_cast<float>(clock.secondsPerHour());
-    const float window = since(stop.from, v.day[(now + 1) % v.day.size()].from) * perHour, elapsed = since(stop.from, hour) * perHour;
+    const float window = since(stop.from, day[(now + 1) % day.size()].from) * perHour, elapsed = since(stop.from, hour) * perHour;
     const float way = stop.along.back();
     VillagerPose out;
     out.doing = spot.doing;

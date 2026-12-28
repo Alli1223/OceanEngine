@@ -16,6 +16,8 @@
 namespace ocean {
 
 class WorldGenerator;
+struct Island;
+struct IslandLayout;
 
 // Turns items, holes, people and what they have in their hands into things to draw.
 class ItemView {
@@ -58,6 +60,7 @@ public:
 
 private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params = {0.5f, 0.0f, 1.0f, 0.0f}, float scale = 1.0f);
+    void decorate(const Island& island, const IslandLayout& layout, const VillageLife& life, const WorldGenerator& world, float clock); // the square, for a festival
     void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     void add(PropKind kind, const Held& at, float scale = 1.0f) { add(kind, at.position, at.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, scale); }
 

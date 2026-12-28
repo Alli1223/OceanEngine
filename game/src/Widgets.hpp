@@ -34,6 +34,7 @@ void plate(Canvas& draw, const Rect& where, float strength = 1.0f); // something
 Rect panel(Ui& ui, const Rect& where, std::string_view title, float seed);
 void rule(Canvas& draw, float left, float right, float y); // a drawn line between two things
 void coin(Canvas& draw, glm::vec2 at, float radius);
+void heart(Canvas& draw, glm::vec2 at, float radius, Color color);
 void goldTag(Canvas& draw, glm::vec2 rightMiddle, uint32_t gold, float size, Color color = kGold); // with its coin
 void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float size, float alpha = 1.0f);
 void gauge(Canvas& draw, glm::vec2 centre, float half, float from, float to, Color color); // filled between two shares, 0..1

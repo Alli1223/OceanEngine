@@ -34,11 +34,11 @@ const Fitting* chestInReach(const PlayerState& p, std::span<const FittedBoat> sh
     return nearest(p, ships, [&](const Fitting& f, Furniture kind) { return holdsFish(kind) && f.worth == chest; });
 }
 
-uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const Glut> gluts) {
+uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const Glut> gluts, std::span<const Standing> standings) {
     if (!fish.spec().isFish()) return 0;
     const auto glut = std::ranges::find_if(gluts, [&](const Glut& g) { return g.cellX == island.cellX && g.cellZ == island.cellZ && g.type == fish.type; });
     const float price = static_cast<float>(fishPrice(fish.spec().fishKind(), fish.worth)) * (glut != gluts.end() && glut->count < 0 ? std::pow(0.92f, static_cast<float>(-glut->count)) : 1.0f);
-    return static_cast<uint16_t>(std::max(std::lround(price), 1l));
+    return static_cast<uint16_t>(std::max(std::lround(price), 1l) * (100 + premiumFor(regardOf(standings, island))) / 100);
 }
 
 std::vector<uint8_t> Adventure::rodsOut() const {

@@ -12,7 +12,7 @@
 #include <cmath>
 #include <vector>
 
-// Villages: the fires that burn in and between the houses, and the cats in front of them.
+// Villages: the fires that burn in and between the houses, the cats in front of them, and the music of a festival.
 namespace ocean {
 namespace {
 
@@ -21,6 +21,7 @@ public:
     void reset() override {
         m_sources.clear();
         m_island = kNone;
+        m_music = Loop{Sound::Gramophone};
     }
 
     void update(const SoundScene& scene, Stage& stage) override {
@@ -35,6 +36,8 @@ public:
             }
         }
         for (Source& s : m_sources) stage.source(s.loop, s.position, s.gain, s.pitch);
+        if (scene.music) stage.source(m_music, *scene.music + glm::vec3(0.0f, 1.0f, 0.0f), 1.6f);
+        else stage.stop(m_music);
     }
 
 private:
@@ -67,6 +70,7 @@ private:
 
     std::vector<Source> m_sources;
     uint64_t m_island = kNone;
+    Loop m_music{Sound::Gramophone};
 };
 
 } // namespace
