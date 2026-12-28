@@ -3561,10 +3561,16 @@ void sharedDamage() {
     JobSystem jobs{3};
     std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    auto last = std::chrono::steady_clock::now();
+    const auto passed = [&] { // since it was last asked: a sleep takes longer than it says, on Windows above all
+        const auto now = std::chrono::steady_clock::now();
+        return std::chrono::duration<float>(now - std::exchange(last, now)).count();
+    };
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (auto& cl : clients) cl.update(0.0102f, {});
+            const float dt = passed();
+            for (auto& cl : clients) cl.update(dt, {});
         }
     };
     run(3.0);
@@ -3584,7 +3590,7 @@ void sharedDamage() {
     check(fresh.water == 0.0f && openLeaks(fresh) == 0 && fresh.position.y > -2.0f && !clients[0].ships().empty() && clients[0].ships()[0].fittings.size() == furniture, "a new ship takes her place, furnished as she was");
     PlayerControls home;
     home.returnAboard = true;
-    clients[0].update(0.0102f, home);
+    clients[0].update(passed(), home);
     run(1.0);
     check(clients[0].predicted().boat == clients[0].boats().front().id, "and they can go aboard");
 }
@@ -4547,10 +4553,16 @@ void sharedGuns() {
     std::set<uint16_t> seen;
     bool struck = false, flash = false;
     ShotView view;
+    auto last = std::chrono::steady_clock::now();
+    const auto passed = [&] { // since it was last asked: a sleep takes longer than it says, on Windows above all
+        const auto now = std::chrono::steady_clock::now();
+        return std::chrono::duration<float>(now - std::exchange(last, now)).count();
+    };
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, gunner), clients[1].update(0.0102f, {});
+            const float dt = passed();
+            clients[0].update(dt, gunner), clients[1].update(dt, {});
             gunner.use = false, gunner.look = {};
             for (const Shot& s : clients[1].shots()) seen.insert(s.id);
             view.update(clients[1].shots(), clients[1].boats(), clients[1].viewTime(), {1.0f, 0.0f}, clients[1].sea());
