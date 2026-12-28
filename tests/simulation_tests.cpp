@@ -373,13 +373,15 @@ void piers() {
 void traders() {
     for (const BoatType& type : boatTypes()) check(type.trade <= 0.0f || type.cargo.size() >= 8, "every ship that trades has room for goods on deck");
     int delivered = 0, waited = 0, touched = 0, aground = 0, inPiers = 0, shared = 0, leaps = 0, jumpedQueue = 0, stuck = 0;
-    for (const uint32_t seed : {1337u, 4242u, 9u, 16u, 33u}) { // in the last three, ships once got in each other's way
-        SessionConfig c;
+    // In the last three villages, ships once got in each other's way. In the towns the crew's ship lies across the end of the pier.
+    for (const auto& [seed, town] : {std::pair(1337u, false), {4242u, false}, {9u, false}, {16u, false}, {33u, false}, {1337u, true}, {977u, true}}) {
+        SessionConfig c = town ? game::makeSessionConfig({}) : SessionConfig{};
         c.world.seed = seed;
         JobSystem jobs{2};
         SimulationWorld sim(c, jobs);
         const Island home = *sim.world->islandInCell(0, 0);
-        const Berth berth = *sim.colliders->layout(home)->berth;
+        const auto layout = sim.colliders->layout(home);
+        const Berth berth = layout->head.value_or(*layout->berth);
         std::vector<BoatState> crew{makeBoat(1, 1, {}, 0.0f)};
         moorAlongside(crew[0], berth, *sim.colliders);
         const std::vector<glm::vec2> people{glm::vec2(berth.edge.x, berth.edge.z)};
@@ -4851,10 +4853,62 @@ void chosenShip() {
     check(unasked.resume(s) && unasked.start(0) && !unasked.save().shipChosen, "or still to be made");
 }
 
+// From the end of the big pier every ship gets away: cast off, sails down, and steer for the open sea.
+void castingOff() {
+    constexpr std::array<uint32_t, 4> kSeeds{1337u, 977u, 4242u, 16u};
+    struct Trip {
+        size_t lines = 0;
+        float bed = -100.0f, took = 0.0f, knock = 0.0f;
+    };
+    std::array<std::vector<Trip>, kSeeds.size()> trips;
+    {
+        std::vector<std::jthread> crews;
+        for (size_t k = 0; k < kSeeds.size(); ++k)
+            crews.emplace_back([&, k] {
+                SessionConfig c = game::makeSessionConfig({.seed = kSeeds[k]});
+                c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+                Tank t(c);
+                const auto layout = t.sim.colliders->layout(*t.sim.world->islandInCell(0, 0));
+                if (!layout->head) return;
+                const Berth berth = *layout->head;
+                t.sim.prefetch(berth.edge, true);
+                for (uint16_t type = 0; type < boatTypes().size(); ++type) {
+                    Trip trip;
+                    t.boat = makeBoat(type, 1, {}, 0.0f);
+                    moorAlongside(t.boat, berth, *t.sim.colliders);
+                    trip.lines = linesTied(t.boat);
+                    for (const glm::vec3& p : boatModel(type).keelPoints) trip.bed = std::max(trip.bed, t.sim.world->height({t.boat.toWorld(p).x, t.boat.toWorld(p).z}));
+                    t.run(3.0f);
+                    t.boat.lines = {};
+                    for (SailState& s : t.boat.sails) s.lowered = 1.0f;
+                    for (float away = 0.0f; away < 80.0f && trip.took < 90.0f; trip.took += 1.0f) {
+                        t.sim.colliders->prefetch({t.boat.position.x, t.boat.position.z}, true);
+                        t.run(1.0f, [&] {
+                            const float off = std::remainder(std::atan2(berth.out.x, berth.out.y) - t.boat.heading(), glm::two_pi<float>());
+                            t.boat.wheel = std::clamp(-2.0f * off, -1.0f, 1.0f);
+                            trip.knock = std::max(trip.knock, t.boat.blow.speed), t.boat.blow = {};
+                        });
+                        away = glm::dot(glm::vec2(t.boat.position.x - berth.edge.x, t.boat.position.z - berth.edge.z), berth.out);
+                    }
+                    trips[k].push_back(trip);
+                }
+            });
+    }
+    for (size_t k = 0; k < kSeeds.size(); ++k) {
+        check(trips[k].size() == boatTypes().size(), "the pier has a place at its end");
+        for (size_t type = 0; type < trips[k].size(); ++type) {
+            const Trip& trip = trips[k][type];
+            std::printf("  seed %4u, %-18s: %zu lines, %.1f m deep, 80 m out after %2.0f s, hardest knock %.1f m/s\n", kSeeds[k], boatTypes()[type].name.c_str(), trip.lines, d(-trip.bed), d(trip.took), d(trip.knock));
+            check(trip.lines == 2 && trip.bed < -4.0f, "tied up at the end of the pier, in deep water");
+            check(trip.took < 75.0f && trip.knock < 1.5f, "and soon out at sea, without running into anything");
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

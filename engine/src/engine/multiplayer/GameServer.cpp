@@ -154,8 +154,11 @@ void GameServer::moorAtPier() {
 bool GameServer::dock(BoatState& boat) const {
     const glm::vec2 here{boat.position.x, boat.position.z};
     const std::vector<BoatState> ships = allShips();
-    for (const Island& island : villagesAround(*m_sim->world, here))
-        for (const Berth& berth : m_sim->colliders->layout(island)->berths) {
+    for (const Island& island : villagesAround(*m_sim->world, here)) {
+        const auto layout = m_sim->colliders->layout(island);
+        std::vector<Berth> berths = layout->berths;
+        if (layout->head) berths.insert(berths.begin(), *layout->head);
+        for (const Berth& berth : berths) {
             m_sim->prefetch(berth.edge, true);
             BoatState moored = boat;
             moorAlongside(moored, berth, *m_sim->colliders);
@@ -167,6 +170,7 @@ bool GameServer::dock(BoatState& boat) const {
             boat = moored;
             return true;
         }
+    }
     return false;
 }
 
