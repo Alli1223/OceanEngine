@@ -56,6 +56,6 @@ uint8_t fishItem(FishKind kind);
 std::string itemName(uint8_t type, uint16_t worth); // with its article; a fish as it is by now: "a grilled cod"
 
 // What somebody has out when their hands are not full.
-enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Rod, Count }; // Hammer: moving furniture about, and patching the hull
+enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Rod, Weapon, Count }; // Hammer: moving furniture about, and patching the hull
 
 } // namespace ocean

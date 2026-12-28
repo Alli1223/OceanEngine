@@ -147,13 +147,10 @@ void GameClient::receivePackets(double now) {
             serialize(r, c);
             if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
         } else if (h.type == MessageType::Shots) {
-            double time = 0.0;
             std::vector<Shot> shots;
-            r.value(time);
-            serializeList(r, shots, kMaxShots);
-            if (!r.ok() || !m_sim || time <= m_shotsTime) continue;
-            m_shots = std::move(shots);
-            m_shotsTime = time;
+            serializeList(r, shots, kShotsPerPacket);
+            if (r.ok() && m_sim)
+                for (const Shot& shot : shots) learnOf(shot);
         } else if (h.type == MessageType::Tackle) {
             TackleBox b;
             serialize(r, b);
@@ -184,7 +181,7 @@ void GameClient::applyConfig(SessionConfig config) {
         m_adventure = {};
         m_chart = {};
         m_shots.clear();
-        m_shotsTime = -1e9;
+        m_ownShots.clear();
         m_pending.clear();
         m_haveSelf = false;
         ++m_worldGeneration;
@@ -201,7 +198,7 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
         m_pending.clear();
         m_fitted.clear();
         m_shots.clear();
-        m_shotsTime = -1e9;
+        m_ownShots.clear();
         m_tackle = {};
         m_haveSelf = m_clockSet = false;
         m_revision = 0;
@@ -261,6 +258,7 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
             if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
+                expected->tool == truth.tool && expected->weapon == truth.weapon && expected->handling == truth.handling && expected->loaded == truth.loaded && expected->salvo == truth.salvo &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
                 if (truth.use) m_state.charge = truth.charge; // what is on the fire: only the server knows
                 m_pending.pop_front();
@@ -366,6 +364,19 @@ std::optional<Placement> GameClient::placement() const {
     return placementFor(itemTypes()[m_state.carrying - 1u], m_turn, gazeAboard(state, *boat), boat->spec(), ship->fittings, people);
 }
 
+void GameClient::learnOf(Shot shot) {
+    const auto known = std::ranges::find_if(m_shots, [&](const Shot& s) { return s.id == shot.id && s.fired == shot.fired; });
+    if (known == m_shots.end()) m_shots.push_back(shot);
+    else if (known->end == ShotEnd::Flying) *known = shot; // otherwise an old packet has overtaken a new one
+}
+
+void GameClient::updateShots() {
+    std::erase_if(m_shots, [&](const Shot& s) { return m_viewTime > s.over() + static_cast<double>(s.end == ShotEnd::Flying ? 1.0f : shotType(s.kind).trace); });
+    std::erase_if(m_ownShots, [&](const Shot& own) { return m_viewTime > own.fired + 1.0 || std::ranges::any_of(m_shots, [&](const Shot& s) { return s.same(own); }); });
+    m_shownShots = m_shots;
+    m_shownShots.insert(m_shownShots.end(), m_ownShots.begin(), m_ownShots.end());
+}
+
 std::array<uint8_t, kRodCount> GameClient::rack() const {
     std::vector<uint8_t> out{m_state.rod};
     if (!m_received.empty())
@@ -403,7 +414,7 @@ void GameClient::updateAdventure() {
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
     const std::vector<BoatState> boats = m_history.at(input.viewTime);
     m_sim->sea->setTime(input.viewTime);
-    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }};
+    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }, &m_adventure.arsenal};
     stepPlayer(state, input, env, kPlayerStep);
 }
 
@@ -417,8 +428,9 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     if (glm::length(c.move) < 0.1f) m_still = false;
     in.moveX = m_still ? 0.0f : c.move.x;
     in.moveY = m_still ? 0.0f : c.move.y;
-    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | m_oneShot);
+    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | (c.aim ? buttons::Aim : 0) | m_oneShot);
     in.tool = static_cast<uint8_t>(c.tool);
+    in.weapon = c.weapon;
     in.turn = static_cast<uint8_t>(m_turn);
     in.target = m_target;
     if (m_order && !(in.buttons & buttons::Grab)) {
@@ -430,6 +442,8 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     m_previous = m_state;
     const uint16_t frame = m_state.boat;
     predict(m_state, in);
+    if (m_state.salvo != m_previous.salvo) // the bang comes with the click, not once the server has heard of it
+        for (const Shot& shot : discharge(m_id, m_state, m_adventure.arsenal, m_history.at(when), when)) m_ownShots.push_back(shot);
     if (m_state.boat != frame) { // stepped on or off a boat: keep looking the same way
         m_yaw = wrapAngle(m_state.yaw);
         const std::vector<BoatState> boats = m_history.at(when);
@@ -554,6 +568,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     m_shown.pitch = m_pitch;
     interpolateOthers(dt);
     updateAdventure();
+    updateShots();
 }
 
 } // namespace ocean

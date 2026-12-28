@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/combat/Weapons.hpp"
 #include "engine/core/Hash.hpp"
 #include "engine/fishing/Fishing.hpp"
 #include "engine/items/Fittings.hpp"
@@ -53,7 +54,8 @@ struct Hole {
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
                                 BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung,
                                 Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
-                                RegardRose, FestivalCalled, FestivalPresent, Struck, Count };
+                                RegardRose, FestivalCalled, FestivalPresent, Struck,
+                                BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -71,6 +73,7 @@ inline constexpr size_t kMaxStored = kPieceCount;
 struct AdventureState {
     double time = 0.0;
     uint32_t gold = 0;
+    Arsenal arsenal = Arsenal::first();
     std::vector<ItemState> items;
     std::vector<Hunt> hunts;
     std::vector<Hole> holes;
@@ -96,8 +99,11 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              AddMark, RemoveMark, ClearCourse, // at the chart: PlayerInput::mark, or the so manieth
                              TakeRod, ChooseBobber, BuyRod, BuyBobber, // the kind
                              TakeStowed,                               // the so manieth in TackleBox::larder
-                             Eat };
+                             Eat,
+                             BuyWeapon, BuyUpgrade, BuyAmmo };  // at the weaponsmith's: the weapon, upgradeOf(...), the Ammo
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
+
+constexpr uint8_t upgradeOf(uint8_t weapon, size_t which) { return static_cast<uint8_t>(weapon << 4 | (which & 15)); }
 
 constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint8_t>((period & 15) << 4 | (index & 15)); }
 
@@ -180,6 +186,8 @@ public:
     void modifyHeld(uint8_t player, uint16_t worth); // of what they carry
     void hand(uint8_t player, uint8_t type, uint16_t worth); // puts it in their arms
     void earn(uint32_t gold) { m_state.gold += gold; }
+    void spend(Ammo ammo); // one of them
+    void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
@@ -208,6 +216,7 @@ private:
     bool takeUp(uint8_t id, PlayerState& player, uint16_t fitting, std::span<const BoatState> boats);
     void trade(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     ItemState* handOver(uint8_t id, PlayerState& player, uint8_t type, uint16_t worth, const Townsperson& from);
+    void arms(uint8_t id, const PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     void callOut(uint8_t id, const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim);
     void press(const Island& island, uint8_t type, int count);
     void talk(const MetVillager& to, const SimulationWorld& sim);

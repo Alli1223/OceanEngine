@@ -13,7 +13,10 @@
 #include <engine/boats/Gunnery.hpp>
 #include <engine/boats/Mooring.hpp>
 #include <engine/combat/ShotView.hpp>
+#include <engine/combat/Weapons.hpp>
 #include <engine/core/JobSystem.hpp>
+#include <engine/items/OwnArms.hpp>
+#include <engine/items/PeopleView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 #include <engine/multiplayer/WorldSave.hpp>
@@ -40,6 +43,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -4524,7 +4528,7 @@ void gunnery() {
     (void)unused2;
     check(over.shot.end == ShotEnd::Water, "aimed too high, it flies over her");
     Shots many;
-    for (int i = 0; i < 60; ++i) many.fire({.fired = tank.time});
+    for (size_t i = 0; i < kMaxShots + 20; ++i) many.fire({.fired = tank.time});
     check(many.list().size() == kMaxShots, "there is an end to how many are kept");
 }
 
@@ -4549,7 +4553,7 @@ void sharedGuns() {
             clients[0].update(0.0102f, gunner), clients[1].update(0.0102f, {});
             gunner.use = false, gunner.look = {};
             for (const Shot& s : clients[1].shots()) seen.insert(s.id);
-            view.update(clients[1].shots(), clients[1].viewTime(), {1.0f, 0.0f}, clients[1].sea());
+            view.update(clients[1].shots(), clients[1].boats(), clients[1].viewTime(), {1.0f, 0.0f}, clients[1].sea());
             flash |= !view.instances(PropKind::GunFlash).empty();
             for (const AdventureEvent& e : clients[1].adventure().events) struck |= e.kind == EventKind::Struck && e.player == clients[0].id();
         }
@@ -4588,6 +4592,418 @@ void sharedGuns() {
     gunner.act = true;
     run(1.0);
     check(seen.size() == 2, "a click, and it fires again");
+}
+
+// --- Hand weapons
+
+struct Armed { // somebody on dry land with everything there is
+    explicit Armed(const char* weapon, bool full = true) : arsenal(full ? Arsenal::everything() : Arsenal::first()) {
+        in.weapon = weaponType(weapon);
+        p.tool = Tool::Weapon;
+        p.grounded = true;
+    }
+    static uint8_t weaponType(std::string_view id) { return static_cast<uint8_t>(std::ranges::find(weapons(), id, &WeaponType::id) - weapons().begin()); }
+    // How often it goes off
+    int run(float seconds, uint16_t pressed) {
+        int off = 0;
+        in.buttons = pressed;
+        for (int i = 0; i < static_cast<int>(std::lround(seconds / kPlayerStep)); ++i) {
+            const uint8_t before = p.salvo;
+            stepWeapon(p, in, &arsenal, kPlayerStep);
+            if (p.salvo == before) continue;
+            ++off;
+            if (weapons()[p.weapon].ammo != Ammo::None) --arsenal.ammo[static_cast<size_t>(weapons()[p.weapon].ammo)];
+            last = discharge(1, p, arsenal, {}, 0.0);
+        }
+        return off;
+    }
+    PlayerState p;
+    PlayerInput in;
+    Arsenal arsenal;
+    std::vector<Shot> last;
+};
+
+void handWeapons() {
+    // The tables
+    std::set<std::string> ids;
+    check(weapons().size() <= kMaxWeapons && std::ranges::count(weapons(), WeaponKind::Blade, &WeaponType::kind) >= 3 && std::ranges::count(weapons(), WeaponKind::Firearm, &WeaponType::kind) >= 3 && std::ranges::count(weapons(), WeaponKind::Bow, &WeaponType::kind) >= 2, "swords, guns and bows");
+    for (uint8_t i = 0; i < weapons().size(); ++i) {
+        const WeaponType& w = weapons()[i];
+        const auto fit = upgradesFor(i);
+        check(ids.insert(w.id).second && !w.name.empty() && !w.words.empty() && w.price > 0, w.id + ": has a name and a price of its own");
+        check((w.kind == WeaponKind::Blade) == (w.ammo == Ammo::None) && w.pellets > 0, w.id + ": has something to fire");
+        check(fit.size() >= 2 && fit.size() <= kMaxUpgrades, w.id + ": can be improved");
+        const WeaponStats plain = w.stats, best = Arsenal::everything().stats(i);
+        check(best.push >= plain.push && best.speed >= plain.speed && best.spread <= plain.spread && best.ready <= plain.ready && (best.push > plain.push || best.speed > plain.speed || best.spread < plain.spread || best.ready < plain.ready), w.id + ": upgrades are for the better");
+        for (size_t u = 0; u < fit.size(); ++u) check(upgradePrice(i, u) > 0 && upgradePrice(i, u) < 2 * w.price, w.id + ": at a fair price");
+        const HoldStyle& hold = holdStyle(w.hold);
+        for (const Motion m : {hold.rest, hold.aim, hold.fire, hold.load, hold.swings[0], hold.swings[1], hold.swings[2]})
+            if (m != Motion::None) check(clip(m).length > 0.0f, w.id + ": there are motions for it");
+    }
+    std::set<std::string> better;
+    for (const UpgradeType& u : upgrades()) check(better.insert(u.id).second, u.id + ": an id of its own");
+
+    // The chest
+    const Arsenal first = Arsenal::first(), all = Arsenal::everything();
+    const uint8_t cutlass = Armed::weaponType("cutlass"), pistol = Armed::weaponType("pistol");
+    check(first.owns(cutlass) && !first.owns(pistol) && first.next(cutlass, 1) == cutlass && Arsenal{}.next(0, 1) == kNoWeapon, "a new crew has a cutlass");
+    uint8_t round = 0;
+    for (size_t i = 0; i < weapons().size(); ++i) round = all.next(round, 1);
+    check(round == 0 && all.next(0, -1) == weapons().size() - 1, "one after the other, and round again");
+    {
+        Armed a("musket", false);
+        a.run(0.1f, 0);
+        check(a.p.weapon == cutlass && a.p.tool == Tool::Weapon, "nobody takes out what the crew does not have");
+        a.arsenal = {};
+        a.run(0.1f, 0);
+        check(a.p.tool == Tool::Hands, "nor anything from an empty chest");
+    }
+    { // A gun goes off once, and has to be loaded
+        Armed a("pistol");
+        const float load = a.arsenal.stats(pistol).ready;
+        check(a.run(0.1f, buttons::Act) == 0, "it has to be raised first");
+        a.run(0.5f + load + 0.3f, 0);
+        check(a.p.loaded >> pistol & 1 && a.run(0.5f, buttons::Act) == 1, "a pull, and it goes off");
+        check(a.run(0.6f * load, buttons::Act) == 0 && a.p.handling == Handling::Loading, "then it is loaded again");
+        check(a.run(3.0f, buttons::Act) == 0 && a.p.handling == Handling::Ready, "and waits for another pull");
+        a.run(0.1f, 0);
+        check(a.run(0.1f, buttons::Act) == 1, "which it gets");
+        a.arsenal.ammo[static_cast<size_t>(Ammo::Ball)] = 0;
+        check(a.run(5.0f, 0) == 0 && a.p.handling == Handling::Ready && a.run(0.5f, buttons::Act) == 0, "without a ball nothing happens");
+        a.in.weapon = Armed::weaponType("musket");
+        a.run(0.1f, buttons::Act);
+        check(a.p.handling == Handling::Raising && a.p.weapon == a.in.weapon, "another weapon is taken out");
+        a.p.station = 0;
+        a.run(0.5f, buttons::Act | buttons::Aim);
+        check(!a.p.aiming && a.p.handling == Handling::Raising, "not with the hands on the helm");
+    }
+    { // What flies out of it
+        Armed a("blunderbuss");
+        a.p.position = {10.0f, 2.0f, 5.0f}, a.p.yaw = 0.7f, a.p.pitch = 0.1f;
+        a.run(5.0f, 0);
+        check(a.run(0.3f, buttons::Act) == 1 && a.last.size() == weapons()[a.p.weapon].pellets && a.last.size() > 4, "a charge of shot");
+        const auto again = discharge(1, a.p, a.arsenal, {}, 0.0);
+        const glm::vec3 look{std::sin(0.7f) * std::cos(0.1f), std::sin(0.1f), std::cos(0.7f) * std::cos(0.1f)};
+        bool same = true, ahead = true;
+        for (size_t i = 0; i < again.size(); ++i) {
+            same &= again[i].velocity == a.last[i].velocity && again[i].from == a.last[i].from && again[i].same(a.last[i]);
+            ahead &= glm::dot(glm::normalize(again[i].velocity), look) > std::cos(2.0f * a.arsenal.stats(a.p.weapon).spread + 0.05f);
+        }
+        check(same && ahead, "the same for whoever works it out, and where they look");
+        const auto wide = [&](bool aiming) {
+            float most = 0.0f;
+            for (int k = 1; k < 200; ++k) {
+                a.p.salvo = static_cast<uint8_t>(k), a.p.aiming = aiming;
+                for (const Shot& s : discharge(1, a.p, a.arsenal, {}, 0.0)) most = std::max(most, std::acos(std::min(glm::dot(glm::normalize(s.velocity), glm::normalize(glm::vec3(0.0f, kEyeHeight, 0.0f) + look * kFocus - s.from)), 1.0f)));
+            }
+            return most;
+        };
+        Armed m("musket");
+        std::swap(a.p, m.p), a.p.weapon = m.in.weapon, a.p.position = {}, a.p.yaw = 0.7f, a.p.pitch = 0.1f;
+        const float hip = wide(false), sights = wide(true);
+        std::printf("  a musket: %.1f mrad from the hip, %.1f along the sights\n", 1000.0 * d(hip), 1000.0 * d(sights));
+        check(sights < 0.7f * hip, "aiming pays");
+    }
+    { // A bow: as hard as it is drawn
+        Armed a("longbow");
+        a.run(1.0f, 0);
+        const float draw = a.arsenal.stats(a.p.weapon).ready;
+        check(a.run(0.1f * draw, buttons::Act) == 0 && a.run(0.1f, 0) == 0, "hardly drawn it does not go off");
+        a.run(0.5f * draw, buttons::Act);
+        check(walkingWith(a.p) < 1.0f && a.run(0.1f, 0) == 1, "half drawn it does");
+        const float half = glm::length(a.last.at(0).velocity);
+        a.run(1.0f, 0);
+        check(a.run(3.0f * draw, buttons::Act) == 0 && a.p.ready == 1.0f && a.run(0.1f, 0) == 1, "drawn it waits");
+        const float full = glm::length(a.last.at(0).velocity);
+        std::printf("  a longbow: %.0f m/s half drawn, %.0f m/s fully\n", d(half), d(full));
+        check(full > 1.2f * half && a.last[0].push > 0.0f, "and flies faster");
+    }
+    { // A blade: one stroke for each press, three different ones, and not while it is held up
+        Armed a("cutlass");
+        a.run(0.5f, 0);
+        const float swing = a.arsenal.stats(cutlass).ready;
+        check(a.run(1.02f * swing, buttons::Act) == 1 && a.last.size() == 1 && a.last[0].kind == ShotKind::Cut, "a stroke");
+        check(glm::length(a.last[0].velocityAt(0.0f)) * kCutSeconds < 2.5f, "no further than the point of it");
+        a.run(1.0f, 0);
+        check(a.run(1.0f, buttons::Act | buttons::Aim) == 0 && a.p.aiming, "on guard");
+        a.p.yaw = 0.0f;
+        check(parries(a.p, {}, {0.0f, 0.0f, -5.0f}) && !parries(a.p, {}, {0.0f, 0.0f, 5.0f}), "against what comes from the front");
+        a.p.aiming = false;
+        check(!parries(a.p, {}, {0.0f, 0.0f, -5.0f}), "and only then");
+    }
+}
+
+// What the hands hold is where the hands are, seen by others and through one's own eyes
+void weaponsInHand() {
+    PeopleView people;
+    std::vector<BoatState> boats;
+    SessionConfig c;
+    Tank t(c);
+    const Dressed look;
+    for (uint8_t i = 0; i < weapons().size(); ++i) {
+        const WeaponType& w = weapons()[i];
+        for (const Handling h : {Handling::Raising, Handling::Ready, Handling::Loading, Handling::Drawing, Handling::Swinging, Handling::Recoil})
+            for (const bool aiming : {false, true}) {
+                PlayerState p;
+                p.tool = Tool::Weapon, p.weapon = i, p.handling = h, p.aiming = aiming, p.grounded = true, p.salvo = 3;
+                const PeopleView::Person* who = nullptr;
+                people = {};
+                float jump = 0.0f;
+                std::array<glm::vec3, 2> last{};
+                for (int k = 0; k <= 60; ++k) {
+                    p.ready = static_cast<float>(k) / 60.0f;
+                    people.begin();
+                    who = &people.sailor(1, p, look.look, {.time = k / 60.0}, boats, t.sim, false, 1.0f / 60.0f);
+                    for (const BodySide s : kBothSides) {
+                        const glm::vec3 at = who->actor.grip(s).position;
+                        if (k > 20) jump = std::max(jump, glm::length(at - last[static_cast<size_t>(s)]));
+                        last[static_cast<size_t>(s)] = at;
+                    }
+                }
+                const float apart = glm::length(last[0] - last[1]);
+                check(jump < 0.30f && std::isfinite(apart), w.id + ": the hands move smoothly");
+                if (w.hold == WeaponHold::Long && h == Handling::Ready) check(apart > 0.25f && apart < 0.50f, std::format("{}: both hands on it ({:.2f} m apart)", w.id, apart));
+                if (w.hold == WeaponHold::Greatsword && h == Handling::Ready) check(apart > 0.10f && apart < 0.30f, std::format("{}: both hands on it ({:.2f} m apart)", w.id, apart));
+            }
+    }
+    // One's own: the fists get to where they are wanted, turned as they are wanted, however far that is
+    OwnArms arms;
+    const glm::vec3 eye{100.0f, 5.0f, -30.0f};
+    const glm::quat view = glm::angleAxis(1.1f, glm::vec3(0, 1, 0)) * glm::angleAxis(0.4f, glm::vec3(1, 0, 0));
+    for (const float ahead : {0.3f, 0.5f, 0.85f}) {
+        OwnArms::Hand left{.at = {0.05f, -0.15f, ahead}, .thumb = {0, 0, 1}, .knuckles = {-1, 0, 0}, .natural = 0.2f}, right{.at = {-0.15f, -0.2f, ahead - 0.2f}};
+        arms.pose(eye, view, look.build, left, right);
+        for (const BodySide s : kBothSides) {
+            const OwnArms::Hand& wanted = s == BodySide::Left ? left : right;
+            const Bone& grip = arms.bones().grips[static_cast<size_t>(s)];
+            const glm::vec3 at = arms.position() + arms.rotation() * grip.position, up = arms.rotation() * grip.rotation * glm::vec3(0, 1, 0);
+            check(arms.seen() && glm::length(at - (eye + view * wanted.at)) < 0.02f, std::format("one's own fist is where the weapon is ({:.3f} m off)", glm::length(at - (eye + view * wanted.at))));
+            check(glm::dot(up, view * wanted.thumb) > 0.999f, "and turned along it");
+        }
+    }
+    arms.rest();
+    check(!arms.seen(), "and gone when nothing is held");
+}
+
+// The weaponsmith: what they sell, and that it is still there after a restart
+void weaponShop() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    const auto town = t.sim.colliders->layout(home);
+    const auto smith = std::ranges::find(town->people, TownRole::Weaponsmith, &Townsperson::role);
+    if (smith == town->people.end()) return check(false, "there is a weaponsmith");
+    for (const Townsperson& other : town->people)
+        if (&other != &*smith) check(glm::length(other.position - smith->position) > 2.0f, "with room around them");
+    check(std::ranges::find(town->props, PropKind::WeaponStall, &PlacedProp::kind) != town->props.end() && town->targets.size() == 2, "a stall, and targets to try things out on");
+    int villages = 0, smiths = 0, ranges = 0;
+    std::vector<Island> islands;
+    t.sim.world->islandsInBox(home.center - 9000.0f, home.center + 9000.0f, islands);
+    for (const Island& i : islands) {
+        if (!i.village || villages == 12) continue;
+        const IslandLayout l = layoutIsland(*t.sim.world, i);
+        ++villages, smiths += std::ranges::contains(l.people, TownRole::Weaponsmith, &Townsperson::role), ranges += !l.targets.empty();
+    }
+    std::printf("  %d villages: %d with a weaponsmith, %d with a range\n", villages, smiths, ranges);
+    check(villages > 3 && smiths == villages && 2 * ranges > villages, "in every village");
+
+    std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    Adventure a(5);
+    PlayerState p;
+    p.position = smith->position + glm::vec3(1.2f, 0.0f, 0.0f);
+    p.grounded = true;
+    a.fitOut(boats);
+    std::vector<Adventure::Person> people{{1, &p}};
+    auto give = [&](Order order, uint8_t which) {
+        PlayerInput in;
+        in.buttons = buttons::Order;
+        in.target = orderFor(order, which);
+        a.act(1, p, in, boats, t.sim);
+        a.act(1, p, {}, boats, t.sim);
+        a.step(people, boats, t.sim, kPlayerStep);
+        return a.state().events.empty() ? EventKind::Count : a.state().events.back().kind;
+    };
+    const uint8_t cutlass = Armed::weaponType("cutlass"), musket = Armed::weaponType("musket");
+    const auto ball = static_cast<uint8_t>(Ammo::Ball);
+    const auto own = [&]() -> const Arsenal& { return a.state().arsenal; };
+    const WeaponType& type = weapons()[musket];
+    const uint32_t start = a.state().gold;
+    if (start < type.price) check(give(Order::BuyWeapon, musket) == EventKind::CannotAfford && !own().owns(musket) && a.state().gold == start, "nothing on credit");
+    a.earn(5000u);
+    uint32_t gold = a.state().gold;
+    give(Order::BuyUpgrade, upgradeOf(musket, 0));
+    check(a.state().gold == gold, "no upgrade for what one does not have");
+    check(give(Order::BuyWeapon, musket) == EventKind::BoughtWeapon && own().owns(musket) && a.state().gold == gold - type.price && own().left(Ammo::Ball) == ammoType(Ammo::Ball).bundle, "a musket, and a few balls with it");
+    gold = a.state().gold;
+    give(Order::BuyWeapon, musket);
+    check(a.state().gold == gold, "one is enough for the crew");
+    check(give(Order::BuyUpgrade, upgradeOf(musket, 1)) == EventKind::BoughtUpgrade && own().weapons[musket].upgrades == 2 && a.state().gold == gold - upgradePrice(musket, 1), "it is improved");
+    gold = a.state().gold;
+    give(Order::BuyUpgrade, upgradeOf(musket, 1)), give(Order::BuyUpgrade, upgradeOf(musket, 15)), give(Order::BuyWeapon, 200), give(Order::BuyUpgrade, 0xf0), give(Order::BuyAmmo, 0), give(Order::BuyAmmo, 99);
+    check(a.state().gold == gold && own().weapons[musket].upgrades == 2, "once, and nothing for nonsense");
+    int bought = 0;
+    while (give(Order::BuyAmmo, ball) == EventKind::BoughtAmmo && bought < 100) ++bought;
+    check(own().left(Ammo::Ball) == kMostAmmo && a.state().events.back().kind == EventKind::AmmoFull && a.state().gold == gold - static_cast<uint32_t>(bought) * ammoType(Ammo::Ball).price, "balls, until the chest is full");
+    a.spend(Ammo::Ball), a.spend(Ammo::Arrow);
+    check(own().left(Ammo::Ball) == kMostAmmo - 1 && own().left(Ammo::Arrow) == 0, "a shot takes one, and there are never less than none");
+    p.position += glm::vec3(30.0f, 0.0f, 0.0f);
+    gold = a.state().gold;
+    give(Order::BuyWeapon, Armed::weaponType("rapier"));
+    check(a.state().gold == gold && !own().owns(Armed::weaponType("rapier")), "only at the counter");
+
+    // Restarts
+    WorldSave w, back;
+    w.adventure = a.save();
+    const auto bytes = encodeWorldSave(w);
+    check(decodeWorldSave(bytes, back) == LoadResult::Loaded && encodeWorldSave(back) == bytes, "it comes back from the file");
+    for (const bool same : {true, false}) {
+        Adventure b(6);
+        b.restore(back.adventure, same);
+        check(b.state().arsenal == own(), "the same weapons, also in another world");
+    }
+    for (const uint32_t version : {1u, 2u, 3u, 4u}) {
+        WorldSave old;
+        check(decodeWorldSave(encodeWorldSave(w, version), old) == LoadResult::Loaded, "older files are still read");
+        Adventure b(6);
+        b.restore(old.adventure, true);
+        check(b.state().arsenal == Arsenal::first() && b.state().arsenal.owns(cutlass), "and find a cutlass");
+    }
+}
+
+// Over a bad network: two people on a deck, and one of them practising in the village
+void sharedWeapons() {
+    SessionConfig c = openSea(0.2f);
+    c.ship = shipType("galleon");
+    GameServer server(c);
+    server.setConditions({.latency = 0.04f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    std::array<PlayerControls, 2> hands;
+    std::set<std::pair<uint8_t, uint8_t>> seen; // by the other: salvo, pellet
+    std::set<PropKind> effects;
+    size_t most = 0, before = 0; // known when the last one began
+    float flung = 0.0f, ahead = 1e9f;
+    ShotView view;
+    auto last = std::chrono::steady_clock::now();
+    auto run = [&](double seconds) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            const auto now = std::chrono::steady_clock::now();
+            const float dt = std::chrono::duration<float>(now - last).count();
+            last = now;
+            for (size_t i = 0; i < 2; ++i) clients[i].update(dt, hands[i]), hands[i].look = {};
+            for (const Shot& s : clients[1].shots())
+                if (s.salvo && s.shooter == clients[0].id()) seen.insert({s.salvo, s.pellet});
+            std::map<std::pair<uint8_t, uint8_t>, size_t> twice;
+            for (const Shot& s : clients[0].shots())
+                if (s.salvo && s.shooter == clients[0].id()) most = std::max(most, ++twice[{s.salvo, s.pellet}]);
+            if (!twice.empty()) ahead = std::min(ahead, static_cast<float>(clients[0].viewTime() - clients[0].shots().back().fired));
+            view.update(clients[1].shots(), clients[1].boats(), clients[1].viewTime(), {1.0f, 0.0f}, clients[1].sea());
+            for (const PropKind k : {PropKind::GunFlash, PropKind::GunSmoke})
+                if (!view.instances(k).empty()) effects.insert(k);
+            const glm::vec3 v = clients[1].predicted().velocity;
+            flung = std::max(flung, glm::length(glm::vec2(v.x, v.z)));
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.arm(Arsenal::everything()); });
+    const float deck = clients[0].predicted().position.y, x = 1.9f;
+    auto face = [&](size_t who, float yaw, float pitch = 0.0f) { hands[who].look = {std::remainder(yaw - clients[who].lookYaw(), glm::two_pi<float>()), pitch - clients[who].predicted().pitch}; };
+    auto place = [&](float apart) {
+        server.movePlayer(clients[0].id(), {x, deck, -0.5f * apart}), server.movePlayer(clients[1].id(), {x, deck, 0.5f * apart});
+        run(0.5);
+        face(0, 0.0f), face(1, glm::pi<float>());
+        run(0.6);
+        flung = 0.0f, before = seen.size();
+    };
+    auto fires = [&](const char* weapon, double hold, double after) {
+        hands[0].tool = Tool::Weapon, hands[0].weapon = Armed::weaponType(weapon);
+        run(4.2);
+        hands[0].act = true;
+        run(hold);
+        hands[0].act = false;
+        run(after);
+    };
+    place(4.0f);
+    const uint32_t corrections = clients[0].stats().corrections;
+    fires("pistol", 0.2, 0.8);
+    std::printf("  a pistol: %zu shots seen, flung at %.1f m/s, %d balls left, %u corrections\n", seen.size(), d(flung), clients[1].adventure().arsenal.left(Ammo::Ball), clients[0].stats().corrections - corrections);
+    check(seen.size() == 1 && effects.size() == 2, "the other sees it go off");
+    check(most == 1, "whoever fires sees one shot, not theirs and the server's");
+    check(flung > 2.0f, "and is sent flying");
+    check(clients[1].adventure().arsenal.left(Ammo::Ball) == kMostAmmo - 1 && clients[0].stats().corrections - corrections <= 1, "one ball less for the crew, and it went as predicted");
+    place(4.0f);
+    fires("shortbow", 1.6, 0.8);
+    std::printf("  an arrow: flung at %.1f m/s\n", d(flung));
+    check(seen.size() == before + 1 && flung > 1.5f, "an arrow does it, too");
+    place(4.0f);
+    fires("blunderbuss", 0.2, 0.8);
+    std::printf("  a blunderbuss: %zu shots, flung at %.1f m/s\n", seen.size() - before, d(flung));
+    check(seen.size() == before + weapons()[Armed::weaponType("blunderbuss")].pellets && flung > 4.0f, "a whole charge");
+    place(1.5f);
+    fires("cutlass", 0.2, 0.8);
+    const float cut = flung;
+    hands[1].tool = Tool::Weapon, hands[1].weapon = 0, hands[1].aim = true;
+    place(1.5f);
+    fires("cutlass", 0.2, 0.8);
+    std::printf("  a cutlass: flung at %.1f m/s, on guard at %.1f m/s\n", d(cut), d(flung));
+    check(cut > 1.5f && flung < 0.5f * cut, "a stroke, and one that is parried");
+}
+
+// The targets by the square
+void targetPractice() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.docked = true;
+    GameServer server(c);
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    GameClient client(jobs);
+    client.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls hands;
+    std::vector<uint16_t> points;
+    size_t heard = 0;
+    auto run = [&](double seconds) {
+        auto last = std::chrono::steady_clock::now();
+        const auto until = last + std::chrono::duration<double>(seconds);
+        while (last < until) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(8));
+            const auto now = std::chrono::steady_clock::now();
+            client.update(std::chrono::duration<float>(now - last).count(), hands), hands.look = {};
+            last = now;
+            size_t hits = 0;
+            for (const AdventureEvent& e : client.adventure().events) hits += e.kind == EventKind::TargetHit;
+            if (hits > heard) points.push_back(std::ranges::find(client.adventure().events.rbegin(), client.adventure().events.rend(), EventKind::TargetHit, &AdventureEvent::kind)->value);
+            heard = hits;
+        }
+    };
+    run(3.0);
+    if (!client.playing()) return check(false, "somebody plays");
+    IslandLayout::Target target{};
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld& sim) {
+        a.arm(Arsenal::everything());
+        target = sim.colliders->layout(*sim.world->islandInCell(0, 0))->targets.at(0);
+    });
+    const glm::vec3 stand = target.centre + 8.0f * glm::vec3(std::sin(target.yaw), 0.0f, std::cos(target.yaw));
+    server.movePlayer(client.id(), stand, uint16_t{0});
+    hands.tool = Tool::Weapon, hands.weapon = Armed::weaponType("musket"), hands.aim = true;
+    run(1.0);
+    for (int k = 0; k < 3; ++k) { // the eye finds the middle
+        const glm::vec3 to = target.centre - (client.predicted().position + glm::vec3(0.0f, kEyeHeight, 0.0f));
+        hands.look = {std::remainder(std::atan2(to.x, to.z) - client.lookYaw(), glm::two_pi<float>()), std::atan2(to.y, std::hypot(to.x, to.z)) - client.predicted().pitch};
+        run(0.3);
+    }
+    run(3.5);
+    hands.act = true;
+    run(0.8);
+    hands.act = false;
+    std::printf("  a musket from 8 m: %zu hits, %d points\n", points.size(), points.empty() ? 0 : points[0]);
+    check(points.size() == 1 && points[0] >= 6 && points[0] <= 10, "a ball in the target counts");
 }
 
 // --- Fishing
@@ -5086,7 +5502,7 @@ void castingOff() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

@@ -19,7 +19,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 4; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew
+inline constexpr uint32_t kWorldSaveVersion = 5; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons
 
 struct WorldSave {
     uint32_t seed = 0;

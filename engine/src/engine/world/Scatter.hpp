@@ -21,7 +21,7 @@ struct PlacedProp {
 };
 
 // Somebody who lives in a village and can be talked to.
-enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller, Merchant, Barber };
+enum class TownRole : uint8_t { TreasureTrader, FurnitureSeller, Merchant, Barber, Weaponsmith };
 struct Townsperson {
     TownRole role = TownRole::TreasureTrader;
     glm::vec3 position{0.0f}; // of the feet
@@ -31,6 +31,8 @@ struct Townsperson {
 
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
+inline constexpr float kTargetRadius = 0.60f;
+
 struct IslandLayout {
     std::optional<Berth> berth; // beside the village pier
     std::optional<Berth> head;  // across its end, facing the open sea; only if the pier is wide there. The crew's
@@ -42,6 +44,11 @@ struct IslandLayout {
     };
     std::vector<Pier> piers; // the main one first, then its arms
     std::vector<Townsperson> people;
+    struct Target { // to practise on
+        glm::vec3 centre;
+        float yaw; // it faces
+    };
+    std::vector<Target> targets;
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here

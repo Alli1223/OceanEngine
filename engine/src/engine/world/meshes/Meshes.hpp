@@ -109,6 +109,21 @@ void meshGunSmoke(MeshBuilder&, int lod); // one puff, 1 m across
 void meshGunFlash(MeshBuilder&); // 1 m long
 void meshSpark(MeshBuilder&);
 void meshSplinter(MeshBuilder&);
+// Weapons.cpp: the origin is in the hand that holds it. Blades go up and cut to +Z; firearms, arrows and bows point to +Z
+void meshCutlass(MeshBuilder&);
+void meshRapier(MeshBuilder&);
+void meshGreatsword(MeshBuilder&);
+void meshPistol(MeshBuilder&);
+void meshMusket(MeshBuilder&);
+void meshBlunderbuss(MeshBuilder&);
+void meshBow(MeshBuilder&, bool tall);
+void meshBowString(MeshBuilder&); // 1 m along +Z
+void meshArrow(MeshBuilder&);     // its point at the origin
+void meshMusketBall(MeshBuilder&);
+void meshShotTrail(MeshBuilder&); // 1 m, back from the origin
+void meshWeaponStall(MeshBuilder&);
+void meshArcheryTarget(MeshBuilder&);
+void meshTrainingDummy(MeshBuilder&);
 
 // Barge.cpp
 void meshBargeHull(MeshBuilder&);

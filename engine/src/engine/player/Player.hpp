@@ -11,6 +11,8 @@
 namespace ocean {
 
 enum class Tool : uint8_t; // engine/items/ItemType.hpp
+enum class Handling : uint8_t; // engine/combat/Weapons.hpp
+struct Arsenal;
 class SeaSurface;
 class WorldColliders;
 class WorldGenerator;
@@ -24,6 +26,7 @@ inline constexpr uint16_t Refloat = 16; // put a stranded boat back where it sta
 inline constexpr uint16_t Grab = 32;  // act on PlayerInput::target: pick up, talk to; 0 = put down what is carried
 inline constexpr uint16_t Order = 128; // PlayerInput::target says what: buy, take out of the store, ... (items/Adventure.hpp)
 inline constexpr uint16_t Act = 64;    // held: use the tool in hand, or throw what is carried
+inline constexpr uint16_t Aim = 256;   // held: along the sights, or a blade up as a guard
 } // namespace buttons
 
 inline constexpr float kPlayerStep = 1.0f / 60.0f;
@@ -38,6 +41,7 @@ struct PlayerInput {
     float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
     uint16_t buttons = 0;
     uint8_t tool = 0;    // Tool the player wants in their hands
+    uint8_t weapon = 0;  // which one, if that is a weapon: index into weapons() (combat/Weapons.hpp)
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
     glm::vec2 mark{0.0f}; // with an Order about the chart: where
@@ -74,6 +78,15 @@ struct PlayerState {
     bool lineOut = false;
     float charge = 0.0f;   // of a cast, 0..1; -1 = the button has to be let go of first. At a stove: 1 = done
     float fed = 0.0f;      // seconds a good meal still lasts: quicker on their feet, and stronger
+    // With Tool::Weapon (combat/Weapons.hpp)
+    uint8_t weapon = 0;     // index into weapons()
+    Handling handling{};
+    float ready = 0.0f;     // how far the hands are with that, 0..1
+    float pull = 0.0f;      // how far a bow was drawn when it was last let go
+    uint16_t loaded = 0;    // a bit for every weapon
+    uint8_t salvo = 0;      // goes up whenever something goes off; never 0 again
+    bool aiming = false;
+    bool trigger = false;   // was held during the last step
 };
 
 struct PlayerEnvironment {
@@ -82,6 +95,7 @@ struct PlayerEnvironment {
     const WorldGenerator& world;
     const WorldColliders& colliders;
     std::function<bool(uint16_t boat, int station)> stationTaken; // by somebody else
+    const Arsenal* arsenal = nullptr; // the crew's weapons
 };
 
 void stepPlayer(PlayerState& player, const PlayerInput& input, const PlayerEnvironment& env, float dt);

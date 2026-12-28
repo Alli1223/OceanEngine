@@ -164,6 +164,14 @@ public:
         }
     }
 
+    // The same with any rotation.
+    void transform(uint32_t first, const std::function<vec3(vec3)>& turn, vec3 offset) {
+        for (size_t i = first; i < m_mesh.vertices.size(); ++i) {
+            m_mesh.vertices[i].position = offset + turn(m_mesh.vertices[i].position);
+            m_mesh.vertices[i].normal = turn(m_mesh.vertices[i].normal);
+        }
+    }
+
     // Gives everything since index `first` that is the colour of timber a grain, along the longest
     // side of each piece. `bias` favours an axis where pieces are short sections of long planks;
     // `pale` includes bleached timber (ship::kPlank).

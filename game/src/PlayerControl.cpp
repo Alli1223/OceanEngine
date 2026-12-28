@@ -1,6 +1,7 @@
 #include "PlayerControl.hpp"
 
 #include "FishingHud.hpp"
+#include "WeaponHud.hpp"
 
 #include "Wayfinding.hpp"
 
@@ -122,10 +123,12 @@ PlayerControls readControls(const Input& input, bool captured, float sensitivity
     c.use = input.keyPressed(GLFW_KEY_F) || input.keyPressed(GLFW_KEY_E);
     c.returnAboard = input.keyPressed(GLFW_KEY_H);
     c.act = input.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+    c.aim = input.mouseDown(GLFW_MOUSE_BUTTON_RIGHT);
     return c;
 }
 
-void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenerator& world, ViewMode mode, glm::vec3& eyes, float dt) {
+void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenerator& world, ViewMode mode, Following& following, float dt) {
+    glm::vec3& eyes = following.eyes;
     const PlayerState& self = client.self();
     const PlayerPose pose = worldPose(self, client.boats());
     const glm::vec3 forward = direction(pose.yaw, self.pitch);
@@ -142,18 +145,28 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         eye = boat->toWorld(self.position + eyes);
         up = glm::normalize(glm::mix(up, mast, 0.5f)); // part of the roll: enough to feel, not to get seasick
     }
+    glm::vec3 ahead = forward;
+    const bool armed = self.tool == Tool::Weapon && self.station < 0 && !self.use;
+    const float soon = 1.0f - std::exp(-9.0f * dt);
+    following.aside += ((armed ? 1.0f : 0.0f) - following.aside) * soon, following.nearer += ((armed && self.aiming ? 1.0f : 0.0f) - following.nearer) * soon;
     if (mode == ViewMode::ThirdPerson) {
         const BoatState* ship = self.station >= 0 ? findBoat(client.boats(), self.boat) : nullptr;
         const float size = ship ? boatModel(ship->type).halfLength : 0.0f;
         float distance = ship ? 2.25f * size : self.use ? 2.7f : 4.5f; // at a station: the whole ship
-        const glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : self.use ? 0.05f : 0.35f, 0.0f);
+        distance -= 1.5f * following.aside + 1.1f * following.nearer;
+        glm::vec3 pivot = eye + glm::vec3(0.0f, ship ? 0.33f * size : self.use ? 0.05f : 0.35f, 0.0f);
+        if (following.aside > 0.01f) { // what they aim at must not be hidden behind their head
+            const glm::vec3 right = glm::normalize(glm::cross(forward, up));
+            pivot += right * clearDistance(client, pivot, right, 0.55f * following.aside) - up * (0.10f * following.aside);
+        }
         if (self.station < 0) distance = clearDistance(client, pivot, -forward, distance, self.use != 0); // close to it, what they use must not push the camera into their head
-        eye = pivot - forward * distance;
+        ahead = glm::normalize(glm::mix(pivot, eye, following.aside) + forward * kFocus - pivot); // to where a shot crosses the line of sight
+        eye = pivot - ahead * distance;
         eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);
     }
     // The sea is not rendered from below. On deck the hull keeps it out, however high the waves around her.
     if (client.sea() && (!self.boat || mode == ViewMode::ThirdPerson)) eye.y = std::max(eye.y, client.sea()->height({eye.x, eye.z}) + (self.boat ? 0.7f : 0.12f));
-    camera.lookAt(eye, eye + forward, up);
+    camera.lookAt(eye, eye + ahead, up);
 }
 
 namespace {
@@ -323,7 +336,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
             break;
         }
-        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : person && person->role == TownRole::Weaponsmith ? std::string("F  weapons, upgrades and ammunition") : std::format("F  see what {} sells", name)}; break;
         case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
         case Interaction::Kind::Talk:
         case Interaction::Kind::Give:
@@ -379,6 +392,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
     if (self.use) lines = {std::format("F  {}", restful(uses()[self.use - 1u]) ? uses()[self.use - 1u].leave : "stop"), "V  through your own eyes, or from outside"};
     fishingPrompts(client, lines);
+    weaponPrompts(client, lines);
     if (panelOpen) lines.clear(); // its keys do nothing now
     if (self.tool == Tool::Map && self.station < 0 && client.adventure().hunts.size() + client.adventure().deliveries.size() > 0) lines.clear(); // the map is in front, with prompts of its own
     for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});

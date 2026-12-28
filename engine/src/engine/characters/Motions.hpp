@@ -22,6 +22,9 @@ enum class Motion : uint8_t {
     // With the hands, whatever the legs do
     Carry, Hug, Helm, Ropes, Capstan, Pump, Dig, HammerRest, Hammer, BucketRest, Bucket, SpyglassRest, Spyglass, ReadMap,
     Lantern, Broom, WateringCan, Fishing, Cast, Reel, Drink, Basket, Talk, Listen, Wave, Stir, Forge, Weave, Serve, Barber, LapHands,
+    // With a weapon (holdStyle() in combat/Weapons.cpp). The swings, the loading, the draw and the recoil follow the work: a second long, whatever that takes
+    SwordRest, SwordGuard, SwordCut, SwordBackCut, SwordChop, RapierRest, RapierThrust, GreatswordRest, GreatswordGuard, GreatswordSweep, GreatswordChop,
+    PistolRest, PistolAim, PistolFire, PistolLoad, MusketRest, MusketAim, MusketFire, MusketLoad, BowRest, BowDraw, BowLoose,
     // At a piece of furniture (items/Uses.hpp)
     Privy, Cook, PlayPiano, Chess, Dance, Read, Eat, WashFace, WarmHands, Pet, Peer, Rummage,
     // To pass the time

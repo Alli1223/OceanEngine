@@ -6,6 +6,7 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <optional>
 #include <span>
 
 // The control rig: what an animator moves. Hands and feet are put where they should be and the
@@ -72,6 +73,7 @@ struct Build {
 struct Hold {
     glm::vec3 at{0.0f};
     float weight = 0.0f;
+    std::optional<glm::quat> turned{}; // how the fist is turned, as in Skeletal::grips; otherwise as the arm brings it there
 };
 struct Reach {
     std::array<Hold, 2> hands{}; // by BodySide

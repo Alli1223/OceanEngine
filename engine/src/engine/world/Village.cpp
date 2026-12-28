@@ -295,6 +295,32 @@ struct Village {
         }
     }
 
+    // --- Somewhere to try out a weapon: targets at the end of a strip of open ground
+    void range() {
+        constexpr float kLane = 13.0f, kHalf = 2.6f;
+        for (float r = 15.0f; r < 60.0f; r += 1.5f)
+            for (int i = 0; i < 40; ++i) { // from beside the landward side of the square outwards
+                const float a = seaAngle + (i % 2 ? 1.0f : -1.0f) * (0.75f + 0.12f * static_cast<float>(i / 2));
+                const glm::vec2 way{std::cos(a), std::sin(a)}, side{-way.y, way.x}, end = square + way * r;
+                const float ground = ctx.height(end);
+                auto open = [&](glm::vec2 p, float gap) {
+                    return std::abs(ctx.height(p) - ground) < 1.1f && ctx.height(p) > 1.3f && !taken(p, gap) && (!is.streetCount || is.streetDistance(p) > 0.8f);
+                };
+                bool good = true;
+                for (float s = -1.0f; good && s < std::min(kLane, r - 8.5f); s += 1.5f)
+                    for (const float k : {-kHalf, 0.0f, kHalf}) good = good && open(end - way * s + side * k, 0.6f);
+                if (!good || ctx.slope(end) > 0.12f) continue;
+                for (const float k : {-1.7f, 0.0f, 1.7f}) {
+                    const glm::vec2 p = end + side * k;
+                    const float yaw = yawFacing(-way);
+                    ctx.placeOnGround(k == 0.0f ? PropKind::TrainingDummy : PropKind::ArcheryTarget, p, yaw, 1.0f, 0.03f);
+                    if (k != 0.0f) ctx.layout.targets.push_back({{p.x, ctx.height(p) + 1.07f, p.y}, yaw});
+                }
+                for (float s = 0.0f; s < kLane; s += 3.0f) ctx.clear(end - way * s, kHalf + 1.0f);
+                return;
+            }
+    }
+
     // --- Market square, with whoever trades there
     void marketSquare() {
         std::vector<PropKind> market;
@@ -324,6 +350,14 @@ struct Village {
             const glm::vec2 q = around(2.0f * seaAngle - a, 6.2f);
             ctx.layout.people.push_back({TownRole::FurnitureSeller, {q.x, ctx.height(q), q.y}, yawFacing(square - q), hashCombine(is.seed, 78)});
         }
+        { // The weaponsmith, on the seaward side: the first thing armed visitors come to
+            const glm::vec2 stall = around(seaAngle - 0.62f, 7.1f), stand = around(seaAngle - 0.36f, 6.4f);
+            ctx.placeOnGround(PropKind::WeaponStall, stall, yawFacing(square - stall));
+            const glm::vec2 lamp = stall + glm::normalize(square - stall) * 0.55f;
+            ctx.light({lamp.x, ctx.height(stall) + 1.9f, lamp.y}, {.radius = 6.5f, .intensity = 1.6f});
+            ctx.layout.people.push_back({TownRole::Weaponsmith, {stand.x, ctx.height(stand), stand.y}, yawFacing(square - stand), hashCombine(is.seed, 81)});
+        }
+        range();
         if (festoons && style.centrepiece != PropKind::Campfire)
             ctx.light({square.x, ctx.height(square) + 2.9f, square.y}, {.color = {1.0f, 0.60f, 0.27f}, .radius = 12.0f, .intensity = 5.0f, .flicker = 0.05f});
         const glm::vec2 post = around(seaAngle + 0.36f, 8.2f);

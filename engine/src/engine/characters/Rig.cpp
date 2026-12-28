@@ -136,12 +136,14 @@ Skeletal solve(const Controls& c, const Build& build, const Reach& reach, const 
         // Hand: hinge = towards the thumb, about which it bends; along the fingers; out of the palm, towards the body
         const vec3 hinge = frame(bindF, kZ)[2], palm = -sg * glm::cross(hinge, bindF);
         const quat turned = about(bindF, -sg * arm.wrist.y) * about(hinge, -sg * arm.wrist.x) * about(palm, sg * arm.wrist.z);
+        const quat inFist = glm::quat_cast(glm::mat3(glm::cross(hinge, bindF), hinge, bindF));
         Limb limb = reachFor(shoulder, target, body::kUpperArm, body::kForearm + body::kPalm, pole);
         for (int round = 0;; ++round) { // the wrist comes to lie where the bent hand brings the fist to the target
             const vec3 a = limb.middle - shoulder, f = limb.end - limb.middle;
             out[upper].rotation = glm::quat_cast(frame(a, flex) * glm::transpose(frame(bindA, kZ)));
             out[fore] = {limb.middle, glm::quat_cast(frame(f, flex) * glm::transpose(frame(bindF, kZ)))};
             hang(hand, turned);
+            if (hold.turned) out[hand].rotation = glm::normalize(*hold.turned * glm::conjugate(inFist));
             if (round == 3) break;
             limb = reachFor(shoulder, target - out[hand].rotation * (body::kPalm * bindF + 0.012f * palm), body::kUpperArm, body::kForearm, pole);
         }
@@ -149,7 +151,7 @@ Skeletal solve(const Controls& c, const Build& build, const Reach& reach, const 
         hang(sided(J::FingersL, s), about(hinge, curl));
         hang(sided(J::ThumbL, s), about(bindF, -sg * 38.0f * arm.grip) * about(hinge, -sg * 30.0f * arm.grip));
         const vec3 fist = bindOf(hand) + body::kPalm * bindF + 0.012f * palm;
-        out.grips[static_cast<size_t>(s)] = {out.on(hand, fist), out[hand].rotation * glm::quat_cast(glm::mat3(glm::cross(hinge, bindF), hinge, bindF))};
+        out.grips[static_cast<size_t>(s)] = {out.on(hand, fist), out[hand].rotation * inFist};
     }
 
     // --- Legs

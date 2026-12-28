@@ -1,6 +1,8 @@
 #include "engine/audio/Soundscape.hpp"
 
 #include "engine/characters/Motions.hpp"
+#include "engine/combat/Weapons.hpp"
+#include "engine/items/ItemType.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -31,6 +33,7 @@ public:
             if (stage.distance(feet) < 60.0f && !fresh) {
                 const float gain = person.self ? 0.85f : 1.0f; // one's own steps are nothing new
                 move(scene, stage, p, w, feet, gain);
+                handle(stage, p, w.before, p.boat ? p.position : feet, gain);
             }
             w.before = p;
         }
@@ -122,6 +125,20 @@ private:
             w.phase -= glm::pi<float>();
             step(scene, stage, p, feet, gain * std::clamp(0.55f + 0.1f * speed, 0.5f, 1.15f));
         }
+    }
+
+    // With a weapon in the hands. What it fires is heard in ShotLayer.cpp
+    static void handle(Stage& stage, const PlayerState& p, const PlayerState& old, glm::vec3 feet, float gain) {
+        if (p.tool != Tool::Weapon) return;
+        const WeaponType& type = weapons()[p.weapon];
+        const glm::vec3 at = feet + glm::vec3(0.0f, 1.2f, 0.0f);
+        const bool began = p.handling != old.handling || p.ready < old.ready;
+        if (began && p.handling == Handling::Raising && type.kind == WeaponKind::Blade) stage.play(Sound::BladeDrawn, at, gain, 1.0f, p.boat);
+        if (began && p.handling == Handling::Drawing) stage.play(Sound::BowDraw, at, gain, 1.0f, p.boat);
+        if (p.handling == Handling::Swinging && p.ready >= 0.16f && (old.handling != Handling::Swinging || old.ready < 0.16f || old.ready > p.ready)) stage.play(Sound::BladeSwing, at, gain, 0.62f / std::sqrt(std::max(type.length, 0.3f) * std::max(type.stats.ready, 0.2f)), p.boat);
+        if (p.handling == Handling::Loading)
+            for (const float when : {0.25f, 0.55f, 0.75f, 0.93f})
+                if (old.handling == Handling::Loading && old.ready < when && p.ready >= when) stage.play(Sound::GunLoad, at, gain, when > 0.9f ? 1.5f : 1.0f, p.boat);
     }
 
     std::map<uint8_t, Walker> m_walkers;

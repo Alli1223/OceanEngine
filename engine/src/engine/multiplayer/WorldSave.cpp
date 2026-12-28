@@ -176,6 +176,42 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     }
 }
 
+// By name, since version 5. Whatever is not known here any more is left out.
+template <class S> void arsenal(S& s, Arsenal& a) {
+    struct Named {
+        std::string id;
+        uint16_t count = 0;
+        std::vector<std::string> upgrades;
+    };
+    std::vector<Named> owned, ammo;
+    if constexpr (!S::kReading) {
+        for (uint8_t i = 0; i < weapons().size(); ++i) {
+            if (!a.owns(i)) continue;
+            Named& n = owned.emplace_back(Named{.id = weapons()[i].id});
+            const auto fit = upgradesFor(i);
+            for (size_t k = 0; k < fit.size(); ++k)
+                if (a.weapons[i].upgrades >> k & 1) n.upgrades.push_back(fit[k]->id);
+        }
+        for (size_t i = 1; i < a.ammo.size(); ++i) ammo.push_back({.id = ammoType(static_cast<Ammo>(i)).id, .count = a.ammo[i]});
+    }
+    list(s, owned, [&](Named& n) { s.text(n.id, kNameLimit), list(s, n.upgrades, [&](std::string& u) { s.text(u, kNameLimit); }); });
+    list(s, ammo, [&](Named& n) { s.text(n.id, kNameLimit), s.value(n.count); });
+    if constexpr (S::kReading) {
+        a = {};
+        for (const Named& n : owned)
+            for (uint8_t i = 0; i < weapons().size(); ++i) {
+                if (weapons()[i].id != n.id) continue;
+                a.weapons[i].owned = true;
+                const auto fit = upgradesFor(i);
+                for (size_t k = 0; k < fit.size(); ++k)
+                    if (std::ranges::find(n.upgrades, fit[k]->id) != n.upgrades.end()) a.weapons[i].upgrades = static_cast<uint8_t>(a.weapons[i].upgrades | 1u << k);
+            }
+        for (const Named& n : ammo)
+            for (size_t i = 1; i < a.ammo.size(); ++i)
+                if (ammoType(static_cast<Ammo>(i)).id == n.id) a.ammo[i] = std::min(n.count, kMostAmmo);
+    }
+}
+
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
@@ -184,6 +220,8 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     list(s, save.boats, [&](BoatState& v) { ship(s, v); });
     if (version >= 3) s.value(save.shipChosen);
     adventure(s, save.adventure, version);
+    if (version >= 5) arsenal(s, save.adventure.state.arsenal);
+    else if constexpr (S::kReading) save.adventure.state.arsenal = Arsenal::first();
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

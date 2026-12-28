@@ -16,7 +16,7 @@ class SeaSurface;
 // it ends. All of it follows from the shots and the time, so nothing is kept from frame to frame.
 class ShotView {
 public:
-    void update(std::span<const Shot> shots, double time, glm::vec2 wind, const SeaSurface* sea);
+    void update(std::span<const Shot> shots, std::span<const BoatState> boats, double time, glm::vec2 wind, const SeaSurface* sea);
 
     std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }
     const std::vector<PointLight>& lights() const { return m_lights; }
@@ -31,6 +31,7 @@ private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, float scale, float shade = 0.5f);
     void smoke(const Shot& shot, const ShotType& type, glm::vec3 muzzle, float age, glm::vec2 wind);
     void chips(glm::vec3 at, glm::vec3 out, float size, uint32_t seed, float age, float floor);
+    void sparks(glm::vec3 at, glm::vec3 out, float size, uint32_t seed, float age);
     void column(glm::vec3 at, float size, uint32_t seed, float age);
 
     std::array<std::vector<PropInstance>, kWorldKindCount> m_instances;

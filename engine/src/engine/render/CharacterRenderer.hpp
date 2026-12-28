@@ -28,7 +28,8 @@ public:
         bool shadowOnly = false; // one's own body, seen from inside
         bool shadow = true;
     };
-    void add(const Actor& actor, const Dressed& look, Options options);
+    void add(const Actor& actor, const Dressed& look, Options options) { add(actor.position(), actor.rotation(), actor.scale(), actor.skin(), look, options); }
+    void add(glm::vec3 position, const glm::quat& rotation, float scale, const std::array<SkinMatrix, kJointCount>& skin, const Dressed& look, Options options);
     void add(const Actor& actor, const Dressed& look) { add(actor, look, Options{}); }
 
     void prepare(uint32_t frameIndex, glm::vec3 camera, const Frustum& frustum); // before drawing any of it

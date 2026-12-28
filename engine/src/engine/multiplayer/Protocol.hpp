@@ -2,6 +2,7 @@
 
 #include "engine/boats/Boat.hpp"
 #include "engine/combat/Shots.hpp"
+#include "engine/combat/Weapons.hpp"
 #include "engine/characters/Appearance.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/items/Adventure.hpp"
@@ -37,7 +38,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f51; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f61; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 8;
@@ -45,6 +46,7 @@ inline constexpr size_t kMaxTraders = 12;
 inline constexpr size_t kMaxNameLength = 15;
 inline constexpr size_t kConfigPartSize = 1000;
 inline constexpr size_t kInputsPerPacket = 36;
+inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
@@ -119,6 +121,7 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.moveY);
     s.value(m.buttons);
     s.value(m.tool);
+    s.value(m.weapon);
     s.value(m.turn);
     s.value(m.target);
     if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y);
@@ -242,6 +245,18 @@ template <class S> void serialize(S& s, PlayerSnapshot& m) {
     s.value(p.fed);
     if (p.rod > kRodCount) p.rod = 0;
     if (p.bobber >= kBobberCount) p.bobber = 0;
+    s.value(p.weapon);
+    if (p.weapon >= weapons().size()) p.weapon = 0;
+    s.value(p.loaded);
+    s.value(p.salvo);
+    auto flags = static_cast<uint8_t>((p.aiming ? 1 : 0) | (p.trigger ? 2 : 0));
+    s.value(flags);
+    p.aiming = flags & 1, p.trigger = flags & 2;
+    if (p.tool != Tool::Weapon) return;
+    s.value(p.handling); // exactly: the client goes on counting from here
+    if (p.handling >= Handling::Count) p.handling = Handling::Ready;
+    s.value(p.ready);
+    s.value(p.pull);
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
@@ -333,6 +348,17 @@ template <class S> void serialize(S& s, Sighting& m) {
     s.value(m.until);
     if constexpr (S::kReading) if (m.kind >= SightKind::Count) s.fail();
 }
+template <class S> void serialize(S& s, Arsenal& m) {
+    uint16_t owned = 0;
+    for (size_t i = 0; i < kMaxWeapons; ++i) owned = static_cast<uint16_t>(owned | (m.weapons[i].owned ? 1u << i : 0u));
+    s.value(owned);
+    for (size_t i = 0; i < kMaxWeapons; ++i) {
+        m.weapons[i].owned = owned >> i & 1;
+        if (m.weapons[i].owned) s.value(m.weapons[i].upgrades);
+    }
+    for (size_t i = 1; i < m.ammo.size(); ++i) s.value(m.ammo[i]);
+}
+
 template <class S> void serializeShare(S& s, float& v) { // 0..2 in steps of a 127th
     auto n = static_cast<uint8_t>(std::clamp(std::lround(v * 127.0f), 0l, 255l));
     s.value(n);
@@ -371,6 +397,7 @@ template <class S> void serialize(S& s, TackleBox& m) {
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
+    serialize(s, m.arsenal);
     serializeList(s, m.items, kMaxItems);
     serializeList(s, m.hunts, kMaxHunts);
     serializeList(s, m.holes, kMaxHoles);
@@ -437,13 +464,18 @@ template <class S> void serialize(S& s, Shot& m) {
         if constexpr (S::kReading) s.fail();
     }
     s.value(m.shooter);
+    s.value(m.salvo);
+    s.value(m.pellet);
     s.value(m.boat);
     s.vec(m.from);
     s.vec(m.velocity);
     s.value(m.fired);
     s.value(m.end);
     if (m.end >= ShotEnd::Count) m.end = ShotEnd::Spent;
-    if (m.end != ShotEnd::Flying) s.value(m.flight), s.value(m.struck);
+    if (m.end == ShotEnd::Flying) return;
+    s.value(m.flight), s.value(m.struck);
+    s.vec(m.lodged);
+    for (int i = 0; i < 3; ++i) small(s, m.along[i], -1.0f, 1.0f);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {

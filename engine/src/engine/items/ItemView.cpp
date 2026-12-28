@@ -2,6 +2,7 @@
 
 #include "engine/boats/Damage.hpp"
 #include "engine/characters/Outfits.hpp"
+#include "engine/combat/Weapons.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Uses.hpp"
 
@@ -28,6 +29,7 @@ Outfit outfitOf(TownRole role) {
     case TownRole::FurnitureSeller: return Outfit::Joiner;
     case TownRole::Merchant: return Outfit::Merchant;
     case TownRole::Barber: return Outfit::Barber;
+    case TownRole::Weaponsmith: return Outfit::Smith;
     case TownRole::TreasureTrader: break;
     }
     return Outfit::Trader;
@@ -47,6 +49,7 @@ void ItemView::clear() {
     m_swinging.clear();
     m_people.end();
     m_people.begin();
+    m_ownArms.rest();
 }
 
 // struggle: 0 = lies still
@@ -216,6 +219,8 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         shine(item.spec(), p, base, false, static_cast<float>(item.id));
     }
     for (const Hole& h : adventure.holes) add(PropKind::DugHole, h.position, lean({h.position.x, h.position.z}), {0.5f, 0.0f, 1.0f, 0.0f}, 0.4f + 0.6f * std::min(static_cast<float>(h.depth) / kDigStrokes, 1.0f));
+    m_ease = 1.0f - std::exp(-13.0f * dt);
+    m_arrows = adventure.arsenal.left(Ammo::Arrow) > 0;
     for (const Person& person : people) {
         const auto held = std::ranges::find(adventure.items, person.id, &ItemState::holder);
         inHands(person, held != adventure.items.end() ? &*held : nullptr, boats, sim, eye, time, dt);
@@ -358,9 +363,162 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
             const Held h = inFist(body, kRight);
             add(PropKind::Spyglass, Held{h.position - h.rotation * glm::vec3(0.0f, 0.10f, 0.0f), h.rotation * turn(-glm::half_pi<float>(), kX)}, 1.1f * size);
         }
+    } else if (p.tool == Tool::Weapon && free) {
+        weapon(person, body, at, q, own, time);
     } else if (p.tool == Tool::Map && free && !own) { // one's own is drawn large on the screen
         const float width = glm::length(body.grip(BodySide::Left).position - body.grip(kRight).position);
         add(PropKind::MapScroll, spread(body), 0.5f * width / 0.222f);
+    }
+}
+
+namespace {
+// One's own hands, seen from inside: where the weapon is before the camera (x to the left), and how it is turned.
+struct View {
+    float at;
+    glm::vec3 position; // metres
+    glm::vec3 turned;   // degrees: x tips the top forward, y turns it to the left, z tips it to the right
+};
+std::pair<glm::vec3, glm::quat> between(std::span<const View> keys, float t) {
+    size_t i = 0;
+    while (i + 2 < keys.size() && t > keys[i + 1].at) ++i;
+    const View &a = keys[i], &b = keys[i + 1];
+    const float s = glm::smoothstep(a.at, b.at, t);
+    const auto rotation = [](glm::vec3 d) { return turn(glm::radians(d.y), kY) * turn(glm::radians(d.x), kX) * turn(glm::radians(-d.z), {0, 0, 1}); };
+    return {glm::mix(a.position, b.position, s), glm::slerp(rotation(a.turned), rotation(b.turned), s)};
+}
+using Path = std::array<View, 5>;
+const std::array<Path, 3> kSwordSwings{{
+    // From high on the right down to the left, back again, and straight down
+    {{{0.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}, {0.20f, {-0.42f, -0.06f, 0.36f}, {-14, -20, 38}}, {0.40f, {-0.05f, -0.14f, 0.60f}, {78, 14, -40}}, {0.56f, {0.26f, -0.36f, 0.46f}, {98, 62, -62}}, {1.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}}},
+    {{{0.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}, {0.20f, {0.16f, -0.16f, 0.40f}, {10, 46, -52}}, {0.40f, {-0.10f, -0.18f, 0.62f}, {82, 0, 24}}, {0.56f, {-0.46f, -0.26f, 0.42f}, {88, -62, 40}}, {1.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}}},
+    {{{0.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}, {0.22f, {-0.16f, 0.10f, 0.36f}, {-34, 0, 6}}, {0.40f, {-0.10f, -0.12f, 0.60f}, {74, 4, 0}}, {0.56f, {-0.10f, -0.46f, 0.50f}, {116, 6, 0}}, {1.0f, {-0.25f, -0.26f, 0.50f}, {24, 6, -8}}}},
+}};
+const Path kThrust{{{0.0f, {-0.22f, -0.24f, 0.48f}, {52, 8, 0}}, {0.18f, {-0.28f, -0.20f, 0.28f}, {80, 6, 0}}, {0.38f, {-0.10f, -0.13f, 0.86f}, {87, 4, 0}}, {0.52f, {-0.10f, -0.14f, 0.82f}, {87, 4, 0}}, {1.0f, {-0.22f, -0.24f, 0.48f}, {52, 8, 0}}}};
+
+glm::vec3 bowTip(bool tall, float side) { return {0.0f, side * (tall ? 0.88f : 0.58f), tall ? -0.17f : -0.14f}; } // meshBow
+constexpr float kArrowLength = 0.755f, kArrowRest = 0.024f;
+} // namespace
+
+void ItemView::weapon(const Person& person, const Actor& body, glm::vec3 at, const glm::quat& view, bool own, double time) {
+    const PlayerState& p = person.state;
+    const WeaponType& type = weapons()[p.weapon];
+    const float size = own ? 1.0f : body.scale(), ready = p.ready;
+    const glm::vec4 plain{0.5f, 0.0f, 1.0f, 0.0f};
+    const float raised = p.handling == Handling::Raising ? glm::smoothstep(0.0f, 1.0f, ready) : 1.0f;
+    const auto sway = [&](float slower) { return static_cast<float>(std::sin(time * 1.7 / static_cast<double>(slower))); };
+    const float pace = std::min(glm::length(glm::vec2(p.velocity.x, p.velocity.z)) / 5.0f, 1.0f);
+    const glm::vec3 carried = glm::vec3(0.012f * static_cast<float>(std::sin(time * 8.0)), 0.012f * static_cast<float>(std::cos(time * 16.0)), 0.0f) * pace + glm::vec3(0.0f, 0.004f * sway(1.0f) - 0.35f * (1.0f - raised), 0.0f);
+    float& aimed = m_aimed[person.id]; // 0..1, eased
+    aimed += ((p.aiming ? 1.0f : 0.0f) - aimed) * m_ease;
+    Held h;
+    // One's own hands on it: a point and two directions of the weapon, brought into the view
+    const auto on = [&](glm::vec3 point, glm::vec3 thumb, glm::vec3 knuckles, float natural) {
+        const glm::quat back = glm::conjugate(view);
+        return OwnArms::Hand{back * (h.position - at + h.rotation * point), back * (h.rotation * thumb), back * (h.rotation * knuckles), natural};
+    };
+    const auto grasp = [&](const OwnArms::Hand& left, const OwnArms::Hand& right) { m_ownArms.pose(at, view, buildOf(person.look), left, right), m_ownRight = right.at; };
+    const OwnArms::Hand idle{{0.30f, -0.62f, 0.10f}, {0.0f, 0.0f, 1.0f}, {0.0f, -1.0f, 0.0f}, 0.5f, 0.35f}; // below the view
+    const auto blend = [](OwnArms::Hand a, const OwnArms::Hand& b, float t) {
+        a.at = glm::mix(a.at, b.at, t), a.thumb = glm::mix(a.thumb, b.thumb, t), a.knuckles = glm::mix(a.knuckles, b.knuckles, t), a.natural = glm::mix(a.natural, b.natural, t), a.grip = glm::mix(a.grip, b.grip, t), a.elbow = glm::mix(a.elbow, b.elbow, t);
+        return a;
+    };
+
+    if (type.kind == WeaponKind::Blade) {
+        const bool great = type.hold == WeaponHold::Greatsword;
+        if (own) {
+            glm::vec3 where;
+            glm::quat q;
+            const size_t round = static_cast<size_t>(p.salvo + 255 - (ready >= kSwingMeets ? 1 : 0)) % 255 % 3;
+            if (p.handling == Handling::Swinging) std::tie(where, q) = between(type.hold == WeaponHold::Rapier && round != 1 ? kThrust : kSwordSwings[great ? (round == 1 ? 2 : 0) : round], ready);
+            else std::tie(where, q) = between(type.hold == WeaponHold::Rapier ? kThrust : kSwordSwings[0], 0.0f);
+            where = glm::mix(where, glm::vec3(-0.20f, -0.20f, 0.50f), aimed), q = glm::slerp(q, turn(0.35f, kX) * turn(-1.05f, {0, 0, 1}), aimed); // up as a guard: across the view
+            if (great) where += glm::vec3(0.0f, 0.09f, 0.05f); // both hands are to be seen
+            h = {at + view * (where + carried), view * q};
+            const OwnArms::Hand right = on({}, kY, {0, 0, 1}, 0.8f);
+            grasp(great ? on({0.0f, -0.20f, 0.0f}, kY, {0, 0, 1}, 0.8f) : idle, right);
+        } else if (great) h = {body.grip(BodySide::Right).position, ocean::between(body, BodySide::Left, 0.0f, false).rotation};
+        else {
+            h = inFist(body, BodySide::Right);
+            if (p.handling != Handling::Swinging) h.rotation = glm::slerp(h.rotation, view * turn(-p.pitch, kX) * turn(0.30f, kX) * turn(-0.95f, {0, 0, 1}), aimed); // on guard: up and across, whatever the wrist does
+        }
+        add(type.mesh, h, size);
+        // The air it cuts through
+        auto& swishes = m_swishes[person.id];
+        const glm::vec3 up = h.rotation * kY;
+        if (p.handling == Handling::Swinging && ready > 0.14f && ready < 0.62f) swishes.push_back({time, h.position + up * (0.35f * type.length * size), h.position + up * (type.length * size)});
+        std::erase_if(swishes, [&](const Swish& s) { return time - s.when > 0.11 || time < s.when; });
+        for (size_t i = 1; i < swishes.size(); ++i)
+            for (const float k : {0.45f, 0.75f, 1.0f}) {
+                const glm::vec3 a = glm::mix(swishes[i - 1].guard, swishes[i - 1].tip, k), b = glm::mix(swishes[i].guard, swishes[i].tip, k), d = b - a;
+                if (const float l = glm::length(d); l > 0.01f && l < 1.5f) add(PropKind::ShotTrail, b, glm::rotation(glm::vec3(0, 0, 1), d / l), plain, 1.35f * l);
+            }
+        return;
+    }
+    if (type.kind == WeaponKind::Firearm) {
+        const bool pistol = type.hold == WeaponHold::Pistol, loading = p.handling == Handling::Loading;
+        const float kick = p.handling == Handling::Recoil ? std::exp(-7.0f * ready) * glm::smoothstep(0.0f, 0.06f, ready) : 0.0f;
+        if (own) {
+            const float busy = loading ? glm::smoothstep(0.0f, 0.12f, ready) * (1.0f - glm::smoothstep(0.90f, 1.0f, ready)) : 0.0f, ram = loading && ready > 0.35f && ready < 0.80f ? std::sin((ready - 0.35f) * 42.0f) : 0.0f;
+            const glm::vec3 low = pistol ? glm::vec3(-0.19f, -0.19f, 0.46f) : glm::vec3(-0.17f, -0.20f, 0.30f), sights = pistol ? glm::vec3(0.0f, -0.075f, 0.52f) : glm::vec3(0.0f, -0.078f, 0.34f), upright = pistol ? glm::vec3(-0.08f, -0.34f, 0.44f) : glm::vec3(-0.07f, -0.01f - 0.98f * type.length, 0.50f); // the muzzle before their eyes
+            const glm::vec3 where = glm::mix(glm::mix(low, sights, aimed), upright, busy) + glm::vec3(0.0f, 0.03f * kick + 0.012f * ram, -0.10f * kick) + carried * (1.0f - 0.8f * aimed);
+            h = {at + view * where, view * turn((1.0f - aimed) * 0.05f, kY) * turn(-(pistol ? 0.55f : 0.16f) * kick - (pistol ? 0.95f : 1.40f) * busy, kX)};
+            const float muzzle = type.length;
+            if (pistol) { // the left hand comes up with the powder and the ball
+                const OwnArms::Hand loads = on({0.0f, 0.07f, muzzle + 0.04f + 0.05f * ram}, {0, 0, -1}, {-1, 0, 0}, 0.3f);
+                grasp(blend(idle, loads, busy), on({0.0f, -0.028f, -0.016f}, {0.0f, 0.88f, 0.48f}, {0, 0, 1}, 0.6f));
+            } else { // the right one lets go of the stock to do that
+                OwnArms::Hand stock = on({0.0f, -0.012f, -0.015f}, {0.0f, 0.62f, 0.78f}, {0, -1, 0.4f}, 0.8f);
+                const OwnArms::Hand loads = on({0.0f, 0.03f, muzzle + 0.03f + 0.06f * ram}, {0, 0, -1}, {1, 0, 0}, 0.3f);
+                stock.elbow = -95.0f * aimed;
+                grasp(on({0.0f, 0.006f, glm::mix(0.36f, std::max(0.36f, muzzle - 0.24f), busy)}, {0, 0, 1}, {-1, 0.25f, 0}, 0.25f), blend(stock, loads, busy));
+            }
+        } else if (pistol) h = inFist(body, BodySide::Right);
+        else if (loading && ready > 0.08f && ready < 0.92f) { // stands before them, held by the fore-end
+            const glm::quat q = body.rotation() * turn(-1.36f, kX);
+            h = {body.grip(BodySide::Left).position - q * glm::vec3(0.0f, 0.0f, 0.36f * size), q};
+        } else h = ocean::between(body, BodySide::Right, 0.0f, true);
+        if (!own && pistol) h.position += h.rotation * glm::vec3(0.0f, 0.02f * size, 0.0f);
+        if (!own && pistol && (p.aiming || p.handling == Handling::Recoil)) h.rotation = view * turn(-p.pitch - 0.7f * kick, kX); // along their eyes, not as the wrist happens to be
+        add(type.mesh, h, size);
+        return;
+    }
+    // --- A bow: its string goes from tip to tip by way of the fingers
+    const bool tall = type.id == "longbow", drawing = p.handling == Handling::Drawing, has = m_arrows;
+    float pull = drawing ? glm::smoothstep(0.0f, 1.0f, ready) : 0.0f;
+    if (own) {
+        const float up = std::max(pull, 0.6f * aimed);
+        const glm::vec3 where = glm::mix(glm::vec3(-0.16f, -0.24f, 0.56f), glm::vec3(-0.035f, -0.10f, 0.58f), up) + carried;
+        h = {at + view * where, view * turn(glm::mix(-0.55f, -0.16f, up), {0, 0, 1}) * turn(glm::mix(0.10f, 0.0f, up), kY)};
+    } else {
+        h = inFist(body, BodySide::Left);
+        if (drawing || p.handling == Handling::Recoil) { // the arrow points from hand to hand
+            const glm::vec3 z = drawing ? glm::normalize(h.position - body.grip(BodySide::Right).position) : view * turn(-p.pitch, kX) * glm::vec3(0, 0, 1), side = glm::normalize(glm::cross(body.rotation() * turn(0.25f, {0, 0, 1}) * kY, z));
+            const glm::quat along = glm::quat_cast(glm::mat3(side, glm::cross(z, side), z));
+            h.rotation = drawing ? glm::slerp(h.rotation, along, glm::smoothstep(0.0f, 0.25f, ready)) : along;
+        }
+    }
+    add(type.mesh, h, size);
+    const float rest = bowTip(tall, 1.0f).z, back = rest - pull * (tall ? 0.52f : 0.40f);
+    const float hum = p.handling == Handling::Recoil ? 0.05f * std::exp(-9.0f * ready) * std::sin(90.0f * ready) : 0.0f;
+    glm::vec3 nock = h.position + h.rotation * (size * glm::vec3(0.0f, 0.0f, back + hum));
+    if (!own && drawing) nock = glm::mix(nock, body.grip(BodySide::Right).position, glm::smoothstep(0.1f, 0.5f, ready));
+    if (own) {
+        OwnArms::Hand fingers = on({0.0f, 0.0f, back}, kY, {0, 0, 1}, 0.8f);
+        const bool nocked = drawing || (has && p.handling == Handling::Ready);
+        if (!nocked) fingers.at = p.handling == Handling::Recoil && ready < 0.4f ? fingers.at + glm::vec3(-0.10f, -0.03f, -0.34f) : glm::vec3(-0.30f, -0.55f, 0.10f); // flies open past the cheek, then down to the quiver
+        if (!drawing) fingers.at = glm::mix(m_ownRight, fingers.at, m_ease);
+        grasp(on({}, kY, {0, 0, 1}, 0.8f), fingers);
+    }
+    for (const float side : {-1.0f, 1.0f}) {
+        const glm::vec3 tip = h.position + h.rotation * (size * bowTip(tall, side)), d = nock - tip;
+        add(PropKind::BowString, tip, glm::rotation(glm::vec3(0, 0, 1), glm::normalize(d)), plain, glm::length(d));
+    }
+    if (drawing || (own && has && p.handling == Handling::Ready)) {
+        const glm::vec3 lies = h.position + h.rotation * (size * glm::vec3(kArrowRest, 0.0f, 0.0f)), way = glm::normalize(lies - nock);
+        add(PropKind::Arrow, nock + way * (kArrowLength * size), glm::rotation(glm::vec3(0, 0, 1), way), plain, size);
+    } else if (!own && has && p.handling == Handling::Ready) { // the next one, in the other hand
+        const Held r = inFist(body, BodySide::Right);
+        add(PropKind::Arrow, r.position - r.rotation * glm::vec3(0.0f, 0.3f * size, 0.0f), r.rotation * turn(glm::half_pi<float>(), kX), plain, size);
     }
 }
 
