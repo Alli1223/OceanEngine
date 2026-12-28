@@ -63,8 +63,10 @@ vec3 ambientLight(vec3 n, FrameData f) {
 
 // ---- Shadows -----------------------------------------------------------------------------
 
-// Cascaded shadow map lookup with 3x3 hardware PCF. viewDepth: positive linear depth.
-float shadowFactor(FrameData f, vec3 worldPos, vec3 normal, float viewDepth) {
+// Cascaded shadow map lookup with 3x3 hardware PCF (one tap when shadowParams.w is 0). viewDepth: positive linear depth.
+// frame: where f was copied from. The cascade's matrix is read from there: indexing the shader's
+// copy of the array at run time makes some compilers (NVIDIA's) keep the whole array in slow local memory.
+float shadowFactor(FrameRef frame, FrameData f, vec3 worldPos, vec3 normal, float viewDepth) {
     float shadowDistance = f.shadowParams.z;
     if (viewDepth >= shadowDistance) return 1.0;
     int cascade = 3;
@@ -77,21 +79,26 @@ float shadowFactor(FrameData f, vec3 worldPos, vec3 normal, float viewDepth) {
     float NoL = clamp(dot(normal, L), 0.0, 1.0);
     // Normal offset grows at grazing angles, where acne is worst.
     vec3 p = worldPos + normal * f.cascadeTexel[cascade] * (1.0 + 2.0 * (1.0 - NoL));
-    vec4 c = f.shadowMatrices[cascade] * vec4(p, 1.0);
+    vec4 c = frame.f.shadowMatrices[cascade] * vec4(p, 1.0);
     vec3 uvz = vec3(c.xy * 0.5 + 0.5, c.z);
     if (any(lessThan(uvz.xy, vec2(0.0))) || any(greaterThan(uvz.xy, vec2(1.0)))) return 1.0;
-    float texel = f.shadowParams.x;
-    float sum = 0.0;
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            sum += texture(shadowMap, vec4(uvz.xy + vec2(x, y) * texel, float(cascade), uvz.z));
-    float shadow = sum / 9.0;
+    float shadow;
+    if (f.shadowParams.w > 0.5) { // soft
+        float texel = f.shadowParams.x;
+        float sum = 0.0;
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x)
+                sum += texture(shadowMap, vec4(uvz.xy + vec2(x, y) * texel, float(cascade), uvz.z));
+        shadow = sum / 9.0;
+    } else {
+        shadow = texture(shadowMap, vec4(uvz.xy, float(cascade), uvz.z)); // one tap, still filtered 2x2 by the sampler
+    }
     shadow = mix(shadow, 1.0, smoothstep(shadowDistance * 0.85, shadowDistance, viewDepth));
     return mix(1.0, shadow, f.shadowParams.y);
 }
 
 // Cheaper single-tap version for ray marching (volumetric fog).
-float shadowFactorFast(FrameData f, vec3 worldPos, float viewDepth) {
+float shadowFactorFast(FrameRef frame, FrameData f, vec3 worldPos, float viewDepth) {
     if (viewDepth >= f.shadowParams.z) return 1.0;
     int cascade = 3;
     for (int i = 0; i < 3; ++i)
@@ -99,7 +106,7 @@ float shadowFactorFast(FrameData f, vec3 worldPos, float viewDepth) {
             cascade = i;
             break;
         }
-    vec4 c = f.shadowMatrices[cascade] * vec4(worldPos, 1.0);
+    vec4 c = frame.f.shadowMatrices[cascade] * vec4(worldPos, 1.0);
     vec3 uvz = vec3(c.xy * 0.5 + 0.5, c.z);
     if (any(lessThan(uvz.xy, vec2(0.0))) || any(greaterThan(uvz.xy, vec2(1.0)))) return 1.0;
     return texture(shadowMap, vec4(uvz.xy, float(cascade), uvz.z));

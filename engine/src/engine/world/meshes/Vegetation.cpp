@@ -487,19 +487,20 @@ void meshSeagrass(MeshBuilder& b) {
     ribbons(b, 26, 0.5f, {0.3f, 0.7f}, 0.02f, 0.03f, 3, {0.05f, 0.11f, 0.04f}, {0.15f, 0.30f, 0.09f});
     b.setSway(0, [](vec3 p) { return std::max(p.y, 0.0f) * 1.8f; });
 }
-void meshCoral(MeshBuilder& b, int variant) {
+void meshCoral(MeshBuilder& b, int variant, int lod) {
     if (variant == 0) { // staghorn
         const vec3 c{0.75f, 0.35f, 0.22f};
         for (int i = 0; i < 11; ++i) {
             const float a = static_cast<float>(i) * 2.4f, h = b.rng().range(0.35f, 0.75f), r = b.rng().range(0.15f, 0.5f);
             branchTube(b, {{0, 0, 0}, aroundY(a, r * 0.6f, h * 0.5f), aroundY(a + 0.3f, r, h)}, 0.055f, 0.03f, 5, jitterColor(b.rng(), c, 0.2f));
         }
-    } else { // brain coral heads
+    } else { // brain coral heads; further off (lod 1) a quarter of the triangles
+        const int detail = lod > 0 ? 1 : 0;
         auto groove = [](vec3 d) { return std::abs(std::sin(d.x * 8.0f + 2.5f * std::sin(d.z * 6.0f + d.y * 3.0f) + d.y * 4.0f)); };
         for (int i = 0; i < 2; ++i) {
             const float r = 0.42f - 0.14f * static_cast<float>(i);
             const vec3 c = i % 2 ? vec3(0.50f, 0.22f, 0.36f) : vec3(0.58f, 0.44f, 0.18f);
-            b.sphere(aroundY(1.9f, i == 0 ? 0.0f : 0.62f, r * 0.25f), vec3(r, r * 0.8f, r), 3,
+            b.sphere(aroundY(1.9f, i == 0 ? 0.0f : 0.62f, r * 0.25f), vec3(r, r * 0.8f, r), 3 - detail,
                      [&](vec3 d) { return c * (0.35f + 0.75f * groove(d)); }, MeshMaterial::Standard,
                      [&](vec3 d) { return 0.84f + 0.18f * groove(d) + 0.08f * std::sin(d.x * 3.0f + d.z * 4.0f); });
         }
@@ -507,7 +508,7 @@ void meshCoral(MeshBuilder& b, int variant) {
             const vec3 at = aroundY(3.4f + 1.5f * static_cast<float>(i), 0.6f);
             const float y = 0.22f + 0.14f * static_cast<float>(i), r = 0.36f - 0.05f * static_cast<float>(i);
             branchTube(b, {at, at + vec3(0, y, 0)}, 0.07f, 0.05f, 5, {0.35f, 0.24f, 0.20f});
-            b.sphere(at + vec3(0, y, 0), {r, 0.035f, r}, 2, [](vec3 d) { return vec3(0.62f, 0.36f, 0.24f) * (0.7f + 0.3f * d.y); }, MeshMaterial::Standard,
+            b.sphere(at + vec3(0, y, 0), {r, 0.035f, r}, 2 - detail, [](vec3 d) { return vec3(0.62f, 0.36f, 0.24f) * (0.7f + 0.3f * d.y); }, MeshMaterial::Standard,
                      [i](vec3 d) { return 0.85f + 0.22f * std::sin(9.0f * std::atan2(d.z, d.x) + static_cast<float>(i)); });
         }
     }

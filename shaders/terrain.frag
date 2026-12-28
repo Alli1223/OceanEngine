@@ -59,7 +59,7 @@ void main() {
 
     float viewDepth = -(f.view * vec4(P, 1.0)).z;
     vec3 L = f.lightDir.xyz;
-    float shadow = shadowFactor(f, P, N, viewDepth);
+    float shadow = shadowFactor(pc.frame, f, P, N, viewDepth);
     float NoL = max(dot(N, L), 0.0);
     vec3 sun = mainLight(f) * celLight(NoL * shadow, f);
     vec3 ambient = ambientLight(N, f) * mix(0.8, 1.0, shadow);

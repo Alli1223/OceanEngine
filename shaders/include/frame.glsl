@@ -74,7 +74,7 @@ struct FrameData {
     mat4 shadowMatrices[4]; // world -> light clip space per cascade
     vec4 cascadeSplits;     // far view depth of each cascade
     vec4 cascadeTexel;      // world size of one shadow texel per cascade
-    vec4 shadowParams;      // x = 1 / shadow map size, y = shadow strength, z = shadow distance, w = cascade count
+    vec4 shadowParams;      // x = 1 / shadow map size, y = shadow strength, z = shadow distance, w = 1: soft (3x3 taps), 0: one tap
     vec4 cameraPos;         // xyz, w = animation time (seconds)
     vec4 lightDir;          // main directional light (towards it), w = 1 for the sun, 0 for the moon
     vec4 lightColor;        // rgb radiance, w = night factor (0 day .. 1 night)
@@ -101,7 +101,7 @@ struct FrameData {
     vec4 weatherHere;       // amounts at the camera
     vec4 weatherSea;        // xy = mean squared compression of ordinary and storm waves, z = choppiness, w = wind speed here
     vec4 lightning;         // xy = where it struck, z = brightness, w = seed; z = 0: none
-    vec4 style;             // cartoon look: x = amount, y = outlines, z = saturation
+    vec4 style;             // cartoon look: x = amount, y = outlines, z = saturation; w = fog march steps
     uvec4 counts;           // x = point lights, y = frame number, z = boats, w = weather systems
     LightBuffer lights;
     WaveBuffer waves;

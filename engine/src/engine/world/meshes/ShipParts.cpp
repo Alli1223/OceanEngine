@@ -96,7 +96,8 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
         }
         // Deck planks run along the boat.
         for (const DeckLevel* d : levels) {
-            const float w0 = hull.halfWidth(s0.z, d->y) - 0.05f, w1 = hull.halfWidth(s1.z, d->y) - 0.05f;
+            // At the bow the hull narrows to a point, so the far end's width can fall below zero.
+            const float w0 = hull.halfWidth(s0.z, d->y) - 0.05f, w1 = std::max(hull.halfWidth(s1.z, d->y) - 0.05f, 0.0f);
             if (w0 <= 0.05f) continue;
             const float widest = std::max(w0, w1), plank = 0.26f, columns = std::ceil(widest / plank);
             const bool roof = d->thickness < 0.3f && d != levels.front();

@@ -15,7 +15,6 @@ layout(set = 0, binding = 8, r32f) uniform writeonly image2D fogDepthOut;
 
 layout(push_constant) uniform Push { FrameRef frame; } pc;
 
-const int kSteps = 36;
 const float kMaxMarch = 2200.0;
 const float kWeatherHeight = 90.0; // fog and rain are marched up to here
 const float kShaftHeight = 45.0; // light shafts are marched up to this height above the sea
@@ -123,15 +122,16 @@ void main() {
     if (marchLen > 0.01) {
         float jitter = interleavedGradientNoise(vec2(px), f.counts.y);
         float prevT = 0.0;
-        for (int i = 0; i < kSteps; ++i) {
-            float s = (float(i) + jitter) / float(kSteps);
+        int steps = max(int(f.style.w), 4); // fewer on slower GPUs (RenderSettings::fogSteps)
+        for (int i = 0; i < steps; ++i) {
+            float s = (float(i) + jitter) / float(steps);
             float t = marchLen * s * s;
             float dt = t - prevT;
             prevT = t;
             vec3 p = cam + dir * (tEnter + t);
             float sigma = hazeDensity(p.y, f) + bankDensity(p, f) + weatherDensity(p, f);
             if (sigma < 1e-7) continue;
-            float shadow = shadowFactorFast(f, p, (tEnter + t) * rayToDepth);
+            float shadow = shadowFactorFast(pc.frame, f, p, (tEnter + t) * rayToDepth);
             vec3 light = sun * shadow * phase + ambient;
             float stepT = exp(-sigma * dt);
             inscatter += T * light * (1.0 - stepT); // albedo 1: scattering = extinction

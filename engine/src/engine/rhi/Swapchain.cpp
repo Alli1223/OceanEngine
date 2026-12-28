@@ -73,7 +73,12 @@ void Swapchain::create(VkExtent2D extent, PresentMode mode, VkSwapchainKHR old) 
     std::vector<VkPresentModeKHR> modes(modeCount);
     vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &modeCount, modes.data());
     VkPresentModeKHR presentMode = toVk(mode);
-    if (std::ranges::find(modes, presentMode) == modes.end()) {
+    const auto supported = [&](VkPresentModeKHR m) { return std::ranges::find(modes, m) != modes.end(); };
+    if (!supported(presentMode) && mode == PresentMode::Mailbox && supported(VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+        presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR; // not waiting for the screen matters more than tearing
+        mode = PresentMode::Immediate;
+    }
+    if (!supported(presentMode)) {
         presentMode = VK_PRESENT_MODE_FIFO_KHR; // always supported
         mode = PresentMode::Fifo;
     }
@@ -125,7 +130,8 @@ void Swapchain::create(VkExtent2D extent, PresentMode mode, VkSwapchainKHR old) 
         VkSemaphoreCreateInfo semInfo{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
         VK_CHECK(vkCreateSemaphore(m_device.handle(), &semInfo, nullptr, &m_renderFinished[i]));
     }
-    log::info("Swapchain {}x{}, {} images", m_extent.width, m_extent.height, count);
+    log::info("Swapchain {}x{}, {} images, {}", m_extent.width, m_extent.height, count,
+              m_mode == PresentMode::Fifo ? "waiting for the screen" : m_mode == PresentMode::Mailbox ? "mailbox" : "immediate");
 }
 
 bool Swapchain::acquire(VkSemaphore imageAvailable, uint32_t& imageIndex) {

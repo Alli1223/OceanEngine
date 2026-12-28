@@ -63,7 +63,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Kelp,           "kelp",           110,    0,      0,     0,     [](B& b, int) { meshKelp(b); }},
     {K::Seagrass,       "sea grass",      70,     0,      0,     0,     [](B& b, int) { meshSeagrass(b); }},
     {K::Coral0,         "staghorn coral", 110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 0); }},
-    {K::Coral1,         "brain coral",    110,    0,      0,     0,     [](B& b, int) { meshCoral(b, 1); }},
+    {K::Coral1,         "brain coral",    110,    0,      30,    0,     [](B& b, int lod) { meshCoral(b, 1, lod); }, true},
 
     houseOutside<K::Hut>("fisherman's hut"), houseInside<K::HutInside>("inside of the fisherman's hut"),
     houseOutside<K::StiltHouse>("stilt house"), houseInside<K::StiltHouseInside>("inside of the stilt house"),

@@ -136,7 +136,7 @@ void main() {
             drop = clamp(P.y - regionTerrainHeight(floorPos.xz, f), 0.0, 2.0 * drop);
             float bentLength = drop / max(-bent.y, 0.3);
             floorPos = P + bent * bentLength;
-            float shadow = shadowFactor(f, P, vec3(0, 1, 0), od);
+            float shadow = shadowFactor(pc.frame, f, P, vec3(0, 1, 0), od);
             // Rocks, boats and fish standing clear of the sea floor keep the straight view ray.
             vec3 hitPos = camPos + rayDir * min(sceneLinear / rayToDepth, 1e4);
             float object = smoothstep(0.25, 0.5, hitPos.y - regionTerrainHeight(hitPos.xz, f)) * step(sceneLinear, 1e4);
@@ -230,7 +230,7 @@ void main() {
         float pathLength = min(thickness, max(behind, 0.0) * 1.2);
 
         vec2 offset = nView.xy * vec2(1.0, -1.0) * f.waterScatter.w * clamp(pathLength, 0.0, 1.5) * 0.03;
-        float shadow = shadowFactor(f, worldPos, vec3(0, 1, 0), depth);
+        float shadow = shadowFactor(pc.frame, f, worldPos, vec3(0, 1, 0), depth);
         surfaceShadow = mix(surfaceShadow, shadow, fluidVisible ? 1.0 : 0.0);
         vec3 water = shadeWater(Nf, V, worldPos, refractedScene(inUV, offset, depth, near), pathLength, shadow, f);
         float coverage = clamp(tf.r * 3.0, 0.0, 1.0);

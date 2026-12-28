@@ -26,6 +26,8 @@ template <typename Settings, typename F> void forEach(Settings& s, F&& f) {
     f("outlines", s.outlines, 0.0f, 1.0f);
     f("mouse-speed", s.mouse, 0.2f, 3.0f);
     f("vsync", s.vsync, 0.0f, 1.0f);
+    f("graphics-quality", s.quality, 0.0f, 2.0f);
+    f("resolution", s.renderScale, 0.5f, 1.0f);
     f("compass-aboard", s.compassAboard, 0.0f, 1.0f);
     f("show-self-on-maps", s.showSelf, 0.0f, 1.0f);
 }

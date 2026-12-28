@@ -26,7 +26,7 @@ vec3 bilgeWater(vec3 p, Instance inst, FrameData f, out vec3 local, out vec3 nor
     vec2 slope = -0.85 * clamp(up.xz / max(up.y, 0.4), -0.5, 0.5);
     float t = f.cameraPos.w, z = mix(inst.params.x, inst.params.z, p.z);
     float y = inst.params.w + slope.y * (z - 0.5 * (inst.params.x + inst.params.z));
-    float width = nearest < 1.0 ? max(hullHalfWidth(f.hulls.h[hull], z, y) - 0.13, 0.0) : 0.0; // she is awash: the sea does it
+    float width = nearest < 1.0 ? max(hullHalfWidth(f.hulls, hull, z, y) - 0.13, 0.0) : 0.0; // she is awash: the sea does it
     float x = p.x * width;
     y += slope.x * x + 0.018 * sin(1.9 * x + 2.3 * t) + 0.022 * sin(1.3 * z - 1.7 * t + 0.8 * x);
     normal = quatRotate(q, normalize(vec3(-slope.x - 0.05 * cos(1.9 * x + 2.3 * t), 1.0, -slope.y - 0.045 * cos(1.3 * z - 1.7 * t + 0.8 * x))));

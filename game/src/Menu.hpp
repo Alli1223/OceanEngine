@@ -61,6 +61,7 @@ private:
     bool m_appearing = false; // first frame of a page
     std::string m_address, m_name;
     std::optional<float> m_interfaceSize; // while its slider is held: it must not move under the hand
+    std::optional<float> m_renderScale;   // while its slider is held: changing it rebuilds the screen's images
 };
 
 } // namespace game
