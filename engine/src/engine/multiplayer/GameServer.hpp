@@ -42,7 +42,7 @@ public:
     size_t playerCount() const;
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
-    void movePlayer(uint8_t id, glm::vec3 position); // where they are aboard, or on land; tests and tools
+    void movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat = {}); // where they are aboard (of that ship, or the one they are on), or on land; tests and tools
     void giveRod(uint8_t id, RodKind rod); // tests and tools
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
@@ -57,6 +57,7 @@ public:
         double hours = 0.0;        // time of day
         bool paused = false;       // nobody is there
         size_t ships = 0;
+        std::string ship; // the first of them: BoatType::id
         std::vector<std::string> players;
     };
     Stats takeStats();
@@ -92,6 +93,8 @@ private:
     void receivePackets();
     void step();
     void stepClient(Client& client);
+    void appointChooser();
+    void chooseShip(uint16_t type, bool final);
     void sendConfig(const Client& client);
     void sendSnapshots();
 
@@ -115,6 +118,9 @@ private:
     uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
     bool m_pauseWhenEmpty = false;
+    bool m_choosing = false; // SessionConfig::chooseShip, and nobody has yet
+    uint8_t m_chooser = 0;   // who may
+    double m_waited = 0.0;   // seconds the others have been waiting for them
     const AddressToken m_tokens;
 
     UdpSocket m_socket;

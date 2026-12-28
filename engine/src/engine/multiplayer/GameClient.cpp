@@ -67,6 +67,21 @@ void GameClient::sendLook(double now) {
     m_socket.send(m_server, w.data());
 }
 
+void GameClient::chooseShip(uint16_t type, bool final) {
+    if (m_ship != std::pair(type, final)) m_ship = {type, final}, m_lastShip = 0.0;
+}
+
+void GameClient::sendShip(double now) {
+    if (!m_ship || now - m_lastShip < 0.1) return;
+    m_lastShip = now;
+    ByteWriter w;
+    MessageHeader h{.type = MessageType::Ship, .session = m_session};
+    serialize(w, h);
+    w.value(m_ship->first);
+    w.value(m_ship->second);
+    m_socket.send(m_server, w.data());
+}
+
 void GameClient::sendHello() {
     ByteWriter w;
     MessageHeader h{.type = MessageType::Hello, .session = m_session};
@@ -198,6 +213,8 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
     m_received.push_back({s.time, s.players});
     while (m_received.size() > 2 && m_received.front().time < s.time - kHistorySeconds) m_received.pop_front();
     m_id = s.you;
+    m_choosing = s.choosing;
+    if (m_ship && (m_choosing != m_id || (!m_ship->second && !s.boats.empty() && s.boats.front().type == m_ship->first))) m_ship.reset(); // she is there
     const auto me = std::ranges::find(s.players, m_id, &PlayerSnapshot::id);
     if (me != s.players.end()) {
         reconcile(me->state, s.acknowledged);
@@ -484,7 +501,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         sendHello();
         m_lastHello = t;
     }
-    if (m_status == Status::Playing) sendLook(t);
+    if (m_status == Status::Playing) sendLook(t), sendShip(t);
     advanceClock(t, dt);
     if (!playing() || !m_clockSet || m_history.empty()) return;
 

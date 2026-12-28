@@ -506,19 +506,9 @@ void sharedTraders() {
     for (const auto& [b, report] : server.traders())
         if (b.trading.task == TradeTask::Sailing) ship = b.id;
     if (!ship) return check(false, "one is under way");
-    // Their own ship comes close first: what is far off moves a lot when she rolls
-    for (int i = 0; i < 5 && clients[0].predicted().boat != ship; ++i) {
-        const auto boats = server.boatsAt(1e9);
-        const BoatState* other = findBoat(boats, ship);
-        if (!other) break;
-        const glm::vec3 beside = other->toWorld({40.0f, 0.0f, -25.0f});
-        server.modifyBoats([&](std::vector<BoatState>& own) { own.front().position = {beside.x, 0.0f, beside.z}, own.front().velocity = own.front().spin = glm::vec3(0.0f); });
-        run(0.3);
-        const auto now = server.boatsAt(1e9);
-        const BoatState *from = findBoat(now, clients[0].predicted().boat), *to = findBoat(now, ship);
-        if (from && to) server.movePlayer(clients[0].id(), from->toLocal(to->toWorld(to->spec().spawns.front() + glm::vec3(0.0f, 0.6f, 0.0f))));
-        run(1.5);
-    }
+    for (const auto& [b, report] : server.traders())
+        if (b.id == ship) server.movePlayer(clients[0].id(), b.spec().spawns.front() + glm::vec3(0.0f, 0.6f, 0.0f), ship);
+    run(1.5);
     check(clients[0].predicted().boat == ship, "one can stand on her deck");
     const BoatState* there = findBoat(clients[0].boats(), ship);
     const glm::vec3 from = there ? there->position : glm::vec3(0.0f);
@@ -1938,7 +1928,7 @@ void worldFile() {
     check(standings(b).size() == 2 && standings(b)[0].points == 65 && standings(b)[0].festival == 3 && standings(b)[0].thanked && standings(b)[1].festival == kNoFestival, "with what the villages think of the crew");
 
     a.adventure.tackle = firstTackle();
-    for (const uint32_t version : {1u, 2u}) { // before there was fishing, and before there was reputation
+    for (const uint32_t version : {1u, 2u, 3u}) { // before there was fishing, and before there was reputation
         WorldSave c;
         check(decodeWorldSave(encodeWorldSave(a, version), c) == LoadResult::Loaded && c.adventure.state.gold == 4321 && standings(c).empty() && c.adventure.tackle.has_value() == (version >= 2), "a world of version " + std::to_string(version) + " is read, and nobody knows the crew yet");
     }
@@ -4765,10 +4755,101 @@ void sharedFishing() {
     check(clients[1].tackle().book[static_cast<size_t>(FishKind::Salmon)].count == 1, "everybody has it in the book");
 }
 
+// In a new world the first player picks the ship, at the pier of a big town; nobody else can.
+void chosenShip() {
+    SessionConfig c = game::makeSessionConfig({});
+    c.docked = true;
+    check(c.chooseShip && !game::makeSessionConfig({.ship = "sloop"}).chooseShip, "players choose, unless the command line has");
+    GameServer server(c);
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    size_t here = 1;
+    const auto run = [&](float seconds, const std::function<bool()>& until = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0f); ++i) {
+            for (size_t k = 0; k < here; ++k) clients[k].update(0.01f, {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (until && until()) return true;
+        }
+        return false;
+    };
+    clients[0].connect({0x7f000001, server.port()}, "First");
+    if (!run(10.0f, [&] { return clients[0].playing(); })) return check(false, "somebody plays");
+    here = 2;
+    clients[1].connect({0x7f000001, server.port()}, "Second");
+    if (!run(10.0f, [&] { return clients[1].playing(); })) return check(false, "and another");
+    check(clients[0].choosing() == clients[0].id() && clients[1].choosing() == clients[0].id(), "the first is asked, and the other knows");
+
+    const auto island = clients[0].world()->islandInCell(0, 0);
+    const IslandLayout town = layoutIsland(*clients[0].world(), *island);
+    const auto houses = std::ranges::count_if(town.props, [](const PlacedProp& p) { return houseType(p.kind) != nullptr; });
+    const auto atPier = [&](uint16_t type) {
+        const BoatState& b = clients[0].boats().front();
+        return b.type == type && linesTied(b) > 0 && glm::length(glm::vec2(b.position.x, b.position.z) - glm::vec2(town.berth->edge.x, town.berth->edge.z)) < 40.0f;
+    };
+    std::printf("  %td houses\n", houses);
+    check(houses == 50 && town.berth && atPier(1), "a town of fifty houses, and a ship at its pier");
+    clients[1].chooseShip(0, true);
+    run(0.6f);
+    check(server.boatsAt(server.time()).front().type == 1 && clients[1].choosing() != 0, "the other cannot choose");
+    clients[0].chooseShip(0, false);
+    check(run(4.0f, [&] { return atPier(0); }) && clients[0].choosing() == clients[0].id(), "the one they look at lies at the pier");
+    clients[0].chooseShip(2, false);
+    run(0.05f);
+    clients[0].chooseShip(0, true);
+    check(run(4.0f, [&] { return clients[1].choosing() == 0 && atPier(0); }), "and the one they take stays");
+    run(1.0f);
+    check(clients[0].playing() && clients[0].predicted().boat == 1 && clients[1].predicted().boat == 1 && clients[0].boats().size() >= 4 && atPier(0), "with everybody aboard");
+    clients[0].chooseShip(1, true);
+    run(0.6f);
+    check(server.boatsAt(server.time()).front().type == 0, "there is no second choice");
+
+    // If the first one leaves before choosing, the next is asked.
+    {
+        GameServer left(c);
+        if (!left.start(0)) return check(false, "server starts");
+        auto first = std::make_unique<GameClient>(jobs);
+        GameClient second(jobs);
+        const auto both = [&](float seconds, const std::function<bool()>& until) {
+            for (int i = 0; i < static_cast<int>(seconds * 100.0f); ++i) {
+                if (first) first->update(0.01f, {});
+                second.update(0.01f, {});
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                if (until()) return true;
+            }
+            return false;
+        };
+        first->connect({0x7f000001, left.port()}, "First");
+        both(10.0f, [&] { return first->playing(); });
+        second.connect({0x7f000001, left.port()}, "Second");
+        check(both(10.0f, [&] { return second.playing(); }) && second.choosing() == first->id(), "the first is asked");
+        first.reset();
+        check(both(10.0f, [&] { return second.choosing() == second.id(); }), "and the next, once they are gone");
+    }
+    int full = 0;
+    for (uint32_t seed = 1; seed <= 12; ++seed) {
+        WorldParams p = c.world;
+        p.seed = seed * 977;
+        const WorldGenerator world(p);
+        const IslandLayout l = layoutIsland(world, *world.islandInCell(0, 0));
+        full += l.berth && std::ranges::count_if(l.props, [](const PlacedProp& q) { return houseType(q.kind) != nullptr; }) == 50;
+    }
+    check(full == 12, "the town is that large in every world");
+
+    // After a restart she is still theirs; a world nobody has come to yet still asks.
+    WorldSave s;
+    check(decodeWorldSave(encodeWorldSave(server.save()), s) == LoadResult::Loaded && s.shipChosen, "it is saved");
+    GameServer next(c);
+    check(next.resume(s) && next.start(0) && next.boatsAt(0.0).size() + next.save().boats.size() >= 2 && next.save().boats.front().type == 0 && next.save().shipChosen, "and kept");
+    s.shipChosen = false;
+    GameServer unasked(c);
+    check(unasked.resume(s) && unasked.start(0) && !unasked.save().shipChosen, "or still to be made");
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

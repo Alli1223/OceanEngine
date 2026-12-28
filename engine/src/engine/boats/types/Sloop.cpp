@@ -10,6 +10,7 @@ BoatType sloop() {
     b.family = "sloop";
     b.id = "sloop";
     b.name = "Sloop";
+    b.about = "Small, nimble and easy to sail alone or with a friend.";
     b.hull.sections = {
         {-7.2f, 1.70f, -0.45f, 2.80f}, {-5.0f, 2.20f, -1.10f, 2.75f}, {-2.5f, 2.45f, -1.35f, 2.40f}, {0.0f, 2.50f, -1.40f, 2.20f},
         {2.5f, 2.30f, -1.35f, 2.25f},  {5.0f, 1.55f, -1.05f, 2.50f},  {6.8f, 0.65f, -0.45f, 2.85f},  {7.9f, 0.06f, 0.60f, 3.10f},

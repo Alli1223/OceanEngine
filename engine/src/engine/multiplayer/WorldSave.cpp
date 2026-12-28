@@ -165,7 +165,7 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         tackle(s, *a.tackle);
         s.value(a.nextChest);
     }
-    if (version >= 3) list(s, w.standings, [&](Standing& v) { s.value(v.cellX), s.value(v.cellZ), s.value(v.points), s.value(v.festival), s.value(v.thanked); });
+    if (version >= 4) list(s, w.standings, [&](Standing& v) { s.value(v.cellX), s.value(v.cellZ), s.value(v.points), s.value(v.festival), s.value(v.thanked); });
     if constexpr (S::kReading) {
         const auto gone = [](const auto& v) { return v.type == kGone; };
         std::erase_if(w.store, gone);
@@ -182,6 +182,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.time);
     s.value(save.hours);
     list(s, save.boats, [&](BoatState& v) { ship(s, v); });
+    if (version >= 3) s.value(save.shipChosen);
     adventure(s, save.adventure, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }

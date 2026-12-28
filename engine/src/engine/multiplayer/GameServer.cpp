@@ -23,6 +23,7 @@ constexpr double kClientTimeout = 8.0;
 constexpr double kBellQuiet = 8.0; // after this long the next stroke is news again
 constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets; a flood must not stop the clock
+constexpr double kChoiceTime = 90.0; // seconds the first player may keep others waiting for the choice of a ship
 constexpr double kRefloatInterval = 2.0; // seconds; finding a berth is expensive
 }
 
@@ -49,6 +50,7 @@ bool GameServer::start(uint16_t port, bool anyFree) {
         log::error("Server: port {} is not available", port);
         return false;
     }
+    m_choosing = m_config.chooseShip;
     buildWorld();
     if (m_saved) unpack(*std::exchange(m_saved, std::nullopt));
     // Clients who were here before a restart may still have revision 1 of the last server.
@@ -63,6 +65,7 @@ bool GameServer::resume(WorldSave save) {
     if (same) {
         m_time = save.time;
         if (!m_config.clockPaused) m_config.setHours(m_time, save.hours); // a clock that stands still shows what it was told to
+        if (m_config.chooseShip && save.shipChosen && !save.boats.empty()) m_config.ship = save.boats.front().type, m_config.chooseShip = false;
     }
     m_saved = std::move(save);
     return same;
@@ -70,7 +73,7 @@ bool GameServer::resume(WorldSave save) {
 
 WorldSave GameServer::save() const {
     std::scoped_lock lock(m_mutex);
-    WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .adventure = m_adventure.save()};
+    WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .shipChosen = !m_choosing, .adventure = m_adventure.save()};
     for (BoatState& boat : s.boats) boat.fitted = nullptr;
     return s;
 }
@@ -128,10 +131,10 @@ std::vector<BoatState> GameServer::boatsAt(double time) const {
     std::scoped_lock lock(m_mutex);
     return m_history.empty() ? allShips() : m_history.at(time); // before the first step
 }
-void GameServer::movePlayer(uint8_t id, glm::vec3 position) {
+void GameServer::movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat) {
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
-        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f);
+        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f), c.state.boat = boat.value_or(c.state.boat);
 }
 void GameServer::giveRod(uint8_t id, RodKind rod) {
     std::scoped_lock lock(m_mutex);
@@ -188,7 +191,7 @@ float GameServer::stepMilliseconds() const {
 }
 GameServer::Stats GameServer::takeStats() {
     std::scoped_lock lock(m_mutex);
-    Stats s{.steps = m_steps, .stepMs = m_stepMs, .slowestStepMs = std::exchange(m_slowestMs, 0.0f), .time = m_time, .hours = std::fmod(m_config.hoursAt(m_time), 24.0), .paused = m_pauseWhenEmpty && m_clients.empty(), .ships = m_boats.size(), .players = {}};
+    Stats s{.steps = m_steps, .stepMs = m_stepMs, .slowestStepMs = std::exchange(m_slowestMs, 0.0f), .time = m_time, .hours = std::fmod(m_config.hoursAt(m_time), 24.0), .paused = m_pauseWhenEmpty && m_clients.empty(), .ships = m_boats.size(), .ship = m_boats.empty() ? std::string{} : m_boats.front().spec().id, .players = {}};
     for (const auto& [address, client] : m_clients) s.players.push_back(client.name);
     return s;
 }
@@ -363,6 +366,12 @@ void GameServer::receivePackets() {
             Appearance look;
             serialize(r, look);
             if (r.ok() && known->spawned && nearTownsperson(known->state, TownRole::Barber, m_boats, *m_sim)) known->look = look;
+        } else if (known && h.type == MessageType::Ship) {
+            uint16_t type = 0;
+            bool final = false;
+            r.value(type);
+            r.value(final);
+            if (r.ok() && type < boatTypes().size() && m_choosing && known->id == m_chooser) chooseShip(type, final);
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
             m_adventure.leave(known->id);
@@ -377,6 +386,25 @@ void GameServer::receivePackets() {
         }
         return gone;
     });
+}
+
+// Whoever came first, or the next if they have left.
+void GameServer::appointChooser() {
+    if (!m_choosing || m_clients.empty()) return void(m_chooser = 0);
+    const auto who = [](const auto& e) { return e.second.id; };
+    if (!std::ranges::contains(m_clients, m_chooser, who)) m_chooser = who(*std::ranges::min_element(m_clients, {}, who)), m_waited = 0.0;
+    if (m_clients.size() > 1 && (m_waited += kServerStep) > kChoiceTime) m_choosing = false, m_chooser = 0; // perhaps they are not even there
+}
+
+// The one they look at is at the pier at once. Everybody starts again aboard her.
+void GameServer::chooseShip(uint16_t type, bool final) {
+    if (type != m_config.ship) {
+        if (!m_pendingConfig) m_pendingConfig = m_config;
+        m_pendingConfig->ship = type;
+    }
+    if (!final) return;
+    m_choosing = false, m_chooser = 0;
+    log::info("Server: they take the {}", boatTypes()[type].name);
 }
 
 void GameServer::sendConfig(const Client& client) {
@@ -471,6 +499,7 @@ void GameServer::step() {
         }
     }
     receivePackets();
+    appointChooser();
     if (m_pauseWhenEmpty && m_clients.empty()) return;
     m_adventure.fitOut(m_boats);
     for (auto& [address, client] : m_clients) stepClient(client);
@@ -535,7 +564,7 @@ void GameServer::stepTraders() {
         people.emplace_back(p.x, p.z);
         boarded.push_back(client.state.boat);
     }
-    m_traders.step(m_config.traders, {*m_sim, m_boats, people, boarded}, static_cast<float>(kServerStep));
+    m_traders.step(m_choosing ? 0 : m_config.traders, {*m_sim, m_boats, people, boarded}, static_cast<float>(kServerStep));
     for (const uint16_t id : m_traders.takeGone()) m_adventure.shipGone(id);
 }
 
@@ -544,6 +573,7 @@ void GameServer::sendSnapshots() {
     s.time = m_time;
     s.configRevision = m_revision;
     s.boats = allShips();
+    s.choosing = m_chooser;
     for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state, c.look});
     for (const auto& [address, c] : m_clients) {
         ByteWriter w;

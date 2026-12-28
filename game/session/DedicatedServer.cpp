@@ -128,7 +128,7 @@ std::string statusJson(const ocean::GameServer::Stats& s, double ticksPerSecond,
     for (const std::string& name : s.players) players += (players.empty() ? "" : ",") + jsonText(name);
     return std::format("{{\"tick_rate\":{:.2f},\"tick_target\":{:.0f},\"step_ms\":{:.3f},\"slowest_step_ms\":{:.3f},\"uptime\":{:.0f},\"paused\":{},\"world_time\":{:.0f},\"hour\":{:.2f},"
                        "\"ships\":{},\"players\":[{}],\"max_players\":{},\"seed\":{},\"ship\":{},\"weather\":{},\"port\":{},\"protocol\":{}}}\n",
-                       ticksPerSecond, 1.0 / ocean::kServerStep, s.stepMs, s.slowestStepMs, uptime, s.paused, s.time, s.hours, s.ships, players, ocean::kMaxPlayers, seed, jsonText(options.ship),
+                       ticksPerSecond, 1.0 / ocean::kServerStep, s.stepMs, s.slowestStepMs, uptime, s.paused, s.time, s.hours, s.ships, players, ocean::kMaxPlayers, seed, jsonText(s.ship),
                        jsonText(ocean::weatherModeName(options.weather)), options.port, ocean::kProtocolMagic);
 }
 
@@ -145,7 +145,7 @@ int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions
     if (!keeper.load(server, config.world.seed)) return EXIT_FAILURE;
     if (!server.start(options.port)) return EXIT_FAILURE;
     if (!keeper.begin(server)) return EXIT_FAILURE;
-    ocean::log::info("Server: world seed {}, ship {}, weather {}, room for {} players", config.world.seed, options.ship, ocean::weatherModeName(options.weather), ocean::kMaxPlayers);
+    ocean::log::info("Server: world seed {}, ship {}, weather {}, room for {} players", config.world.seed, options.ship.empty() ? "of the first player's choice" : options.ship, ocean::weatherModeName(options.weather), ocean::kMaxPlayers);
     using Clock = std::chrono::steady_clock;
     const auto began = Clock::now();
     auto last = began;
