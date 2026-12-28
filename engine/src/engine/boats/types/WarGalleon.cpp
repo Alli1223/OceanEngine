@@ -8,6 +8,7 @@ BoatType warGalleon() {
     BoatType b = galleon();
     b.family = b.id = "war-galleon";
     b.name = "War galleon";
+    b.about = "Ten cannons on her upper decks, and the same rooms below.";
     b.topSpeed = 9.4f; // the guns weigh something
     b.turnRate = 0.22f;
     b.trade = 0.0f; // no merchant sails her

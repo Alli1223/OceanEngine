@@ -80,7 +80,9 @@ ocean::SessionConfig makeSessionConfig(const SessionOptions& options) {
     c.sea.weather.mode = c.sea.weather.previous = options.weather;
     const auto& ships = ocean::boatTypes();
     for (size_t i = 0; i < ships.size(); ++i)
-        if (ships[i].id == options.ship) c.ship = static_cast<uint16_t>(i);
+        if (ships[i].id == (options.ship.empty() ? "galleon" : options.ship)) c.ship = static_cast<uint16_t>(i);
+    c.chooseShip = options.ship.empty();
+    c.world.homeRadius = 620.0f, c.world.homeHouses = 50; // they start at one of the largest towns there are
     c.fleet = true;
     c.traders = options.traders;
     for (const auto& [name, value] : options.worldOverrides)

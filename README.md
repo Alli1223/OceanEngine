@@ -75,6 +75,10 @@ Good to know:
   (`kProtocolMagic`). With a different one, the client keeps saying "Connecting to".
 - There is room for 16 players. There is no password: whoever knows the address can join.
 - While nobody is there, time stands still.
+- In a new world the first player to join chooses the ship at the pier; the others see who is
+  choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
+  `--ship galleon`, `galleon-80s`, `sloop`, `barge` or `junk` in the settings nobody is asked.
+- The world starts at a harbour town of 50 houses. `--world size=210` makes it a village.
 - The world is made from the settings. What the crew has changed is saved: see below.
 
 ### The saved world
@@ -82,7 +86,7 @@ Good to know:
 With `--save-file PATH` the server keeps its world in a file and goes on from there after a
 restart. The systemd service does so by itself; a server started by hand only if told to.
 
-- Saved are the gold, the furniture in the store and aboard, the ships (where they are,
+- Saved are the gold, the furniture in the store and aboard, the ships (which one was chosen, where they are,
   sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the markets, the
   chart, the fishing tackle, the catch book, the fish in the chests and the clock. Players are not: they come back aboard the first ship, and what they
   carried lies where they stood.
@@ -145,7 +149,7 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1).
 
 `ocean --show PAGE` opens one screen at once: `title`, `join`, `connecting`, `pause`,
-`settings`, `trade`, `deliveries`, `shop`, `store` or `chart`.
+`settings`, `trade`, `deliveries`, `shop`, `store`, `chart` or `ship` (the choice of a ship).
 
 `creator` and `barber` show the two places where players change how they look.
 

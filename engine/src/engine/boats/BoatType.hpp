@@ -135,6 +135,7 @@ enum class ShipStyle : uint8_t {
 struct BoatType {
     std::string family;    // types that are the same ship in another style share this
     std::string id, name;
+    std::string about; // for those who choose a ship
     HullShape hull;
 
     // Handling

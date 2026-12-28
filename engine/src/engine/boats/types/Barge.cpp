@@ -15,6 +15,7 @@ BoatType barge() {
     b.family = "barge";
     b.id = "barge";
     b.name = "Dutch barge";
+    b.about = "Broad, flat and homely, with a cosy cabin. In no hurry.";
     b.hull.fullness = 0.16f; // flat-bottomed
     // width: half the beam at the height of the main deck
     const auto section = [&](float z, float width, float keel, float rim) { b.hull.sections.push_back({z, width * std::pow((rim - keel) / (kMain - keel), b.hull.fullness), keel, rim}); };

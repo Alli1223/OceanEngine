@@ -122,6 +122,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         else m_menu.setName(options.name);
     }
     const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty() || !options.rod.empty() || !options.fish.empty();
+    m_config.chooseShip = (m_config.chooseShip && m_interactive && !scripted) || options.show == "ship"; // pictures and tests start at once
     if (!options.join.empty()) join(options.join);
     else if (m_interactive && !scripted) openMenu(Menu::Page::Title);
     else host();
@@ -295,7 +296,7 @@ void OceanGame::apply(const PlayerSettings& s) {
 
 void OceanGame::showAtOnce() {
     const std::string& page = m_options.show;
-    if (page.empty() || m_showStep > 2) return;
+    if (page.empty() || page == "ship" || m_showStep > 2) return;
     using enum Menu::Page;
     for (const auto& [name, menu] : {std::pair("title", Title), std::pair("join", Join), std::pair("connecting", Connecting), std::pair("pause", Pause), std::pair("settings", Settings), std::pair("creator", Look)})
         if (page == name) {
@@ -370,6 +371,7 @@ void OceanGame::fishAlone(ocean::PlayerControls& controls) {
     controls.act = line ? line->phase == ocean::LinePhase::Bite || (line->phase == ocean::LinePhase::Fight && line->tension < 0.75f) : !p.carrying && m_fishStep > 70 && p.charge >= 0.0f && p.charge < 0.75f && !p.lineOut;
 }
 
+bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen(); }
 void OceanGame::closePanels() {
     m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close();
 }
@@ -426,6 +428,7 @@ void OceanGame::showLooks(float dt) {
         m_dressing = true;
     } else if (std::exchange(m_dressing, false) && !m_client) applyCameraPreset(0);
     if (m_barber.isOpen()) m_barber.show(m_camera, m_renderer->characters(), m_mirror, screen, dt);
+    if (m_shipPanel.isOpen() && m_client && !m_client->boats().empty()) m_shipPanel.look(m_camera, m_client->boats().front(), m_homeIsland, screen, dt);
 }
 
 void OceanGame::pushConfig() {
@@ -449,6 +452,7 @@ void OceanGame::followSession() {
         m_worldSeen = m_client->worldGeneration();
         // The host's own settings are newer than what comes back from the server.
         if (!hosting()) m_config = m_client->config();
+        else m_config.ship = m_client->config().ship; // but the ship has been chosen there
         m_ocean->setWaveSettings(m_config.sea.waves);
         if (rebuild) {
             if (!hosting()) m_worldParams = m_config.world;
@@ -477,7 +481,12 @@ void OceanGame::updatePlayer(float dt) {
         closePanels();
         m_panelOpen = false;
     }
-    if (!menu && !m_panelOpen && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
+    m_shipPanel.follow(m_client.get());
+    if (m_shipPanel.isOpen() && !menu) {
+        if (const int by = (input().keyPressed(GLFW_KEY_DOWN) ? 1 : 0) - (input().keyPressed(GLFW_KEY_UP) ? 1 : 0)) m_shipPanel.step(by);
+        if (input().keyPressed(GLFW_KEY_ENTER)) m_shipPanel.take();
+    }
+    if (!menu && (!m_panelOpen || m_shipPanel.isOpen()) && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
     else if (!menu && input().keyPressed(GLFW_KEY_F2)) {
         m_playing = !m_playing;
         m_noClip = false;
@@ -514,7 +523,7 @@ void OceanGame::updatePlayer(float dt) {
                 if (!fish && input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
-            const bool wasOpen = m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen();
+            const bool wasOpen = anyPanel();
             const auto what = m_client->interaction();
             if (wasOpen && ((m_chart.isOpen() && input().keyPressed(GLFW_KEY_F)) || (m_tacklePanel.isOpen() && (input().keyPressed(GLFW_KEY_F) || input().keyPressed(GLFW_KEY_J))) || input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) closePanels();
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Chart) {
@@ -531,7 +540,7 @@ void OceanGame::updatePlayer(float dt) {
                 if (const ocean::Fitting* chest = m_client->fitting(what->target)) m_tacklePanel.openChest(chest->worth);
             } else if (m_captured && input().keyPressed(GLFW_KEY_J) && !self->lineOut) m_tacklePanel.open(2);
             else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), m_tool = ocean::Tool::Hammer;
-            if (m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen()) {
+            if (anyPanel() || m_shipPanel.isOpen()) {
                 if (m_captured) captureMouse(false);
                 m_panelOpen = true;
             } else if (m_panelOpen) {
@@ -543,7 +552,7 @@ void OceanGame::updatePlayer(float dt) {
         if (m_panelOpen || closedPanel) { // whose Esc or Tab it was
         } else if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
         else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
-        if (input().keyPressed(GLFW_KEY_C)) {
+        if (input().keyPressed(GLFW_KEY_C) && !m_shipPanel.isOpen()) {
             m_noClip = !m_noClip;
             if (m_noClip) captureMouse(true);
         }
@@ -603,6 +612,7 @@ void OceanGame::updatePlayer(float dt) {
     m_holders.clear();
     for (const ocean::PlayerSnapshot& p : m_client->others()) m_holders.push_back({p.id, p.state, p.look});
     m_holders.push_back({m_client->id(), m_client->self(), m_client->look(), m_playing && !m_noClip && viewMode == ViewMode::FirstPerson});
+    if (m_shipPanel.isOpen()) m_holders.back().throughTheirEyes = false;
     if (m_barber.isOpen()) m_holders.back().state.tool = ocean::Tool::Hands, m_holders.back().throughTheirEyes = false; // drawn by showLooks()
     const glm::mat4 view = m_camera.view();
     const ocean::ItemView::Eye eye{m_camera.position(), m_camera.forward(), {view[0][1], view[1][1], view[2][1]}};
@@ -1192,7 +1202,9 @@ void OceanGame::onUI() {
     }
     if (m_playing && m_client && !m_options.hideUI) {
         if (m_noClip) drawFlightHud(ui(), m_camera, m_captured);
-        else if (m_barber.isOpen() && m_client->playing()) {
+        else if (m_shipPanel.isOpen()) {
+            if (const auto wish = m_shipPanel.draw(ui(), m_client->boats().front().type)) m_client->chooseShip(wish->type, wish->final);
+        } else if (m_barber.isOpen() && m_client->playing()) {
             const auto result = m_barber.draw(ui(), "At the barber's");
             if (result == LookEditor::Result::Done) {
                 m_look = m_barber.look();
@@ -1206,6 +1218,10 @@ void OceanGame::onUI() {
             m_adventureHud.draw(ui(), *m_client, m_camera);
             m_fishingHud.draw(ui(), *m_client);
             drawHud(ui(), *m_client, m_camera, m_captured || m_panelOpen, m_panelOpen);
+            if (const uint8_t who = m_client->choosing(); who && m_client->playing()) {
+                const auto mate = std::ranges::find(m_client->others(), who, &ocean::PlayerSnapshot::id);
+                prompt(ui(), {0.5f * ui().screen().x, 0.3f * ui().screen().y}, (mate != m_client->others().end() ? mate->name : "Somebody") + " is choosing the ship", {.size = 24.0f});
+            }
             if (m_client->playing())
                 for (const auto order : {m_furniture.draw(ui(), *m_client), m_trade.draw(ui(), *m_client), m_tacklePanel.draw(ui(), *m_client)})
                     if (order) m_order = *order;

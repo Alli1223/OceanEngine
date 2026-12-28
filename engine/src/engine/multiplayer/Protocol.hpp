@@ -26,6 +26,7 @@
 //   server -> client  Snapshot   30 / s, complete state
 //   server -> client  Adventure  30 / s, items, maps and gold: complete state too
 //   client -> server  Look       what they want to look like: only heard at a barber's, repeated until the snapshots show it
+//   client -> server  Ship       which ship it shall be, from whom Snapshot::choosing names; repeated until it is
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
@@ -36,7 +37,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f25; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f26; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 8;
@@ -47,7 +48,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -69,6 +70,7 @@ struct SessionConfig {
     bool clockPaused = false;
     double startTime = 0.0; // of the server's clock; not sent
     int traders = 0;        // ships of the islanders that sail between the villages around the crew; not sent
+    bool chooseShip = false; // in a new world the first player picks the ship; until then it is `ship`. Not sent
     bool docked = false;    // the first ship starts alongside the nearest pier, not at anchor; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
@@ -96,6 +98,7 @@ struct Snapshot {
     uint32_t configRevision = 0;
     uint32_t acknowledged = 0; // last input processed
     uint8_t you = 0;
+    uint8_t choosing = 0; // the player who is picking the ship; 0 = she has been chosen
     std::vector<BoatState> boats; // the crew's own first, then the traders
     std::vector<PlayerSnapshot> players;
 };
@@ -440,6 +443,7 @@ template <class S> void serialize(S& s, Snapshot& m) {
     s.value(m.configRevision);
     s.value(m.acknowledged);
     s.value(m.you);
+    s.value(m.choosing);
     const auto own = static_cast<size_t>(std::ranges::count_if(m.boats, [](const BoatState& b) { return !isTrader(b.id); }));
     auto ships = static_cast<uint8_t>(std::min(own, kMaxBoats)), traders = static_cast<uint8_t>(std::min(m.boats.size() - own, kMaxTraders));
     s.value(ships);
