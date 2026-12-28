@@ -185,6 +185,53 @@ void meshGlassCrate(MeshBuilder& b) {
     }
 }
 
+void meshWeddingCake(MeshBuilder& b) { // three tiers on a board, with two little people on top
+    const vec3 icing{1.00f, 0.95f, 0.85f}, pink{0.74f, 0.26f, 0.28f}, leaf{0.20f, 0.36f, 0.14f};
+    b.box({0, 0.012f, 0}, {0.28f, 0.012f, 0.205f}, kPine, kStd);
+    b.tube({{0, 0.024f, 0}, {0, 0.030f, 0}, {0, 0.040f, 0}}, {0.200f, 0.200f, 0.001f}, 20, [&](int, int) { return kBrass * 1.2f; }, kStd, false);
+    float y = 0.036f;
+    for (const glm::vec2 tier : {glm::vec2(0.178f, 0.135f), glm::vec2(0.128f, 0.115f), glm::vec2(0.080f, 0.095f)}) { // radius and height
+        const float r = tier.x, top = y + tier.y;
+        b.tube({{0, y, 0}, {0, top - 0.010f, 0}, {0, top, 0}, {0, top + 0.001f, 0}}, {r, r, r - 0.012f, 0.001f}, 24, [=](int, int) { return icing; }, kStd, false);
+        const int swags = static_cast<int>(r * 90.0f);
+        for (int i = 0; i < swags; ++i) {
+            const float a = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(swags);
+            const vec3 out{std::cos(a), 0, std::sin(a)};
+            ball(b, vec3(0, y + 0.010f, 0) + r * out, vec3(0.014f), icing * 1.08f, 1); // piped round the foot
+            ball(b, vec3(0, top - 0.018f, 0) + r * out, vec3(0.011f), i % 2 ? pink : icing * 1.08f, 1);
+            if (i % 4 == 0) {
+                ball(b, vec3(0, top + 0.010f, 0) + (r - 0.022f) * out, vec3(0.016f, 0.012f, 0.016f), pink, 1);
+                ball(b, vec3(0, top + 0.004f, 0) + (r - 0.006f) * out, vec3(0.010f, 0.005f, 0.010f), leaf, 1);
+            }
+        }
+        y = top;
+    }
+    for (const float s : {-1.0f, 1.0f}) {
+        const vec3 at{0.024f * s, y, 0}, clothes = s < 0.0f ? icing * 1.1f : vec3(0.06f, 0.09f, 0.17f);
+        b.tube({at, at + vec3(0, 0.030f, 0), at + vec3(0, 0.062f, 0), at + vec3(0, 0.064f, 0)}, {s < 0.0f ? 0.026f : 0.015f, 0.014f, 0.013f, 0.001f}, 10, [=](int, int) { return clothes; }, kStd, false);
+        ball(b, at + vec3(0, 0.078f, 0), vec3(0.015f), {0.62f, 0.40f, 0.27f}, 1);
+        ball(b, at + vec3(0, 0.086f, -0.003f), vec3(0.016f, 0.011f, 0.016f), kDark * 1.4f, 1);
+    }
+}
+void meshStrongbox(MeshBuilder& b) { // the village's savings: iron all over, and two locks
+    const float w = 0.29f, h = 0.32f, d = 0.20f;
+    const uint32_t index = b.indexCount();
+    b.box({0, 0.5f * h, 0}, {w - 0.008f, 0.5f * h - 0.004f, d - 0.008f}, kDark * 1.5f, kStd);
+    b.grainWood(index);
+    for (const float x : {-0.94f, -0.33f, 0.33f, 0.94f}) { // bands right round it
+        for (const float s : {-1.0f, 1.0f}) b.box({x * w, 0.5f * h, s * d}, {0.021f, 0.5f * h, 0.006f}, kIron, kStd);
+        b.box({x * w, h, 0}, {0.021f, 0.006f, d + 0.006f}, kIron, kStd);
+        for (const float y : {0.05f, 0.16f, 0.27f}) ball(b, {x * w, y, d + 0.007f}, vec3(0.009f), kIron * 2.2f, 1);
+    }
+    for (const float s : {-1.0f, 1.0f}) {
+        b.box({s * w, 0.5f * h, 0}, {0.006f, 0.5f * h, 0.03f}, kIron, kStd);
+        b.tube({{s * (w + 0.004f), 0.20f, -0.055f}, {s * (w + 0.035f), 0.17f, -0.045f}, {s * (w + 0.035f), 0.17f, 0.045f}, {s * (w + 0.004f), 0.20f, 0.055f}}, {0.008f, 0.008f, 0.008f, 0.008f}, 6, [](int, int) { return kIron * 1.6f; }, kStd);
+        b.box({s * 0.6f * 0.33f * w * 2.4f, 0.235f, d + 0.012f}, {0.030f, 0.036f, 0.012f}, kBrass, kStd); // a lock on either side: two people have to be there
+        b.box({s * 0.6f * 0.33f * w * 2.4f, 0.230f, d + 0.025f}, {0.005f, 0.012f, 0.002f}, kDark * 0.4f, kStd);
+    }
+    b.box({0, 0.245f, d + 0.004f}, {w, 0.006f, 0.004f}, kDark * 0.5f, kStd); // where the lid closes
+}
+
 // The merchant's: papers under a little roof, facing +Z, and a pair of crates beside it.
 void meshNoticeBoard(MeshBuilder& b) {
     const uint32_t index = b.indexCount();

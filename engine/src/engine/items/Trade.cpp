@@ -19,7 +19,7 @@ bool madeHere(const WorldGenerator& world, const Island& island, uint8_t type) {
     return t.home.empty() ? rng.chance(0.5f) : t.home == world.type(island).id && rng.chance(0.8f);
 }
 
-Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, double time, std::span<const Glut> gluts) {
+Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, double time, std::span<const Glut> gluts, std::span<const Standing> standings) {
     const ItemType& t = itemTypes()[type];
     if (!t.goods()) return {};
     const bool made = madeHere(world, island, type);
@@ -30,7 +30,10 @@ Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, dou
     const auto glut = std::ranges::find_if(gluts, [&](const Glut& g) { return g.cellX == island.cellX && g.cellZ == island.cellZ && g.type == type; });
     if (glut != gluts.end()) price *= glut->count < 0 ? std::pow(0.94f, static_cast<float>(-glut->count)) : 1.0f + 0.05f * static_cast<float>(glut->count);
     const auto whole = static_cast<uint16_t>(std::max(std::lround(price), 2l));
-    return made ? Quote{whole, static_cast<uint16_t>(whole * 4 / 5)} : Quote{0, whole};
+    const Regard regard = regardOf(standings, island);
+    if (!made) return {0, static_cast<uint16_t>(whole * (100 + premiumFor(regard)) / 100)};
+    const auto back = static_cast<uint16_t>(whole * 4 / 5); // what is made here they don't need, not even from friends
+    return {static_cast<uint16_t>(std::max((whole * (100 - discountFor(regard)) + 99) / 100, back + 1)), back};
 }
 
 std::vector<Island> villagesAround(const WorldGenerator& world, glm::vec2 p, float reach) {
@@ -41,10 +44,10 @@ std::vector<Island> villagesAround(const WorldGenerator& world, glm::vec2 p, flo
     return found;
 }
 
-std::vector<Offer> offersAt(const WorldGenerator& world, const Island& island, double time, std::span<const uint32_t> taken) {
-    std::vector<uint8_t> parcels;
+std::vector<Offer> offersAt(const WorldGenerator& world, const Island& island, double time, std::span<const uint32_t> taken, std::span<const Standing> standings) {
+    std::vector<uint8_t> parcels, treasures;
     for (size_t i = 0; i < itemTypes().size(); ++i)
-        if (itemTypes()[i].parcel) parcels.push_back(static_cast<uint8_t>(i));
+        if (itemTypes()[i].parcel) (itemTypes()[i].special ? treasures : parcels).push_back(static_cast<uint8_t>(i));
     std::vector<Island> villages = villagesAround(world, island.square);
     std::erase_if(villages, [&](const Island& i) { return i.cellX == island.cellX && i.cellZ == island.cellZ; });
     if (villages.size() > 6) villages.resize(6);
@@ -58,6 +61,15 @@ std::vector<Offer> offersAt(const WorldGenerator& world, const Island& island, d
         // Beating against the wind takes twice the way; then there is the walk at both ends.
         o.seconds = (240.0f + way / 1.9f) * (urgent ? 0.65f : 1.0f);
         o.reward = static_cast<uint16_t>(5 * std::lround((35.0f + 0.042f * way) * (itemTypes()[o.type].fragile ? 1.4f : 1.0f) * (urgent ? 1.4f : 1.0f) * rng.range(0.9f, 1.1f) / 5.0f));
+        if (std::ranges::find(taken, o.key) == taken.end()) offers.push_back(o);
+    }
+    if (regardOf(standings, island) >= Regard::Friend && !villages.empty()) { // what they would not give to just anybody
+        Rng trust(hashCombine(hashCombine(island.seed, 0x59ec1u), static_cast<uint32_t>(marketPeriod(time))));
+        const Island& to = villages[static_cast<size_t>(trust.rangeInt(static_cast<int>(villages.size()) / 2, static_cast<int>(villages.size()) - 1))]; // a good way off
+        const float way = glm::length(to.square - island.square);
+        Offer o{.key = trust.next(), .index = static_cast<uint8_t>(kOffers), .type = treasures[static_cast<size_t>(trust.rangeInt(0, static_cast<int>(treasures.size()) - 1))], .cellX = static_cast<int16_t>(to.cellX), .cellZ = static_cast<int16_t>(to.cellZ)};
+        o.seconds = 1.2f * (240.0f + way / 1.9f);
+        o.reward = static_cast<uint16_t>(5 * std::lround(2.2f * (35.0f + 0.042f * way) * trust.range(0.95f, 1.15f) / 5.0f));
         if (std::ranges::find(taken, o.key) == taken.end()) offers.push_back(o);
     }
     return offers;

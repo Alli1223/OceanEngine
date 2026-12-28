@@ -82,6 +82,7 @@ struct LaunchOptions : SessionOptions {
     int gold = 0;             // host: to start with
     int holes = 0;            // host: start with this many in the hull
     float flood = 0.0f;       // host: and this full of water, 0..1
+    int standing = 0;         // host: points with the village at the start; with 60 or more it holds a festival
     bool fullStore = false;   // host: one of every piece of furniture in the ship's store
     std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart, creator, barber
     std::optional<int> post;  // host: our player at this station of the ship, steering or hauling (BoatType::stations)

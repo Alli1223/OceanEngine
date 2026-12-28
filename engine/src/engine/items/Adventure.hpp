@@ -6,6 +6,7 @@
 #include "engine/items/Gossip.hpp"
 #include "engine/items/Item.hpp"
 #include "engine/items/Lookout.hpp"
+#include "engine/items/Reputation.hpp"
 #include "engine/items/SeaChart.hpp"
 #include "engine/items/Trade.hpp"
 #include "engine/items/Uses.hpp"
@@ -51,12 +52,13 @@ struct Hole {
 };
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
                                 BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung,
-                                Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut, Count };
+                                Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
+                                RegardRose, FestivalCalled, FestivalPresent, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
     uint8_t player = 0;
-    uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, the ship, or the type of item
+    uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, the ship, the standing, or the type of item
 };
 // Caught: the kind of fish, and with it
 inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
@@ -79,13 +81,14 @@ struct AdventureState {
     std::vector<uint32_t> taken; // offers that are gone and wishes that came true, latest last
     std::vector<Chat> chats;
     std::vector<Sighting> sightings; // what the lookouts have called, oldest first
+    std::vector<Standing> standings; // what the villages think of the crew
     std::vector<FishingLine> lines;
     std::vector<uint32_t> strays; // Swimmer::key of fish that are not with their shoal
 };
 
 std::string townspersonName(const Townsperson& person);
 uint16_t salePrice(const ItemState& item);
-uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const Glut> gluts); // of the merchant there
+uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const Glut> gluts, std::span<const Standing> standings = {}); // of the merchant there
 uint16_t furniturePrice(uint8_t type);  // 0 = not for sale
 uint16_t furnitureReturn(uint8_t type); // what one gets for it second-hand
 
@@ -168,6 +171,8 @@ public:
 
     const AdventureState& state() const { return m_state; }
     const SeaChart& chart() const { return m_chart; }
+    // They have done a village a good turn.
+    void please(const Island& island, int points, uint8_t player, const SimulationWorld& sim);
     const TackleBox& tackle() const { return m_tackle; }
     Fishing& fishing() { return m_fishing; }
     void giveTackle(); // one of everything, for tests and tools
@@ -206,8 +211,9 @@ private:
     void callOut(uint8_t id, const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim);
     void press(const Island& island, uint8_t type, int count);
     void talk(const MetVillager& to, const SimulationWorld& sim);
-    void grant(uint8_t id, PlayerState& player, const MetVillager& to, const WorldGenerator& world, double now);
+    void grant(uint8_t id, PlayerState& player, const MetVillager& to, const SimulationWorld& sim);
     void makeWay(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void celebrate(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
     void lookAfterDeliveries(std::span<const Person> people);
     FittedBoat* shipOf(uint16_t boat);
     void changed(FittedBoat& ship);

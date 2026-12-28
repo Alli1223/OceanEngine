@@ -38,6 +38,7 @@ const Lines& about(Doing doing) {
         {"Your health!", "One more, and then I'm off home. I said that an hour ago.", "They tell better stories in here than in any book."},
         {"You can smell the weather coming, if you wait.", "I count the sails. None yet today but yours.", "I went out there once. Came straight back."},
         {"Can't catch me!", "You're it!", "When I'm big I'll have a ship. A bigger one than yours."},
+        {"Come on, dance! Nobody's looking at your feet.", "I haven't danced like this since the last one!", "One, two, and round... mind the gramophone!", "All this is for you, you know."},
     }};
     return lines[static_cast<size_t>(doing)];
 }
@@ -65,6 +66,17 @@ const Lines& children() {
     return lines;
 }
 
+// To a crew they know. By what they think of them, from Regard::Known on
+const Lines& welcome(Regard regard) {
+    static const std::array<Lines, static_cast<size_t>(Regard::Count) - 1> lines{{
+        {"I know you! You brought that parcel, didn't you?", "Back again? Good. We like people who come back."},
+        {"There you are! We were wondering when you'd be in again.", "The merchant has something put by for you. Not for everybody, that.", "Friends pay less here. Don't tell the others."},
+        {"Look who's here! I'll tell everybody.", "You've done more for us than the last three mayors.", "We never worry about a parcel when it's you."},
+        {"You're home! Have you eaten?", "I've stopped thinking of you as visitors, you know.", "My youngest wants to be you. All of you."},
+    }};
+    return lines[static_cast<size_t>(regard) - 1];
+}
+
 const char* pick(const Lines& lines, uint32_t n) { return lines[n % lines.size()]; }
 
 std::string whereTo(glm::vec2 d) {
@@ -89,7 +101,7 @@ Talk tale(const WorldGenerator& world, const Island& island, uint32_t n) {
     return {how ? std::format("Nobody lives on {}, {}. My gran swore she saw lights there.", name, where) : std::format("If it's timber and peace you want, try {}. It's {}.", name, where), i};
 }
 
-std::optional<Talk> prices(const WorldGenerator& world, const Island& island, uint32_t n, double time, std::span<const Glut> gluts) {
+std::optional<Talk> prices(const WorldGenerator& world, const Island& island, uint32_t n, double time, std::span<const Glut> gluts, std::span<const Standing> standings) {
     struct Tip {
         int gain;
         std::string text;
@@ -99,11 +111,11 @@ std::optional<Talk> prices(const WorldGenerator& world, const Island& island, ui
     std::vector<Island> villages = villagesAround(world, island.square);
     for (size_t t = 0; t < itemTypes().size(); ++t) {
         const auto type = static_cast<uint8_t>(t);
-        const uint16_t here = quote(world, island, type, time, gluts).buy;
+        const uint16_t here = quote(world, island, type, time, gluts, standings).buy;
         if (here == 0) continue;
         for (const Island& v : villages) {
             if (v.id() == island.id()) continue;
-            const uint16_t there = quote(world, v, type, time, gluts).sell;
+            const uint16_t there = quote(world, v, type, time, gluts, standings).sell;
             if (there > here * 5 / 4) tips.push_back({there - here, std::format("They pay {} gold for {} in {}, {}.", there, itemTypes()[t].name, islandName(world, v), whereTo(v.square - island.square)), v});
         }
     }
@@ -125,34 +137,43 @@ double villagerTime(std::span<const Chat> chats, const Island& island, size_t vi
     return !c ? time : time < c->until ? std::min(c->held, time) : std::min(c->held + (time - c->until) * kCatchUp, time);
 }
 
-std::vector<Wish> wishesAt(const WorldGenerator& world, const Island& island, const VillageLife& life, double time, std::span<const uint32_t> taken) {
+std::vector<Wish> wishesAt(const WorldGenerator& world, const Island& island, const VillageLife& life, double time, std::span<const uint32_t> taken, std::span<const Standing> standings) {
     std::vector<uint8_t> foreign;
     for (size_t t = 0; t < itemTypes().size(); ++t)
         if (itemTypes()[t].goods() && !madeHere(world, island, static_cast<uint8_t>(t))) foreign.push_back(static_cast<uint8_t>(t));
     std::vector<Wish> out;
     if (foreign.empty() || life.people.empty()) return out;
     // They stand for two market periods: long enough to sail for it
+    const float premium = 1.0f + 0.01f * static_cast<float>(premiumFor(regardOf(standings, island)));
     Rng rng(hashCombine(hashCombine(island.seed, 0x3154u), static_cast<uint32_t>(marketPeriod(time * 0.5))));
     for (int i = 0; i < 2 + static_cast<int>(life.people.size()) / 14; ++i) {
         const auto who = static_cast<size_t>(rng.rangeInt(0, static_cast<int>(life.people.size()) - 1));
         const uint8_t type = foreign[static_cast<size_t>(rng.rangeInt(0, static_cast<int>(foreign.size()) - 1))];
-        const Wish w{.key = rng.next(), .villager = static_cast<uint8_t>(who), .type = type, .pays = static_cast<uint16_t>(std::lround(static_cast<float>(itemTypes()[type].price) * rng.range(1.9f, 2.4f)))};
+        const Wish w{.key = rng.next(), .villager = static_cast<uint8_t>(who), .type = type, .pays = static_cast<uint16_t>(std::lround(static_cast<float>(itemTypes()[type].price) * rng.range(1.9f, 2.4f) * premium))};
         if (life.people[who].job().child || std::ranges::find(taken, w.key) != taken.end() || std::ranges::any_of(out, [&](const Wish& o) { return o.villager == w.villager; })) continue;
         out.push_back(w);
     }
     return out;
 }
 
-Talk gossip(const SimulationWorld& sim, const Island& island, const VillageLife& life, size_t villager, uint8_t line, double time, std::span<const Glut> gluts, std::span<const uint32_t> taken) {
+Talk gossip(const SimulationWorld& sim, const Island& island, const VillageLife& life, size_t villager, uint8_t line, double time, std::span<const Glut> gluts, std::span<const uint32_t> taken, std::span<const Standing> standings) {
     const Villager& v = life.people[villager];
     const WorldGenerator& world = *sim.world;
-    const VillagerPose pose = life.pose(villager, time, sim.clock);
+    const VillagerPose pose = sim.pose(island, life, villager, time);
     const uint32_t n = line > 0 ? line - 1u : 0u, roll = hashCombine(v.seed, n);
     if (pose.doing == Doing::Sleep && !pose.walking) return {pick(about(Doing::Sleep), roll), {}};
     if (n % 3 == 0)
-        for (const Wish& w : wishesAt(world, island, life, time, taken))
+        for (const Wish& w : wishesAt(world, island, life, time, taken, standings))
             if (w.villager == villager) return {std::format("What I wouldn't give for {}! You can't get it here. Well, {} gold is what I'd give.", itemTypes()[w.type].name, w.pays), {}};
     const double hours = sim.clock.hoursAt(time), hour = hours - 24.0 * std::floor(hours / 24.0);
+    if (pose.doing == Doing::Dance && !pose.walking) return {pick(about(Doing::Dance), v.seed + n), {}};
+    const Regard regard = regardOf(standings, island);
+    if (const Festival* f = sim.festivalAt(island); f && n % 2 == 0) {
+        const double start = 24.0 * f->day + static_cast<double>(kFestivalFrom);
+        if (sim.celebrating(island, time)) return {pose.walking && pose.doing == Doing::Dance ? "I'm off to the square. Come along!" : "Can you hear the music? Go on, it's for you!", {}};
+        if (hours < start) return {std::format("There's a festival on the square {}, once work is done. It's for you, so don't be late!", hours > start - 17.0 ? "tonight" : "tomorrow"), {}};
+    }
+    if (regard > Regard::Stranger && n % 4 == 1) return {pick(welcome(regard), roll), {}};
     if (n == 0 && roll % 3 == 0) return {std::format("{} I'm {}.", hour < 5.0 ? "You're up late." : hour < 11.0 ? "Good morning!" : hour < 17.5 ? "Good day to you!" : "Good evening!", v.name), {}};
     if (v.job().child) return {n % 2 ? pick(children(), v.seed + n / 2) : pick(about(pose.doing), v.seed + n / 2), {}};
     switch ((n + v.seed) % 6) {
@@ -163,13 +184,13 @@ Talk gossip(const SimulationWorld& sim, const Island& island, const VillageLife&
             if (const auto big = world.nearestGiant(island.square); big && big->village)
                 return {std::format("You should see {}! {} houses, and a pier as wide as a street. It's {}.", islandName(world, *big), big->houses, whereTo(big->square - island.square)), big};
         }
-        if (const auto tip = prices(world, island, roll, time, gluts)) return *tip;
+        if (const auto tip = prices(world, island, roll, time, gluts, standings)) return *tip;
         break;
     case 2: { // where somebody else is
         const size_t other = roll % life.people.size();
         if (other == villager) break;
         const Villager& o = life.people[other];
-        const VillagerPose p = life.pose(other, time, sim.clock);
+        const VillagerPose p = sim.pose(island, life, other, time);
         const std::string who = std::format("{}, {}?", o.name, o.job().name);
         if (p.walking && p.doing != Doing::Play) return {std::format("{} Out and about, last I saw.", who), {}};
         return {std::format("{} {}{}, I should think.", who, static_cast<char>(std::toupper(doingInfo(p.doing).saying[0])), doingInfo(p.doing).saying + 1), {}};

@@ -46,9 +46,9 @@ std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client
         Bubble& b = m_bubbles[{id, c.villager}];
         if (b.line == c.line) continue;
         const double since = c.until - kSpeakSeconds;
-        b = {c.line, gossip(*client.simulation(), town->island, *town->life, c.villager, c.line, since, a.gluts, a.taken).text, c.villager, now};
+        b = {c.line, gossip(*client.simulation(), town->island, *town->life, c.villager, c.line, since, a.gluts, a.taken, a.standings).text, c.villager, now};
         const Villager& v = town->life->people[c.villager];
-        const VillagerPose p = town->life->pose(c.villager, c.held, client.simulation()->clock);
+        const VillagerPose p = client.simulation()->pose(town->island, *town->life, c.villager, c.held);
         voices.push_back({p.position + glm::vec3(0.0f, 1.3f * v.size, 0.0f), voiceOf(v), p.doing == Doing::Sleep ? 0.4f : 1.0f});
     }
     // Company makes itself heard
@@ -56,8 +56,8 @@ std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client
     for (size_t i = 0; i < town->life->people.size(); ++i) {
         const Villager& v = town->life->people[i];
         if (m_rng.uniform() > 0.11f * dt) continue;
-        const VillagerPose p = town->life->pose(i, villagerTime(a.chats, town->island, i, now), client.simulation()->clock);
-        if (p.walking ? p.doing != Doing::Play : p.doing != Doing::Chat && p.doing != Doing::Drink && p.doing != Doing::Keep) continue;
+        const VillagerPose p = client.simulation()->pose(town->island, *town->life, i, villagerTime(a.chats, town->island, i, now));
+        if (p.walking ? p.doing != Doing::Play : p.doing != Doing::Chat && p.doing != Doing::Dance && p.doing != Doing::Drink && p.doing != Doing::Keep) continue;
         if (glm::length(p.position - ear) < 22.0f) voices.push_back({p.position + glm::vec3(0.0f, 1.3f * v.size, 0.0f), voiceOf(v), 0.45f});
     }
     return voices;
@@ -73,7 +73,7 @@ void SpeechBubbles::draw(Ui& ui, const GameClient& client, const FlyCamera& came
     const double now = client.viewTime();
     auto above = [&](size_t who, float& distance) -> std::optional<glm::vec2> { // on the screen, over their head
         const Villager& v = town->life->people[who];
-        const VillagerPose p = town->life->pose(who, villagerTime(a.chats, town->island, who, now), client.simulation()->clock);
+        const VillagerPose p = client.simulation()->pose(town->island, *town->life, who, villagerTime(a.chats, town->island, who, now));
         const glm::vec3 top = p.position + glm::vec3(0.0f, p.lying ? 0.75f : p.seated() ? 1.92f * v.size : 1.86f * v.size, 0.0f);
         distance = glm::length(top - camera.position());
         const glm::vec4 clip = viewProj * glm::vec4(top, 1.0f);
@@ -86,7 +86,7 @@ void SpeechBubbles::draw(Ui& ui, const GameClient& client, const FlyCamera& came
         if (m_bubbles.contains({town->island.id(), w.villager})) continue;
         float distance = 0.0f;
         const auto at = above(w.villager, distance);
-        const VillagerPose p = town->life->pose(w.villager, now, client.simulation()->clock);
+        const VillagerPose p = client.simulation()->pose(town->island, *town->life, w.villager, now);
         if (!at || distance > 18.0f || p.doing == Doing::Sleep || (p.indoors && distance > 6.0f)) continue;
         const int alpha = static_cast<int>(230.0f * glm::clamp(1.3f - distance / 18.0f, 0.0f, 1.0f));
         const float bob = 2.0f * static_cast<float>(std::sin(std::fmod(now, 1000.0) * 2.4));

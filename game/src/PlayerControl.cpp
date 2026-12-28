@@ -309,7 +309,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
                 const Villager& v = met->villager();
                 lines = {std::format("{}, {}", v.name, v.job().name), "F  talk"};
                 if (what->kind == Interaction::Kind::Talk || held == client.adventure().items.end()) break;
-                for (const Wish& w : wishesAt(*client.world(), met->island, *met->life, client.adventure().time, client.adventure().taken))
+                for (const Wish& w : wishesAt(*client.world(), met->island, *met->life, client.adventure().time, client.adventure().taken, client.adventure().standings))
                     if (w.villager == met->who && w.type == held->type) lines.back() = std::format("F  give them {} for {} gold", held->spec().name, w.pays);
             }
             break;
@@ -327,11 +327,11 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
         case Interaction::Kind::Sell:
             if (held != client.adventure().items.end() && held->spec().isFish()) {
-                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", itemName(held->type, held->worth), fishOffer(*held, *island, client.adventure().gluts))};
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", itemName(held->type, held->worth), fishOffer(*held, *island, client.adventure().gluts, client.adventure().standings))};
                 break;
             }
             if (held != client.adventure().items.end() && held->spec().goods()) {
-                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts).sell)};
+                if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts, client.adventure().standings).sell)};
                 break;
             }
             lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
