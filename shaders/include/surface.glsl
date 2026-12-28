@@ -5,10 +5,11 @@
 
 // thin: light shines through (leaves, sails). outdoors: cannot be in a house. gloss, sharp: of the highlight.
 // soft: 0 = light in flat tones with crisp borders (toon.glsl), 1 = in gradients, as on a face
-vec3 litSurface(FrameData f, vec3 P, vec3 N, vec3 V, vec3 albedo, bool thin, bool outdoors, float gloss, float sharp, float soft) {
+// frame: where f was copied from (see shadowFactor).
+vec3 litSurface(FrameRef frame, FrameData f, vec3 P, vec3 N, vec3 V, vec3 albedo, bool thin, bool outdoors, float gloss, float sharp, float soft) {
     float viewDepth = -(f.view * vec4(P, 1.0)).z;
     vec3 L = f.lightDir.xyz;
-    float shadow = shadowFactor(f, P, N, viewDepth);
+    float shadow = shadowFactor(frame, f, P, N, viewDepth);
     float wrap = thin ? 0.35 : 0.30 * soft;
     float NoL = clamp((dot(N, L) + wrap) / (1.0 + wrap), 0.0, 1.0);
     float direct = NoL * shadow;

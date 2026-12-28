@@ -129,10 +129,10 @@ void main() {
     }
     color *= inKind.z == kWeaveSkin ? mix(1.0, inShade.x, 0.5) : inShade.x;
 
-    vec3 lit = litSurface(f, P, N, V, color, false, false, gloss, sharp, inKind.z == kWeaveSkin || inKind.z == kWeaveEye ? 0.85 : inKind.z == kWeaveHair ? 0.6 : 0.4);
+    vec3 lit = litSurface(pc.frame, f, P, N, V, color, false, false, gloss, sharp, inKind.z == kWeaveSkin || inKind.z == kWeaveEye ? 0.85 : inKind.z == kWeaveHair ? 0.6 : 0.4);
     if (inKind.z == kWeaveSkin) { // light that goes in and comes out redder, where the shade begins
         float edge = dot(N, f.lightDir.xyz);
-        lit += color * vec3(0.30, 0.075, 0.035) * mainLight(f) * smoothstep(-0.30, 0.02, edge) * smoothstep(0.38, 0.04, edge) * 0.35 * shadowFactor(f, P, N, -(f.view * vec4(P, 1.0)).z);
+        lit += color * vec3(0.30, 0.075, 0.035) * mainLight(f) * smoothstep(-0.30, 0.02, edge) * smoothstep(0.38, 0.04, edge) * 0.35 * shadowFactor(pc.frame, f, P, N, -(f.view * vec4(P, 1.0)).z);
     }
     if (inKind.z == kWeaveEye) { // a glint, up and to the side of where the light comes from
         vec3 c = vec3(p.x > 0.0 ? 0.062 : -0.062, 1.452, 0.137), d = normalize(p - c);

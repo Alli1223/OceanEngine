@@ -84,8 +84,23 @@ struct RenderSettings {
     float bloomThreshold = 1.2f;
     float vignette = 0.25f;
 
+    // What a slower GPU can do without (see applyQuality). The defaults are the full picture.
+    float renderScale = 1.0f;          // the world is drawn at this fraction of the window's size, then scaled up
+    uint32_t shadowResolution = 2048;  // of each cascade
+    bool softShadows = true;           // 3x3 filtered taps, else one
+    int fogSteps = 36;                 // along each ray through the fog
+    float oceanDetail = 1.0f;          // fraction of the ocean grid's rings and segments
+    float sprayAmount = 1.0f;          // fraction of the droplets thrown up by breaking waves
+    float drawDistance = 1.0f;         // trees, rocks, houses and their shadows are drawn this much as far
+
     DebugView debugView = DebugView::Final;
 };
+
+// The picture's detail, from what an integrated GPU manages to the full picture.
+enum class GraphicsQuality : int { Low = 0, Medium, High };
+inline constexpr const char* kGraphicsQualityNames[] = {"Low", "Medium", "High"};
+// Sets the costly parts of the picture; leaves the look (cartoon, fog colour, render scale...) alone.
+void applyQuality(RenderSettings& settings, GraphicsQuality quality);
 
 struct WorldView {
     glm::mat4 view{1.0f};
@@ -172,6 +187,9 @@ private:
     void compositePass(VkCommandBuffer cmd);
     void bloomPass(VkCommandBuffer cmd);
     void tonemapPass(const FrameContext& frame);
+    void updateTargets(); // follows the window size, render scale, shadow resolution and ocean detail
+    void createScreenTargets(VkExtent2D extent);
+    void buildOceanGrid(uint32_t rings, uint32_t segments);
     void setViewport(VkCommandBuffer cmd, VkExtent2D extent) const;
     SceneTextures sceneTextures() const;
 
@@ -181,7 +199,11 @@ private:
     VkFormat m_swapchainFormat;
     RenderSettings m_settings;
     rhi::Samplers m_samplers;
-    VkExtent2D m_extent{};
+    VkExtent2D m_outputExtent{}; // the window's
+    VkExtent2D m_extent{};       // the world's: the window's times the render scale
+    uint32_t m_shadowResolution = 0;
+    uint32_t m_oceanRings = 0, m_oceanSegments = 0;
+    float m_oceanGrowth = 1.0f;
     float m_particleRadius = 0.1f;
     uint32_t m_frameNumber = 0;
 

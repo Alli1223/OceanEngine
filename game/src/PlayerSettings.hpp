@@ -15,6 +15,8 @@ struct PlayerSettings {
     float cartoon = 1.0f, outlines = 0.8f;
     float mouse = 1.0f;        // speed
     bool vsync = true;
+    float quality = 2.0f;     // ocean::GraphicsQuality: 0 low, 1 medium, 2 high
+    float renderScale = 1.0f; // the world's resolution, relative to the window's
     bool compassAboard = false, showSelf = true;
 
     // `*this` holds what to use for anything that is missing.

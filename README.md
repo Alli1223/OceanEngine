@@ -18,6 +18,21 @@ at once). Esc opens the menu while playing. The player's name, the latest server
 what is chosen under Settings are kept in `~/.config/ocean/menu.conf`, or on Windows in
 `%APPDATA%\Ocean\menu.conf`.
 
+### Slower computers
+
+Under Settings, Picture:
+
+- **Detail** (Low, Medium, High) sets the size and reach of the shadows, the steps through
+  the fog, the density of the ocean's grid, the spray, the number of lamps and how far trees,
+  rocks and houses are drawn.
+- **Resolution** draws the world at 50 to 100 % of the window's size and scales it up
+  (sharpened); the interface stays sharp. On a weak GPU this does the most.
+
+On an integrated GPU (most laptops) the game starts at Low and 75 % until something else is
+chosen. `--quality low|medium|high` and `--render-scale 0.5` override the settings for one run.
+To measure: `--probe` logs the time of each GPU pass every 120 frames, and `--no-vsync` lets
+the GPU draw as fast as it can.
+
 The dedicated server and the tests need neither Vulkan nor a window:
 
     cmake --preset server && cmake --build --preset server

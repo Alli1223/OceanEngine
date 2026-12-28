@@ -375,8 +375,8 @@ void piers() {
 // for the crew's ship, and run into nothing.
 void traders() {
     for (const BoatType& type : boatTypes()) check(type.trade <= 0.0f || type.cargo.size() >= 8, "every ship that trades has room for goods on deck");
-    int delivered = 0, waited = 0, touched = 0, aground = 0, inPiers = 0, shared = 0, leaps = 0, jumpedQueue = 0;
-    for (const uint32_t seed : {1337u, 977u, 4242u}) {
+    int delivered = 0, waited = 0, touched = 0, aground = 0, inPiers = 0, shared = 0, leaps = 0, jumpedQueue = 0, stuck = 0;
+    for (const uint32_t seed : {1337u, 4242u, 9u, 16u, 33u}) { // in the last three, ships once got in each other's way
         SessionConfig c;
         c.world.seed = seed;
         JobSystem jobs{2};
@@ -389,7 +389,7 @@ void traders() {
         TradeFleet fleet(jobs);
         fleet.clear(seed);
         std::map<uint16_t, BoatState> before;
-        std::map<uint16_t, uint32_t> tasks;
+        std::map<uint16_t, std::pair<glm::vec3, double>> stays; // where each ship lies, and since when
         std::vector<Solid> solids;
         constexpr float kStep = 0.05f;
         size_t most = 0, places = 0;
@@ -407,7 +407,6 @@ void traders() {
             for (size_t k = 0; k < ships.size(); ++k) {
                 const BoatState& b = ships[k];
                 const TradeTask task = b.trading.task;
-                uint32_t& seen = tasks[b.id];
                 const auto last = before.find(b.id);
                 if (last != before.end()) {
                     const TradeTask was = last->second.trading.task;
@@ -419,7 +418,12 @@ void traders() {
                         if (task == TradeTask::Waiting) ++waited, waitedHere += here;
                     }
                 }
-                seen |= 1u << static_cast<uint32_t>(task);
+                auto& [where, since] = stays.try_emplace(b.id, b.position, time).first->second;
+                if (glm::length(glm::vec2(b.position.x - where.x, b.position.z - where.z)) > 5.0f) where = b.position, since = time;
+                else if (time - since > 700.0) {
+                    std::printf("    seed %u, %.0f s: ship %d (type %d) has not moved for a long time, task %d\n", seed, time, b.id, b.type, static_cast<int>(task));
+                    ++stuck, since = time;
+                }
                 before.insert_or_assign(b.id, b);
                 if (reports[k].berth >= 0)
                     for (size_t o = 0; o < k; ++o) shared += reports[o].berth == reports[k].berth && reports[o].port == reports[k].port;
@@ -466,6 +470,7 @@ void traders() {
     check(shared == 0 && jumpedQueue == 0, "never two at one place, nor where the crew's ship lies");
     check(touched == 0, "they run into nobody");
     check(aground == 0 && inPiers == 0, "nor aground or into a pier");
+    check(stuck == 0, "none is stuck");
     check(leaps == 0, "and move like ships");
 }
 

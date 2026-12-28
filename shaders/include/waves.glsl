@@ -41,7 +41,10 @@ WaveSample sampleWaves(WaveBuffer waves, uint count, vec2 x0, float timeOffset, 
         WaveComponent c = waves.w[i];
         float k = c.a.z;
         float wavelength = 6.2831853 / k;
-        float A = (c.b.w > 0.0 ? gains.y : gains.x) * c.a.w * clamp(wavelength / (footprint * 6.0) - 1.0, 0.0, 1.0) * (c.b.w > 0.0 ? stormAttenuation(depth, c.b.w) : depthAttenuation(k, depth));
+        // The cheap factors first: in calm weather the storm waves are out, and far away the short ones.
+        float A = (c.b.w > 0.0 ? gains.y : gains.x) * c.a.w * clamp(wavelength / (footprint * 6.0) - 1.0, 0.0, 1.0);
+        if (A <= 0.0) continue;
+        A *= c.b.w > 0.0 ? stormAttenuation(depth, c.b.w) : depthAttenuation(k, depth);
         if (A <= 0.0) continue;
         vec2 dir = c.a.xy;
         float theta = k * dot(dir, x0) - (c.b.y + c.b.x * timeOffset);

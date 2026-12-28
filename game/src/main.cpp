@@ -16,6 +16,7 @@ namespace {
 void printUsage() {
     ocean::log::info("usage: ocean [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES|trader|trader-at-pier|trader-at-sea|trader-waiting] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
+                     "             [--quality low|medium|high] [--render-scale 0.25-1] [--no-vsync]\n"
                      "             [--join HOST[:PORT] | --host | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--standing N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--salvo SECONDS] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--save-file PATH] [--save-interval SECONDS]   (with --server)\n"
                      "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
@@ -152,6 +153,18 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             options.net.loss = percent * 0.01f;
         } else if (arg == "--probe") {
             options.probe = true;
+        } else if (arg == "--quality") {
+            const std::string_view q = next();
+            if (q == "low") options.quality = 0;
+            else if (q == "medium") options.quality = 1;
+            else if (q == "high") options.quality = 2;
+            else return false;
+        } else if (arg == "--no-vsync") {
+            options.noVsync = true;
+        } else if (arg == "--render-scale") {
+            float scale = 1.0f;
+            if (!game::parseNumber(next(), scale) || scale < 0.25f || scale > 1.0f) return false;
+            options.renderScale = scale;
         } else if (arg == "--hide-ui") {
             options.hideUI = true;
         } else {

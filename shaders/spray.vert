@@ -50,7 +50,7 @@ void main() {
 
     int slot = id / kSplashDroplets;
     if (slot < 4) {
-        vec4 s = f.splashes[slot];
+        vec4 s = slot == 0 ? f.splashes[0] : slot == 1 ? f.splashes[1] : slot == 2 ? f.splashes[2] : f.splashes[3]; // constant indices: a copy indexed at run time would sit in slow local memory (see shadowFactor)
         const float life = 1.4;
         if (s.z < 0.0 || s.z > life) return;
         // A crown thrown outwards around a taller, thinner central jet.
@@ -84,7 +84,7 @@ void main() {
         float r = hash12(vec2(id & 1023, id >> 10) + 211.7), side = (id & 1) == 0 ? 1.0 : -1.0;
         vec3 ahead = vec3(m.x, 0.0, m.z), beam = vec3(m.z, 0.0, -m.x) * side;
         float aft = 4.5 * rnd.y; // along the shoulder of the bow
-        vec3 p = s.xyz + ahead * (m.w * delay - aft) + beam * (0.2 + max(hullHalfWidth(f.hulls.h[slam / 4], f.hulls.h[slam / 4].extent.y - 0.8 - aft, 0.3), 0.15)) + vec3(0.0, 0.2, 0.0);
+        vec3 p = s.xyz + ahead * (m.w * delay - aft) + beam * (0.2 + max(hullHalfWidth(f.hulls, uint(slam / 4), f.hulls.h[slam / 4].extent.y - 0.8 - aft, 0.3), 0.15)) + vec3(0.0, 0.2, 0.0);
         float throwing = (0.45 + 0.55 * power) * (1.0 - 0.6 * rnd.y);
         vec3 v = ahead * m.w * 0.55 + beam * (1.2 + 3.4 * r) * throwing + vec3(0.0, (2.2 + 5.2 * rnd.z * (0.4 + 0.6 * r)) * throwing, 0.0);
         if (id % 5 == 0) {

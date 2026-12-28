@@ -132,6 +132,13 @@ void PropRenderer::setDynamic(uint32_t frameIndex, PropKind kind, std::span<cons
     slot.casters[k] = static_cast<uint32_t>(std::min<size_t>(count, shadowCasters));
     std::memcpy(static_cast<PropInstance*>(slot.buffer.mapped()) + slot.used, instances.data(),
                 count * sizeof(PropInstance));
+    // Bounds with room to spare: some sway, flap or ride up and down on the waves in the vertex shader.
+    slot.spheres.resize(slot.used + count);
+    const float radius = m_meshes[k][0].radius;
+    for (uint32_t i = 0; i < count; ++i) {
+        const glm::vec4& p = instances[i].positionScale;
+        slot.spheres[slot.used + i] = {glm::vec3(p), radius * p.w * 1.25f + 3.0f};
+    }
     slot.used += count;
 }
 
@@ -147,7 +154,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
             const auto [first, count] = chunk.ranges[k];
             if (count == 0) continue;
             const PropDef& def = propDef(static_cast<PropKind>(k));
-            const float limit = shadow ? def.shadowDistance : def.drawDistance;
+            const float limit = (shadow ? def.shadowDistance : def.drawDistance) * m_drawDistance;
             if (dist > limit) continue;
             // Small things don't cast shadows into the distant cascades.
             if (shadow && dist > cascadeEnd + 50.0f && def.shadowDistance < 200.0f) continue;
@@ -161,35 +168,54 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
                     const glm::vec3 at{sphere};
                     const float away = glm::length(at - camera) / (shadow ? 1.0f : m_magnification);
                     if (away > limit || !frustum.intersectsBox(at - sphere.w, at + sphere.w)) continue;
-                    const MeshRange& m = m_meshes[k][shadow && def.openings ? 2 : def.lod1 > 0.0f && away > def.lod1 ? 1 : 0];
+                    const MeshRange& m = m_meshes[k][shadow && def.openings ? 2 : def.lod1 > 0.0f && away > def.lod1 * m_drawDistance ? 1 : 0];
                     vkCmdDrawIndexed(cmd, m.indexCount, 1, m.firstIndex, m.vertexOffset, first + i);
                     ++m_drawCalls;
                     ++m_instances;
+                    m_triangles += m.indexCount / 3;
                 }
                 continue;
             }
-            size_t lod = def.lod2 > 0.0f && dist > def.lod2 ? 2 : def.lod1 > 0.0f && dist > def.lod1 ? 1 : 0;
+            // Less detail sooner when things are drawn less far.
+            size_t lod = def.lod2 > 0.0f && dist > def.lod2 * m_drawDistance ? 2 : def.lod1 > 0.0f && dist > def.lod1 * m_drawDistance ? 1 : 0;
             if (shadow) lod = cascade >= 2 ? kPropLodCount - 1 : std::min<size_t>(lod + 1, kPropLodCount - 1);
             const MeshRange& m = m_meshes[k][lod];
             vkCmdDrawIndexed(cmd, m.indexCount, count, m.firstIndex, m.vertexOffset, first);
             ++m_drawCalls;
             m_instances += count;
+            m_triangles += uint64_t{m.indexCount / 3} * count;
         }
     }
-    // Animals: few, always drawn (they move, so no per-chunk bounds).
+    // Ships, animals and what people carry: they move, so they are culled one by one, and each
+    // unbroken run of visible ones is still a single draw.
     const DynamicSlot& slot = m_dynamic[frameIndex];
     bool pushed = false;
     for (size_t k = 0; k < kPropKindCount; ++k) {
         const uint32_t first = slot.ranges[k].first, count = shadow ? slot.casters[k] : slot.ranges[k].second;
-        if (count == 0 || (shadow && propDef(static_cast<PropKind>(k)).shadowDistance <= 0.0f)) continue;
-        if (!pushed) {
-            pipeline.push(cmd, MeshPush{frame, m_vertices.address(), slot.buffer.address(), cascade, 0});
-            pushed = true;
-        }
+        const PropDef& def = propDef(static_cast<PropKind>(k));
+        if (count == 0 || (shadow && def.shadowDistance <= 0.0f)) continue;
+        const float limit = (shadow ? def.shadowDistance : def.drawDistance) * m_drawDistance;
         const MeshRange& m = m_meshes[k][0];
-        vkCmdDrawIndexed(cmd, m.indexCount, count, m.firstIndex, m.vertexOffset, first);
-        ++m_drawCalls;
-        m_instances += count;
+        uint32_t run = first;
+        const auto drawRun = [&](uint32_t end) {
+            if (end > run) {
+                if (!pushed) {
+                    pipeline.push(cmd, MeshPush{frame, m_vertices.address(), slot.buffer.address(), cascade, 0});
+                    pushed = true;
+                }
+                vkCmdDrawIndexed(cmd, m.indexCount, end - run, m.firstIndex, m.vertexOffset, run);
+                ++m_drawCalls;
+                m_instances += end - run;
+                m_triangles += uint64_t{m.indexCount / 3} * (end - run);
+            }
+            run = end + 1;
+        };
+        for (uint32_t i = first; i < first + count; ++i) {
+            const glm::vec4 s = slot.spheres[i];
+            const float away = std::max(glm::length(glm::vec3(s) - camera) - s.w, 0.0f) / (shadow ? 1.0f : m_magnification);
+            if (away > limit || !frustum.intersectsSphere(glm::vec3(s), s.w)) drawRun(i);
+        }
+        drawRun(first + count);
     }
 }
 
@@ -197,6 +223,7 @@ void PropRenderer::draw(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddres
                         const Frustum& frustum, const SceneTextures& textures) {
     m_drawCalls = 0;
     m_instances = 0;
+    m_triangles = 0;
     m_pipeline.bind(cmd);
     rhi::PushDescriptors d;
     textures.bind(d).push(m_device, cmd, m_pipeline);
@@ -208,7 +235,13 @@ void PropRenderer::draw(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddres
 void PropRenderer::drawShadow(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, uint32_t cascade,
                               glm::vec3 camera, const Frustum& frustum, float cascadeEnd) {
     m_shadowPipeline.bind(cmd);
+    if (cascade == 0) m_shadowDrawCalls = 0, m_shadowInstances = 0, m_shadowTriangles = 0;
+    const uint32_t calls = m_drawCalls;
+    const uint64_t instances = m_instances, triangles = m_triangles;
     drawKinds(cmd, m_shadowPipeline, frameIndex, frame, cascade, camera, frustum, true, cascadeEnd);
+    // drawKinds counts into the main pass's totals: move these over
+    m_shadowDrawCalls += m_drawCalls - calls, m_shadowInstances += m_instances - instances, m_shadowTriangles += m_triangles - triangles;
+    m_drawCalls = calls, m_instances = instances, m_triangles = triangles;
 }
 
 void PropRenderer::gatherRooms(glm::vec3 camera, size_t maxCount, std::vector<HouseRoom>& out) const {

@@ -87,6 +87,7 @@ private:
         uint64_t ticket = 0;    // the lower, the longer she has been waiting
         float clock = 0.0f;     // seconds at the present task
         float stopped = 0.0f;   // seconds that something has been in her way
+        float held = 0.0f;      // seconds that she could not move at all without touching somebody
         std::optional<Port> next;
         std::shared_ptr<Voyage> voyage;
     };
@@ -124,6 +125,8 @@ private:
     std::shared_ptr<Voyage> plan(glm::vec2 from, glm::vec2 to, std::vector<Shoal> shoals, const Surroundings& around);
     const BoatState* inTheWay(const Trader& t, const Surroundings& around) const;
     float giveWay(const Trader& t, const Surroundings& around) const; // radians to starboard
+    const BoatState* touching(const Trader& t, glm::vec2 wasAt, float wasHeading, const Surroundings& around) const; // with the step she has just made
+    bool haulOff(Trader& t, glm::vec2 from, const Surroundings& around); // a little way, to where there is room
     void move(Trader& t, const Surroundings& around, float dt);
     void show(Trader& t, const Surroundings& around, float dt);
 

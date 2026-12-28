@@ -8,5 +8,5 @@ void main() {
     Instance inst = pc.instances.i[gl_InstanceIndex];
     vec3 normal;
     vec3 world = animatedWorldPosition(vtx, inst, f, normal);
-    gl_Position = f.shadowMatrices[pc.cascade] * vec4(world, 1.0);
+    gl_Position = pc.frame.f.shadowMatrices[pc.cascade] * vec4(world, 1.0); // indexed in the buffer: a copy indexed at run time would sit in slow local memory
 }

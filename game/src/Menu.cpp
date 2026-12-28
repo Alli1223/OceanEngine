@@ -1,6 +1,7 @@
 #include "Menu.hpp"
 
 #include <engine/audio/Sounds.hpp>
+#include <engine/render/WorldRenderer.hpp>
 
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
@@ -267,7 +268,7 @@ void Menu::drawSettings(Ui& ui, PlayerSettings& s) {
     if (boardButton(ui, "back", foot.inset(170.0f, 0.0f), "Back")) open(m_back);
 
     constexpr float kRow = 38.0f, kHead = 50.0f;
-    const Scrolled scrolled(ui, "all", r, 3.0f * kHead + kRow * static_cast<float>(2 + ocean::kSoundGroupCount + 6 + 3) + 6.0f);
+    const Scrolled scrolled(ui, "all", r, 3.0f * kHead + kRow * static_cast<float>(2 + ocean::kSoundGroupCount + 8 + 3) + 6.0f);
     Rect rows = scrolled.rows;
     Canvas& draw = ui.canvas;
     const auto heading = [&](const char* text) {
@@ -299,6 +300,14 @@ void Menu::drawSettings(Ui& ui, PlayerSettings& s) {
     slide("Size of the interface", size, 0.8f, 1.3f, percent, &held);
     if (held) m_interfaceSize = size;
     else s.interfaceSize = size, m_interfaceSize.reset();
+    slide("Detail", s.quality, 0.0f, 2.0f, [](float v) { return std::string(ocean::kGraphicsQualityNames[std::lround(std::clamp(v, 0.0f, 2.0f))]); });
+    s.quality = std::round(s.quality);
+    bool scaling = false;
+    float scale = m_renderScale.value_or(s.renderScale);
+    slide("Resolution", scale, 0.5f, 1.0f, percent, &scaling);
+    scale = std::round(scale * 20.0f) / 20.0f; // in steps of 5 %
+    if (scaling) m_renderScale = scale;
+    else s.renderScale = scale, m_renderScale.reset();
     tick(ui, "vsync", rows.cutTop(kRow), "Wait for the screen (VSync)", s.vsync);
     heading("Playing");
     slide("Mouse speed", s.mouse, 0.2f, 3.0f, percent);
