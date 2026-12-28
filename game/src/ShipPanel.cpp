@@ -68,7 +68,7 @@ void ShipPanel::look(FlyCamera& camera, const BoatState& ship, const Island& hom
     m_size = m_size == 0.0f ? size : m_size + (size - m_size) * (1.0f - std::exp(-4.0f * dt));
     const float aspect = screen.x / std::max(screen.y, 1.0f), half = std::tan(0.5f * camera.fovY());
     const float covered = kEdge + panelWidth(screen) / screen.x, free = 1.0f - covered; // shares of the width
-    const float away = std::max(1.25f * m_size / (half * aspect * free), 1.5f * m_size / half);
+    const float away = std::max(1.65f * m_size / (half * aspect * free), 1.5f * m_size / half);
     const float out = std::atan2(home.villageDir.x, home.villageDir.y) + 0.5f;
     const glm::vec3 middle{ship.position.x, 0.62f * m_size, ship.position.z}, eye = middle + away * glm::vec3(std::sin(out), 0.16f, std::cos(out));
     const float aside = std::atan(covered * half * aspect), way = out + glm::pi<float>() + aside; // she lies in the middle of what is free

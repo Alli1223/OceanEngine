@@ -32,7 +32,8 @@ struct Townsperson {
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
 struct IslandLayout {
-    std::optional<Berth> berth; // at the head of the village pier
+    std::optional<Berth> berth; // beside the village pier
+    std::optional<Berth> head;  // across its end, facing the open sea; only if the pier is wide there. The crew's
     std::vector<Berth> berths;  // that one first, then those at the other piers
     struct Pier {
         glm::vec3 root;  // on the deck
