@@ -6,12 +6,14 @@
 #include "FishingHud.hpp"
 #include "FurniturePanel.hpp"
 #include "CharacterStage.hpp"
+#include "BookPanel.hpp"
 #include "ChartPanel.hpp"
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
+#include "Keeper.hpp"
 #include "Menu.hpp"
 #include "PlayerControl.hpp"
 #include "SessionOptions.hpp"
@@ -67,6 +69,7 @@ struct LaunchOptions : SessionOptions {
     bool dedicated = false;  // server only, no window
     std::string join;        // address of a server; empty = the menu, or host a game
     bool host = false;       // at once, without the menu
+    std::string saved;       // host this one of the player's worlds at once; a new one if there is none of that name
     std::string name;
     ocean::NetConditions net; // simulated bad connection
     std::string house;               // free camera at a house of this kind (HouseType::id) ...
@@ -93,6 +96,8 @@ struct LaunchOptions : SessionOptions {
     std::optional<float> salvo;      // for pictures: a broadside to port, fired this many seconds ago
     std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
     std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
+    bool finds = false;       // host: some of everything that can be gathered in the basket
+    std::string gather;       // host: our player stands in front of one of these (FindType::id), at home
     std::string weapon;       // host: every weapon with its upgrades and ammunition in the chest, and this one in hand; "musket:fire", "longbow:aim" and "pistol:load" show it at work
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
     bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
@@ -120,7 +125,10 @@ protected:
     void onResize(VkExtent2D extent) override;
 
 private:
-    void host();
+    void host();                           // as the command line says; only kept with --save-file
+    void hostWorld(const Menu::Choice& world); // from the menu
+    bool serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name);
+    void stopServing();                    // after a last save
     void join(const std::string& address); // as a guest; looks the address up in the background
     void connectTo(const ocean::NetAddress& server);
     void finishJoining();
@@ -136,6 +144,7 @@ private:
     bool anyPanel() const;
     void meet();           // LaunchOptions::meet
     void showLooks(float dt); // whoever is being dressed, in front of the camera
+    void goGathering(ocean::PlayerControls& controls); // LaunchOptions::gather
     void showAtOnce();     // LaunchOptions::show
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -171,6 +180,7 @@ private:
     LaunchOptions m_options;
     ocean::FlyCamera m_camera;
     std::unique_ptr<ocean::GameServer> m_server; // when hosting
+    std::unique_ptr<KeeperThread> m_keeper;      // of its world, if that is saved. Goes before the server
     std::unique_ptr<ocean::GameClient> m_client;
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
@@ -201,6 +211,9 @@ private:
     FurniturePanel m_furniture;
     TradePanel m_trade;
     TacklePanel m_tacklePanel;
+    BookPanel m_book;
+    std::optional<ocean::FindSpot> m_gatherAt;
+    int m_gatherStep = 0;
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
     WeaponSight m_sight;
@@ -224,6 +237,7 @@ private:
     std::vector<ocean::ItemView::Person> m_holders; // scratch
     std::vector<ocean::PropInstance> m_instances; // scratch
     ocean::SessionConfig m_config; // in force
+    ocean::SessionConfig m_firstConfig; // as we were started, for new worlds
     uint32_t m_configSeen = 0, m_worldSeen = 0;
     bool m_playing = true;  // as a person; otherwise the free camera
     bool m_noClip = false;  // while playing: the view flies about and the body stays where it is

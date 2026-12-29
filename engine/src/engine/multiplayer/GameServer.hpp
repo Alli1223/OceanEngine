@@ -83,7 +83,7 @@ private:
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted, tackled;          // and of the chart, and the tackle
+        std::pair<uint32_t, int> charted, tackled, foraged; // and of the chart, the tackle and the basket
     };
 
     void run(std::stop_token stop);

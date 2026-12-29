@@ -19,9 +19,10 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 5; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons
+inline constexpr uint32_t kWorldSaveVersion = 6; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered
 
 struct WorldSave {
+    std::string name; // given by the player who hosts it; servers have none
     uint32_t seed = 0;
     std::vector<uint8_t> world; // encodeWorld(): ships, cargo and maps only make sense in the same one
     double time = 0.0;          // of the sea clock

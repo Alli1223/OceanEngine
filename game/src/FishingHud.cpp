@@ -68,7 +68,7 @@ void fishingPrompts(const GameClient& client, std::vector<std::string>& lines) {
         else if (self.charge > 0.0f) lines = {"Let go to cast"};
         else {
             if (lines.empty()) lines = {"Hold click  cast, the longer the further"};
-            lines.push_back(std::format("Q / R  another bobber: {}     J  catch book", bobberType(static_cast<BobberKind>(self.bobber)).name));
+            lines.push_back(std::format("Q / R  another bobber: {}     J  the book", bobberType(static_cast<BobberKind>(self.bobber)).name));
         }
         return;
     }

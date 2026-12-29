@@ -98,7 +98,7 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
         if (shut || !isOpen()) close();
         return order;
     }
-    constexpr std::array<const char*, 3> kPages{"Rods", "Bobbers", "Catch book"};
+    constexpr std::array<const char*, 2> kPages{"Rods", "Bobbers"};
     const size_t before = m_page;
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
     if (before != m_page) m_shown.reset();
@@ -120,7 +120,7 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
             if (mine) continue;
             if (smallButton(ui, "take", rowButton(row), rack[i] ? "Take it" : "All out", here && rack[i] > 0 && !self.carrying)) order = orderFor(Order::TakeRod, static_cast<uint8_t>(i)), m_view = View::Closed;
         }
-    } else if (m_page == 1) {
+    } else {
         say("With the rod in hand, Q and R change the bobber too.");
         const Scrolled list(ui, "bobbers", r, kRow * static_cast<float>(kBobberCount));
         Rect rows = list.rows;
@@ -133,24 +133,6 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
             if (self.bobber == i) draw.text(rowButton(row).centre(), "On the line", {.size = 18.0f, .color = kGilt, .align = 0.5f});
             else if (box.has(kind)) { if (smallButton(ui, "use", rowButton(row), "Tie it on", !self.lineOut)) order = orderFor(Order::ChooseBobber, static_cast<uint8_t>(i)); }
             else draw.text(rowButton(row).centre(), std::format("{} gold", b.price), {.size = 18.0f, .color = kFaded, .align = 0.5f});
-        }
-    } else {
-        const auto found = std::ranges::count_if(box.book, [](const CatchRecord& c) { return c.count > 0; });
-        say(std::format("{} of {} kinds caught", found, kFishKindCount));
-        const Scrolled list(ui, "book", r, kRow * static_cast<float>(kFishKindCount));
-        Rect rows = list.rows;
-        for (size_t i = 0; i < kFishKindCount; ++i) {
-            const auto kind = static_cast<FishKind>(i);
-            const CatchRecord& c = box.book[i];
-            const FishType& f = fishType(kind);
-            const Ui::Scope one(ui, i);
-            const Rect row = rows.cutTop(kRow);
-            const bool on = listRow(ui, r, row, c.count ? bareName(f.name) : "???", c.count ? f.remark : f.where, 96.0f, c.count ? 140.0f : 0.0f);
-            if (c.count && (on || !m_shown)) m_shown = Shown{fishMesh(kind, Doneness::Raw), 0.6f};
-            fishPicture(draw, kind, {row.lo.x + 48.0f, row.centre().y + 2.0f}, 66.0f, c.count > 0);
-            if (!c.count) continue;
-            draw.text({row.hi.x - 10.0f, row.lo.y + 19.0f}, std::format("x{}", c.count), {.size = 19.0f, .color = kInk, .align = 1.0f});
-            draw.text({row.hi.x - 10.0f, row.lo.y + 43.0f}, "best " + weightText(fishWeight(c.best)), {.size = 17.0f, .color = kGilt, .align = 1.0f});
         }
     }
     if (shut || !isOpen()) close();

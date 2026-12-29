@@ -100,12 +100,21 @@ std::vector<uint8_t> encodeWorld(const WorldParams& world) {
     return {w.data().begin(), w.data().end()};
 }
 
+bool decodeWorld(std::span<const uint8_t> data, WorldParams& out) {
+    ByteReader r(data);
+    WorldParams world;
+    serializeWorld(r, world);
+    if (!r.ok() || !r.rest().empty()) return false;
+    out = std::move(world);
+    return true;
+}
+
 bool sameWorld(const SessionConfig& a, const SessionConfig& b) { return encodeWorld(a.world) == encodeWorld(b.world); }
 
 SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
     : world(std::make_shared<const WorldGenerator>(config.world)),
       sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)), clock(config.clock()),
-      colliders(std::make_unique<WorldColliders>(world, jobs)) {}
+      colliders(std::make_unique<WorldColliders>(world, jobs)), forage(std::make_unique<ForageMap>()) {}
 SimulationWorld::~SimulationWorld() = default;
 
 void SimulationWorld::configure(const SessionConfig& config) {

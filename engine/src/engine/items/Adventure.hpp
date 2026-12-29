@@ -3,6 +3,7 @@
 #include "engine/combat/Weapons.hpp"
 #include "engine/core/Hash.hpp"
 #include "engine/fishing/Fishing.hpp"
+#include "engine/foraging/Foraging.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Gossip.hpp"
 #include "engine/items/Item.hpp"
@@ -55,7 +56,8 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung,
                                 Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
                                 RegardRose, FestivalCalled, FestivalPresent, Struck,
-                                BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit, Count };
+                                BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit,
+                                Gathered, BasketFull, PageFilled, SoldFinds, AteFind, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -63,6 +65,7 @@ struct AdventureEvent {
     uint16_t value = 0; // gold, how many marks are left, the sighting, the hunt, the delivery, the ship, the standing, or the type of item
 };
 // Caught: the kind of fish, and with it
+// Gathered: a FindKind, and how many of them << 12. Both with
 inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
 inline constexpr uint16_t kIsBobber = 0x100; // BoughtTackle: a BobberKind, not a RodKind
 // Furniture the crew owns that is not standing anywhere at the moment.
@@ -87,6 +90,7 @@ struct AdventureState {
     std::vector<Standing> standings; // what the villages think of the crew
     std::vector<FishingLine> lines;
     std::vector<uint32_t> strays; // Swimmer::key of fish that are not with their shoal
+    std::vector<Swarm> swarms;
 };
 
 std::string townspersonName(const Townsperson& person);
@@ -100,7 +104,9 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              TakeRod, ChooseBobber, BuyRod, BuyBobber, // the kind
                              TakeStowed,                               // the so manieth in TackleBox::larder
                              Eat,
-                             BuyWeapon, BuyUpgrade, BuyAmmo };  // at the weaponsmith's: the weapon, upgradeOf(...), the Ammo
+                             BuyWeapon, BuyUpgrade, BuyAmmo,  // at the weaponsmith's: the weapon, upgradeOf(...), the Ammo
+                             SellFind, EatFind };              // from the basket: the FindKind, to sell perhaps with
+inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
 
 constexpr uint8_t upgradeOf(uint8_t weapon, size_t which) { return static_cast<uint8_t>(weapon << 4 | (which & 15)); }
@@ -109,7 +115,7 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
 };
@@ -148,6 +154,7 @@ struct AdventureSave {
     uint32_t luck = 0;     // for the dice, or every restart would throw the same again
     std::optional<TackleBox> tackle; // none in worlds from before there was fishing
     uint16_t nextChest = 1;
+    std::optional<ForageBox> forage; // likewise, from before anybody gathered anything
 };
 
 class Adventure {
@@ -181,6 +188,8 @@ public:
     void please(const Island& island, int points, uint8_t player, const SimulationWorld& sim);
     const TackleBox& tackle() const { return m_tackle; }
     Fishing& fishing() { return m_fishing; }
+    const ForageBox& forage() const { return m_forage; }
+    void fillBasket(); // for tests and tools
     void giveTackle(); // one of everything, for tests and tools
     void fillBook();
     void modifyHeld(uint8_t player, uint16_t worth); // of what they carry
@@ -252,12 +261,18 @@ private:
     void eat(uint8_t id, PlayerState& player, std::span<const BoatState> boats);
     void stepFishing(std::span<const Person> people, std::span<const BoatState> boats, SimulationWorld& sim, float dt);
     std::vector<uint8_t> rodsOut() const;
+    // Gathering (AdventureForaging.cpp)
+    void gather(uint8_t id, const PlayerState& player, uint16_t target, SimulationWorld& sim);
+    bool forageOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void stepForaging(std::span<const Person> people, SimulationWorld& sim, float dt);
+    void showPicked(SimulationWorld& sim) const; // to everybody who asks what there is
     void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);
     void keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
 
     AdventureState m_state;
     TackleBox m_tackle = firstTackle();
     Fishing m_fishing;
+    ForageBox m_forage{.revision = 1};
     std::map<uint8_t, uint8_t> m_rods; // who has which
     std::vector<Person> m_crew;        // as of the last step, only to be used within one
     uint16_t m_nextChest = 1;

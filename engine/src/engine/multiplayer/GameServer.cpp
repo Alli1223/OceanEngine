@@ -718,6 +718,18 @@ void GameServer::sendSnapshots() {
         serialize(w, tackle);
         deliver(address, c.session, w.data());
     }
+    ForageBox forage = m_adventure.forage();
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.foraged;
+        if (revision != forage.revision) revision = forage.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 27) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Forage, .session = c.session};
+        serialize(w, h);
+        serialize(w, forage);
+        deliver(address, c.session, w.data());
+    }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.
     for (auto& [address, c] : m_clients)
         for (size_t i = 0; i < m_adventure.ships().size(); ++i) {

@@ -42,6 +42,9 @@ public:
     void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     // Those who sail the islanders' ships, and the goods they carry aboard and ashore (CrewView.cpp). After update().
     void crews(std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
+    // What there is to gather around the camera, and the bees (ForageView.cpp). After update().
+    std::optional<glm::vec3> hive() const { return m_hive; } // the nearest with bees about
+    void forage(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time);
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;
@@ -79,6 +82,7 @@ private:
         float angle;
     };
     std::vector<Swinging> m_swinging; // hammocks with somebody in them
+    std::optional<glm::vec3> m_hive;
     std::array<std::vector<PropInstance>, kPropKindCount> m_instances;
     std::array<size_t, kPropKindCount> m_casters{}; // the first so many of each kind stand in the open
     std::vector<PointLight> m_lights;

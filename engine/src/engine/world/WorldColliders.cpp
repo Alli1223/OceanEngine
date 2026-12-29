@@ -51,6 +51,7 @@ Solid propSolid(PropKind kind) {
     case K::Barrels: return {{0.25f, 0.45f, -0.3f}, {0.7f, 0.5f, 0.85f}};
     case K::Fence: return {{0.0f, 0.4f, 0.0f}, {1.6f, 0.6f, 0.08f}};
     case K::FishRack: return {{0.0f, 0.8f, 0.0f}, {1.35f, 0.9f, 0.15f}};
+    case K::Beehive: return {{0.0f, 0.5f, -0.05f}, {0.30f, 0.5f, 0.30f}};
     case K::Tent: return {{0.0f, 0.8f, 0.0f}, {0.9f, 0.9f, 1.4f}};
     case K::Sailboat: return {{0.0f, 0.2f, 0.0f}, {1.0f, 0.7f, 3.1f}};
     case K::Rowboat: return {{0.0f, 0.2f, 0.0f}, {0.6f, 0.35f, 1.6f}};
@@ -81,12 +82,29 @@ Solid propSolid(PropKind kind) {
 
 } // namespace
 
+namespace {
+float thicket(PropKind kind) { // how far its leaves reach, near the ground
+    switch (kind) {
+    case PropKind::Bush0:
+    case PropKind::Bush1:
+    case PropKind::FlowerBush: return 1.25f;
+    case PropKind::Spruce:
+    case PropKind::Fir: return 1.9f;
+    case PropKind::Agave: return 0.8f;
+    case PropKind::Bamboo:
+    case PropKind::Mangrove: return 1.2f;
+    case PropKind::Reeds: return 0.5f;
+    default: return 0.0f;
+    }
+}
+} // namespace
+
 struct WorldColliders::Shared {
     std::shared_ptr<const WorldGenerator> world;
     mutable std::mutex mutex;
     struct Chunk {
         std::vector<Solid> solids;
-        std::vector<glm::vec3> posts;
+        std::vector<glm::vec3> posts, thickets;
         struct House {
             const HouseType* type;
             glm::vec3 origin;
@@ -156,6 +174,7 @@ struct WorldColliders::Shared {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
                     if (kind == PropKind::Bollard) chunk->posts.push_back(position + glm::vec3(0.0f, 0.36f * scale, 0.0f));
+                    if (const float r = thicket(kind); r > 0.0f) chunk->thickets.push_back({position.x, position.z, r * scale});
                     if (house) chunk->houses.push_back({house, position, yaw});
                     for (const Solid& shape : shapes) {
                         if (shape.half.x <= 0.0f || (!house && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost)) continue; // saplings
@@ -271,6 +290,15 @@ void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) 
         }
 }
 
+void WorldColliders::gatherThickets(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const {
+    const glm::ivec2 lo = glm::ivec2(glm::floor((p - radius) / kChunk)), hi = glm::ivec2(glm::floor((p + radius) / kChunk));
+    std::scoped_lock lock(m_shared->mutex);
+    for (int z = lo.y; z <= hi.y; ++z)
+        for (int x = lo.x; x <= hi.x; ++x)
+            if (const Shared::Chunk* chunk = m_shared->find(x, z))
+                for (const glm::vec3& t : chunk->thickets)
+                    if (glm::length(p - glm::vec2(t)) < radius) out.push_back(t);
+}
 void WorldColliders::gatherRoofs(glm::vec2 p, float radius, const std::function<void(const HouseType&, glm::vec3, float)>& found) const {
     const float reach = radius + 8.0f;
     const glm::ivec2 lo = glm::ivec2(glm::floor((p - reach) / kChunk)), hi = glm::ivec2(glm::floor((p + reach) / kChunk));

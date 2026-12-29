@@ -2,6 +2,7 @@
 
 #include "engine/fishing/FishType.hpp"
 #include "engine/fishing/Tackle.hpp"
+#include "engine/foraging/FindType.hpp"
 
 #include <cstdint>
 
@@ -172,6 +173,10 @@ void meshOpenBook(MeshBuilder&);
 void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furniture on its own
 void meshChest(MeshBuilder&, int tier);
 void meshBottle(MeshBuilder&);
+void meshFind(MeshBuilder&, FindKind); // Finds.cpp
+void meshBeehive(MeshBuilder&);
+void meshBee(MeshBuilder&);
+void meshGlint(MeshBuilder&);
 void meshShovel(MeshBuilder&);
 // Goods.cpp
 void meshNoticeBoard(MeshBuilder&);

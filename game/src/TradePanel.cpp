@@ -1,5 +1,6 @@
 #include "TradePanel.hpp"
 
+#include "BookPanel.hpp"
 #include "TacklePanel.hpp"
 
 #include "Wayfinding.hpp"
@@ -44,9 +45,9 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
     Rect head = r.cutTop(44.0f);
     const double left = (marketPeriod(a.time) + 1) * kMarketSeconds - a.time;
     goldTag(draw, {head.hi.x - 4.0f, head.centre().y}, a.gold, 25.0f, kInk);
-    constexpr std::array<const char*, 3> kPages{"Goods", "Deliveries", "Tackle"};
+    constexpr std::array<const char*, 4> kPages{"Goods", "Deliveries", "Tackle", "Your finds"};
     tabs(ui, "pages", head, kPages, m_page);
-    draw.text({head.lo.x + 350.0f, head.centre().y}, std::format("New prices and jobs in {}", clockText(left)), quiet);
+    draw.text({head.lo.x + 490.0f, head.centre().y}, std::format("New prices and jobs in {}", clockText(left)), quiet);
 
     Rect foot = r.cutBottom(44.0f);
     r.cutBottom(8.0f);
@@ -113,6 +114,8 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
         }
     } else if (m_page == 2) {
         order = TacklePanel::shop(ui, client, r);
+    } else if (m_page == 3) {
+        order = BookPanel::shop(ui, client, r, *island);
     } else {
         const auto offers = offersAt(world, *island, a.time, a.taken, a.standings);
         constexpr float kHead = 44.0f, kRow = 64.0f;

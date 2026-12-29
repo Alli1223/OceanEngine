@@ -160,6 +160,29 @@ void buildStatues(LayoutContext& ctx) {
     }
 }
 
+// A few straw hives in a row at the edge of the woods, facing the open.
+void buildBeehives(LayoutContext& ctx) {
+    const auto spot = ctx.findSpot(200, [&](glm::vec2 p, float h) -> std::optional<float> {
+        const float slope = ctx.slope(p);
+        if (h < 2.2f || h > 22.0f || slope > 0.10f || !ctx.isClear(p, 5.0f)) return std::nullopt;
+        return slope * 20.0f + 2.0f * std::abs(ctx.world.forest(ctx.island, p) - 0.5f);
+    });
+    if (!spot) return;
+    float open = ctx.rng.range(0.0f, kTwoPi), least = 2.0f;
+    for (int i = 0; i < 8; ++i) {
+        const float a = 0.125f * kTwoPi * static_cast<float>(i);
+        if (const float trees = ctx.world.forest(ctx.island, *spot + 14.0f * glm::vec2(std::sin(a), std::cos(a))); trees < least) least = trees, open = a;
+    }
+    const glm::vec2 along{std::cos(open), -std::sin(open)};
+    const int count = ctx.rng.rangeInt(3, 4);
+    for (int i = 0; i < count; ++i) {
+        const glm::vec2 p = *spot + along * (1.7f * (static_cast<float>(i) - 0.5f * static_cast<float>(count - 1))) + glm::vec2(ctx.rng.range(-0.2f, 0.2f), ctx.rng.range(-0.2f, 0.2f));
+        const float yaw = open + ctx.rng.range(-0.2f, 0.2f);
+        ctx.placeOnGround(PropKind::Beehive, p, yaw, 1.0f, 0.0f);
+        ctx.layout.hives.emplace_back(p.x, ctx.height(p), p.y, yaw);
+    }
+    ctx.clear(*spot, 3.6f);
+}
 void buildCamp(LayoutContext& ctx) {
     const auto spot = ctx.findSpot(120, [&](glm::vec2 p, float h) -> std::optional<float> {
         const float slope = ctx.slope(p);

@@ -354,6 +354,16 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             break;
         case Interaction::Kind::Use: lines = {std::format("F  {}", uses()[what->target & 0xffu].verb)}; break;
         case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
+        case Interaction::Kind::Gather: {
+            const auto find = client.find(what->target);
+            if (!find) break;
+            const FindType& type = findType(find->kind);
+            if (std::ranges::find(client.adventure().swarms, client.id(), &Swarm::player) != client.adventure().swarms.end()) lines = {"Not with all these bees around!"};
+            else if (!find->hive) lines = {std::format("F  gather {}{}", type.name, client.forage().found(find->kind) ? "" : "     New!")};
+            else if (beesAsleep(*client.simulation(), {here.x, here.z})) lines = {"F  take honeycombs", "The bees are asleep: there is time for three"};
+            else lines = {"F  snatch a honeycomb", "The bees are awake, and will not like it. They sleep at night, and stay in when it rains"};
+            break;
+        }
         case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
         case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
         case Interaction::Kind::Stow: lines = {std::format("F  put {} away     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it")}; break;
@@ -391,6 +401,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
     if (self.use) lines = {std::format("F  {}", restful(uses()[self.use - 1u]) ? uses()[self.use - 1u].leave : "stop"), "V  through your own eyes, or from outside"};
+    if (std::ranges::find(client.adventure().swarms, client.id(), &Swarm::player) != client.adventure().swarms.end()) lines = {"Bees! Run, or jump into the sea"};
     fishingPrompts(client, lines);
     weaponPrompts(client, lines);
     if (panelOpen) lines.clear(); // its keys do nothing now

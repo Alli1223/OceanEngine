@@ -101,6 +101,11 @@ void Menu::open(Page page) {
         m_back = m_page == Page::Closed ? Page::Title : m_page;
         look.open(preferences.look.value_or(ocean::Appearance::random(std::random_device{}())));
     } else look.close();
+    if (page == Page::Worlds) {
+        m_worlds = savedWorlds(worldsFolder());
+        m_sinking.reset();
+        m_worldName.clear();
+    }
     m_page = page;
     m_openFor = 0.0;
     m_appearing = true;
@@ -121,6 +126,7 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     Action action = Action::None;
     switch (m_page) {
     case Page::Title: action = drawTitle(ui, info); break;
+    case Page::Worlds: action = drawWorlds(ui, info); break;
     case Page::Join: action = drawJoin(ui); break;
     case Page::Connecting: action = drawConnecting(ui, info); break;
     case Page::Pause: action = drawPause(ui, info); break;
@@ -135,7 +141,7 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     if (m_page == shown) m_appearing = false; // else open() has just been called
 
     if (!fresh && action == Action::None && m_page == shown && ui.keyPressed(GLFW_KEY_ESCAPE)) {
-        if (shown == Page::Join) open(Page::Title);
+        if (shown == Page::Join || shown == Page::Worlds) open(Page::Title);
         else if (shown == Page::Connecting) action = Action::Cancel;
         else if (shown == Page::Pause) action = Action::Resume;
         else if (shown == Page::Settings) open(m_back);
@@ -151,7 +157,7 @@ Menu::Action Menu::drawTitle(Ui& ui, const Info& info) {
     Action action = Action::None;
     Signpost post(ui, 5, true);
     post.sign("Ocean");
-    if (post.button("Host a game")) action = Action::Host;
+    if (post.button("Host a game")) open(Page::Worlds);
     if (post.button("Join a server")) open(Page::Join);
     if (post.button("Your sailor")) m_after = Action::None, open(Page::Look);
     if (post.button("Settings")) open(Page::Settings);
@@ -183,11 +189,87 @@ Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
     post.sign("Ocean");
     if (post.button("Back to the game")) action = Action::Resume;
     if (post.button("Settings")) open(Page::Settings);
-    if (post.button(info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
+    if (post.button(info.saved ? "Save and leave" : info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
     if (post.button("Quit")) action = Action::Quit;
     std::string text = std::to_string(info.players) + (info.players == 1 ? " sailor" : " sailors") + " in this game, which goes on meanwhile.";
     if (info.hostPort) text += "\nOthers join at this computer's address, port " + std::to_string(*info.hostPort) + ".";
-    post.note(text, false);
+    if (info.failing) text = "This world cannot be saved. Is the disk full? Trying again every half minute.";
+    else if (info.saved) text += "\nThe world is saved as you play.";
+    post.note(text, info.failing);
+    return action;
+}
+
+Menu::Action Menu::drawWorlds(Ui& ui, const Info& info) {
+    constexpr float kRow = 66.0f;
+    const bool any = !m_worlds.empty();
+    const float list = any ? 14.0f + kRow * std::min(static_cast<float>(m_worlds.size()), 5.0f) : 0.0f;
+    const TextStyle problem{.size = 18.0f, .color = kRed, .wrap = 560.0f};
+    const float trouble = info.message.empty() ? 0.0f : ui.canvas.measure(info.message, problem).y + 14.0f;
+    Rect r = panel(ui, middleOf(ui, {680.0f, (any ? 330.0f : 280.0f) + list + trouble}), any ? "Your worlds" : "A new world", 5.0f);
+    Canvas& draw = ui.canvas;
+    Action action = Action::None;
+
+    const Rect back = r.cutBottom(54.0f);
+    if (boardButton(ui, "back", back.inset(170.0f, 0.0f), "Back")) open(Page::Title);
+    r.cutBottom(12.0f);
+    if (trouble > 0.0f) {
+        const Rect row = r.cutBottom(trouble);
+        draw.text({row.lo.x, row.lo.y + 0.5f * draw.lineHeight(problem)}, info.message, problem);
+    }
+    Rect fresh = r.cutBottom(50.0f);
+    if (any) {
+        const Rect title = r.cutBottom(34.0f);
+        draw.text({title.lo.x, title.centre().y}, "A new world", {.size = 20.0f, .color = kInk});
+        r.cutBottom(4.0f);
+    } else {
+        draw.text({r.lo.x, r.lo.y + 14.0f}, "Give it a name. It is saved as you play, with your ships, your cargo and your gold. You can play alone, and others can join you.", {.size = 19.0f, .color = kInk, .wrap = r.width()});
+    }
+    const Rect start = fresh.cutRight(176.0f).inset(0.0f, 3.0f);
+    fresh.cutRight(12.0f);
+    const std::string spare = freeWorldName(m_worlds);
+    bool begin = textField(ui, "world name", fresh.inset(0.0f, 3.0f), m_worldName, kMaxWorldName, spare).submitted;
+    begin |= smallButton(ui, "start", start, "Set sail");
+    const std::filesystem::path folder = worldsFolder();
+    if (begin) {
+        const std::string name = trimmed(m_worldName).empty() ? spare : trimmed(m_worldName);
+        m_choice = {.path = folder.empty() ? folder : pathForWorld(folder, name), .name = name, .fresh = true, .first = !any};
+        action = Action::Host;
+    }
+    if (!any) return action;
+
+    const Scrolled scrolled(ui, "worlds", r, kRow * static_cast<float>(m_worlds.size()));
+    Rect rows = scrolled.rows;
+    std::optional<size_t> gone;
+    for (size_t i = 0; i < m_worlds.size(); ++i) {
+        const SavedWorld& w = m_worlds[i];
+        const Ui::Scope scope(ui, i);
+        Rect row = rows.cutTop(kRow);
+        const bool good = w.state == ocean::LoadResult::Loaded, asked = m_sinking == i;
+        std::string about;
+        if (asked) about = "Delete it for good, with all that is in it?";
+        else if (good) about = std::format("{}   {} at sea   {} gold   {}", w.ship.empty() ? "No ship yet" : w.ship, timeText(w.time), w.gold, ageText(w.age));
+        else about = w.state == ocean::LoadResult::OtherVersion ? "Saved by a newer version of the game" : w.state == ocean::LoadResult::Damaged ? "The file is damaged" : "The file cannot be read";
+        listRow(ui, r, row, w.name, about, 10.0f, asked ? 210.0f : 176.0f);
+        if (asked) {
+            Rect buttons = row.cutRight(200.0f).inset(0.0f, 15.0f);
+            if (smallButton(ui, "keep", buttons.cutRight(94.0f), "Keep it")) m_sinking.reset();
+            buttons.cutRight(8.0f);
+            if (smallButton(ui, "delete", buttons, "Delete")) gone = i;
+            continue;
+        }
+        const Rect cross = row.cutRight(40.0f);
+        if (good && smallButton(ui, "sail", row.cutRight(126.0f).inset(0.0f, 14.0f), "Sail on")) {
+            m_choice = {.path = w.path, .name = w.name};
+            action = Action::Host;
+        }
+        if (crossButton(ui, "ask", cross.centre())) m_sinking = i;
+    }
+    if (gone) {
+        std::error_code error;
+        std::filesystem::remove(m_worlds[*gone].path, error);
+        m_worlds = savedWorlds(folder);
+        m_sinking.reset();
+    }
     return action;
 }
 

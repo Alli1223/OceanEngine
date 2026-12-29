@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <ranges>
 #include <string>
 
 namespace game {
@@ -130,35 +131,92 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         if (options.name.empty()) m_options.name = m_menu.name();
         else m_menu.setName(options.name);
     }
-    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.standing > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty() || !options.rod.empty() || !options.weapon.empty() || !options.fish.empty();
+    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.standing > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty() || !options.rod.empty() || !options.weapon.empty() || !options.fish.empty() || options.finds || !options.gather.empty();
     m_config.chooseShip = (m_config.chooseShip && m_interactive && !scripted) || options.show == "ship"; // pictures and tests start at once
+    m_firstConfig = m_config;
     if (!options.join.empty()) join(options.join);
-    else if (m_interactive && !scripted) openMenu(Menu::Page::Title);
+    else if (!options.saved.empty()) {
+        const auto folder = worldsFolder();
+        const auto worlds = savedWorlds(folder);
+        const auto it = std::ranges::find(worlds, options.saved, &SavedWorld::name);
+        const std::string name = options.saved.substr(0, kMaxWorldName);
+        hostWorld(it != worlds.end() ? Menu::Choice{.path = it->path, .name = it->name} : Menu::Choice{.path = pathForWorld(folder, name), .name = name, .fresh = true, .first = worlds.empty()});
+        if (!hosting()) openMenu(Menu::Page::Worlds);
+    } else if (m_interactive && !scripted) openMenu(Menu::Page::Title);
     else host();
 }
 
 // -------------------------------------------------------------------------------------------------
 // Multiplayer
 
-void OceanGame::host() {
+void OceanGame::stopServing() {
+    m_keeper.reset();
+    m_server.reset();
+}
+
+// From an empty deck to a server that runs. False: m_networkMessage says why not.
+bool OceanGame::serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name) {
     m_client.reset();
     m_crew.clear();
-    m_server.reset();
+    stopServing();
     m_lookup = {};
     m_networkMessage.clear();
     m_ownConfig.reset();
-    ocean::SessionConfig config = m_config;
     config.sea.weather.previous = config.sea.weather.mode;
     config.sea.weather.changedAt = -1e9;
-    config.setHours(config.startTime, m_config.hoursAt(m_clock)); // the new server's clock starts at zero
-    config.docked = !m_options.atAnchor && !m_options.shipAt && !m_options.autosail;
     auto server = std::make_unique<ocean::GameServer>(config);
+    auto keeper = path.empty() ? nullptr : std::make_unique<Keeper>(path, m_options.saveInterval, name);
+    if (keeper && !keeper->load(*server, config.world.seed)) {
+        m_networkMessage = "The world cannot be read from the disk.";
+        return false;
+    }
+    const ocean::SessionConfig resumed = server->config(); // its clock goes on from where it was
     if (!server->start(m_options.port, true)) {
         m_networkMessage = "No free network port";
-        return;
+        return false;
+    }
+    if (keeper && !keeper->begin(*server)) {
+        m_networkMessage = "The world cannot be saved: its old file would be lost.";
+        return false;
     }
     m_server = std::move(server);
-    m_config = config;
+    if (keeper) m_keeper = std::make_unique<KeeperThread>(std::move(keeper), *m_server);
+    const bool elsewhere = !ocean::sameWorld(m_config, resumed);
+    m_config = resumed;
+    m_clock = m_server->time();
+    m_ocean->setWaveSettings(m_config.sea.waves);
+    if (elsewhere) {
+        m_worldParams = m_config.world;
+        createWorld();
+    }
+    return true;
+}
+
+void OceanGame::hostWorld(const Menu::Choice& world) {
+    ocean::SessionConfig config = m_firstConfig;
+    config.docked = true;
+    if (world.fresh) {
+        if (!world.first) { // the first is the one behind the menu
+            std::random_device dice;
+            config.world.seed = dice() % 1'000'000u;
+            config.world.homeType = static_cast<int>(dice() % config.world.types.size());
+        }
+    } else {
+        ocean::WorldSave save;
+        if (ocean::readWorldSave(world.path, save) != ocean::LoadResult::Loaded) {
+            m_networkMessage = "The world cannot be read from the disk.";
+            return;
+        }
+        if (!ocean::decodeWorld(save.world, config.world)) config.world.seed = save.seed; // from an older version: see GameServer::resume
+    }
+    if (serve(config, world.path, world.name)) connectTo({0x7f000001, m_server->port()});
+}
+
+void OceanGame::host() {
+    ocean::SessionConfig config = m_config;
+    config.setHours(config.startTime, m_config.hoursAt(m_clock)); // the new server's clock starts at zero
+    config.docked = !m_options.atAnchor && !m_options.shipAt && !m_options.autosail;
+    if (!serve(config, m_options.saveFile, "")) return;
     if (m_options.shipAt)
         m_server->modifyBoats([at = *m_options.shipAt](std::vector<ocean::BoatState>& boats) {
             boats.front().position = {at.x, 0.0f, at.y};
@@ -188,7 +246,7 @@ void OceanGame::join(const std::string& address) {
     }
     m_client.reset();
     m_crew.clear();
-    m_server.reset();
+    stopServing();
     m_soundscape.reset();
     m_networkMessage.clear();
     m_menu.setAddress(address);
@@ -227,7 +285,7 @@ void OceanGame::finishJoining() {
 void OceanGame::leave() {
     m_client.reset();
     m_crew.clear();
-    m_server.reset();
+    stopServing();
     m_lookup = {};
     m_networkMessage.clear();
     m_configSeen = m_worldSeen = 0;
@@ -262,7 +320,7 @@ void OceanGame::doMenuAction(Menu::Action action) {
     switch (action) {
     case Menu::Action::None: break;
     case Menu::Action::Host:
-        host();
+        hostWorld(m_menu.choice());
         if (hosting()) closeMenu();
         break;
     case Menu::Action::Join:
@@ -310,7 +368,7 @@ void OceanGame::showAtOnce() {
     const std::string& page = m_options.show;
     if (page.empty() || page == "ship" || m_showStep > 2) return;
     using enum Menu::Page;
-    for (const auto& [name, menu] : {std::pair("title", Title), std::pair("join", Join), std::pair("connecting", Connecting), std::pair("pause", Pause), std::pair("settings", Settings), std::pair("creator", Look)})
+    for (const auto& [name, menu] : {std::pair("title", Title), std::pair("worlds", Worlds), std::pair("join", Join), std::pair("connecting", Connecting), std::pair("pause", Pause), std::pair("settings", Settings), std::pair("creator", Look)})
         if (page == name) {
             m_showStep = 3;
             return openMenu(menu);
@@ -322,10 +380,15 @@ void OceanGame::showAtOnce() {
         m_showStep = 3;
         return m_furniture.open(FurniturePanel::View::Store);
     }
-    if (page == "tackle" || page == "bobbers" || page == "book") {
+    if (page == "book" || page == "basket" || page == "book-temperate" || page == "book-tropical") {
+        if (m_client->tackle().revision == 0 || m_client->forage().revision == 0) return;
+        m_showStep = 3;
+        return m_book.open(page == "basket" ? 0 : page == "book-temperate" ? 1 : page == "book-tropical" ? 2 : BookPanel::kFishPage);
+    }
+    if (page == "tackle" || page == "bobbers") {
         if (m_client->tackle().revision == 0) return;
         m_showStep = 3;
-        return m_tacklePanel.open(page == "tackle" ? 0 : page == "bobbers" ? 1 : 2);
+        return m_tacklePanel.open(page == "tackle" ? 0 : 1);
     }
     if (page == "chart") {
         for (const ocean::FittedBoat& ship : m_client->ships())
@@ -364,7 +427,7 @@ void OceanGame::showAtOnce() {
         if (page == "shop") m_furniture.open(FurniturePanel::View::Shop);
         else if (page == "barber") sitDown();
         else if (role == ocean::TownRole::Weaponsmith) m_weaponPanel.open(page == "weapon-upgrades" ? 1 : page == "weapon-ammunition" ? 2 : 0);
-        else m_trade.open(page == "deliveries" ? 1 : page == "tackle-shop" ? 2 : 0);
+        else m_trade.open(page == "deliveries" ? 1 : page == "tackle-shop" ? 2 : page == "finds" ? 3 : 0);
         m_showStep = 3;
     }
 }
@@ -439,9 +502,9 @@ void OceanGame::drill(ocean::PlayerControls& controls) {
     else if (m_drill == "load") controls.act = p.handling == ocean::Handling::Ready && m_drillStep % 2 == 0;
 }
 
-bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_weaponPanel.isOpen(); }
+bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_book.isOpen() || m_weaponPanel.isOpen(); }
 void OceanGame::closePanels() {
-    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_weaponPanel.close();
+    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_book.close(), m_weaponPanel.close();
 }
 
 void OceanGame::sitDown() {
@@ -596,7 +659,7 @@ void OceanGame::updatePlayer(float dt) {
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
             const bool wasOpen = anyPanel();
             const auto what = m_client->interaction();
-            if (wasOpen && ((m_chart.isOpen() && input().keyPressed(GLFW_KEY_F)) || (m_tacklePanel.isOpen() && (input().keyPressed(GLFW_KEY_F) || input().keyPressed(GLFW_KEY_J))) || input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) closePanels();
+            if (wasOpen && ((m_chart.isOpen() && input().keyPressed(GLFW_KEY_F)) || (m_tacklePanel.isOpen() && input().keyPressed(GLFW_KEY_F)) || (m_book.isOpen() && input().keyPressed(GLFW_KEY_J)) || input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_ESCAPE) || input().keyPressed(GLFW_KEY_TAB))) closePanels();
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Chart) {
                 m_chart.open();
                 if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Paper, m_camera.position() + 1.0f * m_camera.forward(), 0.9f, 0.9f);
@@ -610,7 +673,7 @@ void OceanGame::updatePlayer(float dt) {
             } else if (m_captured && what && what->kind == ocean::Interaction::Kind::Rack && ((input().keyPressed(GLFW_KEY_F) && !self->rod) || input().keyPressed(GLFW_KEY_B))) m_tacklePanel.open(0);
             else if (m_captured && what && what->kind == ocean::Interaction::Kind::OpenChest && input().keyPressed(GLFW_KEY_F)) {
                 if (const ocean::Fitting* chest = m_client->fitting(what->target)) m_tacklePanel.openChest(chest->worth);
-            } else if (m_captured && input().keyPressed(GLFW_KEY_J) && !self->lineOut) m_tacklePanel.open(2);
+            } else if (m_captured && input().keyPressed(GLFW_KEY_J) && !self->lineOut) self->tool == ocean::Tool::Rod ? m_book.open(BookPanel::kFishPage) : m_book.open();
             else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), m_tool = ocean::Tool::Hammer;
             if (anyPanel() || m_shipPanel.isOpen()) {
                 if (m_captured) captureMouse(false);
@@ -656,6 +719,7 @@ void OceanGame::updatePlayer(float dt) {
         }
         if (m_client->playing()) m_useView.update(*m_client, m_viewMode, controls, dt);
         if (!m_options.use.empty() && hosting() && m_client->playing()) startUsing(controls);
+        if (!m_options.gather.empty() && hosting() && m_client->playing() && m_client->simulation() && m_client->forage().revision > 0) goGathering(controls);
         if (m_fishing && m_client->playing()) fishAlone(controls);
         if ((!m_drill.empty() || m_practice) && m_client->playing()) drill(controls);
         m_client->update(dt, controls);
@@ -704,17 +768,19 @@ void OceanGame::updatePlayer(float dt) {
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.crews(m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
+    m_itemView.forage(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held, m_client->rack());
     m_itemView.chart(m_client->chart(), m_client->ships(), m_client->boats(), *m_client->world(), eye);
     if (const auto piece = m_furniture.shown()) m_itemView.show(*piece, eye, m_clock);
     if (const auto weapon = m_weaponPanel.shown()) m_itemView.display(ocean::weapons()[*weapon].mesh, 0.62f * std::max(ocean::weapons()[*weapon].length, 0.5f), eye, m_clock);
+    if (const auto thing = m_book.shown()) m_itemView.display(thing->kind, thing->reach, eye, m_clock);
     if (const auto thing = m_tacklePanel.shown()) m_itemView.display(thing->kind, thing->reach, eye, m_clock);
     for (const auto& voice : m_speech.follow(*m_client, dt))
         if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Mumble, voice.position, voice.gain, voice.pitch);
     for (const ocean::AdventureEvent& e : m_adventureHud.follow(*m_client)) {
         m_fishingHud.follow(*m_client, e);
         if (e.kind == ocean::EventKind::BoughtWeapon && e.player == m_client->id()) m_weapon = static_cast<uint8_t>(e.value);
-        if (e.kind == ocean::EventKind::Ate || e.kind == ocean::EventKind::SharedMeal) m_eating[e.player] = 2.4f;
+        if (e.kind == ocean::EventKind::Ate || e.kind == ocean::EventKind::SharedMeal || e.kind == ocean::EventKind::AteFind) m_eating[e.player] = 2.4f;
         if (!m_audio && !m_recorder) continue;
         const glm::vec3 at = m_camera.position() + 1.5f * m_camera.forward();
         const bool mine = e.player == m_client->id();
@@ -723,8 +789,12 @@ void OceanGame::updatePlayer(float dt) {
             const glm::vec3 mouth = mine || mate == m_client->others().end() ? at : ocean::worldPose(mate->state, m_client->boats()).position + glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
             m_soundscape.stage().play(ocean::Sound::Hail, mouth, mine ? 0.8f : 1.0f, 0.92f + 0.05f * static_cast<float>(e.player % 5));
         } else if (e.kind == ocean::EventKind::TreasureFound || e.kind == ocean::EventKind::FestivalCalled) m_soundscape.stage().play(ocean::Sound::Discovery, at);
-        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::SoldFish || e.kind == ocean::EventKind::BoughtTackle || e.kind == ocean::EventKind::FestivalPresent || e.kind == ocean::EventKind::BoughtWeapon || e.kind == ocean::EventKind::BoughtUpgrade || e.kind == ocean::EventKind::BoughtAmmo) m_soundscape.stage().play(ocean::Sound::Coins, at);
+        else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::SoldFish || e.kind == ocean::EventKind::SoldFinds || e.kind == ocean::EventKind::PageFilled || e.kind == ocean::EventKind::BoughtTackle || e.kind == ocean::EventKind::FestivalPresent || e.kind == ocean::EventKind::BoughtWeapon || e.kind == ocean::EventKind::BoughtUpgrade || e.kind == ocean::EventKind::BoughtAmmo) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && e.kind == ocean::EventKind::Caught) m_soundscape.stage().play(ocean::Sound::CatchTune, at, e.value & ocean::kFirstOfItsKind ? 1.2f : 0.9f);
+        else if (e.kind == ocean::EventKind::Gathered) {
+            if (mine) m_soundscape.stage().play(ocean::Sound::Pluck, at);
+            if (e.value & ocean::kFirstOfItsKind) m_soundscape.stage().play(ocean::Sound::CatchTune, at, 0.9f, 1.12f);
+        } else if (mine && e.kind == ocean::EventKind::AteFind) m_soundscape.stage().play(ocean::Sound::Bite, at), m_soundscape.stage().play(ocean::Sound::Bite, at, 0.9f, 0.9f, 0, 0.9f);
         else if (mine && e.kind == ocean::EventKind::LineLost && e.value == static_cast<uint16_t>(ocean::LineNews::Snapped)) m_soundscape.stage().play(ocean::Sound::LineSnap, at);
         else if (mine && (e.kind == ocean::EventKind::Ate || e.kind == ocean::EventKind::SharedMeal)) m_soundscape.stage().play(ocean::Sound::Bite, at), m_soundscape.stage().play(ocean::Sound::Bite, at, 0.9f, 0.9f, 0, 0.9f), m_soundscape.stage().play(ocean::Sound::Gulp, at, 1.0f, 1.0f, 0, 1.9f);
         else if (mine && (e.kind == ocean::EventKind::MapInBottle || e.kind == ocean::EventKind::MapFromTrader || e.kind == ocean::EventKind::JobTaken)) m_soundscape.stage().play(ocean::Sound::Paper, at);
@@ -771,6 +841,8 @@ void OceanGame::updateSound(float dt) {
                              .ships = m_client->ships(),
                              .shots = m_client->shots(),
                              .lines = m_client->adventure().lines,
+                             .swarms = m_client->adventure().swarms,
+                             .hive = m_itemView.hive(),
                              .fauna = m_fauna.get(),
                              .weather = env.weather.at({eye.x, eye.z}),
                              .windSpeed = env.windSpeed,
@@ -783,6 +855,7 @@ void OceanGame::updateSound(float dt) {
 }
 
 OceanGame::~OceanGame() {
+    stopServing();
     // GPU work may still reference resources owned by members destroyed below.
     device().waitIdle();
 }
@@ -1117,12 +1190,13 @@ void OceanGame::onUpdate(float dt) {
         for (int n = std::exchange(m_options.holes, 0); n > 0; --n) holeShip(1 + n % 3);
         if (const float water = std::exchange(m_options.flood, 0.0f); water > 0.0f) m_server->modifyBoats([&](std::vector<ocean::BoatState>& boats) { boats.front().water = water; });
         if (std::exchange(m_options.fullStore, false)) fillStore();
-        if (!m_options.rod.empty() || !m_options.fish.empty()) {
+        if (!m_options.rod.empty() || !m_options.fish.empty() || m_options.finds) {
             m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
                 if (!m_options.rod.empty()) a.giveTackle();
                 for (size_t i = 0; i < ocean::kFishKindCount; ++i)
                     if (m_options.fish == ocean::fishType(static_cast<ocean::FishKind>(i)).id) a.fishing().tempt(static_cast<ocean::FishKind>(i), ocean::middlingWeight(static_cast<ocean::FishKind>(i)));
                 if (m_options.fish == "all") a.fillBook();
+                if (m_options.finds) a.fillBasket();
             });
             for (size_t i = 0; i < ocean::kRodCount; ++i)
                 if (m_options.rod == ocean::rodType(static_cast<ocean::RodKind>(i)).id) m_server->giveRod(m_client->id(), static_cast<ocean::RodKind>(i));
@@ -1300,6 +1374,7 @@ void OceanGame::onUI() {
             info.players = m_client->others().size() + 1;
         }
         if (m_server) info.hostPort = m_server->port();
+        if (m_keeper) info.saved = true, info.failing = m_keeper->failing();
         PlayerSettings settings = playerSettings();
         m_menuAction = m_menu.draw(ui(), info, settings);
         apply(settings);
@@ -1329,7 +1404,7 @@ void OceanGame::onUI() {
                 prompt(ui(), {0.5f * ui().screen().x, 0.3f * ui().screen().y}, (mate != m_client->others().end() ? mate->name : "Somebody") + " is choosing the ship", {.size = 24.0f});
             }
             if (m_client->playing())
-                for (const auto order : {m_furniture.draw(ui(), *m_client), m_trade.draw(ui(), *m_client), m_tacklePanel.draw(ui(), *m_client), m_weaponPanel.draw(ui(), *m_client)})
+                for (const auto order : {m_furniture.draw(ui(), *m_client), m_trade.draw(ui(), *m_client), m_tacklePanel.draw(ui(), *m_client), m_book.draw(ui(), *m_client), m_weaponPanel.draw(ui(), *m_client)})
                     if (order) m_order = *order;
             if (m_client->playing())
                 if (const auto drawn = m_chart.draw(ui(), *m_client)) m_order = drawn->order, m_mark = drawn->mark;
@@ -1660,6 +1735,32 @@ void OceanGame::drawSettingsWindow() {
         ImGui::SliderFloat("Spray density", &rs.sprayDensity, 0.0f, 0.9f);
     }
     ImGui::End();
+}
+
+// LaunchOptions::gather: from one to the next, picking them up
+void OceanGame::goGathering(ocean::PlayerControls& controls) {
+    const ocean::PlayerState& p = m_client->predicted();
+    const ocean::SimulationWorld& sim = *m_client->simulation();
+    const auto kind = std::ranges::find_if(std::views::iota(size_t{0}, ocean::kFindKindCount), [&](size_t k) { return ocean::findType(static_cast<ocean::FindKind>(k)).id == m_options.gather; });
+    std::vector<ocean::FindSpot> spots;
+    if (!m_gatherAt) { // the nearest one anywhere on the island
+        for (float reach = 100.0f; reach <= m_homeIsland.radius + 100.0f && !m_gatherAt; reach += 100.0f) {
+            spots.clear();
+            sim.forage->near(sim, m_homeIsland.square, reach, spots);
+            const auto it = std::ranges::find(spots, static_cast<ocean::FindKind>(*kind), &ocean::FindSpot::kind);
+            if (it != spots.end()) m_gatherAt = *it;
+        }
+        return;
+    }
+    const glm::vec3 at = m_gatherAt->position, away = 1.5f * glm::vec3(std::sin(m_gatherAt->yaw), 0.0f, std::cos(m_gatherAt->yaw)) + glm::vec3(0.0f, m_gatherAt->hive ? -0.3f : 0.2f, 0.0f);
+    if (++m_gatherStep % 60 == 1 && glm::length(ocean::worldPose(p, m_client->boats()).position - at) > 2.6f) {
+        const ocean::BoatState* ship = p.boat ? ocean::findBoat(m_client->boats(), p.boat) : nullptr;
+        m_server->movePlayer(m_client->id(), ship ? ship->toLocal(at + away) : at + away);
+    }
+    if (p.boat) return;
+    const glm::vec3 to = at + glm::vec3(0.0f, 0.1f, 0.0f) - p.position - glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
+    controls.look = {std::remainder(std::atan2(to.x, to.z) - m_client->lookYaw(), glm::two_pi<float>()), std::atan2(to.y, glm::length(glm::vec2(to.x, to.z))) - m_client->lookPitch()};
+    if (m_gatherStep == 420) controls.use = true;
 }
 
 // LaunchOptions::use: a piece of that kind on the deck, and our player in front of it

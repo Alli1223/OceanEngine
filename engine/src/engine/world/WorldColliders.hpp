@@ -31,6 +31,8 @@ public:
     void gather(glm::vec2 p, float radius, std::vector<Solid>& out) const;
     // Where ropes can be tied: the necks of the bollards in a circle.
     void gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const;
+    // Bushes, and trees with leaves down to the ground: x, z and radius. One can walk through them, but sees nothing in there.
+    void gatherThickets(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const;
     // Houses with a corner in the circle: position of the origin and yaw.
     void gatherRoofs(glm::vec2 p, float radius, const std::function<void(const HouseType& house, glm::vec3 origin, float yaw)>& found) const;
     std::shared_ptr<const IslandLayout> layout(const Island& island) const;

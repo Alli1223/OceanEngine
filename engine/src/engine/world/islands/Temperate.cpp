@@ -112,6 +112,7 @@ IslandType temperateIsland() {
         {.name = "lighthouse", .chance = 0.4f, .build = buildLighthouse},
         {.name = "stone circle", .chance = 0.35f, .build = buildStoneCircle},
         {.name = "camp", .chance = 0.35f, .build = buildCamp, .wild = true},
+        {.name = "beehives", .chance = 0.9f, .build = buildBeehives},
     };
     return t;
 }

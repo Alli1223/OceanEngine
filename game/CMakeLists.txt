@@ -1,7 +1,9 @@
 # What the game and the dedicated server have in common: the options that describe a session.
 add_library(ocean_session STATIC 
     session/DedicatedServer.cpp session/DedicatedServer.hpp
+    session/Keeper.cpp session/Keeper.hpp
     session/Preferences.cpp session/Preferences.hpp
+    session/SavedWorlds.cpp session/SavedWorlds.hpp
     session/SessionOptions.cpp session/SessionOptions.hpp)
 target_include_directories(ocean_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/session)
 target_link_libraries(ocean_session PUBLIC Ocean::Core)

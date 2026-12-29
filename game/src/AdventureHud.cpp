@@ -1,5 +1,6 @@
 #include "AdventureHud.hpp"
 
+#include "BookPanel.hpp"
 #include "HudText.hpp"
 #include "LookoutHud.hpp"
 #include "Paper.hpp"
@@ -210,6 +211,22 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         }
         case EventKind::AmmoFull: text = me ? "There is no room for more in the chest" : ""; break;
         case EventKind::TargetHit: text = e.value >= 10 ? (me ? "Bullseye! 10 points" : who + " hits the bullseye!") : me ? std::format("{} points", e.value) : ""; break;
+        case EventKind::Gathered: {
+            const auto kind = static_cast<FindKind>(std::min<size_t>(e.value & 0xff, kFindKindCount - 1));
+            const int count = std::max(e.value >> 12, 1);
+            const std::string what = count > 1 ? std::format("{} {}s", count, uncapital(findTitle(kind))) : findType(kind).name;
+            text = e.value & kFirstOfItsKind ? std::format("New in the book: {}!  (J to see it)", what) : me ? std::format("{} for the basket: {} in it now", what, client.forage().have(kind)) : "";
+            if (!text.empty()) text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+            break;
+        }
+        case EventKind::BasketFull: text = me ? "There is no room in the basket for more of those: sell some to a merchant" : ""; break;
+        case EventKind::PageFilled: {
+            const BookPage& page = bookPages()[std::min<size_t>(e.value, bookPages().size() - 1)];
+            text = std::format("\"{}\" is complete! The crew earns {} gold", page.title, page.reward);
+            break;
+        }
+        case EventKind::SoldFinds: text = who + std::format(" {} it for {} gold", me ? "sell" : "sells", e.value); break;
+        case EventKind::AteFind: text = me ? "Delicious! You feel strong" : ""; break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});

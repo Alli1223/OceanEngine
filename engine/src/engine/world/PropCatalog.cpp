@@ -253,6 +253,9 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Sheep,          "sheep",          350,    80,     0,     0,     [](B& b, int) { meshSheep(b); }},
     {K::Firefly,        "firefly",        120,    0,      0,     0,     [](B& b, int) { meshFirefly(b); }},
     {K::Hen,            "hen in the yard", 120,  30,     0,     0,     [](B& b, int) { meshHen(b); }},
+    {K::Beehive,        "beehive",        260,    60,     0,     0,     [](B& b, int) { meshBeehive(b); }},
+    {K::Bee,            "bee",            40,     0,      0,     0,     [](B& b, int) { meshBee(b); }},
+    {K::Glint,          "glint",          60,     0,      0,     0,     [](B& b, int) { meshGlint(b); }},
 }};
 // clang-format on
 
@@ -275,7 +278,8 @@ constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * 
 template <size_t I>
 constexpr PropDef fishy() {
     constexpr size_t rod = I + kFirstFish - kFirstRod, bobber = I + kFirstFish - kFirstBobber;
-    if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
+    if constexpr (I + kFirstFish >= kFirstFind) return {static_cast<PropKind>(kFirstFish + I), "find", 90, 20, 0, 0, [](B& b, int) { meshFind(b, static_cast<FindKind>(I + kFirstFish - kFirstFind)); }};
+    else if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
     else if constexpr (I + kFirstFish >= kFirstRod) return {static_cast<PropKind>(kFirstFish + I), "rod", 90, 25, 0, 0, [](B& b, int) { meshRod(b, static_cast<RodKind>(rod)); }};
     else return {static_cast<PropKind>(kFirstFish + I), "caught fish", 90, 25, 0, 0, [](B& b, int) { meshFishKind(b, static_cast<FishKind>(I / kDonenessCount), static_cast<Doneness>(I % kDonenessCount)); }};
 }

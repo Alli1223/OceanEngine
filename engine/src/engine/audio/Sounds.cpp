@@ -68,6 +68,7 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::ChestThud, "chest set down", G::People, -20, 5, false, 3, 70, 0.3f, sounds::chestThud},
     {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},
     {S::Hail, "shout from a lookout", G::People, -19, 5, false, 6, 170, 0.35f, sounds::hail},
+    {S::Pluck, "picking a fruit", G::People, -26, 6, false, 1.5f, 20, 0.05f, sounds::pluck},
 
     {S::MusketFire, "musket", G::People, -13, 5, false, 12, 700, 0.45f, sounds::musketFire},
     {S::BlunderbussFire, "blunderbuss", G::People, -11, 4, false, 14, 800, 0.45f, sounds::blunderbussFire},
@@ -103,6 +104,7 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Frog, "frog", G::Wildlife, -27, 6, false, 5, 90, 0.25f, sounds::frog},
     {S::Owl, "owl", G::Wildlife, -25, 3, false, 12, 260, 0.7f, sounds::owl},
     {S::Sheep, "sheep", G::Wildlife, -21, 6, false, 6, 150, 0.2f, sounds::sheep},
+    {S::Bees, "bees", G::Wildlife, -30, 1, true, 1.0f, 16, 0.0f, sounds::bees},
 
     {S::Fire, "crackling fire", G::Villages, -25, 2, true, 1.6f, 32, 0.1f, sounds::fire},
     {S::CatPurr, "purring cat", G::Villages, -34, 1, true, 0.7f, 7, 0.0f, sounds::catPurr},

@@ -94,6 +94,29 @@ Clip parrot(Rng& rng, int) {
     }
     return {out, {}};
 }
+Clip bees(Rng& rng, int) { // a dozen of them, each going round on a note of its own
+    constexpr float kLength = 8.0f;
+    Clip clip{silence(kLength), silence(kLength)};
+    for (int k = 0; k < 12; ++k) {
+        const Wander note(rng, 14), near(rng, 11), aside(rng, 7);
+        const float f = rng.range(190.0f, 265.0f), loud = rng.range(0.5f, 1.0f);
+        const auto pitch = [&](size_t i) { return f * (0.90f + 0.20f * note(seconds(i) / kLength)); };
+        double whole = 0.0; // turns, brought to a whole number so that the loop closes
+        for (size_t i = 0; i < clip.left.size(); ++i) whole += static_cast<double>(pitch(i) * seconds(1));
+        const double fit = std::round(whole) / whole;
+        double turn = 0.0;
+        for (size_t i = 0; i < clip.left.size(); ++i) {
+            const float t = seconds(i) / kLength, closeness = near(t), side = aside(t);
+            turn += fit * static_cast<double>(pitch(i) * seconds(1)), turn -= std::floor(turn);
+            const auto phase = static_cast<float>(turn);
+            float s = 0.0f;
+            for (int h = 1; h <= 9; ++h) s += std::sin(2.0f * kPi * static_cast<float>(h) * phase + 0.7f * static_cast<float>(h * h)) / std::pow(static_cast<float>(h), h % 2 ? 1.0f : 0.7f);
+            s *= loud * (0.12f + 0.88f * closeness * closeness);
+            clip.left[i] += s * std::cos(0.5f * kPi * side), clip.right[i] += s * std::sin(0.5f * kPi * side);
+        }
+    }
+    return clip;
+}
 Clip crickets(Rng& rng, int) {
     // A field of them: each with its own note, pace and place, and a pause now and then
     constexpr float kLength = 16.0f;

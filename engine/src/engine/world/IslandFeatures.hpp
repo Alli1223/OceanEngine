@@ -52,5 +52,6 @@ void buildLighthouse(LayoutContext& ctx);
 void buildStoneCircle(LayoutContext& ctx);
 void buildStatues(LayoutContext& ctx);
 void buildCamp(LayoutContext& ctx);
+void buildBeehives(LayoutContext& ctx);
 
 } // namespace ocean
