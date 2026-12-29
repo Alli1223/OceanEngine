@@ -59,6 +59,7 @@ std::vector<FurnitureUse> makeUses() {
     for (const float x : {-0.55f, 0.0f, 0.55f}) sit(F::Sofa, "sit on the sofa", 0.47f, x, 0.10f);
     for (const float x : {-0.55f, 0.55f}) sit(F::Bench, "sit down", 0.48f, x, 0.0f);
     for (const float x : {-0.42f, 0.42f}) all.push_back({std::nullopt, PropKind::TownBench, "sit down", S::Sit, M::LapHands, {x, 0.475f - kSeat, 0.06f}});
+    for (const float a : {0.4f, 2.5f, 4.6f}) all.push_back({std::nullopt, PropKind::HotSpring, "get in the hot spring", S::Soak, M::None, turned({0.0f, 0.02f, 1.25f}, a), a + kBack, kNothing, false, "get out"});
     // To pass the time
     pullUp(F::Piano, "play the piano", M::PlayPiano, 0.64f, kBack);
     pullUp(F::ChessTable, "play chess", M::Chess, 0.68f, kBack);
@@ -158,6 +159,7 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
             const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
             if (prop.kind == PropKind::TownBench && near(at, 3.0f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.80f, 0.90f, 0.25f}});
             if (prop.kind == PropKind::Campfire && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.45f, 0.70f, 0.45f}});
+            if (prop.kind == PropKind::HotSpring && near(at, 4.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {1.9f, 0.50f, 1.9f}});
             const HouseType* house = houseType(prop.kind);
             if (!house) continue;
             for (const Furnishing& f : house->furniture)

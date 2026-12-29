@@ -32,6 +32,7 @@ struct Townsperson {
 // Hand-placed-looking features of one island (village, dock, landmarks),
 // generated once per island from its seed.
 inline constexpr float kTargetRadius = 0.60f;
+inline constexpr float kPondRadius = 2.7f; // that koi can swim in
 inline constexpr float kHiveHeight = 0.50f, kHiveBoard = 0.40f; // of the board the bees land on, and how far in front
 
 struct IslandLayout {
@@ -51,6 +52,7 @@ struct IslandLayout {
     };
     std::vector<Target> targets;
     std::vector<glm::vec4> hives; // of bees: on the ground, and which way they face
+    std::vector<glm::vec3> ponds; // with koi in them: the middle of the water
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here

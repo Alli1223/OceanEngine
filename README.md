@@ -264,15 +264,38 @@ Merchants buy fish and sell better rods and bobbers. Fish, rods and bobbers are 
     ocean --host --give salmon --use stove
     ocean --camera 11 --watch fish
 
+### Kinds of islands
+
+There are five: tropical, temperate, volcanic, snowy and cherry blossom. Each has its own plants,
+animals, houses, things to gather and goods to trade.
+
+- **Volcanic**: a crater with a lake of lava, and streams of it that run down to the sea. Lava is hot
+  underfoot: it makes one hop, but does no harm. Every few minutes the mountain rumbles and throws
+  glowing rocks (`world/Volcano.hpp`: they follow from the island and the time, so everybody sees the
+  same). There are hot springs to bathe in.
+- **Snowy**: snow instead of rain, ice floes one can stand on, penguins, seals, and northern lights
+  on clear nights.
+- **Cherry blossom**: terraced hills, petals on the wind, koi ponds, a pagoda and a gate by the sea.
+
+An island type is a table in `engine/src/engine/world/islands/`, listed in `world/IslandType.cpp`.
+A world saved before there were the last three goes on without them; begin a new one to see them.
+
+    ocean --host --world home=volcanic    # or snowy, cherry, tropical, temperate
+    ocean --host --world home=cherry --watch place:koi_pond    # or place:pagoda@24,9,25 : away, up, degrees
+    ocean --host --world home=volcanic --use-ashore hot-spring --third-person
+    ocean --host --world home=volcanic --clock 36 --watch place:smoke_of_a_volcano@160,45,200    # it erupts
+
 ### Gathering, and the collection book
 
 Things to gather lie about on every island, and each kind of island has its own: honeycombs,
 mushrooms, berries, apples, hazelnuts, lavender, four-leaf clovers and amber on temperate ones;
 coconuts, mangoes, pineapples, bananas, hibiscus, orchids, conches and pearls on tropical ones;
-scallops on any beach. They glint now and then. F gathers one; it has grown again two days later (24 minutes).
+obsidian, pumice, sulphur, fire opals, ash lilies and dragon fruit on volcanic ones; cloudberries,
+lingonberries, snowdrops, pine cones, ice crystals and lost mittens on snowy ones; cherry blossom, tea
+leaves, plums, bamboo shoots, persimmons and jade under the cherry trees; scallops on any beach. They glint now and then. F gathers one; it has grown again two days later (24 minutes).
 
 What the crew finds goes into a basket they share, and into their collection book (J). A full page
-earns 300 gold. Some of it can be eaten from the basket, which makes one as strong as a cooked fish
+earns 300 or 400 gold. Some of it can be eaten from the basket, which makes one as strong as a cooked fish
 does. Merchants buy it on their page "Your finds", and pay 1.8 times as much for what does not grow
 on their island.
 
@@ -285,7 +308,7 @@ The finds are a table, `engine/src/engine/foraging/FindType.cpp`, with a mesh ea
 world, so only what has been picked is sent.
 
     ocean --host --world home=temperate --gather honeycomb  # goes to one and takes it
-    ocean --host --finds --show basket    # or book-temperate, book-tropical, and finds at the merchant's
+    ocean --host --finds --show basket    # or book-temperate, book-tropical, book-volcanic, book-snowy, book-cherry, and finds at the merchant's
 
 ## Cannons and shots
 

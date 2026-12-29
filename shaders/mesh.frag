@@ -64,6 +64,14 @@ void main() {
         albedo = mix(inColor * (0.8 + 0.5 * pattern), vec3(0.42, 0.62, 0.62), 0.6 * smoothstep(0.76, 0.80, pattern));
     }
 
+    if (inParams.x >= 16.0) albedo *= vec3(0.36, 0.33, 0.34); // kScorched
+    else if (inParams.x >= 8.0 && inMaterial != kMatLamp && inMaterial != kMatFlame && inMaterial != kMatGlow && inMaterial != kMatSmoke && inMaterial != kMatBilge) { // kSnowed: it lies wherever it can
+        float up = gl_FrontFacing || inMaterial == kMatFoliage ? N.y : -N.y;
+        if (inMaterial == kMatFoliage && dot(N, V) < 0.0) up = max(up, 0.0);
+        float bed = smoothstep(0.02, 0.10, up - 0.36 - 0.42 * (valueNoise3(P * 1.9) - 0.5));
+        if (bed > 0.0 && houseRoom(P, f) == 0) albedo = mix(albedo, vec3(0.74, 0.79, 0.88), bed);
+    }
+
     if (inMaterial == kMatFlame) {
         float flick = 0.85 + 0.15 * sin(f.cameraPos.w * 17.0 + inParams.w + P.y * 9.0);
         outColor = vec4(inColor * 14.0 * flick, 1.0);

@@ -380,10 +380,12 @@ void OceanGame::showAtOnce() {
         m_showStep = 3;
         return m_furniture.open(FurniturePanel::View::Store);
     }
-    if (page == "book" || page == "basket" || page == "book-temperate" || page == "book-tropical") {
+    if (page == "basket" || page.starts_with("book")) {
         if (m_client->tackle().revision == 0 || m_client->forage().revision == 0) return;
         m_showStep = 3;
-        return m_book.open(page == "basket" ? 0 : page == "book-temperate" ? 1 : page == "book-tropical" ? 2 : BookPanel::kFishPage);
+        const auto pages = ocean::bookPages();
+        const auto it = std::ranges::find_if(pages, [&](const ocean::BookPage& p) { return page == std::string("book-") + p.island; });
+        return m_book.open(page == "basket" ? 0 : it != pages.end() ? static_cast<size_t>(it - pages.begin()) + 1 : BookPanel::kFishPage);
     }
     if (page == "tackle" || page == "bobbers") {
         if (m_client->tackle().revision == 0) return;
@@ -768,6 +770,7 @@ void OceanGame::updatePlayer(float dt) {
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.crews(m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
+    m_itemView.wonders(*m_client->simulation(), eye, m_clock);
     m_itemView.forage(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held, m_client->rack());
     m_itemView.chart(m_client->chart(), m_client->ships(), m_client->boats(), *m_client->world(), eye);
@@ -1044,6 +1047,24 @@ void OceanGame::watchWildlife() {
         m_camera.lookAt(near->position + away * glm::normalize(glm::vec3(out.x, 0.25f, out.z)), near->position);
         return;
     }
+    if (m_watch.starts_with("place:")) { // a landmark, as "place:koi_pond" or, from another distance, height and side, "place:pagoda@20,6,45"
+        std::string name = m_watch.substr(6, m_watch.find('@') - 6);
+        std::ranges::replace(name, '_', ' ');
+        const ocean::IslandLayout layout = ocean::layoutIsland(*m_world, m_homeIsland);
+        const auto it = std::ranges::find_if(layout.props, [&](const ocean::PlacedProp& p) { return name == ocean::propDef(p.kind).name; });
+        float away = 7.0f, up = 2.5f, turn = 30.0f;
+        if (const size_t more = m_watch.find('@'); more != std::string::npos) std::sscanf(m_watch.c_str() + more + 1, "%f,%f,%f", &away, &up, &turn);
+        if (it == layout.props.end()) ocean::log::warn("No {} on this island", name);
+        else {
+            const float yaw = 2.0f * std::atan2(it->instance.rotation.y, it->instance.rotation.w) + glm::radians(turn);
+            const glm::vec3 p{it->instance.positionScale};
+            glm::vec3 eye = p + glm::vec3(away * std::sin(yaw), up, away * std::cos(yaw));
+            eye.y = std::max(eye.y, m_world->height(m_homeIsland, {eye.x, eye.z}) + 0.8f);
+            m_camera.lookAt(eye, p + glm::vec3(0.0f, 0.35f * up, 0.0f));
+        }
+        m_watch.clear();
+        return;
+    }
     const ocean::IslandType& type = m_world->type(m_homeIsland);
     const auto spec = std::find_if(type.wildlife.begin(), type.wildlife.end(), [&](const auto& w) { return w.name == m_watch; });
     const auto place = spec != type.wildlife.end() ? m_fauna->locate(m_homeIsland, *spec) : std::nullopt;
@@ -1302,6 +1323,14 @@ ocean::Environment OceanGame::environment() const {
     env.sky.moonRadiance *= shade;
     env.sky.starVisibility *= 1.0f - w.w;
     env.sky.lampFactor = std::max({env.sky.lampFactor, 0.55f * ocean::smoothstep(0.3f, 0.6f, w.x), 0.6f * ocean::smoothstep(0.4f, 0.8f, w.y)}); // lanterns are lit when it gets dark
+    if (const auto island = m_world->nearestIsland(here, 420.0f)) { // the air of an island reaches some way out to sea
+        const ocean::IslandType& type = m_world->type(*island);
+        const float close = 1.0f - ocean::smoothstep(40.0f, 400.0f, glm::length(here - island->center) - island->radius);
+        env.air = type.air;
+        env.drift = close * (type.air == ocean::Air::Petals ? (island->cover == ocean::IslandCover::Barren ? 0.0f : 0.35f + 0.65f * m_world->forest(*island, here)) : 1.0f);
+        env.snow = type.snow ? ocean::smoothstep(0.15f, 0.6f, close) : 0.0f;
+        env.aurora = type.snow ? close * ocean::smoothstep(0.45f, 0.95f, env.sky.nightFactor) * (1.0f - w.w) : 0.0f;
+    }
     env.sky.exposure *= std::lerp(1.0f, 1.35f, w.w * (1.0f - w.y)) * std::lerp(1.0f, 1.1f, w.x);
     return env;
 }
@@ -1775,6 +1804,17 @@ void OceanGame::startUsing(ocean::PlayerControls& controls) {
         return;
     }
     ++m_useStep;
+    if (m_options.useAshore && m_options.use.starts_with("hot-spring")) {
+        const auto town = m_client->colliders() ? m_client->colliders()->layoutIfReady(m_homeIsland) : nullptr;
+        const auto pool = town ? std::ranges::find(town->props, ocean::PropKind::HotSpring, &ocean::PlacedProp::kind) : decltype(town->props.begin()){};
+        if (!town || pool == town->props.end()) return;
+        const glm::vec3 at{pool->instance.positionScale};
+        if (m_useStep == 60 && ship) m_server->movePlayer(m_client->id(), ship->toLocal(at + glm::vec3(2.7f, 0.4f, 0.0f)));
+        const glm::vec3 to = at + glm::vec3(0.9f, 0.3f, 0.3f) - ocean::worldPose(p, m_client->boats()).position - glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
+        if (!p.boat) controls.look = {std::remainder(std::atan2(to.x, to.z) - m_client->lookYaw(), glm::two_pi<float>()), std::atan2(to.y, glm::length(glm::vec2(to.x, to.z))) - m_client->lookPitch()};
+        if (!p.boat && m_useStep % 20 == 0) controls.use = true;
+        return;
+    }
     const uint8_t type = ocean::itemType(m_options.use.substr(0, std::min(colon, at2)));
     const auto& row = ocean::uses();
     const auto kind = ocean::kPieces[static_cast<size_t>(ocean::itemTypes()[type].piece)].kind;

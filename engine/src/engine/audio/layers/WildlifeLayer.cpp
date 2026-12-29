@@ -22,20 +22,22 @@ public:
 
     void update(const SoundScene& scene, Stage& stage) override {
         const float foul = std::max(glm::smoothstep(0.1f, 0.6f, scene.weather.z), glm::smoothstep(0.2f, 0.7f, scene.weather.x)); // they keep quiet in bad weather
-        const float quiet = (1.0f - foul) * (scene.submerged ? 0.0f : 1.0f), green = std::clamp(0.45f * scene.land + 0.8f * scene.trees, 0.0f, 1.0f), low = std::exp(-std::max(scene.ear.position.y - std::max(scene.ground, 0.0f) - 4.0f, 0.0f) / 40.0f);
+        const float quiet = (1.0f - foul) * (scene.submerged ? 0.0f : 1.0f), green = scene.frozen ? 0.0f : std::clamp(0.45f * scene.land + 0.8f * scene.trees, 0.0f, 1.0f), low = std::exp(-std::max(scene.ear.position.y - std::max(scene.ground, 0.0f) - 4.0f, 0.0f) / 40.0f);
         stage.ambience(m_crickets, quiet * low * green * glm::smoothstep(0.35f, 0.9f, scene.night) * (scene.ground > 0.0f ? 1.0f : 0.5f));
         stage.ambience(m_cicadas, scene.tropical ? quiet * low * scene.trees * (1.0f - glm::smoothstep(0.02f, 0.3f, scene.night)) : 0.0f);
 
         if (scene.fauna) {
             call(scene, stage, m_gull, PropKind::Seagull, Sound::Gull, 2.2f, 8.0f, 0.4f + 0.6f * quiet, 0.0f);
             call(scene, stage, m_parrot, PropKind::Parrot, Sound::Parrot, 4.0f, 13.0f, quiet, 0.0f);
+            call(scene, stage, m_penguin, PropKind::Penguin, Sound::Penguin, 1.6f + 8.0f * scene.night, 6.0f + 20.0f * scene.night, 0.5f + 0.5f * quiet, 0.7f);
+            call(scene, stage, m_seal, PropKind::Seal, Sound::Seal, 4.0f + 10.0f * scene.night, 13.0f + 25.0f * scene.night, 0.5f + 0.5f * quiet, 0.6f);
             call(scene, stage, m_songbird, PropKind::Songbird, Sound::Songbird, 0.8f, 3.6f, quiet, 0.0f);
             call(scene, stage, m_sheep, PropKind::Sheep, Sound::Sheep, 5.0f + 25.0f * scene.night, 15.0f + 40.0f * scene.night, 0.5f + 0.5f * quiet, 0.8f);
             dolphins(scene, stage);
         }
         if (scene.night > 0.6f && quiet > 0.3f && scene.trees > 0.05f) {
             m_frog -= scene.dt, m_owl -= scene.dt;
-            if (m_frog < 0.0f) m_frog = stage.rng().range(1.5f, 7.0f), among(scene, stage, Sound::Frog, 10.0f, 45.0f, 0.3f, quiet);
+            if (m_frog < 0.0f && !scene.frozen) m_frog = stage.rng().range(1.5f, 7.0f), among(scene, stage, Sound::Frog, 10.0f, 45.0f, 0.3f, quiet);
             if (m_owl < 0.0f) m_owl = stage.rng().range(16.0f, 48.0f), among(scene, stage, Sound::Owl, 35.0f, 110.0f, 9.0f, quiet);
         }
     }
@@ -82,7 +84,7 @@ private:
     }
 
     Loop m_crickets{Sound::Crickets}, m_cicadas{Sound::Cicadas};
-    float m_gull = 1.0f, m_parrot = 3.0f, m_songbird = 0.5f, m_sheep = 4.0f, m_frog = 2.0f, m_owl = 9.0f, m_dolphin = 0.0f;
+    float m_gull = 1.0f, m_parrot = 3.0f, m_songbird = 0.5f, m_penguin = 1.5f, m_seal = 3.0f, m_sheep = 4.0f, m_frog = 2.0f, m_owl = 9.0f, m_dolphin = 0.0f;
     std::vector<glm::vec3> m_near; // scratch
 };
 

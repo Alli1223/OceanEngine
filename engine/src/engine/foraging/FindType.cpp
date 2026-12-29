@@ -45,14 +45,56 @@ const FindType& findType(FindKind kind) {
 
         {.id = "scallop", .name = "a scallop shell", .island = "", .habitat = H::Anywhere, .spacing = 10.0f, .density = 0.34f, .low = 0.45f, .high = 1.4f, .price = 3, .size = 0.13f,
          .where = "On any beach", .remark = "No two have the same stripes"},
+
+        {.id = "obsidian", .name = "a splinter of obsidian", .island = "volcanic", .habitat = H::Anywhere, .spacing = 19.0f, .density = 0.32f, .low = 9.0f, .high = 1000.0f, .price = 14, .size = 0.18f,
+         .where = "High on the slopes of a volcano", .remark = "Black glass, straight from the oven"},
+        {.id = "pumice", .name = "a pumice stone", .island = "volcanic", .habitat = H::Anywhere, .spacing = 14.0f, .density = 0.34f, .low = 0.45f, .high = 1.5f, .price = 4, .size = 0.15f,
+         .where = "On black beaches", .remark = "The only stone that floats. Try it"},
+        {.id = "sulphur", .name = "a lump of sulphur", .island = "volcanic", .habitat = H::Anywhere, .spacing = 22.0f, .density = 0.32f, .low = 14.0f, .high = 1000.0f, .price = 9, .size = 0.17f,
+         .where = "Where the mountain smells of bad eggs", .remark = "No, that was not you"},
+        {.id = "fire-opal", .name = "a fire opal", .island = "volcanic", .habitat = H::Anywhere, .spacing = 23.0f, .density = 0.36f, .low = 16.0f, .high = 1000.0f, .price = 46, .size = 0.13f,
+         .where = "Near the top of a volcano. Very rare", .remark = "Still warm, whatever the time of day"},
+        {.id = "ash-lily", .name = "an ash lily", .island = "volcanic", .habitat = H::Open, .spacing = 17.0f, .density = 0.36f, .low = 2.2f, .high = 1000.0f, .price = 12, .size = 0.3f,
+         .where = "On open ground, in the ash", .remark = "The first to come back after an eruption"},
+        {.id = "dragon-fruit", .name = "a dragon fruit", .island = "volcanic", .habitat = H::Anywhere, .spacing = 15.0f, .density = 0.36f, .low = 1.9f, .high = 14.0f, .price = 7, .meal = 75.0f, .size = 0.16f,
+         .where = "Low down, in the green parts", .remark = "No dragons were asked"},
+
+        {.id = "cloudberries", .name = "a handful of cloudberries", .island = "snowy", .habitat = H::Open, .spacing = 13.0f, .density = 0.4f, .low = 1.8f, .high = 1000.0f, .price = 9, .meal = 45.0f, .size = 0.24f,
+         .where = "In open snowfields", .remark = "Taste of honey and cold feet"},
+        {.id = "lingonberries", .name = "a handful of lingonberries", .island = "snowy", .habitat = H::Edge, .spacing = 12.0f, .density = 0.42f, .low = 1.8f, .high = 1000.0f, .price = 5, .meal = 40.0f, .size = 0.22f,
+         .where = "Where the woods end", .remark = "Goes with everything, says everybody"},
+        {.id = "snowdrops", .name = "a bunch of snowdrops", .island = "snowy", .habitat = H::Forest, .spacing = 14.0f, .density = 0.4f, .low = 2.0f, .high = 1000.0f, .price = 6, .size = 0.22f,
+         .where = "In the woods", .remark = "Nobody has told them that it is winter"},
+        {.id = "pine-cone", .name = "a frosted pine cone", .island = "snowy", .habitat = H::Forest, .spacing = 12.0f, .density = 0.4f, .low = 2.0f, .high = 1000.0f, .price = 4, .size = 0.17f,
+         .where = "In the woods", .remark = "Opens when the weather turns fair"},
+        {.id = "ice-crystal", .name = "an ice crystal", .island = "snowy", .habitat = H::Anywhere, .spacing = 31.0f, .density = 0.28f, .low = 9.0f, .high = 1000.0f, .price = 32, .size = 0.24f,
+         .where = "On higher ground. Rare", .remark = "It has never once thought of melting"},
+        {.id = "mitten", .name = "a lost mitten", .island = "snowy", .habitat = H::Anywhere, .spacing = 34.0f, .density = 0.26f, .low = 1.8f, .high = 1000.0f, .price = 20, .size = 0.17f,
+         .where = "Somewhere in the snow. Rare", .remark = "The other one is on the next island"},
+
+        {.id = "blossom", .name = "a sprig of cherry blossom", .island = "cherry", .habitat = H::Forest, .spacing = 12.0f, .density = 0.42f, .low = 2.0f, .high = 1000.0f, .price = 6, .size = 0.26f,
+         .where = "Under the cherry trees", .remark = "Lasts a week, so look now"},
+        {.id = "tea-leaves", .name = "a handful of tea leaves", .island = "cherry", .habitat = H::Open, .spacing = 14.0f, .density = 0.38f, .low = 3.0f, .high = 1000.0f, .price = 8, .size = 0.28f,
+         .where = "On the terraces", .remark = "Two leaves and a bud, and patience"},
+        {.id = "plum", .name = "a plum", .island = "cherry", .habitat = H::Edge, .spacing = 13.0f, .density = 0.4f, .low = 2.0f, .high = 1000.0f, .price = 5, .meal = 60.0f, .size = 0.12f,
+         .where = "Where the groves end", .remark = "Makes a sour face, and then another one"},
+        {.id = "bamboo-shoot", .name = "a bamboo shoot", .island = "cherry", .habitat = H::Edge, .spacing = 14.0f, .density = 0.38f, .low = 2.0f, .high = 45.0f, .price = 6, .meal = 50.0f, .size = 0.24f,
+         .where = "Near bamboo", .remark = "Taller since you began reading this"},
+        {.id = "persimmon", .name = "a persimmon", .island = "cherry", .habitat = H::Open, .spacing = 15.0f, .density = 0.36f, .low = 2.0f, .high = 1000.0f, .price = 6, .meal = 70.0f, .size = 0.13f,
+         .where = "In meadows", .remark = "Wait until it is soft. No, softer"},
+        {.id = "jade", .name = "a jade pebble", .island = "cherry", .habitat = H::Anywhere, .spacing = 30.0f, .density = 0.24f, .low = 0.45f, .high = 1.5f, .price = 38, .size = 0.13f,
+         .where = "Washed up on the beach. Very rare", .remark = "Cool in the hand on the hottest day"},
     }};
     return types[static_cast<size_t>(kind)];
 }
 
 std::span<const BookPage> bookPages() {
-    static constexpr std::array<BookPage, 2> pages{{
+    static constexpr std::array<BookPage, 5> pages{{
         {"temperate", "Woods and meadows", 300},
         {"tropical", "Palms and jungle", 300},
+        {"volcanic", "Ash and embers", 400},
+        {"snowy", "Snow and spruces", 400},
+        {"cherry", "Blossom and bamboo", 400},
     }};
     return pages;
 }

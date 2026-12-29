@@ -1,6 +1,7 @@
 #include "engine/world/Scatter.hpp"
 
 #include "engine/core/Hash.hpp"
+#include "engine/world/HouseType.hpp"
 #include "engine/world/IslandFeatures.hpp"
 #include "engine/world/Noise.hpp"
 
@@ -103,6 +104,9 @@ IslandLayout layoutIsland(const WorldGenerator& world, const Island& island) {
             feature.build(ctx);
         }
     }
+    if (type.snow) // on roofs, benches and piers; not on what stands in the houses, or on smoke
+        for (PlacedProp& prop : layout.props)
+            if (prop.kind != PropKind::ChimneySmoke && prop.kind != PropKind::Campfire && prop.kind != PropKind::HotSpring && prop.kind != PropKind::Steam && !houseType(static_cast<PropKind>(static_cast<uint16_t>(prop.kind) - 1))) prop.instance.params.x += kSnowed;
     return layout;
 }
 
@@ -159,6 +163,7 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
                 if (h < layer.height.min || h > layer.height.max) return;
                 const glm::vec3 n = heights.normal(p);
                 if (n.y < layer.minFlatness || islandAt(islands, p) != &home) return;
+                if (home.craterRadius > 0.0f && layer.group != FloraGroup::Marine && world.lava(home, p) > -1.6f) return;
                 float probability = density;
                 if (layer.patchiness > 0.0f) {
                     const float patch = smoothstep(-0.05f, 0.2f, patches.fbm(p / layer.patchSize, 2));
@@ -182,13 +187,19 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
                     const glm::vec2 away = glm::normalize(p - home.center + glm::vec2(n.x, n.z) * home.radius * 2.0f + glm::vec2(1e-4f, 0.0f));
                     yaw = std::atan2(-away.y, away.x) + rng.range(-0.6f, 0.6f);
                 }
+                if (layer.afloat && home.village) {
+                    const glm::vec2 q = p - home.square;
+                    if (glm::dot(q, home.villageDir) > 0.0f && std::abs(q.x * home.villageDir.y - q.y * home.villageDir.x) < home.bayRadius + 45.0f) return;
+                }
                 PropInstance inst;
                 const float scale = rng.range(layer.scale.min, layer.scale.max);
-                inst.positionScale = {p.x, h - layer.sink * scale, p.y, scale};
+                inst.positionScale = {p.x, (layer.afloat ? world.seaLevel() : h) - layer.sink * scale, p.y, scale};
                 inst.rotation = yawQuaternion(yaw);
                 if (layer.slopeAlign > 0.0f)
                     inst.rotation = multiplyQuaternions(quaternionFromTo({0, 1, 0}, glm::mix(glm::vec3(0, 1, 0), n, layer.slopeAlign)), inst.rotation);
                 inst.params = {rng.uniform(), 0.0f, 0.0f, rng.range(0.0f, kTwoPi)};
+                if (type.snow && layer.group != FloraGroup::Marine) inst.params.x += kSnowed;
+                if (type.terrain.crater > 0.0f && layer.group == FloraGroup::Rock && kind != PropKind::Basalt) inst.params.x += kScorched;
                 add(kind, inst);
             });
         }

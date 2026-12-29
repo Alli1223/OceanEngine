@@ -57,6 +57,12 @@ enum class PropKind : uint16_t {
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly, Hen,
     Beehive, Bee, Glint,
+    // The volcanic, the snowy and the cherry blossom islands
+    CraterSmoke, Steam, Basalt, LavaBomb, HotSpring,
+    IceFloe, Snowman, Penguin, Seal,
+    CherryTree, StoneLantern, Torii, Pagoda, KoiPond, Koi,
+    ObsidianCrate, PepperCrate, FurBale, IceBlock, TeaChest, SilkRolls,
+    BasaltHouse, BasaltHouseInside, TeaHouse, TeaHouseInside, Minka, MinkaInside,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
@@ -81,6 +87,8 @@ struct PropInstance {
     glm::vec4 params{0.0f};                          // x random [0,1), y tint / gait / flap strength (>= 2: floats on water), z emissive scale or wing tint, w animation phase
 };
 static_assert(sizeof(PropInstance) == 48);
+inline constexpr float kScorched = 16.0f; // the same: a dark rock
+inline constexpr float kSnowed = 8.0f; // added to params.x: snow lies on it (shaders/mesh.frag)
 
 // GPU layout: shaders/include/lights.glsl (PointLight). 48 bytes.
 struct PointLight {

@@ -10,6 +10,8 @@ IslandType temperateIsland() {
     IslandType t;
     t.id = "temperate";
     t.name = "Temperate";
+    t.warmth = 0.0f;
+    t.names = {"Heather", "Raven", "Oak", "Foxglove", "Bramble", "Mossy", "Thistle", "Owl's", "Birch", "Grey"};
 
     t.terrain.peak = {14.0f, 42.0f};
     t.terrain.beachWidth = {9.0f, 16.0f};

@@ -24,8 +24,10 @@
 #include <engine/multiplayer/WorldSave.hpp>
 #include <engine/net/UdpSocket.hpp>
 #include <engine/traffic/TradeFleet.hpp>
+#include <engine/world/Heightfield.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
+#include <engine/world/Volcano.hpp>
 #include <engine/world/WorldColliders.hpp>
 
 #include <glm/geometric.hpp>
@@ -1633,6 +1635,46 @@ void config() {
         same &= wa.height(p) == wb.height(p);
     }
     check(same, "both sides generate the same terrain");
+}
+
+// A world from before there were volcanic, snowy and cherry blossom islands stays what it was.
+void olderWorld() {
+    SessionConfig then;
+    then.world.seed = 4711;
+    then.world.types.resize(2);
+    WorldSave save;
+    save.seed = then.world.seed;
+    save.world = encodeWorld(then.world);
+    save.time = 1234.0;
+    SessionConfig now;
+    now.world.seed = 4711;
+    now.world.types[1].weight = then.world.types[1].weight;
+    GameServer server(now);
+    check(server.resume(save), "it can be gone on with");
+    const auto resumed = server.config().world;
+    const WorldGenerator before(then.world), after(resumed);
+    std::vector<Island> a, b;
+    before.islandsInBox(glm::vec2(-9000.0f), glm::vec2(9000.0f), a), after.islandsInBox(glm::vec2(-9000.0f), glm::vec2(9000.0f), b);
+    int changed = 0;
+    for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        changed += a[i].type != b[i].type || a[i].center != b[i].center || a[i].seed != b[i].seed;
+        for (int k = 0; k < 12; ++k) changed += before.height(a[i], a[i].center + 11.0f * static_cast<float>(k)) != after.height(b[i], a[i].center + 11.0f * static_cast<float>(k));
+    }
+    check(a.size() == b.size() && a.size() > 40 && changed == 0, "with every island as it was");
+    // And on it goes, to those who join and into the next save
+    SessionConfig told;
+    check(decodeConfig(encodeConfig(server.config()), told) && encodeWorld(told.world) == encodeWorld(resumed), "clients are told the same");
+    GameServer again(now);
+    save.world = encodeWorld(resumed);
+    check(again.resume(save) && encodeWorld(again.config().world) == save.world, "saved once more, too");
+    // A new world has them all
+    const WorldGenerator fresh(now.world);
+    b.clear();
+    fresh.islandsInBox(glm::vec2(-9000.0f), glm::vec2(9000.0f), b);
+    std::array<int, 5> kinds{};
+    for (const Island& i : b) ++kinds[i.type];
+    std::printf("  islands of a new world: %d tropical, %d temperate, %d volcanic, %d snowy, %d cherry\n", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4]);
+    check(std::ranges::min(kinds) >= 4, "a new world has all kinds");
 }
 
 // A server and several clients in one process, over real sockets.
@@ -5633,7 +5675,7 @@ void findsGrow(int type) {
     check((hives >= 3) == (id == "temperate"), "beehives on temperate islands");
     int temperate = 0, kept = 0;
     std::vector<Island> islands;
-    sim.world->islandsInBox(home.center - 7000.0f, home.center + 7000.0f, islands);
+    sim.world->islandsInBox(home.center - 14000.0f, home.center + 14000.0f, islands);
     for (const Island& i : islands) {
         if (sim.world->type(i).id != "temperate" || temperate == 14) continue;
         ++temperate, kept += !layoutIsland(*sim.world, i).hives.empty();
@@ -5642,6 +5684,137 @@ void findsGrow(int type) {
     check(temperate > 4 && 2 * kept > temperate, "most of them");
     const auto again = findsOn(other, home);
     check(std::ranges::equal(spots, again, [](const FindSpot& a, const FindSpot& b) { return a.key == b.key && a.kind == b.kind && a.position == b.position; }), "the same for everybody");
+}
+
+// The volcanic, the snowy and the cherry blossom islands: their ground, what stands on it and what it does.
+void farIslands() {
+    JobSystem jobs{2};
+    for (int type = 2; type <= 4; ++type) {
+        SessionConfig c;
+        c.world.homeType = type;
+        const WorldGenerator world(c.world);
+        std::vector<Island> islands;
+        world.islandsInBox(glm::vec2(-9000.0f), glm::vec2(9000.0f), islands);
+        int looked = 0, smoking = 0, springs = 0, floes = 0, ponds = 0, streamsUp = 0, inTown = 0, wet = 0;
+        for (const Island& i : islands) {
+            if (i.type != static_cast<uint32_t>(type) || looked == 24) continue;
+            ++looked;
+            const IslandLayout layout = layoutIsland(world, i);
+            ponds += !layout.ponds.empty();
+            for (const PlacedProp& p : layout.props) {
+                smoking += p.kind == PropKind::CraterSmoke, springs += p.kind == PropKind::HotSpring;
+                const glm::vec3 at{p.instance.positionScale};
+                if (p.kind == PropKind::HotSpring || p.kind == PropKind::KoiPond)
+                    for (int k = 0; k < 12; ++k) wet += world.height(i, glm::vec2(at.x, at.z) + 1.9f * glm::vec2(std::cos(0.52f * static_cast<float>(k)), std::sin(0.52f * static_cast<float>(k)))) > at.y + 0.2f;
+            }
+            if (i.craterRadius <= 0.0f) continue;
+            check(world.lava(i, i.crater) > 0.0f && std::abs(world.height(i, i.crater) - i.lavaLevel) < 0.6f, "the crater holds lava, level");
+            float rim = 1e9f;
+            for (int k = 0; k < 24; ++k) rim = std::min(rim, world.height(i, i.crater + 1.05f * i.craterRadius * glm::vec2(std::cos(0.262f * static_cast<float>(k)), std::sin(0.262f * static_cast<float>(k)))));
+            check(rim > i.lavaLevel + 1.0f, "below its rim");
+            for (uint32_t s = 0; s < i.streamCount; ++s)
+                for (float r = 1.1f * i.craterRadius; r < i.radius; r += 6.0f) streamsUp += world.height(i, WorldGenerator::lavaStream(i, s, r + 12.0f)) > world.height(i, WorldGenerator::lavaStream(i, s, r)) + 1.5f;
+            for (const PlacedProp& h : layout.props) inTown += houseType(h.kind) && world.lava(i, {h.instance.positionScale.x, h.instance.positionScale.z}) > -2.0f;
+            int thrown = 0, eruptions = 0;
+            for (double t = 0.0; t < 3000.0; t += 5.0) eruptions += eruptionAt(i, t).has_value();
+            for (const LavaBomb& b : lavaBombs(world, i, 7)) {
+                const glm::vec3 end = b.at(b.start + b.flight);
+                ++thrown;
+                check(std::abs(end.y - std::max(world.height(i, {end.x, end.z}), -0.3f)) < 2.5f, "a rock comes down on the ground");
+            }
+            check(thrown >= 16 && eruptions > 20 && eruptions < 120, "it throws rocks now and then");
+        }
+        const Island home = *world.islandInCell(0, 0);
+        const std::vector<Island> alone{home};
+        const std::vector<std::shared_ptr<const IslandLayout>> layouts{std::make_shared<const IslandLayout>(layoutIsland(world, home))};
+        const float reach = 1.3f * home.radius;
+        int burnt = 0;
+        for (float z = -reach; z < reach; z += 64.0f)
+            for (float x = -reach; x < reach; x += 64.0f) {
+                Heightfield heights;
+                heights.resolution = 35, heights.origin = home.center + glm::vec2(x, z) - 2.0f, heights.size = 68.0f;
+                heights.heights.resize(35 * 35);
+                world.fillHeightfield(heights, 0, heights.resolution);
+                ChunkScatter chunk;
+                scatterChunk(world, heights, home.center + glm::vec2(x, z), 64.0f, alone, layouts, chunk);
+                for (const PropInstance& ice : chunk.instances[static_cast<size_t>(PropKind::IceFloe)]) {
+                    ++floes;
+                    const glm::vec2 at{ice.positionScale.x, ice.positionScale.z};
+                    for (const IslandLayout::Pier& pier : layouts[0]->piers) check(std::abs(glm::dot(at - glm::vec2(pier.root.x, pier.root.z), glm::vec2(-pier.way.y, pier.way.x))) > 10.0f || glm::length(at - glm::vec2(pier.root.x, pier.root.z)) > pier.length + 30.0f, "no ice at the piers");
+                }
+                for (const PropKind plant : {PropKind::Grass, PropKind::Fern, PropKind::JungleTree, PropKind::Bush0})
+                    for (const PropInstance& i : chunk.instances[static_cast<size_t>(plant)]) burnt += world.lava(home, {i.positionScale.x, i.positionScale.z}) > 0.0f;
+            }
+        check(burnt == 0, "nothing grows in lava");
+        std::printf("  %s: %d islands, %d smokes, %d springs, %d ponds, streams climb %d times\n", world.params().types[static_cast<size_t>(type)].id.c_str(), looked, smoking, springs, ponds, streamsUp);
+        check(looked >= 3, "there are some");
+        check(wet == 0, "no ground sticks out of a pool");
+        check(inTown == 0, "no lava in town");
+        check(streamsUp <= looked, "lava runs downhill");
+        check((smoking > 0) == (type == 2) && (springs >= looked) == (type == 2), "volcanoes smoke, and warm the springs");
+        check((ponds > 0) == (type == 4), "koi ponds under the cherry trees");
+        check((floes > 0) == (type == 3), "ice on the northern sea");
+    }
+    // Lava is hot: nobody can stand on it. It does no harm.
+    SessionConfig c;
+    c.world.homeType = 2;
+    SimulationWorld sim(c, jobs);
+    const Island home = *sim.world->islandInCell(0, 0);
+    check(sim.world->lava(home.crater) && !sim.world->lava(home.crater + glm::vec2(0.9f * home.craterRadius, 0.0f)), "one can ask about it anywhere");
+    for (double t = 0.0; t < 1000.0; t += 1.0)
+        if (const auto e = eruptionAt(home, t)) {
+            std::printf("  the first eruption of the first volcano: after %.0f s (--clock)\n", t);
+            break;
+        }
+    Adventure a(3);
+    PlayerState p;
+    std::vector<BoatState> none;
+    const PlayerEnvironment env{none, *sim.sea, *sim.world, *sim.colliders, {}};
+    const auto step = [&](uint16_t pressed, uint16_t target, float walk = 0.0f) {
+        PlayerInput in;
+        in.yaw = p.yaw, in.pitch = p.pitch, in.buttons = pressed, in.target = target, in.moveY = walk;
+        stepPlayer(p, in, env, kPlayerStep);
+        a.act(1, p, in, none, sim);
+    };
+    p.position = {home.crater.x, home.lavaLevel + 0.5f, home.crater.y};
+    sim.prefetch(p.position, true);
+    int stood = 0, hops = 0;
+    float highest = 0.0f;
+    for (int i = 0; i < 600; ++i) {
+        const float before = p.velocity.y;
+        step(0, 0);
+        stood += p.grounded, hops += p.velocity.y > 4.0f && before < 2.0f, highest = std::max(highest, p.position.y - home.lavaLevel);
+    }
+    std::printf("  hopped %d times on the lava, up to %.1f m\n", hops, d(highest));
+    check(hops >= 4 && highest < 3.5f && stood < 60, "hops about on lava");
+    // A hot bath
+    int baths = 0;
+    const auto town = sim.colliders->layout(home);
+    std::vector<Solid> solids;
+    for (const PlacedProp& prop : town->props) {
+        if (prop.kind != PropKind::HotSpring) continue;
+        const glm::vec3 at{prop.instance.positionScale};
+        sim.prefetch(at, true);
+        sim.colliders->gather({at.x, at.z}, 4.0f, solids);
+        const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
+        for (size_t i = 0; i < uses().size(); ++i) {
+            if (uses()[i].kind || uses()[i].prop != PropKind::HotSpring) continue;
+            const auto from = reachUse(i, 0, at, yaw, {1.9f, 0.50f, 1.9f}, at.y, {}, {}, sim, solids);
+            if (!from) continue;
+            p = *from;
+            step(0, 0);
+            const auto what = findInteraction(1, p, a.state().items, a.ships(), none, sim);
+            if (!what || what->kind != Interaction::Kind::Use) continue;
+            step(buttons::Grab, what->target);
+            for (int k = 0; k < 30; ++k) step(0, 0);
+            const bool in = p.use == i + 1 && glm::length(glm::vec2(p.position.x - at.x, p.position.z - at.z)) < 1.9f;
+            step(buttons::Jump, 0);
+            for (int k = 0; k < 60; ++k) step(0, 0);
+            baths += in && p.use == 0 && p.position.y > sim.world->height(glm::vec2(p.position.x, p.position.z)) - 0.1f;
+        }
+    }
+    std::printf("  %d places in hot springs\n", baths);
+    check(baths >= 4, "the hot springs can be bathed in");
 }
 
 void gathering() {
@@ -5966,7 +6139,7 @@ void castingOff() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"gathering", gathering}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"older_world", olderWorld}, {"gathering", gathering}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

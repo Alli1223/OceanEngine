@@ -35,6 +35,8 @@ enum class Sound : uint8_t {
     Gull, Songbird, Parrot, Crickets, Cicadas, Frog, Owl, Sheep, Bees,
     // Villages
     Fire, CatPurr,
+    // The far islands
+    Rumble, LavaBubble, Penguin, Seal,
     Count
 };
 inline constexpr size_t kSoundCount = static_cast<size_t>(Sound::Count);
@@ -77,6 +79,8 @@ Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack
 Clip rodSwish(Rng&, int), plop(Rng&, int), reelClicks(Rng&, int), lineSnap(Rng&, int), catchTune(Rng&, int), sizzle(Rng&, int);
 // sounds/NatureSounds.cpp
 Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), bees(Rng&, int), fire(Rng&, int), catPurr(Rng&, int);
+// sounds/FarSounds.cpp
+Clip rumble(Rng&, int), lavaBubble(Rng&, int), penguin(Rng&, int), seal(Rng&, int);
 } // namespace sounds
 
 } // namespace ocean

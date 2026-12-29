@@ -106,7 +106,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--fish") {
             options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship"};
+            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
         } else if (arg == "--salvo") {
@@ -121,7 +121,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             options.useAshore = arg == "--use-ashore";
             options.use = std::string(next());
             const auto piece = std::ranges::find(ocean::itemTypes(), options.use.substr(0, options.use.find_first_of(":@")), &ocean::ItemType::id);
-            if (piece == ocean::itemTypes().end() || !piece->furniture()) return false;
+            if (!(options.useAshore && options.use.starts_with("hot-spring")) && (piece == ocean::itemTypes().end() || !piece->furniture())) return false;
         } else if (arg == "--meet") {
             options.meet = std::string(next());
             if (!options.cameraPreset) options.cameraPreset = 8;
@@ -149,6 +149,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             options.cameraPreset = 9;
         } else if (arg == "--house") {
             options.house = next();
+            std::ranges::replace(options.house, '_', ' ');
             if (std::ranges::find(ocean::houseTypes(), options.house, &ocean::HouseType::id) == ocean::houseTypes().end()) return false;
             for (float& value : options.houseEye)
                 if (!game::parseNumber(next(), value)) return false;

@@ -29,6 +29,13 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "glass-crate", .name = "a crate of glassware", .mesh = PropKind::GlassCrate, .radius = 0.29f, .height = 0.34f, .carrySpeed = 0.75f, .throwSpeed = 3.0f, .parcel = true, .fragile = true},
         {.id = "wedding-cake", .name = "a wedding cake", .mesh = PropKind::WeddingCake, .radius = 0.29f, .height = 0.49f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.70f, .throwSpeed = 3.0f, .parcel = true, .fragile = true, .special = true},
         {.id = "strongbox", .name = "the village strongbox", .mesh = PropKind::Strongbox, .radius = 0.30f, .height = 0.34f, .grip = 0.32f, .draught = 0.26f, .carrySpeed = 0.62f, .throwSpeed = 3.0f, .parcel = true, .special = true},
+        // Merchandise of the far islands: here, because prices follow from the place in this list
+        {.id = "obsidian-crate", .name = "a crate of obsidian", .mesh = PropKind::ObsidianCrate, .radius = 0.30f, .height = 0.32f, .draught = 0.24f, .carrySpeed = 0.70f, .price = 68, .home = "volcanic"},
+        {.id = "pepper-crate", .name = "a crate of fire peppers", .mesh = PropKind::PepperCrate, .radius = 0.31f, .height = 0.27f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 38, .home = "volcanic"},
+        {.id = "fur-bale", .name = "a bale of furs", .mesh = PropKind::FurBale, .radius = 0.34f, .height = 0.39f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.80f, .price = 66, .home = "snowy"},
+        {.id = "ice-block", .name = "a block of ice", .mesh = PropKind::IceBlock, .radius = 0.30f, .height = 0.38f, .draught = 0.26f, .carrySpeed = 0.70f, .price = 30, .home = "snowy"},
+        {.id = "tea-chest", .name = "a chest of tea", .mesh = PropKind::TeaChest, .radius = 0.27f, .height = 0.38f, .draught = 0.15f, .carrySpeed = 0.84f, .price = 58, .home = "cherry"},
+        {.id = "silk-rolls", .name = "a bundle of silk", .mesh = PropKind::SilkRolls, .radius = 0.34f, .height = 0.44f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 76, .home = "cherry"},
     };
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];

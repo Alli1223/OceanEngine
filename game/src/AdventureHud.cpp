@@ -93,7 +93,7 @@ const MapPicture& AdventureHud::picture(const GameClient& client, const Hunt& hu
         if (kind && free(p, *kind == M::House ? 0.06f : 0.10f)) m.marks.push_back({*kind, p});
     }
     Rng rng(hashCombine(m.island.seed, 5));
-    const bool palms = world.type(m.island).id == "tropical";
+    const bool palms = world.type(m.island).warmth > 0.75f;
     for (int i = 0; i < 900 && m.marks.size() < 150; ++i) {
         const glm::vec2 p{rng.range(-1.0f, 1.0f), rng.range(-1.0f, 1.0f)}, at = m.island.center + m.reach * p;
         if (world.height(m.island, at) > 2.2f && world.forest(m.island, at) > 0.5f && free(p, 0.055f) && glm::length(p - target) > 0.08f) m.marks.push_back({palms ? M::Palm : M::Tree, p});

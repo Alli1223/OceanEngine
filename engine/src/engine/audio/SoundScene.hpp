@@ -71,6 +71,7 @@ struct SoundScene {
     float shore = 1000.0f; // metres to the nearest coast, about
     float trees = 0.0f, land = 0.0f; // of the surroundings, 0..1
     bool tropical = false;
+    bool frozen = false; // snow lies on the island nearby
     bool submerged = false; // the listener
 };
 

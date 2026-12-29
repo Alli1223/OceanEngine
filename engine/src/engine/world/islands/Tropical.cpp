@@ -10,6 +10,8 @@ IslandType tropicalIsland() {
     IslandType t;
     t.id = "tropical";
     t.name = "Tropical";
+    t.warmth = 1.0f;
+    t.names = {"Parrot", "Coconut", "Turtle", "Mango", "Sunburnt", "Palm", "Rum", "Coral", "Monkey's", "Golden"};
 
     t.terrain.peak = {16.0f, 48.0f};
     t.terrain.beachWidth = {13.0f, 24.0f};

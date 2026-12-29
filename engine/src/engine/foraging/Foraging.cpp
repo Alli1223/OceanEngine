@@ -64,7 +64,7 @@ bool ForageMap::fill(const SimulationWorld& sim, int cx, int cz, std::vector<Fin
                 const Island* home = islandAt(islands, p);
                 if (!home || (!t.island.empty() && world.type(*home).id != t.island)) continue;
                 const float h = world.height(p);
-                if (h < t.low || h > t.high) continue;
+                if (h < t.low || h > t.high || (home->craterRadius > 0.0f && world.lava(*home, p) > -1.5f)) continue;
                 const float flat = world.normal(p).y;
                 if (flat < 0.80f) continue;
                 if (h > 1.5f) { // what grows, grows where the island is green

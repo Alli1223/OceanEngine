@@ -43,6 +43,8 @@ void drawType(Editor& e, ocean::IslandType& type) {
         e.range("Beach width (m)", t.beachWidth, 3.0f, 50.0f);
         e.slider("Ridges", t.ridges, 0.0f, 1.0f);
         e.slider("Roughness", t.roughness, 0.0f, 2.0f);
+        e.slider("Volcano", t.crater, 0.0f, 1.0f);
+        e.slider("Terraces (m)", t.terraces, 0.0f, 8.0f);
         e.slider("Irregular coast", t.coastWarp, 0.0f, 0.7f);
         e.slider("Cliffs", t.cliffs, 0.0f, 1.0f);
         e.range("Cliff height (m)", t.cliffHeight, 0.0f, 30.0f);

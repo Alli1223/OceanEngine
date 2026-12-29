@@ -108,6 +108,11 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
 
     {S::Fire, "crackling fire", G::Villages, -25, 2, true, 1.6f, 32, 0.1f, sounds::fire},
     {S::CatPurr, "purring cat", G::Villages, -34, 1, true, 0.7f, 7, 0.0f, sounds::catPurr},
+
+    {S::Rumble, "rumbling volcano", G::Wildlife, -14, 3, false, 180, 1500, 0.3f, sounds::rumble},
+    {S::LavaBubble, "bubbling lava", G::Wildlife, -25, 2, true, 3, 60, 0.1f, sounds::lavaBubble},
+    {S::Penguin, "penguin", G::Wildlife, -23, 6, false, 5, 130, 0.25f, sounds::penguin},
+    {S::Seal, "seal", G::Wildlife, -21, 5, false, 7, 200, 0.35f, sounds::seal},
 }};
 constexpr bool inOrder() {
     for (size_t i = 0; i < kSounds.size(); ++i)

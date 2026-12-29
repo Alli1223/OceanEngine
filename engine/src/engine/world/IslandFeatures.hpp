@@ -54,4 +54,12 @@ void buildStatues(LayoutContext& ctx);
 void buildCamp(LayoutContext& ctx);
 void buildBeehives(LayoutContext& ctx);
 
+// FarFeatures.cpp
+void buildVolcano(LayoutContext& ctx); // the light, smoke and steam of one; the mountain is part of the terrain
+void buildHotSprings(LayoutContext& ctx);
+void buildSnowmen(LayoutContext& ctx);
+void buildKoiPond(LayoutContext& ctx);
+void buildTorii(LayoutContext& ctx);
+void buildPagoda(LayoutContext& ctx);
+
 } // namespace ocean

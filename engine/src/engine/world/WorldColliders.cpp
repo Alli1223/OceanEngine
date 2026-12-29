@@ -50,6 +50,11 @@ Solid propSolid(PropKind kind) {
     case K::Well: return {{0.0f, 0.4f, 0.0f}, {0.95f, 0.5f, 0.95f}};
     case K::Barrels: return {{0.25f, 0.45f, -0.3f}, {0.7f, 0.5f, 0.85f}};
     case K::Fence: return {{0.0f, 0.4f, 0.0f}, {1.6f, 0.6f, 0.08f}};
+    case K::Basalt: return {{0.1f, 0.9f, 0.0f}, {0.95f, 1.2f, 0.95f}};
+    case K::IceFloe: return {{0.0f, 0.0f, 0.0f}, {1.65f, 0.41f, 1.65f}};
+    case K::Snowman: return {{0.0f, 0.7f, 0.0f}, {0.34f, 0.8f, 0.34f}};
+    case K::StoneLantern: return {{0.0f, 0.7f, 0.0f}, {0.20f, 0.8f, 0.20f}};
+    case K::Pagoda: return {{0.0f, 4.0f, 0.0f}, {2.7f, 5.0f, 2.7f}};
     case K::FishRack: return {{0.0f, 0.8f, 0.0f}, {1.35f, 0.9f, 0.15f}};
     case K::Beehive: return {{0.0f, 0.5f, -0.05f}, {0.30f, 0.5f, 0.30f}};
     case K::Tent: return {{0.0f, 0.8f, 0.0f}, {0.9f, 0.9f, 1.4f}};
@@ -70,6 +75,7 @@ Solid propSolid(PropKind kind) {
     case K::JungleTree:
     case K::Beech:
     case K::Maple:
+    case K::CherryTree:
     case K::Pine:
     case K::Spruce: return trunk(0.25f);
     case K::Mangrove:
@@ -169,7 +175,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);

@@ -34,7 +34,7 @@ public:
         stage.ambience(m_howl, air * (0.25f + 0.75f * rigging) * glm::smoothstep(9.0f, 24.0f, speed) * (0.25f + 1.0f * gust), 0.92f + 0.18f * gust, lean);
         stage.ambience(m_leaves, air * scene.trees * std::clamp(speed / 11.0f, 0.15f, 1.7f) * (0.35f + 0.95f * gust), 0.96f + 0.08f * gust, 0.5f * lean);
 
-        const float rain = scene.weather.z * air;
+        const float rain = scene.frozen ? 0.0f : scene.weather.z * air; // snow makes no sound
         stage.ambience(m_drizzle, glm::smoothstep(0.03f, 0.35f, rain) * (1.0f - 0.65f * glm::smoothstep(0.45f, 1.0f, rain)), 1.0f, 0.5f * lean);
         stage.ambience(m_downpour, glm::smoothstep(0.3f, 0.95f, rain) * (0.82f + 0.3f * gust), 0.97f + 0.05f * gust, 0.5f * lean);
         stage.ambience(m_roof, stage.inside() * glm::smoothstep(0.03f, 0.8f, rain), 1.0f, 0.0f, true); // drumming overhead

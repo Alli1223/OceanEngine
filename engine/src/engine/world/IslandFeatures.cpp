@@ -43,6 +43,11 @@ void LayoutContext::light(glm::vec3 position, const LightStyle& style) {
 }
 
 void LayoutContext::lantern(glm::vec3 position, float yaw) {
+    if (world.type(island).village.streetLight == PropKind::StoneLantern) {
+        place(PropKind::StoneLantern, position, yaw);
+        light(position + glm::vec3(0.0f, 1.25f, 0.0f), {.radius = 11.0f, .intensity = 3.6f, .flicker = 0.2f});
+        return clear({position.x, position.z}, 0.8f);
+    }
     place(PropKind::Lantern, position, yaw);
     // The lamp hangs from an arm along local +X.
     const glm::vec2 arm{std::cos(yaw), -std::sin(yaw)};
@@ -95,7 +100,7 @@ std::optional<glm::vec2> LayoutContext::findSpot(int tries, const std::function<
         const float a = rng.range(0.0f, kTwoPi), r = island.radius * 1.35f * std::sqrt(rng.uniform());
         const glm::vec2 p = island.center + glm::vec2(std::cos(a), std::sin(a)) * r;
         const float h = height(p);
-        if (h < 0.5f || (island.village && island.townDistance(p) < 14.0f)) continue;
+        if (h < 0.5f || (island.village && island.townDistance(p) < 14.0f) || (island.craterRadius > 0.0f && world.lava(island, p) > -9.0f)) continue;
         const auto s = score(p, h);
         if (s && *s < bestScore) {
             bestScore = *s;

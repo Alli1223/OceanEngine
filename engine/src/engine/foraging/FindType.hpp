@@ -22,6 +22,12 @@ enum class FindKind : uint8_t {
     Coconut, Mango, Pineapple, Bananas, Hibiscus, Orchid, Conch, Pearl,
     // Every beach
     Scallop,
+    // Volcanic islands. (Append only: where things lie follows from the numbers.)
+    Obsidian, Pumice, Sulphur, FireOpal, AshLily, DragonFruit,
+    // Snowy islands
+    Cloudberries, Lingonberries, Snowdrops, PineCone, IceCrystal, Mitten,
+    // Cherry blossom islands
+    Blossom, TeaLeaves, Plum, BambooShoot, Persimmon, Jade,
     Count
 };
 inline constexpr size_t kFindKindCount = static_cast<size_t>(FindKind::Count);

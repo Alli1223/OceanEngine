@@ -130,7 +130,69 @@ std::optional<Island> WorldGenerator::makeIsland(int32_t cx, int32_t cz) const {
     if (is.radius < 60.0f) is.village = false;
     shapeCoast(is);
     if (is.village) planSettlement(is, p);
+    if (terrain.crater > 0.0f) raiseVolcano(is);
     return is;
+}
+
+namespace {
+constexpr float kNoLava = -1000.0f;
+constexpr float kConeFoot = 0.68f; // of the radius of the island
+float streamWobble(const Island& is, uint32_t stream, float d) {
+    const float phase = static_cast<float>((is.seed >> (4u * stream)) & 63u);
+    return 5.5f * std::sin(d * 0.041f + phase) + 2.2f * std::sin(d * 0.113f + 1.7f * phase);
+}
+float craterDepth(const Island& is) { return 0.42f * is.craterRadius; }
+} // namespace
+
+void WorldGenerator::raiseVolcano(Island& is) const {
+    Rng rng(hashCombine(is.seed, 5));
+    // Where there is the most land around it, away from the village: bays cut deep into some islands
+    float room = -1e9f;
+    for (int i = 0; i < 17; ++i) {
+        const glm::vec2 p = is.center + (i ? direction(kTwoPi * static_cast<float>(i) / 8.0f) * (i > 8 ? 0.30f : 0.16f) * is.radius : glm::vec2(0.0f));
+        const float r = std::min(coastDistance(is, p), is.village ? is.townDistance(p) - 35.0f : 1e9f);
+        if (r > room) room = r, is.crater = p;
+    }
+    is.craterRadius = std::clamp(std::min(0.12f * is.radius, 0.36f * room), 6.0f, 46.0f);
+    is.peak = std::min({is.peak, 0.66f * (kConeFoot * is.radius - is.craterRadius), 1.1f * std::max(room, 10.0f)}); // one can still climb it
+    is.lavaLevel = kNoLava; // the slopes first, then the bowl in them
+    float rim = 0.0f;
+    for (int i = 0; i < 16; ++i) rim += islandHeight(is, is.crater + direction(kTwoPi * static_cast<float>(i) / 16.0f) * is.craterRadius) / 16.0f;
+    is.lavaLevel = std::max(rim - 0.8f * craterDepth(is), 1.2f);
+    // Streams run away from the village, and from each other
+    const float away = is.village ? std::atan2(-is.villageDir.y, -is.villageDir.x) : rng.range(0.0f, kTwoPi);
+    const float side = rng.chance(0.5f) ? 1.0f : -1.0f;
+    is.streams = {away + side * rng.range(0.2f, 0.9f), away - side * rng.range(0.6f, 1.2f)};
+    is.streamCount = is.radius > 110.0f ? static_cast<uint32_t>(rng.rangeInt(1, 2)) : 1u;
+}
+
+glm::vec2 WorldGenerator::lavaStream(const Island& is, uint32_t stream, float d) {
+    return is.crater + direction(is.streams[stream] + streamWobble(is, stream, d) / std::max(d, 1.0f)) * d;
+}
+
+float WorldGenerator::lava(const Island& is, glm::vec2 p) const {
+    if (is.craterRadius <= 0.0f) return -1000.0f;
+    const glm::vec2 q = p - is.crater;
+    const float d = glm::length(q), ragged = m_noise(p * 0.22f);
+    float in = 0.60f * is.craterRadius - d + 1.2f * ragged;
+    if (d < 0.5f * is.craterRadius || (is.village && is.townDistance(p) < 12.0f)) return in;
+    for (uint32_t i = 0; i < is.streamCount; ++i) {
+        const float angle = std::remainder(std::atan2(q.y, q.x) - is.streams[i], kTwoPi);
+        if (std::abs(angle) > 1.2f) continue;
+        const float half = 1.5f + 0.0045f * d + 0.8f * ragged;
+        in = std::max(in, half - std::abs(d * angle - streamWobble(is, i, d)));
+    }
+    return in;
+}
+
+bool WorldGenerator::lava(glm::vec2 p) const {
+    const auto cx = static_cast<int32_t>(std::floor(p.x / m_params.cellSize)), cz = static_cast<int32_t>(std::floor(p.y / m_params.cellSize));
+    for (int32_t z = cz - 1; z <= cz + 1; ++z)
+        for (int32_t x = cx - 1; x <= cx + 1; ++x) {
+            const auto& is = cell(x, z);
+            if (is && is->craterRadius > 0.0f && glm::length(p - is->crater) < 1.6f * is->radius && lava(*is, p) > 0.0f && height(*is, p) > 0.3f) return true;
+        }
+    return false;
 }
 
 void WorldGenerator::shapeCoast(Island& is) const {
@@ -270,15 +332,32 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
         }
         if (wild <= 0.0f) return h + 0.12f * m_detailNoise(p * 0.2f);
 
-        const float cliffs = smoothstep(1.0f - t.cliffs, 1.12f - t.cliffs, 0.5f + 0.9f * m_noise(p * 0.009f + 71.0f)) * wild;
+        const float upThere = is.craterRadius > 0.0f ? smoothstep(0.45f, 0.8f, glm::length(p - is.crater) / R) : 1.0f; // cliffs belong to the coast there
+        const float cliffs = upThere * smoothstep(1.0f - t.cliffs, 1.12f - t.cliffs, 0.5f + 0.9f * m_noise(p * 0.009f + 71.0f)) * wild;
         h += is.cliffHeight * cliffs * smoothstep(1.0f, 8.0f, s + 3.0f * m_detailNoise(p * 0.15f));
 
         const float hill = smoothstep(is.beachWidth * 0.7f, 0.62f * R, s) * wild;
         const float shapeScale = 2.4f / R;
         const float ridged = m_detailNoise.ridged((p - is.center) * shapeScale + 13.0f, 4);
         const float rolling = 0.55f + 1.1f * m_detailNoise.fbm((p - is.center) * shapeScale * 1.3f + 5.0f, 3);
-        h += is.peak * hill * (0.3f + 0.85f * (rolling + (ridged - rolling) * t.ridges));
+        float rise = is.peak * hill * (0.3f + 0.85f * (rolling + (ridged - rolling) * t.ridges));
+        if (is.craterRadius > 0.0f) {
+            // A cone, steeper towards the top, with gullies down its sides and a bowl in the middle (below).
+            const float r = glm::length(p - is.crater), rim = is.craterRadius, foot = kConeFoot * R;
+            const float along = std::clamp((r - rim) / (foot - rim), 0.0f, 1.0f);
+            const float side = std::pow(1.0f - along, 1.5f) * (1.0f - 0.22f * ridged * smoothstep(0.02f, 0.3f, along));
+            rise = 0.16f * rise * smoothstep(rim, 2.0f * rim, r) + is.peak * side * smoothstep(0.0f, 0.18f * R, s) * wild;
+            rise -= 0.8f * smoothstep(-1.5f, 1.0f, lava(is, p)) * smoothstep(0.62f, 1.1f, r / rim) * std::min(s / 12.0f, 1.0f); // the bed of a stream
+        } else if (t.terraces > 0.0f) {
+            const float level = rise / t.terraces, on = std::floor(level);
+            rise = t.terraces * (on + 0.12f * (level - on) + 0.88f * smoothstep(0.42f, 1.0f, level - on));
+        }
+        h += rise;
         h += m_detailNoise.fbm(p * 0.07f, 4) * t.roughness * 2.4f * smoothstep(is.beachWidth * 0.6f, is.beachWidth * 2.5f, s) * wild;
+        if (is.craterRadius > 0.0f && is.lavaLevel > kNoLava) {
+            const float r = glm::length(p - is.crater) / is.craterRadius;
+            if (r < 1.5f) h = glm::mix(is.lavaLevel + craterDepth(is) * smoothstep(0.62f, 1.0f, r), h, smoothstep(1.0f, 1.5f, r));
+        }
         return h;
     }
     // Underwater: shallow sandy shelf (where waves shoal and break), then the drop-off.
@@ -325,10 +404,16 @@ float WorldGenerator::forest(const Island& is, glm::vec2 p) const {
 }
 
 float WorldGenerator::groundCover(const Island& is, glm::vec2 p) const {
+    if (is.craterRadius > 0.0f)
+        if (const float in = lava(is, p); in > -0.4f) return -smoothstep(-0.4f, 0.5f, in);
     const float plants = kIslandCovers[static_cast<size_t>(is.cover)].plants;
     if (plants <= 0.0f) return 0.0f;
     const float patches = plants < 1.0f ? smoothstep(-0.25f, 0.05f, m_forestNoise.fbm(p * 0.03f + 9.0f, 2)) : 1.0f;
     float cover = patches * (1.0f + forest(is, p));
+    if (is.craterRadius > 0.0f) { // only ash up there
+        const float up = 1.0f - std::max(glm::length(p - is.crater) - is.craterRadius, 0.0f) / (kConeFoot * is.radius - is.craterRadius);
+        cover *= 1.0f - smoothstep(0.30f, 0.52f, up + 0.16f * m_forestNoise.fbm(p * 0.022f, 3));
+    }
     if (is.village) { // trodden earth on the square and the way down to the dock
         const float wobble = 1.5f * m_forestNoise(p * 0.3f);
         cover *= smoothstep(6.5f, 9.0f, glm::length(p - is.square) + wobble);

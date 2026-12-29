@@ -166,6 +166,113 @@ void findPicture(Canvas& draw, FindKind kind, glm::vec2 c, float size, bool know
         if (pearl) dot(0.0f, 0.36f, 0.30f, kInk), dot(0.0f, 0.36f, 0.25f, {250, 246, 240});
         break;
     }
+    case FindKind::Obsidian: {
+        const auto shard = [&](std::array<glm::vec2, 4> q, Color lit, Color dim) {
+            draw.polygon(q, tone(dim));
+            if (known) draw.polygon(std::array{q[0], q[1], q[3]}, tone(lit));
+            draw.polyline(q, dark, pen, true);
+        };
+        shard({p(-0.80f, 0.66f), p(-0.66f, -0.10f), p(-0.40f, 0.10f), p(-0.28f, 0.70f)}, {92, 82, 116}, {58, 50, 76}), shard({p(0.26f, 0.70f), p(0.60f, -0.26f), p(0.80f, 0.12f), p(0.74f, 0.70f)}, {92, 82, 116}, {58, 50, 76});
+        shard({p(-0.38f, 0.78f), p(-0.06f, -0.92f), p(0.34f, -0.36f), p(0.38f, 0.78f)}, {112, 100, 140}, {66, 58, 88});
+        break;
+    }
+    case FindKind::Pumice:
+        blob(0.0f, 0.10f, 0.80f, 0.56f, {188, 182, 174});
+        for (const auto& [x, y] : {std::pair(-0.44f, 0.02f), std::pair(-0.12f, -0.22f), std::pair(0.30f, -0.12f), std::pair(0.50f, 0.18f), std::pair(0.02f, 0.18f), std::pair(-0.28f, 0.38f), std::pair(0.24f, 0.42f)}) dot(x, y, 0.08f, {112, 106, 102});
+        break;
+    case FindKind::Sulphur:
+        blob(0.0f, 0.46f, 0.82f, 0.32f, {158, 140, 92});
+        for (const auto& [x, h] : {std::pair(-0.50f, 0.60f), std::pair(0.48f, 0.70f), std::pair(-0.18f, 1.05f), std::pair(0.18f, 0.85f)}) {
+            const std::array<glm::vec2, 4> q{p(x - 0.20f, 0.46f), p(1.2f * x - 0.02f, 0.46f - h), p(1.1f * x + 0.18f, 0.56f - 0.6f * h), p(x + 0.18f, 0.50f)};
+            draw.polygon(q, tone(h > 0.8f ? Color(250, 216, 62) : Color(228, 188, 40))), draw.polyline(q, dark, pen, true);
+        }
+        break;
+    case FindKind::FireOpal:
+        blob(0.0f, 0.22f, 0.82f, 0.58f, {112, 84, 70}), blob(0.02f, 0.04f, 0.52f, 0.42f, {240, 108, 40});
+        if (known) blob(-0.14f, -0.06f, 0.20f, 0.14f, {255, 202, 92}, -0.5f), dot(0.24f, 0.06f, 0.11f, {96, 198, 148}), dot(0.02f, 0.24f, 0.08f, {252, 170, 60});
+        break;
+    case FindKind::AshLily:
+        stroke(0.0f, 0.10f, 0.0f, 0.95f, deep, 0.07f), leaf(0.0f, 0.90f, -0.6f, 0.75f, 0.10f, deep), leaf(0.0f, 0.90f, 3.74f, 0.75f, 0.10f, deep);
+        for (const float a : {-2.75f, -0.39f, -2.2f, -0.94f, -1.57f}) leaf(0.0f, 0.18f, a, 1.02f, 0.17f, {214, 206, 222});
+        for (const float x : {-0.16f, 0.0f, 0.16f}) stroke(0.0f, 0.12f, x, -0.34f, {240, 132, 40}, 0.03f), dot(x, -0.36f, 0.07f, {240, 132, 40});
+        break;
+    case FindKind::DragonFruit:
+        for (const float a : {-2.1f, -1.04f, -1.57f}) leaf(0.0f, -0.35f, a, 0.60f, 0.10f, green);
+        blob(0.0f, 0.18f, 0.56f, 0.66f, {226, 64, 116});
+        for (const auto& [x, y, a] : {std::array{-0.44f, 0.05f, -2.4f}, std::array{0.44f, 0.05f, -0.74f}, std::array{-0.42f, 0.45f, -2.6f}, std::array{0.42f, 0.45f, -0.54f}, std::array{-0.10f, 0.12f, -1.8f}, std::array{0.12f, 0.46f, -1.4f}}) leaf(x, y, a, 0.40f, 0.09f, {150, 186, 84});
+        break;
+    case FindKind::Cloudberries:
+        leaf(0.0f, 0.30f, 0.5f, 0.85f, 0.26f, green), leaf(0.0f, 0.30f, 2.64f, 0.85f, 0.26f, green);
+        for (int i = 0; i < 8; ++i) blob(i ? 0.30f * std::sin(0.898f * static_cast<float>(i)) : 0.0f, -0.12f - (i ? 0.29f * std::cos(0.898f * static_cast<float>(i)) : 0.0f), 0.21f, 0.20f, i % 2 ? Color(246, 164, 62) : Color(236, 140, 42));
+        break;
+    case FindKind::Lingonberries:
+        stroke(0.0f, 0.92f, 0.0f, -0.50f, brown, 0.05f);
+        for (int i = 0; i < 6; ++i) leaf(0.0f, 0.55f - 0.22f * static_cast<float>(i), i % 2 ? -0.45f : 3.59f, 0.68f, 0.13f, i % 2 ? green : deep);
+        for (const auto& [x, y] : {std::pair(-0.22f, -0.58f), std::pair(0.22f, -0.60f), std::pair(0.0f, -0.32f), std::pair(0.0f, -0.80f)}) blob(x, y, 0.20f, 0.20f, {206, 40, 44});
+        break;
+    case FindKind::Snowdrops:
+        leaf(0.0f, 0.92f, -1.95f, 1.15f, 0.08f, green), leaf(0.05f, 0.92f, -1.15f, 1.10f, 0.08f, deep);
+        for (const float x : {-1.0f, 1.0f}) {
+            stroke(0.0f, 0.90f, 0.28f * x, -0.62f, green, 0.04f), stroke(0.28f * x, -0.62f, 0.50f * x, -0.56f, green, 0.04f);
+            for (const float a : {1.05f, 2.09f, 1.57f}) leaf(0.50f * x, -0.52f, a, 0.60f, 0.13f, {244, 248, 252});
+            dot(0.50f * x, -0.52f, 0.09f, green);
+        }
+        break;
+    case FindKind::PineCone:
+        for (int row = 0; row < 6; ++row)
+            for (int i = 0; i <= 2 + row % 2; ++i) {
+                const float wide = 0.62f * std::sin(0.7f + 0.42f * static_cast<float>(row)), n = static_cast<float>(2 + row % 2);
+                blob(wide * (2.0f * static_cast<float>(i) / n - 1.0f), -0.66f + 0.27f * static_cast<float>(row), 0.22f, 0.17f, row % 2 ? Color(150, 98, 56) : Color(124, 78, 44));
+                if (known) dot(wide * (2.0f * static_cast<float>(i) / n - 1.0f), -0.58f + 0.27f * static_cast<float>(row), 0.07f, {226, 234, 244});
+            }
+        break;
+    case FindKind::IceCrystal:
+        for (const auto& [a, h] : {std::pair(-2.45f, 0.92f), std::pair(-0.69f, 0.92f), std::pair(-2.0f, 1.2f), std::pair(-1.14f, 1.2f), std::pair(-1.57f, 1.6f)}) {
+            const glm::vec2 way{std::cos(a), std::sin(a)}, side{-way.y * 0.17f, way.x * 0.17f}, foot{0.0f, 0.74f};
+            const auto at = [&](float t, float w) { return p(foot.x + way.x * h * t + side.x * w, foot.y + way.y * h * t + side.y * w); };
+            const std::array<glm::vec2, 5> q{at(0.0f, -0.7f), at(0.72f, -1.0f), at(1.0f, 0.0f), at(0.72f, 1.0f), at(0.0f, 0.7f)};
+            draw.polygon(q, tone({152, 212, 240}));
+            if (known) draw.polygon(std::array{q[0], q[1], q[2]}, tone({214, 240, 252}));
+            draw.polyline(q, dark, pen, true);
+        }
+        break;
+    case FindKind::Mitten:
+        blob(0.44f, 0.10f, 0.20f, 0.36f, {206, 58, 50}, 0.6f), blob(-0.08f, -0.16f, 0.46f, 0.66f, {218, 66, 56});
+        if (known)
+            for (int i = 0; i < 4; ++i) dot(-0.38f + 0.20f * static_cast<float>(i), -0.20f, 0.07f, {250, 244, 232});
+        draw.polygon(std::array{p(-0.56f, 0.40f), p(0.40f, 0.40f), p(0.40f, 0.82f), p(-0.56f, 0.82f)}, tone({246, 238, 224})), draw.polyline(std::array{p(-0.56f, 0.40f), p(0.40f, 0.40f), p(0.40f, 0.82f), p(-0.56f, 0.82f)}, dark, pen, true);
+        break;
+    case FindKind::Blossom:
+        stroke(-0.78f, 0.86f, 0.30f, -0.34f, brown, 0.09f);
+        for (const auto& [x, y, r] : {std::array{0.34f, -0.34f, 0.27f}, std::array{-0.42f, 0.08f, 0.22f}, std::array{0.30f, 0.44f, 0.19f}}) {
+            for (int i = 0; i < 5; ++i) blob(x + r * std::sin(kTau * static_cast<float>(i) / 5.0f), y - r * std::cos(kTau * static_cast<float>(i) / 5.0f), 0.82f * r, 0.78f * r, i % 2 ? Color(248, 176, 200) : Color(252, 196, 214));
+            dot(x, y, 0.42f * r, {214, 74, 116});
+        }
+        break;
+    case FindKind::TeaLeaves:
+        stroke(0.0f, 0.92f, 0.0f, 0.0f, green, 0.06f), leaf(0.0f, 0.50f, -0.55f, 0.95f, 0.24f, deep), leaf(0.0f, 0.36f, 3.69f, 0.95f, 0.24f, green), leaf(0.0f, 0.10f, -1.57f, 0.95f, 0.13f, {170, 204, 92});
+        break;
+    case FindKind::Plum:
+        stroke(0.02f, -0.45f, 0.10f, -0.86f, brown, 0.07f), leaf(0.08f, -0.66f, -0.3f, 0.62f, 0.15f, green), blob(0.0f, 0.16f, 0.66f, 0.68f, {138, 56, 118});
+        if (known) draw.line(p(0.06f, -0.48f), p(-0.12f, 0.70f), tone({102, 36, 90}), 1.4f * pen), dot(0.30f, -0.08f, 0.11f, {206, 142, 190});
+        break;
+    case FindKind::BambooShoot: {
+        const std::array<glm::vec2, 5> cone{p(-0.46f, 0.84f), p(-0.30f, -0.10f), p(0.0f, -0.94f), p(0.30f, -0.10f), p(0.46f, 0.84f)};
+        draw.polygon(cone, tone({212, 186, 108})), draw.polyline(cone, dark, pen, true);
+        for (const auto& [x, y, a] : {std::array{-0.40f, 0.84f, -1.25f}, std::array{0.40f, 0.84f, -1.89f}, std::array{-0.24f, 0.22f, -1.30f}, std::array{0.24f, 0.22f, -1.84f}}) leaf(x, y, a, 0.86f, 0.18f, {164, 108, 58});
+        leaf(0.0f, -0.55f, -1.57f, 0.42f, 0.09f, green);
+        break;
+    }
+    case FindKind::Persimmon:
+        blob(0.0f, 0.16f, 0.78f, 0.62f, {240, 122, 42});
+        for (const float a : {-2.75f, -0.39f, 0.5f, 2.64f}) leaf(0.0f, -0.34f, a, 0.48f, 0.14f, green);
+        stroke(0.0f, -0.36f, 0.04f, -0.66f, brown, 0.09f);
+        if (known) dot(-0.42f, 0.10f, 0.10f, {255, 196, 130});
+        break;
+    case FindKind::Jade:
+        blob(0.0f, 0.08f, 0.80f, 0.54f, {84, 170, 122}, -0.2f);
+        if (known) blob(-0.26f, -0.10f, 0.24f, 0.12f, {176, 226, 194}, -0.35f), draw.line(p(0.0f, 0.44f), p(0.46f, -0.10f), tone({52, 128, 88}), pen);
+        break;
     case FindKind::Count: break;
     }
 }
@@ -211,8 +318,8 @@ std::optional<uint16_t> BookPanel::draw(Ui& ui, const GameClient& client) {
     r.cutBottom(8.0f);
     const bool shut = smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close");
     const auto say = [&](const std::string& text) { draw.text({foot.lo.x, foot.centre().y}, text, {.size = 18.0f, .color = kFaded}); };
-    static_assert(kFishPage == 3);
-    constexpr std::array<const char*, 4> kPages{"Basket", "Temperate", "Tropical", "Fish"};
+    static_assert(kFishPage == 6);
+    constexpr std::array<const char*, 7> kPages{"Basket", "Temperate", "Tropical", "Volcanic", "Snowy", "Cherry", "Fish"};
     const size_t before = m_page;
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
     if (before != m_page) m_shown.reset();

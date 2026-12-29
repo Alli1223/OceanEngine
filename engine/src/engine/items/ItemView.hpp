@@ -5,6 +5,7 @@
 #include "engine/items/OwnArms.hpp"
 #include "engine/items/PeopleView.hpp"
 #include "engine/world/Props.hpp"
+#include "engine/world/Volcano.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -45,6 +46,7 @@ public:
     // What there is to gather around the camera, and the bees (ForageView.cpp). After update().
     std::optional<glm::vec3> hive() const { return m_hive; } // the nearest with bees about
     void forage(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time);
+    void wonders(const SimulationWorld& sim, const Eye& eye, double time); // rocks out of a volcano, fish in the ponds (WonderView.cpp). After update().
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;
@@ -71,6 +73,8 @@ private:
     void add(PropKind kind, const Held& at, float scale = 1.0f) { add(kind, at.position, at.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, scale); }
 
     PeopleView m_people;
+    std::vector<LavaBomb> m_bombs; // of this eruption
+    uint32_t m_eruption = 0;
     OwnArms m_ownArms;
     glm::vec3 m_ownRight{0.0f}; // where that hand was, in the view: it lets go of a bowstring and comes back with an arrow
     FishingView m_fishing;

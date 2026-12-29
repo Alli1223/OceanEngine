@@ -10,7 +10,7 @@ namespace game {
 // and what they have caught.
 class BookPanel {
 public:
-    static constexpr size_t kFishPage = 3; // after the basket and one for each of ocean::bookPages()
+    static constexpr size_t kFishPage = 6; // after the basket and one for each of ocean::bookPages()
     void open() { m_open = true; } // where it was left
     void open(size_t page) { m_open = true, m_page = page; }
     void close() { m_open = false, m_shown.reset(); }
