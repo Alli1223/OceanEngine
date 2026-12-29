@@ -25,8 +25,8 @@ public:
     WorldColliders(std::shared_ptr<const WorldGenerator> world, JobSystem& jobs);
     ~WorldColliders();
 
-    // Requests the chunks around p. wait = true blocks until they are there.
-    void prefetch(glm::vec2 p, bool wait = false);
+    // Requests the chunks around p; returns whether they are there. wait = true blocks until they are.
+    bool prefetch(glm::vec2 p, bool wait = false);
     // Solids that could touch a circle; chunks still being built are skipped.
     void gather(glm::vec2 p, float radius, std::vector<Solid>& out) const;
     // Where ropes can be tied: the necks of the bollards in a circle.

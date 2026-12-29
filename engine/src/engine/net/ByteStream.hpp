@@ -31,9 +31,11 @@ public:
         value(v.y);
         value(v.z);
     }
+    void half(float v) { value(glm::packHalf1x16(v)); }
     void halfVec(const glm::vec3& v) {
-        for (int i = 0; i < 3; ++i) value(glm::packHalf1x16(v[i]));
+        for (int i = 0; i < 3; ++i) half(v[i]);
     }
+    void angle(float v) { value(static_cast<uint16_t>(std::lround(std::remainder(v, 6.28318531f) / 6.28318531f * 65536.0f))); } // comes back within half a turn of 0
     void quat(const glm::quat& q) {
         for (const float c : {q.w, q.x, q.y, q.z}) value(static_cast<int16_t>(std::lround(glm::clamp(c, -1.0f, 1.0f) * 32767.0f)));
     }
@@ -76,13 +78,19 @@ public:
         value(v.y);
         value(v.z);
     }
+    void half(float& v) {
+        uint16_t h = 0;
+        value(h);
+        v = glm::unpackHalf1x16(h);
+        if (!std::isfinite(v)) v = 0.0f;
+    }
     void halfVec(glm::vec3& v) {
-        for (int i = 0; i < 3; ++i) {
-            uint16_t h = 0;
-            value(h);
-            v[i] = glm::unpackHalf1x16(h);
-            if (!std::isfinite(v[i])) v[i] = 0.0f;
-        }
+        for (int i = 0; i < 3; ++i) half(v[i]);
+    }
+    void angle(float& v) {
+        int16_t turn = 0;
+        value(turn);
+        v = static_cast<float>(turn) / 65536.0f * 6.28318531f;
     }
     void quat(glm::quat& q) {
         int16_t c[4]{};

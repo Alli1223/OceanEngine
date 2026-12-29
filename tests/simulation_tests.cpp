@@ -1400,6 +1400,77 @@ void restart() {
     check(client.config().world.seed == 7 && client.viewTime() < server->time(), "in the new world, at its time");
 }
 
+// The same world begun afresh, by a server that has saved nothing: its numbers start again from
+// the bottom, and the clients must not hold on to what they had from the last one.
+void freshRestart() {
+    JobSystem jobs{2};
+    const SessionConfig c;
+    auto server = std::make_unique<GameServer>(c);
+    if (!server->start(0)) return check(false, "server starts");
+    const uint16_t port = server->port();
+    WorldSave old = server->save();
+    old.adventure.chart.revision = 500; // much has been drawn
+    server = std::make_unique<GameServer>(c);
+    server->resume(old);
+    if (!server->start(port)) return check(false, "server goes on");
+    GameClient client(jobs);
+    client.connect({0x7f000001, port}, "Tester");
+    auto run = [&](float seconds) {
+        for (float t = 0; t < seconds; t += 0.01f) {
+            client.update(0.01f, {});
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    run(3.0f); // not long: the clock goes back by less than anybody would notice
+    check(client.playing() && client.chart().revision > 500, "plays, with the old chart");
+    server = std::make_unique<GameServer>(c);
+    if (!server->start(port)) return check(false, "server starts again");
+    run(1.5f);
+    std::printf("  chart revision %u, %.2f s behind the server\n", client.chart().revision, server->time() - client.viewTime());
+    check(client.status() == GameClient::Status::Playing && client.viewTime() < server->time() && client.viewTime() > server->time() - 0.5, "aboard again at once, at the new server's time");
+    check(client.chart().revision > 0 && client.chart().revision < 500, "with the new chart");
+    check(client.tackle().revision > 0 && !client.ships().empty(), "and the new gear");
+}
+
+// What somebody is standing on stays solid, and the shore stays where it is, however far the others have gone.
+void wideWorld() {
+    JobSystem jobs{4};
+    SessionConfig c;
+    c.world.homeVillage = true;
+    SimulationWorld sim(c, jobs);
+    const Island home = *sim.world->islandInCell(0, 0);
+    const auto count = [&](glm::vec2 p) {
+        std::vector<Solid> solids;
+        sim.colliders->gather(p, 6.0f, solids);
+        return solids.size();
+    };
+    const glm::vec2 stand = home.bay;
+    sim.colliders->prefetch(stand, true);
+    const size_t before = count(stand);
+    size_t fewest = before;
+    for (int i = 0; i < 600; ++i) { // others, sailing on and on
+        sim.colliders->prefetch(stand);
+        sim.colliders->prefetch({5000.0f + 64.0f * static_cast<float>(i), 9000.0f});
+        fewest = std::min(fewest, count(stand));
+    }
+    std::printf("  %zu solids at the pier, at worst %zu\n", before, fewest);
+    check(before > 0 && fewest == before, "the pier stays while others travel");
+
+    std::vector<glm::vec2> crews; // sixteen crews, each in waters of their own
+    for (int i = 0; i < 16; ++i) crews.push_back(home.center + glm::vec2(static_cast<float>(i % 4) - 1.5f, static_cast<float>(i / 4) - 1.5f) * kShoreRegionCell);
+    double time = 0.0;
+    int missing = 0;
+    for (const bool settled : {false, true})
+        for (int step = 0; step < (settled ? 60 : 1); ++step) {
+            sim.sea->setTime(time += 1.0 / 60.0);
+            for (const glm::vec2 p : crews) sim.sea->prefetch(p, !settled);
+            if (settled)
+                for (const glm::vec2 p : crews) missing += std::abs(sim.sea->sample(p).bed - sim.world->height(p)) > 3.0f;
+        }
+    std::printf("  shore unknown to somebody: %d times\n", missing);
+    check(missing == 0 && jobs.pending() == 0, "everybody keeps their shore, and none is worked out twice");
+}
+
 // The game starts with the ship made fast at the nearest pier, wherever that is.
 void docked() {
     for (const bool village : {true, false}) {
@@ -1861,6 +1932,52 @@ void fullServer() {
     crew.pop_back();
     run(6.0f);
     check(client.status() == GameClient::Status::Playing && client.playing(), "and goes aboard when there is");
+}
+
+// Whatever there is to tell, no packet is too big for the way, and with a full crew the state of the world fits into one.
+void packetSizes() {
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    if (!server.start(0)) return check(false, "server starts");
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) {
+        while (a.state().items.size() < kMaxItems && a.spawn(itemType("bottle"), {0.0f, 30.0f, 0.0f})) {}
+    });
+    std::vector<std::unique_ptr<Stranger>> crew;
+    for (size_t i = 0; i + 1 < kMaxPlayers; ++i) {
+        crew.push_back(std::make_unique<Stranger>(server.port()));
+        crew.back()->hello(0);
+        crew.back()->listen(0.05f);
+        crew.back()->hello(crew.back()->token);
+    }
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, server.port()}, "Longest name ok");
+    size_t biggest = 0, snapshots = 0, inOne = 0, parts = 0;
+    for (int i = 0; i < 400; ++i) {
+        client.update(0.01f, {});
+        for (const auto& s : crew) {
+            if (i % 50 == 0) s->hello(s->token);
+            if (s != crew.front()) {
+                s->listen(0.0f);
+                continue;
+            }
+            while (const auto packet = s->socket.receive()) {
+                ByteReader r(packet->second);
+                MessageHeader h;
+                serialize(r, h);
+                biggest = std::max(biggest, packet->second.size());
+                parts += h.type == MessageType::Part;
+                if (i > 200 && h.type == MessageType::Snapshot) ++snapshots, inOne += packet->second.size() <= kMaxPacketSize;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    std::printf("  biggest %zu bytes, %zu of %zu snapshots in one piece, %zu parts\n", biggest, inOne, snapshots, parts);
+    check(biggest <= kMaxPacketSize && parts > 0, "big messages come in parts that fit");
+    check(snapshots > 40 && 10 * inOne >= 9 * snapshots, "with a full crew the snapshots seldom need that");
+    check(client.playing() && client.others().size() == kMaxPlayers - 1 && client.adventure().items.size() >= kMaxItems - 1, "and arrive whole");
+    check(std::ranges::all_of(client.others(), [](const PlayerSnapshot& p) { return p.name.starts_with("Sailor"); }), "everybody has a name");
 }
 
 // What the menu remembers.
@@ -2575,12 +2692,16 @@ void treasure() {
         turn({});
         return true;
     };
-    turn({});
-    check(a.state().items.size() == 1 && a.state().items[0].spec().use == ItemUse::Read, "a bottle has washed up");
+    const auto wait = [&](const std::function<bool()>& done) { // the land is loaded in the background
+        for (int i = 0; i < 1000 && !done(); ++i) turn({}), std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return done();
+    };
+    check(wait([&] { return !a.state().items.empty(); }) && a.state().items.size() == 1 && a.state().items[0].spec().use == ItemUse::Read, "a bottle has washed up");
+    if (a.state().items.empty()) return;
     if (a.state().items.empty()) return;
     std::printf("  bottle %.0f m from the visitor, at height %.1f\n", d(glm::length(a.state().items[0].position - p.position)), d(a.state().items[0].position.y));
     stand(a.state().items[0].position);
-    check(use(Interaction::Kind::Read) && a.state().hunts.size() == 1 && a.state().items.empty(), "there is a map in it");
+    check(use(Interaction::Kind::Read) && wait([&] { return !a.state().hunts.empty(); }) && a.state().hunts.size() == 1 && a.state().items.empty(), "there is a map in it");
     if (a.state().hunts.empty()) return;
     const Hunt hunt = a.state().hunts[0];
     check(hunt.cellX == home.cellX && hunt.cellZ == home.cellZ, "of this island");
@@ -2618,7 +2739,11 @@ void treasure() {
     p.pitch = -0.1f;
     check(use(Interaction::Kind::Sell) && a.state().gold == worth && a.state().items.empty() && !p.carrying, "and sold");
     std::printf("  %u gold\n", a.state().gold);
-    for (int i = 0; i < 6; ++i) use(Interaction::Kind::AskForMap);
+    for (int i = 0; i < 6; ++i) {
+        const size_t before = a.state().hunts.size();
+        use(Interaction::Kind::AskForMap);
+        wait([&] { return a.state().hunts.size() > before || (before >= kMaxHunts && a.state().events.back().kind == EventKind::TooManyMaps); });
+    }
     std::printf("  %zu maps from the trader, for islands", a.state().hunts.size());
     bool elsewhere = true, sound = true;
     for (const Hunt& h : a.state().hunts) {
@@ -3394,6 +3519,7 @@ void sharedTalk() {
     run(1.0);
     const AdventureState &a = clients[0].adventure(), &b = clients[1].adventure();
     check(a.chats.size() == 1 && b.chats.size() == 1 && a.chats[0].line == 1 && a.chats[0].held == b.chats[0].held, "both hear it");
+    if (a.chats.empty() || b.chats.empty()) return;
     const std::string one = gossip(*clients[0].simulation(), home, *lives[0], a.chats[0].villager, 1, a.chats[0].until - kSpeakSeconds, a.gluts, a.taken).text;
     check(!one.empty() && one == gossip(*clients[1].simulation(), home, *lives[1], b.chats[0].villager, 1, b.chats[0].until - kSpeakSeconds, b.gluts, b.taken).text, "and hear the same");
     run(13.0);
@@ -5513,8 +5639,8 @@ void castingOff() {
 
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
-                                                        {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
+                                                        {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

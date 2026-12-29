@@ -207,8 +207,23 @@ private:
     };
     void tell(EventKind kind, uint8_t player, uint16_t value = 0);
     void strike(uint8_t id, const PlayerState& player, const SimulationWorld& sim);
-    std::optional<glm::vec2> treasureSpot(const Island& island, SimulationWorld& sim);
-    void washUpBottle(const Island& island, glm::vec2 visitor, SimulationWorld& sim);
+    // Finding a place for something on an island needs that part of it loaded, and nobody is to wait
+    // for that: it is tried again at every step, each time from the start and with the same luck.
+    struct Errand {
+        enum class Kind : uint8_t { Bottle, Map } kind = Kind::Bottle;
+        Island island;        // of the bottle
+        glm::vec2 from{0.0f}; // where the visitor is
+        uint8_t tier = 0, player = 0;
+        bool here = false;
+        uint16_t opened = 0;  // the bottle that the map is in
+        Rng rng;
+    };
+    enum class Search : uint8_t { Loading, Found, Nothing };
+    Search treasureSpot(const Island& island, SimulationWorld& sim, Rng& rng, bool wait, glm::vec2& spot) const;
+    Search seekMap(const Errand& errand, SimulationWorld& sim, bool wait);
+    Search washUpBottle(const Errand& errand, SimulationWorld& sim);
+    void sendForMap(uint8_t tier, uint8_t player, glm::vec2 from, bool here, uint16_t opened);
+    void runErrands(SimulationWorld& sim);
     glm::vec3 arms(const PlayerState& player) const;
     uint16_t newId();
     void obey(uint8_t id, PlayerState& player, const PlayerInput& input, std::span<const BoatState> boats, const SimulationWorld& sim);
@@ -251,6 +266,7 @@ private:
     uint16_t m_nextItem = 1, m_nextHunt = 1, m_nextEvent = 1, m_nextSighting = 1;
     std::map<uint8_t, Hands> m_hands;
     std::map<uint8_t, Seat> m_seats; // who is using a piece of furniture, and where
+    std::vector<Errand> m_errands;
     std::set<uint64_t> m_visited; // islands that have had their bottle
     struct Before {
         glm::vec3 velocity{0.0f}, spin{0.0f}, acceleration{0.0f}, twist{0.0f}, position{0.0f};

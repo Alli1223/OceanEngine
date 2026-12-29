@@ -354,6 +354,7 @@ void GameServer::receivePackets() {
                 std::erase_if(name, [](char ch) { return static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126; });
                 c.name = name.empty() ? std::format("Sailor {}", c.id) : name;
                 c.look = look;
+                c.joined = c.lookedNew = m_time;
                 known = &(m_clients[from] = std::move(c));
                 log::info("Server: {} joined from {} ({} aboard)", known->name, from.toString(), m_clients.size());
             }
@@ -375,7 +376,7 @@ void GameServer::receivePackets() {
         } else if (known && h.type == MessageType::Look) {
             Appearance look;
             serialize(r, look);
-            if (r.ok() && known->spawned && nearTownsperson(known->state, TownRole::Barber, m_boats, *m_sim)) known->look = look;
+            if (r.ok() && known->spawned && nearTownsperson(known->state, TownRole::Barber, m_boats, *m_sim) && known->look != look) known->look = look, known->lookedNew = m_time;
         } else if (known && h.type == MessageType::Ship) {
             uint16_t type = 0;
             bool final = false;
@@ -634,6 +635,23 @@ void GameServer::stepTraders() {
     for (const uint16_t id : m_traders.takeGone()) m_adventure.shipGone(id);
 }
 
+void GameServer::deliver(const NetAddress& to, uint64_t session, std::span<const uint8_t> message) {
+    if (message.size() <= kMaxPacketSize) return m_socket.send(to, message);
+    const size_t parts = (message.size() + kPartSize - 1) / kPartSize;
+    if (parts > kMaxParts) return log::error("Server: a message of {} bytes is too long", message.size());
+    ++m_cutUp;
+    for (size_t i = 0; i < parts; ++i) {
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Part, .session = session};
+        serialize(w, h);
+        w.value(m_cutUp);
+        w.value(static_cast<uint8_t>(i));
+        w.value(static_cast<uint8_t>(parts));
+        w.bytes(message.subspan(i * kPartSize, std::min(kPartSize, message.size() - i * kPartSize)));
+        m_socket.send(to, w.data());
+    }
+}
+
 void GameServer::sendSnapshots() {
     Snapshot s;
     s.time = m_time;
@@ -641,14 +659,17 @@ void GameServer::sendSnapshots() {
     s.boats = allShips();
     s.choosing = m_chooser;
     for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state, c.look});
+    std::vector<double> news; // when each of them last became somebody else
+    for (const auto& [address, c] : m_clients) news.push_back(c.lookedNew);
     for (const auto& [address, c] : m_clients) {
         ByteWriter w;
         MessageHeader h{.type = MessageType::Snapshot, .session = c.session};
         serialize(w, h);
         s.you = c.id;
         s.acknowledged = c.lastSequence;
+        for (size_t i = 0; i < s.players.size(); ++i) s.players[i].introduced = m_time - std::max(news[i], c.joined) < 1.0 || (m_tick / kStepsPerSnapshot + s.players[i].id) % 15 == 0;
         serialize(w, s);
-        m_socket.send(address, w.data());
+        deliver(address, c.session, w.data());
     }
     AdventureState a = m_adventure.state();
     a.time = m_time;
@@ -657,7 +678,7 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Adventure, .session = c.session};
         serialize(w, h);
         serialize(w, a);
-        m_socket.send(address, w.data());
+        deliver(address, c.session, w.data());
     }
     // What is in the air or has just ended; the rest every second, for whoever missed it or has just come.
     std::vector<Shot> shots;
@@ -670,7 +691,7 @@ void GameServer::sendSnapshots() {
             MessageHeader h{.type = MessageType::Shots, .session = c.session};
             serialize(w, h);
             serializeList(w, some, kShotsPerPacket);
-            m_socket.send(address, w.data());
+            deliver(address, c.session, w.data());
         }
     }
     SeaChart chart = m_adventure.chart(); // as with the furniture below
@@ -683,7 +704,7 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Chart, .session = c.session};
         serialize(w, h);
         serialize(w, chart);
-        m_socket.send(address, w.data());
+        deliver(address, c.session, w.data());
     }
     TackleBox tackle = m_adventure.tackle();
     for (auto& [address, c] : m_clients) {
@@ -695,7 +716,7 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Tackle, .session = c.session};
         serialize(w, h);
         serialize(w, tackle);
-        m_socket.send(address, w.data());
+        deliver(address, c.session, w.data());
     }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.
     for (auto& [address, c] : m_clients)
@@ -709,7 +730,7 @@ void GameServer::sendSnapshots() {
             MessageHeader h{.type = MessageType::Fittings, .session = c.session};
             serialize(w, h);
             serialize(w, ship);
-            m_socket.send(address, w.data());
+            deliver(address, c.session, w.data());
         }
 }
 

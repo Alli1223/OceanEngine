@@ -111,7 +111,10 @@ private:
         double sentAt;
     };
     void receivePackets(double now);
+    void take(std::span<const uint8_t> message, double now, bool joined = false);
+    bool join(ByteReader& part, std::vector<uint8_t>& whole);
     void applyConfig(SessionConfig config);
+    void forgetServer();
     void onSnapshot(Snapshot& snapshot, double now);
     void reconcile(const PlayerState& truth, uint32_t acknowledged);
     void advanceClock(double now, float dt);
@@ -166,6 +169,12 @@ private:
         glm::vec3 position{0.0f}, velocity{0.0f}, offset{0.0f};
     };
     std::map<uint8_t, Glide> m_glides;
+    std::map<uint8_t, std::pair<std::string, Appearance>> m_known; // everybody's name and look
+    struct CutUp { // a message of which parts have come
+        uint16_t number = 0;
+        std::vector<std::vector<uint8_t>> parts;
+    };
+    std::deque<CutUp> m_cutUp;
 
     std::vector<FittedBoat> m_fitted;
     SeaChart m_chart;
