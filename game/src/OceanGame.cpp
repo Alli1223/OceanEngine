@@ -1145,7 +1145,11 @@ void OceanGame::onUpdate(float dt) {
             });
     }
 
-    if (m_options.probe && m_frameNumber % 120 == 0) printProbe();
+    if (m_options.probe) {
+        m_frameTimes.push_back(dt * 1000.0f);
+        m_worstCpu = std::max(m_worstCpu, cpuFrameMs()); // of the frame before
+        if (m_frameNumber % 120 == 0) printProbe();
+    }
     if (m_options.screenshotPath) {
         const int64_t since = static_cast<int64_t>(m_frameNumber) - m_options.screenshotFrame;
         const int64_t interval = m_options.screenshotInterval, count = m_options.screenshotCount;
@@ -1183,6 +1187,12 @@ void OceanGame::printProbe() {
     ocean::log::info("Props: {} draws of {} things, {:.2f} M triangles; shadows {} draws of {}, {:.2f} M triangles", props.drawCallsLastFrame(), props.instancesLastFrame(),
                      static_cast<double>(props.trianglesLastFrame()) * 1e-6, props.shadowDrawCallsLastFrame(), props.shadowInstancesLastFrame(), static_cast<double>(props.shadowTrianglesLastFrame()) * 1e-6);
     ocean::log::info("CPU {:.1f} ms, GPU {:.1f} ms:{}", static_cast<double>(cpuFrameMs()), static_cast<double>(total), passes);
+    std::ranges::sort(m_frameTimes); // what is felt is the longest, not the average
+    if (!m_frameTimes.empty())
+        ocean::log::info("Frames: half within {:.1f} ms, longest {:.1f} ms; longest CPU {:.1f} ms, longest step of the server {:.1f} ms", static_cast<double>(m_frameTimes[m_frameTimes.size() / 2]), static_cast<double>(m_frameTimes.back()),
+                         static_cast<double>(m_worstCpu), static_cast<double>(m_server ? m_server->takeStats().slowestStepMs : 0.0f));
+    m_frameTimes.clear();
+    m_worstCpu = 0.0f;
 }
 
 void OceanGame::onFrameStart(const ocean::FrameContext& frame) {

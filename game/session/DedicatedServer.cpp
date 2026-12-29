@@ -3,6 +3,7 @@
 #include <engine/core/Log.hpp>
 #include <engine/multiplayer/GameServer.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
@@ -17,7 +18,7 @@
 namespace game {
 
 namespace {
-volatile std::sig_atomic_t stopRequested = 0;
+std::atomic<bool> stopRequested{false}; // lock-free, so a signal handler may set it
 
 std::string jsonText(std::string_view text) {
     std::string out = "\"";
@@ -133,9 +134,9 @@ std::string statusJson(const ocean::GameServer::Stats& s, double ticksPerSecond,
 }
 
 int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions& conditions) {
-    stopRequested = 0;
-    std::signal(SIGINT, [](int) { stopRequested = 1; });
-    std::signal(SIGTERM, [](int) { stopRequested = 1; });
+    stopRequested = false;
+    std::signal(SIGINT, [](int) { stopRequested = true; });
+    std::signal(SIGTERM, [](int) { stopRequested = true; });
     ocean::SessionConfig config = makeSessionConfig(options);
     config.docked = true; // as in a game hosted at home
     ocean::GameServer server(config);

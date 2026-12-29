@@ -187,6 +187,7 @@ void Adventure::newWorld() {
     m_hands.clear();
     m_fishing.clear();
     m_visited.clear();
+    m_errands.clear();
     m_boats.clear();
     m_sinceLook = 1e9f;
 }
@@ -217,6 +218,7 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_state.gold = s.state.gold;
     m_state.arsenal = s.state.arsenal;
     for (const Stored& stored : s.state.store) stow(stored.type, stored.count);
+    m_errands.clear();
     m_ships.clear();
     m_family.clear();
     m_fitted.clear();
@@ -887,9 +889,9 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 p.tool = Tool::Hands;
                 break;
             case Interaction::Kind::Read:
-                if (giveMap(0, id, here, sim, true)) m_state.items.erase(item);
+                sendForMap(0, id, here, true, item->id);
                 break;
-            case Interaction::Kind::AskForMap: giveMap(m_rng.chance(0.3f) ? 2 : 1, id, here, sim); break;
+            case Interaction::Kind::AskForMap: sendForMap(m_rng.chance(0.3f) ? 2 : 1, id, here, false, 0); break;
             case Interaction::Kind::Deliver: {
                 const auto parcel = std::ranges::find(m_state.items, id, &ItemState::holder);
                 const auto job = parcel != m_state.items.end() ? std::ranges::find(m_state.deliveries, parcel->worth, &Delivery::id) : m_state.deliveries.end();
@@ -984,69 +986,96 @@ void Adventure::strike(uint8_t id, const PlayerState& p, const SimulationWorld& 
 }
 
 // Open, level ground that somebody can stand on and dig in.
-std::optional<glm::vec2> Adventure::treasureSpot(const Island& island, SimulationWorld& sim) {
-    const auto layout = sim.colliders->layout(island);
+Adventure::Search Adventure::treasureSpot(const Island& island, SimulationWorld& sim, Rng& rng, bool wait, glm::vec2& spot) const {
+    const auto layout = wait ? sim.colliders->layout(island) : sim.colliders->layoutSoon(island);
+    if (!layout) return Search::Loading;
     for (int attempt = 0; attempt < 300; ++attempt) {
-        const float r = 1.1f * island.radius * std::sqrt(m_rng.uniform()), a = m_rng.range(0.0f, glm::two_pi<float>());
+        const float r = 1.1f * island.radius * std::sqrt(rng.uniform()), a = rng.range(0.0f, glm::two_pi<float>());
         const glm::vec2 p = island.center + glm::vec2(std::cos(a), std::sin(a)) * r;
         const float h = sim.world->height(island, p);
         if (h < 1.3f || h > 24.0f || sim.world->normal(island, p).y < 0.94f || (attempt < 200 && sim.world->forest(island, p) > 0.55f)) continue;
         if (std::ranges::any_of(layout->clearings, [&](const glm::vec3& c) { return glm::length(glm::vec2(c) - p) < c.z + 2.0f; })) continue;
-        sim.colliders->prefetch(p, true);
+        if (!sim.colliders->prefetch(p, wait)) return Search::Loading;
         std::vector<Solid> solids;
         sim.colliders->gather(p, 1.6f, solids);
-        if (solids.empty()) return p;
+        if (!solids.empty()) continue;
+        spot = p;
+        return Search::Found;
     }
-    return std::nullopt;
+    return Search::Nothing;
 }
 
 bool Adventure::giveMap(uint8_t tier, uint8_t player, glm::vec2 from, SimulationWorld& sim, bool here) {
+    return seekMap({.kind = Errand::Kind::Map, .from = from, .tier = tier, .player = player, .here = here, .rng = Rng(m_rng.next())}, sim, true) == Search::Found;
+}
+
+void Adventure::sendForMap(uint8_t tier, uint8_t player, glm::vec2 from, bool here, uint16_t opened) {
+    if (std::ranges::any_of(m_errands, [&](const Errand& e) { return e.kind == Errand::Kind::Map && (e.player == player || (opened && e.opened == opened)); })) return; // on its way
+    m_errands.push_back({.kind = Errand::Kind::Map, .from = from, .tier = tier, .player = player, .here = here, .opened = opened, .rng = Rng(m_rng.next())});
+}
+
+void Adventure::runErrands(SimulationWorld& sim) {
+    std::erase_if(m_errands, [&](const Errand& e) {
+        if (e.kind == Errand::Kind::Bottle) return washUpBottle(e, sim) != Search::Loading;
+        const Search result = seekMap(e, sim, false);
+        if (result == Search::Found && e.opened) std::erase_if(m_state.items, [&](const ItemState& i) { return i.id == e.opened; });
+        return result != Search::Loading;
+    });
+}
+
+Adventure::Search Adventure::seekMap(const Errand& e, SimulationWorld& sim, bool wait) {
     if (m_state.hunts.size() >= kMaxHunts) {
-        tell(EventKind::TooManyMaps, player);
-        return false;
+        tell(EventKind::TooManyMaps, e.player);
+        return Search::Nothing;
     }
+    Rng rng = e.rng;
     std::vector<Island> islands;
-    sim.world->islandsInBox(from - 3600.0f, from + 3600.0f, islands);
-    auto distance = [&](const Island& i) { return std::max(glm::length(i.center - from) - i.radius, 0.0f); };
+    sim.world->islandsInBox(e.from - 3600.0f, e.from + 3600.0f, islands);
+    auto distance = [&](const Island& i) { return std::max(glm::length(i.center - e.from) - i.radius, 0.0f); };
     std::erase_if(islands, [&](const Island& i) {
         return std::abs(i.cellX) > 30000 || std::abs(i.cellZ) > 30000 || std::ranges::any_of(m_state.hunts, [&](const Hunt& h) { return h.cellX == i.cellX && h.cellZ == i.cellZ; }) ||
-               (!here && distance(i) < 150.0f);
+               (!e.here && distance(i) < 150.0f);
     });
     std::ranges::sort(islands, {}, distance);
     // Bottles tell of the island they wash up on; seafarers hide things close by, captains further off.
-    const size_t first = here ? 0 : std::min<size_t>(tier >= 2 ? 3 : 0, islands.size() / 2), range = here ? 1 : 3;
-    if (!here && first < islands.size()) std::swap(islands[first], islands[std::min(first + static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(range) - 1)), islands.size() - 1)]);
+    const size_t first = e.here ? 0 : std::min<size_t>(e.tier >= 2 ? 3 : 0, islands.size() / 2), range = e.here ? 1 : 3;
+    if (!e.here && first < islands.size()) std::swap(islands[first], islands[std::min(first + static_cast<size_t>(rng.rangeInt(0, static_cast<int>(range) - 1)), islands.size() - 1)]);
     for (size_t i = first; i < std::min(first + 6, islands.size()); ++i) {
-        const auto spot = treasureSpot(islands[i], sim);
-        if (!spot) continue;
+        glm::vec2 spot{0.0f};
+        const Search found = treasureSpot(islands[i], sim, rng, wait, spot);
+        if (found == Search::Loading) return found;
+        if (found == Search::Nothing) continue;
         const uint16_t id = m_nextHunt++;
-        m_state.hunts.push_back({id, static_cast<int16_t>(islands[i].cellX), static_cast<int16_t>(islands[i].cellZ), *spot, tier});
+        m_state.hunts.push_back({id, static_cast<int16_t>(islands[i].cellX), static_cast<int16_t>(islands[i].cellZ), spot, e.tier});
         m_chart.learn(islands[i], Known::Heard);
-        tell(here ? EventKind::MapInBottle : EventKind::MapFromTrader, player, id);
-        return true;
+        tell(e.here ? EventKind::MapInBottle : EventKind::MapFromTrader, e.player, id);
+        return Search::Found;
     }
-    tell(EventKind::NoMapsLeft, player);
-    return false;
+    tell(EventKind::NoMapsLeft, e.player);
+    return Search::Nothing;
 }
 
 // Every island people come near has a message in a bottle, on the beach on their side.
-void Adventure::washUpBottle(const Island& island, glm::vec2 visitor, SimulationWorld& sim) {
-    const glm::vec2 to = visitor - island.center;
+Adventure::Search Adventure::washUpBottle(const Errand& e, SimulationWorld& sim) {
+    Rng rng = e.rng;
+    const Island& island = e.island;
+    const glm::vec2 to = e.from - island.center;
     const float base = std::atan2(to.y, to.x);
     for (int attempt = 0; attempt < 24; ++attempt) {
-        const float a = base + (m_rng.chance(0.5f) ? 1.0f : -1.0f) * m_rng.range(0.2f, 0.75f);
+        const float a = base + (rng.chance(0.5f) ? 1.0f : -1.0f) * rng.range(0.2f, 0.75f);
         const glm::vec2 out{std::cos(a), std::sin(a)};
         float r = 1.7f * island.radius;
         while (r > 0.0f && sim.world->height(island, island.center + out * r) < 1.35f) r -= 1.0f;
         const glm::vec2 p = island.center + out * r;
         if (r <= 0.0f || sim.world->normal(island, p).y < 0.93f) continue;
-        sim.colliders->prefetch(p, true);
+        if (!sim.colliders->prefetch(p)) return Search::Loading;
         std::vector<Solid> solids;
         sim.colliders->gather(p, 1.0f, solids);
         if (!solids.empty()) continue;
         spawn(itemType("bottle"), {p.x, sim.world->height(p) + 0.02f, p.y});
-        return;
+        return Search::Found;
     }
+    return Search::Nothing;
 }
 
 void Adventure::step(std::span<const Person> people, std::span<const BoatState> boats, SimulationWorld& sim, float dt) {
@@ -1113,7 +1142,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         std::erase_if(m_state.gluts, [](const Glut& g) { return g.count == 0; });
     }
     m_sinceStep += dt;
-    if (m_sinceStep > 0.1f) m_sinceStep = 0.0f, makeWay(people, boats, sim);
+    if (m_sinceStep > 0.1f) m_sinceStep = 0.0f, makeWay(people, boats, sim), runErrands(sim);
     m_sinceLook += dt;
     if (m_sinceLook > 1.0f) {
         m_sinceLook = 0.0f;
@@ -1123,7 +1152,8 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         for (const Person& person : people) {
             const glm::vec2 p = flat(worldPose(*person.state, boats).position);
             const auto island = sim.world->nearestIsland(p, 250.0f);
-            if (island && m_visited.insert(island->id()).second) washUpBottle(*island, p, sim);
+            if (island && m_visited.insert(island->id()).second)
+                m_errands.push_back({.kind = Errand::Kind::Bottle, .island = *island, .from = p, .rng = Rng(m_rng.next())});
         }
     }
 }

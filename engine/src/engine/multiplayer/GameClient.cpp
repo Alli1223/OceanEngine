@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <random>
+#include <tuple>
 #include <utility>
 
 namespace ocean {
@@ -19,6 +21,7 @@ namespace ocean {
 namespace {
 constexpr double kSnapshotInterval = kServerStep * kStepsPerSnapshot;
 constexpr double kLostAfter = 4.0;
+constexpr double kSilentAfter = 0.75; // it may have been started again: say hello
 
 float wrapAngle(float a) { return std::remainder(a, glm::two_pi<float>()); }
 } // namespace
@@ -94,78 +97,107 @@ void GameClient::sendHello() {
 }
 
 void GameClient::receivePackets(double now) {
-    while (const auto packet = m_socket.receive()) {
-        const auto& [from, data] = *packet;
-        ByteReader r(data);
-        MessageHeader h;
-        serialize(r, h);
-        if (from != m_server || !r.ok() || h.magic != kProtocolMagic || h.session != m_session) continue;
-        m_lastHeard = now;
-        if (h.type == MessageType::Config) {
-            uint32_t revision = 0;
-            uint8_t part = 0, parts = 0;
-            r.value(revision);
-            r.value(part);
-            r.value(parts);
-            if (!r.ok() || part >= parts || revision == m_revision) continue;
-            if (revision != m_partsRevision || m_configParts.size() != parts) m_configParts.assign(parts, {});
-            m_partsRevision = revision;
-            m_configParts[part].assign(r.rest().begin(), r.rest().end());
-            if (std::ranges::any_of(m_configParts, [](const auto& p) { return p.empty(); })) continue;
-            std::vector<uint8_t> all;
-            for (const auto& p : m_configParts) all.insert(all.end(), p.begin(), p.end());
-            m_configParts.clear();
-            SessionConfig config;
-            if (!decodeConfig(all, config)) {
-                log::error("Client: the server runs a different version of the game");
-                continue;
-            }
-            m_revision = m_wantedRevision = revision;
-            applyConfig(std::move(config));
-        } else if (h.type == MessageType::Snapshot) {
-            Snapshot s;
-            serialize(r, s);
-            if (r.ok()) onSnapshot(s, now);
-        } else if (h.type == MessageType::Adventure) {
-            AdventureState a;
-            serialize(r, a);
-            if (!r.ok() || !m_sim) continue;
-            if (!m_adventures.empty() && a.time < m_adventures.back().time - 5.0) m_adventures.clear();
-            if (!m_adventures.empty() && a.time <= m_adventures.back().time) continue;
-            m_adventures.push_back(std::move(a));
-            while (m_adventures.size() > 2 && m_adventures[1].time < m_viewTime) m_adventures.pop_front();
-            if (m_adventures.size() > 60) m_adventures.pop_front();
-        } else if (h.type == MessageType::Fittings) {
-            FittedBoat f;
-            serialize(r, f);
-            if (!r.ok()) continue;
-            const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
-            if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
-            else if (f.revision > known->revision) *known = std::move(f);
-        } else if (h.type == MessageType::Chart) {
-            SeaChart c;
-            serialize(r, c);
-            if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
-        } else if (h.type == MessageType::Shots) {
-            std::vector<Shot> shots;
-            serializeList(r, shots, kShotsPerPacket);
-            if (r.ok() && m_sim)
-                for (const Shot& shot : shots) learnOf(shot);
-        } else if (h.type == MessageType::Tackle) {
-            TackleBox b;
-            serialize(r, b);
-            if (r.ok() && m_sim && b.revision > m_tackle.revision) m_tackle = std::move(b);
-        } else if (h.type == MessageType::Bye) {
-            m_status = Status::Lost;
-        } else if (h.type == MessageType::Challenge) {
-            uint64_t token = 0;
-            r.value(token);
-            if (!r.ok() || token == m_token) continue;
-            m_token = token;
-            m_lastHello = -1.0; // answer at once
-        } else if (h.type == MessageType::Full) {
-            m_status = Status::Full;
+    while (const auto packet = m_socket.receive())
+        if (packet->first == m_server) take(packet->second, now);
+}
+
+// Whole again once all its parts are there; true then.
+bool GameClient::join(ByteReader& r, std::vector<uint8_t>& whole) {
+    uint16_t number = 0;
+    uint8_t part = 0, parts = 0;
+    r.value(number);
+    r.value(part);
+    r.value(parts);
+    if (!r.ok() || part >= parts || parts > kMaxParts || r.rest().empty()) return false;
+    auto it = std::ranges::find(m_cutUp, number, &CutUp::number);
+    if (it == m_cutUp.end() || it->parts.size() != parts) {
+        if (it != m_cutUp.end()) m_cutUp.erase(it);
+        if (m_cutUp.size() >= 16) m_cutUp.pop_front(); // the rest of it was lost
+        m_cutUp.push_back({number, std::vector<std::vector<uint8_t>>(parts)});
+        it = std::prev(m_cutUp.end());
+    }
+    it->parts[part].assign(r.rest().begin(), r.rest().end());
+    if (std::ranges::any_of(it->parts, [](const auto& p) { return p.empty(); })) return false;
+    for (const auto& p : it->parts) whole.insert(whole.end(), p.begin(), p.end());
+    m_cutUp.erase(it);
+    return true;
+}
+
+void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
+    ByteReader r(data);
+    MessageHeader h;
+    serialize(r, h);
+    if (!r.ok() || h.magic != kProtocolMagic || h.session != m_session) return;
+    m_lastHeard = now;
+    if (h.type == MessageType::Part) {
+        std::vector<uint8_t> whole;
+        if (!joined && join(r, whole)) take(whole, now, true); // no parts of parts
+        return;
+    }
+    if (h.type == MessageType::Config) {
+        uint32_t revision = 0;
+        uint8_t part = 0, parts = 0;
+        r.value(revision);
+        r.value(part);
+        r.value(parts);
+        if (!r.ok() || part >= parts || revision == m_revision) return;
+        if (revision != m_partsRevision || m_configParts.size() != parts) m_configParts.assign(parts, {});
+        m_partsRevision = revision;
+        m_configParts[part].assign(r.rest().begin(), r.rest().end());
+        if (std::ranges::any_of(m_configParts, [](const auto& p) { return p.empty(); })) return;
+        std::vector<uint8_t> all;
+        for (const auto& p : m_configParts) all.insert(all.end(), p.begin(), p.end());
+        m_configParts.clear();
+        SessionConfig config;
+        if (!decodeConfig(all, config)) {
+            log::error("Client: the server runs a different version of the game");
+            return;
         }
+        m_revision = m_wantedRevision = revision;
+        applyConfig(std::move(config));
+    } else if (h.type == MessageType::Snapshot) {
+        Snapshot s;
+        serialize(r, s);
+        if (r.ok()) onSnapshot(s, now);
+    } else if (h.type == MessageType::Adventure) {
+        AdventureState a;
+        serialize(r, a);
+        if (!r.ok() || !m_sim) return;
+        if (!m_adventures.empty() && a.time < m_adventures.back().time - 5.0) m_adventures.clear();
+        if (!m_adventures.empty() && a.time <= m_adventures.back().time) return;
+        m_adventures.push_back(std::move(a));
+        while (m_adventures.size() > 2 && m_adventures[1].time < m_viewTime) m_adventures.pop_front();
+        if (m_adventures.size() > 60) m_adventures.pop_front();
+    } else if (h.type == MessageType::Fittings) {
+        FittedBoat f;
+        serialize(r, f);
+        if (!r.ok()) return;
+        const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
+        if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
+        else if (f.revision > known->revision) *known = std::move(f);
+    } else if (h.type == MessageType::Chart) {
+        SeaChart c;
+        serialize(r, c);
+        if (r.ok() && m_sim && c.revision > m_chart.revision) m_chart = std::move(c);
+    } else if (h.type == MessageType::Shots) {
+        std::vector<Shot> shots;
+        serializeList(r, shots, kShotsPerPacket);
+        if (r.ok() && m_sim)
+            for (const Shot& shot : shots) learnOf(shot);
+    } else if (h.type == MessageType::Tackle) {
+        TackleBox b;
+        serialize(r, b);
+        if (r.ok() && m_sim && b.revision > m_tackle.revision) m_tackle = std::move(b);
+    } else if (h.type == MessageType::Bye) {
+        m_status = Status::Lost;
+    } else if (h.type == MessageType::Challenge) {
+        uint64_t token = 0;
+        r.value(token);
+        if (!r.ok() || token == m_token) return;
+        if (std::exchange(m_token, token) != 0) forgetServer(); // every server has its own: this is a new one
+        m_lastHello = -1.0; // answer at once
+    } else if (h.type == MessageType::Full) {
+        m_status = Status::Full;
     }
 }
 
@@ -190,18 +222,35 @@ void GameClient::applyConfig(SessionConfig config) {
     }
 }
 
+// Another server answers there now. Its clock and its revisions have nothing to do with the last one's.
+void GameClient::forgetServer() {
+    m_received.clear();
+    m_history.clear();
+    m_offsets.clear();
+    m_adventures.clear();
+    m_pending.clear();
+    m_fitted.clear();
+    m_solids.clear();
+    m_shots.clear();
+    m_ownShots.clear();
+    m_glides.clear();
+    m_known.clear();
+    m_cutUp.clear();
+    m_chart = {};
+    m_tackle = {};
+    m_jitter = 0.0f;
+    m_haveSelf = m_clockSet = false;
+    m_revision = 0;
+}
+
 void GameClient::onSnapshot(Snapshot& s, double now) {
     if (!m_received.empty() && s.time < m_received.back().time - 5.0) { // the server was restarted
-        m_received.clear();
-        m_history.clear();
-        m_offsets.clear();
-        m_pending.clear();
-        m_fitted.clear();
-        m_shots.clear();
-        m_ownShots.clear();
-        m_tackle = {};
-        m_haveSelf = m_clockSet = false;
-        m_revision = 0;
+        forgetServer();
+    }
+    for (PlayerSnapshot& p : s.players) { // also while the configuration is still on its way: it is not said every time
+        if (p.introduced) m_known[p.id] = {p.name, p.look};
+        else if (const auto known = m_known.find(p.id); known != m_known.end()) std::tie(p.name, p.look) = known->second;
+        else p.look = Appearance::ordinary();
     }
     m_wantedRevision = s.configRevision;
     if (!m_sim || s.configRevision != m_revision) return; // the configuration comes first
@@ -523,7 +572,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     const double t = now();
     receivePackets(t);
     if (t - m_lastHeard > kLostAfter && m_status == Status::Playing) m_status = Status::Lost;
-    if ((m_status != Status::Playing || m_wantedRevision != m_revision) && t - m_lastHello > 0.25) {
+    if ((m_status != Status::Playing || m_wantedRevision != m_revision || t - m_lastHeard > kSilentAfter) && t - m_lastHello > 0.25) {
         sendHello();
         m_lastHello = t;
     }

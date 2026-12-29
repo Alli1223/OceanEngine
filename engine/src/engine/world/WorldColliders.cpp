@@ -8,6 +8,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -21,6 +22,9 @@ namespace ocean {
 namespace {
 
 constexpr float kChunk = 64.0f;
+using Clock = std::chrono::steady_clock;
+constexpr size_t kKeptChunks = 400;
+constexpr std::chrono::seconds kKeptUnused{10};
 
 // Box in the prop's own space, or half.x = 0 for things people walk through.
 Solid propSolid(PropKind kind) {
@@ -90,7 +94,26 @@ struct WorldColliders::Shared {
         };
         std::vector<House> houses;
     };
-    std::map<std::pair<int, int>, std::shared_ptr<const Chunk>> chunks; // null while building
+    struct Slot {
+        std::shared_ptr<const Chunk> chunk; // null while building
+        Clock::time_point used = Clock::now(); // asked for last
+    };
+    std::map<std::pair<int, int>, Slot> chunks;
+    size_t roomFor = kKeptChunks;
+
+    // With the mutex held. What somebody stands on or sails past stays.
+    void forgetUnused() {
+        if (chunks.size() <= roomFor) return;
+        const auto before = Clock::now() - kKeptUnused;
+        std::erase_if(chunks, [&](const auto& c) { return c.second.chunk && c.second.used < before; });
+        roomFor = std::max(kKeptChunks, chunks.size() + kKeptChunks / 4); // when all are in use, don't look again at once
+    }
+    const Chunk* find(int x, int z) { // the same
+        const auto it = chunks.find({x, z});
+        if (it == chunks.end()) return nullptr;
+        it->second.used = Clock::now();
+        return it->second.chunk.get();
+    }
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
     std::set<uint64_t> asked; // layouts on their way
 
@@ -143,7 +166,7 @@ struct WorldColliders::Shared {
             }
         }
         std::scoped_lock lock(mutex);
-        return chunks[{cx, cz}] = std::move(chunk);
+        return chunks[{cx, cz}].chunk = std::move(chunk);
     }
 
     void settle(const Island& island) {
@@ -156,7 +179,7 @@ struct WorldColliders::Shared {
                 std::shared_ptr<const Chunk> chunk;
                 {
                     std::scoped_lock lock(mutex);
-                    if (const auto it = chunks.find({x, z}); it != chunks.end()) chunk = it->second;
+                    if (const auto it = chunks.find({x, z}); it != chunks.end()) chunk = it->second.chunk;
                 }
                 if (!chunk) chunk = build(x, z);
                 solids.insert(solids.end(), chunk->solids.begin(), chunk->solids.end());
@@ -204,26 +227,31 @@ std::shared_ptr<const VillageLife> WorldColliders::life(const Island& island, bo
     return nullptr;
 }
 
-void WorldColliders::prefetch(glm::vec2 p, bool wait) {
+bool WorldColliders::prefetch(glm::vec2 p, bool wait) {
+    bool there = true;
     const glm::ivec2 lo = glm::ivec2(glm::floor((p - 24.0f) / kChunk)), hi = glm::ivec2(glm::floor((p + 24.0f) / kChunk));
     for (int z = lo.y; z <= hi.y; ++z)
         for (int x = lo.x; x <= hi.x; ++x) {
             {
                 std::scoped_lock lock(m_shared->mutex);
-                if (m_shared->chunks.size() > 400) // far more than anybody needs: start over
-                    std::erase_if(m_shared->chunks, [](const auto& c) { return c.second != nullptr; });
-                if (!m_shared->chunks.try_emplace({x, z}, nullptr).second) continue;
+                const auto [it, fresh] = m_shared->chunks.try_emplace({x, z});
+                it->second.used = Clock::now();
+                there = there && it->second.chunk;
+                if (!fresh) continue;
+                m_shared->forgetUnused();
             }
             m_jobs.submit([shared = m_shared, x, z] { shared->build(x, z); });
         }
+    if (there || !wait) return there;
     while (wait) {
         wait = false;
         std::unique_lock lock(m_shared->mutex);
         for (int z = lo.y; z <= hi.y; ++z)
-            for (int x = lo.x; x <= hi.x; ++x) wait |= m_shared->chunks[{x, z}] == nullptr;
+            for (int x = lo.x; x <= hi.x; ++x) wait |= m_shared->chunks[{x, z}].chunk == nullptr;
         lock.unlock();
         if (wait) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    return true;
 }
 
 void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) const {
@@ -233,9 +261,9 @@ void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) 
     std::scoped_lock lock(m_shared->mutex);
     for (int z = lo.y; z <= hi.y; ++z)
         for (int x = lo.x; x <= hi.x; ++x) {
-            const auto it = m_shared->chunks.find({x, z});
-            if (it == m_shared->chunks.end() || !it->second) continue;
-            for (const Solid& s : it->second->solids) {
+            const Shared::Chunk* chunk = m_shared->find(x, z);
+            if (!chunk) continue;
+            for (const Solid& s : chunk->solids) {
                 const float r = radius + glm::length(glm::vec2(s.half.x, s.half.z));
                 const glm::vec2 d = p - glm::vec2(s.center.x, s.center.z);
                 if (glm::dot(d, d) < r * r) out.push_back(s);
@@ -249,8 +277,8 @@ void WorldColliders::gatherRoofs(glm::vec2 p, float radius, const std::function<
     std::scoped_lock lock(m_shared->mutex);
     for (int z = lo.y; z <= hi.y; ++z)
         for (int x = lo.x; x <= hi.x; ++x)
-            if (const auto it = m_shared->chunks.find({x, z}); it != m_shared->chunks.end() && it->second)
-                for (const Shared::Chunk::House& h : it->second->houses)
+            if (const Shared::Chunk* chunk = m_shared->find(x, z))
+                for (const Shared::Chunk::House& h : chunk->houses)
                     if (glm::length(p - glm::vec2(h.origin.x, h.origin.z)) < radius + glm::length(h.type->half)) found(*h.type, h.origin, h.yaw);
 }
 
@@ -259,8 +287,8 @@ void WorldColliders::gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec
     std::scoped_lock lock(m_shared->mutex);
     for (int z = lo.y; z <= hi.y; ++z)
         for (int x = lo.x; x <= hi.x; ++x)
-            if (const auto it = m_shared->chunks.find({x, z}); it != m_shared->chunks.end() && it->second)
-                for (const glm::vec3& post : it->second->posts)
+            if (const Shared::Chunk* chunk = m_shared->find(x, z))
+                for (const glm::vec3& post : chunk->posts)
                     if (glm::length(p - glm::vec2(post.x, post.z)) < radius) out.push_back(post);
 }
 

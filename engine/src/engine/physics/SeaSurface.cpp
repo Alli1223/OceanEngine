@@ -18,7 +18,8 @@ namespace ocean {
 namespace {
 
 constexpr float kSurfMinDepth = 0.35f, kSurfMaxDepth = 14.0f;
-constexpr size_t kMaxRegions = 9;
+constexpr size_t kMaxRegions = 9; // more only while somebody is in each of them
+constexpr double kRegionInUse = 5.0; // seconds since somebody was there
 
 float hash12(glm::vec2 p) {
     glm::vec3 p3 = glm::fract(glm::vec3(p.x, p.y, p.x) * 0.1031f);
@@ -107,7 +108,7 @@ void SeaSurface::prefetch(glm::vec2 p, bool wait) {
         if (m_regions.size() > kMaxRegions) { // forget the one unused for longest
             auto oldest = m_regions.end();
             for (auto it = m_regions.begin(); it != m_regions.end(); ++it)
-                if (it->second.ready && &it->second != &r && (oldest == m_regions.end() || it->second.lastUsed < oldest->second.lastUsed)) oldest = it;
+                if (it->second.ready && &it->second != &r && std::abs(m_time - it->second.lastUsed) > kRegionInUse && (oldest == m_regions.end() || it->second.lastUsed < oldest->second.lastUsed)) oldest = it;
             if (oldest != m_regions.end()) m_regions.erase(oldest);
         }
     }

@@ -277,6 +277,8 @@ private:
     float m_splashRadius = 2.5f;
     float m_splashStrength = 7.0f;
     uint64_t m_frameNumber = 0;
+    std::vector<float> m_frameTimes; // --probe: milliseconds, since it was printed last
+    float m_worstCpu = 0.0f;
 };
 
 } // namespace game

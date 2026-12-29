@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -76,6 +77,7 @@ private:
         uint32_t lastSequence = 0;      // applied
         double lastViewTime = 0.0;
         double lastHeard = 0.0;
+        double joined = 0.0, lookedNew = 0.0; // when; the others are told for a while
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
         HullWork work;
@@ -103,6 +105,7 @@ private:
     void chooseShip(uint16_t type, bool final);
     void sendConfig(const Client& client);
     void sendSnapshots();
+    void deliver(const NetAddress& to, uint64_t session, std::span<const uint8_t> message); // in parts if need be
 
     mutable std::mutex m_mutex; // guards everything below except the socket and the thread
     JobSystem m_jobs{2};
@@ -130,6 +133,7 @@ private:
     double m_waited = 0.0;   // seconds the others have been waiting for them
     const AddressToken m_tokens;
 
+    uint16_t m_cutUp = 0; // messages sent in parts
     UdpSocket m_socket;
     std::jthread m_thread;
 };

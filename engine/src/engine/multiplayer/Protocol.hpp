@@ -31,6 +31,7 @@
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
+//   server -> client  Part       a piece of any of these that is too big for one packet
 //   both              Bye
 //
 // Nothing needs a reliable channel: lost packets are covered by the next one.
@@ -38,19 +39,24 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f61; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f62; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 8;
 inline constexpr size_t kMaxTraders = 12;
 inline constexpr size_t kMaxNameLength = 15;
 inline constexpr size_t kConfigPartSize = 1000;
+// What goes through everywhere in one piece, VPNs included. Bigger packets are cut up on the way:
+// losing any piece loses all, and some routers drop every one of them.
+inline constexpr size_t kMaxPacketSize = 1200;
+inline constexpr size_t kPartSize = kMaxPacketSize - 17; // without the header, number, part and parts
+inline constexpr size_t kMaxParts = 32;
 inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -94,6 +100,7 @@ struct PlayerSnapshot {
     std::string name;
     PlayerState state;
     Appearance look;
+    bool introduced = true; // name and look come along: when they are news, and now and then
 };
 struct Snapshot {
     double time = 0.0;
@@ -214,49 +221,55 @@ template <class S> void serialize(S& s, Appearance& m) {
     if constexpr (S::kReading) m = unpacked(bytes);
 }
 
-template <class S> void serialize(S& s, PlayerSnapshot& m) {
-    s.value(m.id);
-    s.text(m.name, kMaxNameLength);
-    serialize(s, m.look);
+// Exactly for the player it is sent to, whose prediction goes on from it; good enough to look at for the others.
+template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     PlayerState& p = m.state;
+    s.value(m.id);
+    // Aboard, millimetres in 16 bits reach far enough
+    bool close = m.id != you && p.boat && std::max({std::abs(p.position.x), std::abs(p.position.y), std::abs(p.position.z)}) < 32.0f;
+    uint8_t flags = 0, bit = 1;
+    for (const bool* b : {&m.introduced, &close, &p.grounded, &p.acting, &p.bucketFull, &p.lineOut, &p.aiming, &p.trigger}) flags = static_cast<uint8_t>(flags | (*b ? bit : 0)), bit = static_cast<uint8_t>(bit << 1);
+    s.value(flags);
+    for (bool* b : {&m.introduced, &close, &p.grounded, &p.acting, &p.bucketFull, &p.lineOut, &p.aiming, &p.trigger}) *b = flags & 1, flags = static_cast<uint8_t>(flags >> 1);
+    if (m.introduced) s.text(m.name, kMaxNameLength), serialize(s, m.look);
+    const bool exact = m.id == you;
+    const auto number = [&](float& v) { exact ? s.value(v) : s.half(v); };
     s.value(p.boat);
-    s.vec(p.position);
-    s.vec(p.velocity);
-    s.value(p.yaw);
-    s.value(p.pitch);
+    if (close) {
+        for (int i = 0; i < 3; ++i) {
+            auto mm = static_cast<int16_t>(std::lround(p.position[i] * 1000.0f));
+            s.value(mm);
+            if constexpr (S::kReading) p.position[i] = static_cast<float>(mm) / 1000.0f;
+        }
+    } else s.vec(p.position);
+    if (exact) s.vec(p.velocity), s.value(p.yaw), s.value(p.pitch);
+    else s.halfVec(p.velocity), s.angle(p.yaw), s.angle(p.pitch);
     s.value(p.mode);
     if (p.mode > PlayerMode::Climb) p.mode = PlayerMode::Walk;
-    s.value(p.grounded);
     s.value(p.station);
     s.value(p.ladder);
     s.value(p.carrying);
     s.value(p.tool);
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
-    s.value(p.acting);
-    s.value(p.bucketFull);
     s.value(p.use);
-    if (p.use) s.value(p.useYaw), s.vec(p.rise);
+    if (p.use) number(p.useYaw), s.vec(p.rise);
     if (p.use > uses().size()) p.use = 0;
     s.value(p.rod);
     s.value(p.bobber);
-    s.value(p.lineOut);
-    s.value(p.charge);
-    s.value(p.fed);
+    number(p.charge);
+    number(p.fed);
     if (p.rod > kRodCount) p.rod = 0;
     if (p.bobber >= kBobberCount) p.bobber = 0;
     s.value(p.weapon);
     if (p.weapon >= weapons().size()) p.weapon = 0;
     s.value(p.loaded);
     s.value(p.salvo);
-    auto flags = static_cast<uint8_t>((p.aiming ? 1 : 0) | (p.trigger ? 2 : 0));
-    s.value(flags);
-    p.aiming = flags & 1, p.trigger = flags & 2;
     if (p.tool != Tool::Weapon) return;
     s.value(p.handling); // exactly: the client goes on counting from here
     if (p.handling >= Handling::Count) p.handling = Handling::Ready;
-    s.value(p.ready);
-    s.value(p.pull);
+    number(p.ready);
+    number(p.pull);
 }
 
 template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
@@ -494,7 +507,13 @@ template <class S> void serialize(S& s, Snapshot& m) {
     }
     for (size_t i = 0; i < ships; ++i) serialize(s, m.boats[i]);
     for (size_t i = 0; i < traders; ++i) serializeTrader(s, m.boats[(S::kReading ? size_t{ships} : own) + i]);
-    serializeList(s, m.players, kMaxPlayers);
+    auto players = static_cast<uint8_t>(std::min(m.players.size(), kMaxPlayers));
+    s.value(players);
+    if constexpr (S::kReading) {
+        if (players > kMaxPlayers) return s.fail();
+        m.players.resize(players);
+    }
+    for (size_t i = 0; i < players; ++i) serialize(s, m.players[i], m.you);
 }
 
 // The world as both sides simulate it.
