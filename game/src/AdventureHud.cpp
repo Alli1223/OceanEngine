@@ -3,6 +3,7 @@
 #include "HudText.hpp"
 #include "LookoutHud.hpp"
 #include "Paper.hpp"
+#include "Widgets.hpp"
 #include "Wayfinding.hpp"
 
 #include <engine/core/Hash.hpp>
@@ -195,6 +196,20 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::RodsAllOut: text = me ? "Somebody else has that one" : ""; break;
         case EventKind::SoldFish: text = who + std::format(" {} the fish for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::BoughtTackle: text = who + (me ? " buy " : " buys ") + (e.value & kIsBobber ? bobberType(static_cast<BobberKind>(e.value & 0xff)).name : rodType(static_cast<RodKind>(e.value & 0xff)).name) + (e.value & kIsBobber ? "" : ": it is in the rack aboard"); break;
+        case EventKind::BoughtWeapon: text = who + (me ? " buy " : " buys ") + "a " + uncapital(weapons()[std::min<size_t>(e.value, weapons().size() - 1)].name) + "  (8 to take it in hand)"; break;
+        case EventKind::BoughtUpgrade: {
+            const auto weapon = static_cast<uint8_t>(e.value >> 4);
+            const auto fit = upgradesFor(weapon);
+            if (const size_t which = e.value & 15u; which < fit.size()) text = std::format("{}: the {} is better for it", fit[which]->name, uncapital(weapons()[weapon].name));
+            break;
+        }
+        case EventKind::BoughtAmmo: {
+            const AmmoType& ammo = ammoType(static_cast<Ammo>(e.value));
+            text = who + std::format(" {} {} {}", me ? "buy" : "buys", ammo.bundle, ammo.name);
+            break;
+        }
+        case EventKind::AmmoFull: text = me ? "There is no room for more in the chest" : ""; break;
+        case EventKind::TargetHit: text = e.value >= 10 ? (me ? "Bullseye! 10 points" : who + " hits the bullseye!") : me ? std::format("{} points", e.value) : ""; break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -454,7 +469,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
 
 // What there is to hold
 void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon"};
     static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
     Canvas& draw = ui.canvas;
     const AdventureState& a = client.adventure();
@@ -464,7 +479,7 @@ void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
     for (size_t i = 0; i < kTools.size(); ++i) {
         const bool out = static_cast<size_t>(client.predicted().tool) == i;
         const float up = ui.ease(ui.id(kTools[i]), out ? 1.0f : 0.0f, 16.0f), size = 46.0f + 10.0f * up;
-        if (static_cast<Tool>(i) == Tool::Rod && !client.predicted().rod) break; // there is one in the rack
+        if (static_cast<Tool>(i) == Tool::Rod && !client.predicted().rod) continue; // there is one in the rack
         const Rect slot{{x, foot - size}, {x + size, foot}};
         const float alpha = 0.72f + 0.28f * up;
         draw.shadow(slot, 8.0f, 8.0f, 0.45f);

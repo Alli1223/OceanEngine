@@ -2,6 +2,7 @@
 
 #include "engine/fishing/FishingView.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/OwnArms.hpp"
 #include "engine/items/PeopleView.hpp"
 #include "engine/world/Props.hpp"
 
@@ -55,6 +56,7 @@ public:
     const std::vector<PointLight>& lights() const { return m_lights; }
     size_t shadowCasters(PropKind kind) const { return m_casters[static_cast<size_t>(kind)]; }
     PeopleView& people() { return m_people; }
+    const OwnArms& ownArms() const { return m_ownArms; } // whose eyes the camera is, if their hands are to be seen
     void display(PropKind kind, float reach, const Eye& eye, double time, float roll = 0.0f); // likewise, anything
     std::span<const PropInstance> instances(PropKind kind) const { return m_instances[static_cast<size_t>(kind)]; }
 
@@ -62,9 +64,12 @@ private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, glm::vec4 params = {0.5f, 0.0f, 1.0f, 0.0f}, float scale = 1.0f);
     void decorate(const Island& island, const IslandLayout& layout, const VillageLife& life, const WorldGenerator& world, float clock); // the square, for a festival
     void inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
+    void weapon(const Person& person, const Actor& body, glm::vec3 at, const glm::quat& view, bool own, double time);
     void add(PropKind kind, const Held& at, float scale = 1.0f) { add(kind, at.position, at.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, scale); }
 
     PeopleView m_people;
+    OwnArms m_ownArms;
+    glm::vec3 m_ownRight{0.0f}; // where that hand was, in the view: it lets go of a bowstring and comes back with an arrow
     FishingView m_fishing;
     void addFish(const ItemType& type, uint16_t worth, glm::vec3 position, const glm::quat& rotation, float struggle, double time);
     void atUse(const PlayerState& p, const Actor& body, std::span<const BoatState> boats, bool own, double time); // what goes with what they are doing at a piece of furniture
@@ -85,6 +90,14 @@ private:
     std::vector<Splash> m_splashes;
     std::map<uint8_t, bool> m_buckets; // were they full?
     std::map<uint8_t, float> m_swing;  // seconds since a bucket was filled or emptied
+    struct Swish { // where a blade has just been
+        double when;
+        glm::vec3 guard, tip;
+    };
+    std::map<uint8_t, std::vector<Swish>> m_swishes;
+    std::map<uint8_t, float> m_aimed; // how far a weapon has come up to the eye
+    float m_ease = 1.0f;              // of that, in this frame
+    bool m_arrows = false;            // are there any left?
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
     std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart
     const WorldGenerator* m_coastsOf = nullptr;

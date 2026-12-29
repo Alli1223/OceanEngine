@@ -22,7 +22,9 @@ struct PlayerControls {
     bool jump = false, run = false;
     bool use = false, returnAboard = false, refloat = false; // pressed this frame
     bool act = false; // held: dig, or throw what is carried
+    bool aim = false; // held: along the sights
     Tool tool{};
+    uint8_t weapon = 0;
     int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
     uint16_t order = 0; // this frame: orderFor(...)
     glm::vec2 mark{0.0f}; // that goes with it
@@ -63,8 +65,9 @@ public:
     double viewTime() const { return m_viewTime; }
     const std::vector<BoatState>& boats() const { return m_boats; }
     const std::vector<PlayerSnapshot>& others() const { return m_others; }
-    // What has been fired lately. Some of it may not have happened yet at viewTime().
-    const std::vector<Shot>& shots() const { return m_shots; }
+    // What has been fired lately. Some of it may not have happened yet at viewTime(). Their own shots
+    // are in it at once, without waiting for the server to agree.
+    const std::vector<Shot>& shots() const { return m_shownShots; }
     uint8_t id() const { return m_id; }
     const PlayerState& self() const { return m_shown; } // smoothed between steps
     const PlayerState& predicted() const { return m_state; }
@@ -119,6 +122,8 @@ private:
     void sendLook(double now);
     void sendShip(double now);
     void updateAdventure();
+    void updateShots();
+    void learnOf(Shot shot);
     void sendInputs();
     double now() const;
 
@@ -153,8 +158,7 @@ private:
     BoatHistory m_history;
     std::deque<Received> m_received;
     std::vector<BoatState> m_boats;
-    std::vector<Shot> m_shots;
-    double m_shotsTime = -1e9;
+    std::vector<Shot> m_shots, m_ownShots, m_shownShots; // from the server, fired here and not heard of yet, and both
     std::vector<PlayerSnapshot> m_others;
     // Where each of them was last frame, and what is left of a jump being smoothed out.
     struct Glide {

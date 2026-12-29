@@ -1,5 +1,6 @@
 #include "engine/items/PeopleView.hpp"
 
+#include "engine/combat/Weapons.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/multiplayer/Protocol.hpp"
@@ -24,6 +25,34 @@ glm::quat turn(float angle, vec3 axis) { return glm::angleAxis(angle, axis); }
 const PartSpec* partOf(const BoatType& type, PartMotion motion) {
     const auto it = std::ranges::find(type.parts, motion, &PartSpec::motion);
     return it != type.parts.end() ? &*it : nullptr;
+}
+
+// With a weapon: the motion follows what the hands are doing, and whoever aims points where they look.
+void holdWeapon(Act& act, const PlayerState& p, float size) {
+    const WeaponType& type = weapons()[p.weapon];
+    const HoldStyle& style = holdStyle(type.hold);
+    act.hands = p.aiming && type.kind != WeaponKind::Bow ? style.aim : style.rest;
+    const auto follow = [&](Motion m) { act.hands = m, act.handsTime = p.ready * clip(m).length; };
+    switch (p.handling) {
+    case Handling::Swinging: follow(style.swings[static_cast<size_t>(p.salvo + 255 - (p.ready >= kSwingMeets ? 1 : 0)) % 255 % style.swings.size()]); break;
+    case Handling::Loading: follow(style.load); break;
+    case Handling::Drawing: follow(style.aim); break;
+    case Handling::Recoil: follow(style.fire); break;
+    default: break;
+    }
+    const bool points = type.kind != WeaponKind::Blade && (act.hands == style.aim || (act.hands == style.fire && p.ready < 0.6f));
+    const bool still = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
+    act.rooted = still && (points || p.aiming || p.handling == Handling::Swinging);
+    if (!points) return;
+    // Both hands swing up and down about the shoulders with the eyes
+    const glm::quat look = act.frame * turn(p.yaw, kY) * turn(-p.pitch, kX);
+    const vec3 shoulders = act.position + act.frame * vec3(0.0f, 1.40f * size, 0.0f);
+    const Controls pose = sample(clip(act.hands), act.handsTime.value_or(0.0f));
+    for (const BodySide side : kBothSides) {
+        if (type.hold == WeaponHold::Pistol && side == BodySide::Left) continue;
+        const vec3 hand = pose.arm(side).hand;
+        act.hold[static_cast<size_t>(side)] = shoulders + look * (size * vec3(sign(side) * hand.x, hand.y - 1.40f, hand.z));
+    }
 }
 
 // Hands on the spokes: each keeps to the one nearest to where it is comfortable, and takes the next as the wheel turns
@@ -157,10 +186,11 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
                 act.hands = p.charge > 0.0f || work.sinceCast < 0.45f ? Cast : p.lineOut && p.acting ? Reel : Fishing;
                 if (act.hands == Cast) act.handsTime = p.charge > 0.0f ? 0.55f * p.charge : 0.55f + work.sinceCast;
                 break;
+            case Tool::Weapon: holdWeapon(act, p, heightOf(look)); break;
             default: break;
             }
         if (work.eating) act.hands = Eat;
-        if (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting)) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
+        if (p.tool != Tool::Weapon && (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting))) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
     }
     Person& person = play(kPlayers + id, worn, act, dt);
     person.fromInside = fromInside;

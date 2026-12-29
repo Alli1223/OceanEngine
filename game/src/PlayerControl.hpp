@@ -30,7 +30,11 @@ private:
     float m_left = 0.0f, m_yaw = 0.0f; // seconds the view still turns by itself; where they face
     ViewMode m_before = ViewMode::FirstPerson, m_liked = ViewMode::ThirdPerson;
 };
-void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode, glm::vec3& eyes, float dt); // eyes: over their feet, kept between frames
+struct Following { // kept between frames
+    glm::vec3 eyes{0.0f, 1.6f, 0.0f}; // over their feet, following how they sit or lie
+    float aside = 0.0f, nearer = 0.0f; // from outside: over the right shoulder with a weapon in hand, closer while aiming, 0..1
+};
+void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode, Following& following, float dt);
 // Prompts, station help and name tags, drawn over the scene.
 void drawHud(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured, bool panelOpen);
 // The same while flying about in no-clip.

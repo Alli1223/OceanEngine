@@ -25,19 +25,6 @@ std::string bareName(const char* name) { // without its article
 }
 std::string rodFacts(const RodType& r) { return std::format("Holds {:.0f} kg     Winds {:.1f} m/s     {:.0f} m of line", static_cast<double>(r.strength / 9.81f), static_cast<double>(r.reel), static_cast<double>(r.line)); }
 
-// Two lines of writing and room for a button on the right. True if the mouse is on it.
-bool entry(Ui& ui, const Rect& list, const Rect& row, const std::string& title, const std::string& more, float indent = 10.0f, float room = 130.0f) {
-    Canvas& draw = ui.canvas;
-    const bool on = ui.mouse() && row.contains(*ui.mouse()) && list.contains(*ui.mouse());
-    if (const float lit = ui.ease(ui.id("row"), on ? 1.0f : 0.0f, 18.0f); lit > 0.01f) draw.box(row.inset(0.0f, 1.0f), {190, 124, 44, static_cast<int>(95.0f * lit)}, 5.0f);
-    draw.text({row.lo.x + indent, row.lo.y + 19.0f}, title, {.size = 21.0f, .color = kInk});
-    draw.pushClip({row.lo, {row.hi.x - room, row.hi.y}});
-    draw.text({row.lo.x + indent, row.lo.y + 43.0f}, more, {.size = 17.0f, .color = kFaded});
-    draw.popClip();
-    return on;
-}
-Rect button(const Rect& row) { return {{row.hi.x - 126.0f, row.lo.y + 13.0f}, {row.hi.x - 6.0f, row.hi.y - 13.0f}}; }
-
 } // namespace
 
 std::optional<uint16_t> TacklePanel::shop(Ui& ui, const GameClient& client, const Rect& where) {
@@ -51,8 +38,8 @@ std::optional<uint16_t> TacklePanel::shop(Ui& ui, const GameClient& client, cons
         if (r.price == 0) continue;
         const Ui::Scope one(ui, i);
         const Rect row = rows.cutTop(kRow);
-        entry(ui, where, row, bareName(r.name) + (box.rods[i] ? std::format("  (have {})", box.rods[i]) : ""), rodFacts(r) + "     " + r.remark);
-        if (smallButton(ui, "buy", button(row), std::format("Buy {}", r.price), gold >= r.price && box.rods[i] < 9, true)) order = orderFor(Order::BuyRod, static_cast<uint8_t>(i));
+        listRow(ui, where, row, bareName(r.name) + (box.rods[i] ? std::format("  (have {})", box.rods[i]) : ""), rodFacts(r) + "     " + r.remark);
+        if (smallButton(ui, "buy", rowButton(row), std::format("Buy {}", r.price), gold >= r.price && box.rods[i] < 9, true)) order = orderFor(Order::BuyRod, static_cast<uint8_t>(i));
     }
     for (size_t i = 0; i < kBobberCount; ++i) {
         const BobberType& b = bobberType(static_cast<BobberKind>(i));
@@ -60,9 +47,9 @@ std::optional<uint16_t> TacklePanel::shop(Ui& ui, const GameClient& client, cons
         const Ui::Scope one(ui, 100 + i);
         const Rect row = rows.cutTop(kRow);
         const bool have = box.has(static_cast<BobberKind>(i));
-        entry(ui, where, row, bareName(b.name) + " (bobber)", b.remark);
-        if (have) ui.canvas.text(button(row).centre(), "Have it", {.size = 18.0f, .color = kFaded, .align = 0.5f});
-        else if (smallButton(ui, "buy", button(row), std::format("Buy {}", b.price), gold >= b.price, true)) order = orderFor(Order::BuyBobber, static_cast<uint8_t>(i));
+        listRow(ui, where, row, bareName(b.name) + " (bobber)", b.remark);
+        if (have) ui.canvas.text(rowButton(row).centre(), "Have it", {.size = 18.0f, .color = kFaded, .align = 0.5f});
+        else if (smallButton(ui, "buy", rowButton(row), std::format("Buy {}", b.price), gold >= b.price, true)) order = orderFor(Order::BuyBobber, static_cast<uint8_t>(i));
     }
     return order;
 }
@@ -83,9 +70,9 @@ std::optional<uint16_t> TacklePanel::chest(Ui& ui, const GameClient& client, Rec
         const Ui::Scope one(ui, i);
         const Rect row = rows.cutTop(kRow);
         const FishKind kind = itemTypes()[s.type].fishKind();
-        if (entry(ui, r, row, capital(itemName(s.type, s.worth)), std::format("{}, worth {} gold", weightText(fishWeight(s.worth)), fishPrice(kind, s.worth)), 96.0f) || !m_shown) m_shown = Shown{fishMesh(kind, fishDone(s.worth)), 0.6f};
+        if (listRow(ui, r, row, capital(itemName(s.type, s.worth)), std::format("{}, worth {} gold", weightText(fishWeight(s.worth)), fishPrice(kind, s.worth)), 96.0f) || !m_shown) m_shown = Shown{fishMesh(kind, fishDone(s.worth)), 0.6f};
         fishPicture(ui.canvas, kind, {row.lo.x + 48.0f, row.centre().y + 2.0f}, 66.0f);
-        if (smallButton(ui, "take", button(row), "Take out", client.predicted().carrying == 0)) order = orderFor(Order::TakeStowed, static_cast<uint8_t>(i)), m_view = View::Closed;
+        if (smallButton(ui, "take", rowButton(row), "Take out", client.predicted().carrying == 0)) order = orderFor(Order::TakeStowed, static_cast<uint8_t>(i)), m_view = View::Closed;
     }
     return order;
 }
@@ -129,9 +116,9 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
             const RodType& rod = rodType(static_cast<RodKind>(i));
             const bool mine = self.rod == i + 1;
             const Rect row = rows.cutTop(kRow);
-            if (entry(ui, r, row, std::format("{}  {}", bareName(rod.name), mine ? "(yours)" : std::format("x{}", rack[i])), rodFacts(rod)) || !m_shown) m_shown = Shown{rodMesh(static_cast<RodKind>(i)), 0.62f * rod.length};
+            if (listRow(ui, r, row, std::format("{}  {}", bareName(rod.name), mine ? "(yours)" : std::format("x{}", rack[i])), rodFacts(rod)) || !m_shown) m_shown = Shown{rodMesh(static_cast<RodKind>(i)), 0.62f * rod.length};
             if (mine) continue;
-            if (smallButton(ui, "take", button(row), rack[i] ? "Take it" : "All out", here && rack[i] > 0 && !self.carrying)) order = orderFor(Order::TakeRod, static_cast<uint8_t>(i)), m_view = View::Closed;
+            if (smallButton(ui, "take", rowButton(row), rack[i] ? "Take it" : "All out", here && rack[i] > 0 && !self.carrying)) order = orderFor(Order::TakeRod, static_cast<uint8_t>(i)), m_view = View::Closed;
         }
     } else if (m_page == 1) {
         say("With the rod in hand, Q and R change the bobber too.");
@@ -142,10 +129,10 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
             const Ui::Scope one(ui, i);
             const BobberType& b = bobberType(kind);
             const Rect row = rows.cutTop(kRow);
-            if (entry(ui, r, row, bareName(b.name), b.remark) || !m_shown) m_shown = Shown{bobberMesh(kind), 0.12f};
-            if (self.bobber == i) draw.text(button(row).centre(), "On the line", {.size = 18.0f, .color = kGilt, .align = 0.5f});
-            else if (box.has(kind)) { if (smallButton(ui, "use", button(row), "Tie it on", !self.lineOut)) order = orderFor(Order::ChooseBobber, static_cast<uint8_t>(i)); }
-            else draw.text(button(row).centre(), std::format("{} gold", b.price), {.size = 18.0f, .color = kFaded, .align = 0.5f});
+            if (listRow(ui, r, row, bareName(b.name), b.remark) || !m_shown) m_shown = Shown{bobberMesh(kind), 0.12f};
+            if (self.bobber == i) draw.text(rowButton(row).centre(), "On the line", {.size = 18.0f, .color = kGilt, .align = 0.5f});
+            else if (box.has(kind)) { if (smallButton(ui, "use", rowButton(row), "Tie it on", !self.lineOut)) order = orderFor(Order::ChooseBobber, static_cast<uint8_t>(i)); }
+            else draw.text(rowButton(row).centre(), std::format("{} gold", b.price), {.size = 18.0f, .color = kFaded, .align = 0.5f});
         }
     } else {
         const auto found = std::ranges::count_if(box.book, [](const CatchRecord& c) { return c.count > 0; });
@@ -158,7 +145,7 @@ std::optional<uint16_t> TacklePanel::draw(Ui& ui, const GameClient& client) {
             const FishType& f = fishType(kind);
             const Ui::Scope one(ui, i);
             const Rect row = rows.cutTop(kRow);
-            const bool on = entry(ui, r, row, c.count ? bareName(f.name) : "???", c.count ? f.remark : f.where, 96.0f, c.count ? 140.0f : 0.0f);
+            const bool on = listRow(ui, r, row, c.count ? bareName(f.name) : "???", c.count ? f.remark : f.where, 96.0f, c.count ? 140.0f : 0.0f);
             if (c.count && (on || !m_shown)) m_shown = Shown{fishMesh(kind, Doneness::Raw), 0.6f};
             fishPicture(draw, kind, {row.lo.x + 48.0f, row.centre().y + 2.0f}, 66.0f, c.count > 0);
             if (!c.count) continue;

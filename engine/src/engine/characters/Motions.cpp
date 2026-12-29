@@ -388,6 +388,137 @@ std::array<Clip, static_cast<size_t>(Motion::Count)> makeClips() {
         .key(2.2f, [](C& c) { c.head.y = -6.0f, c.face.gazeX = -5.0f; })
         .key(3.0f, [](C& c) { c.head.y = -7.0f, c.left.hand.y += 0.008f; }));
 
+    // --- Weapons. A blade goes where the thumb points: wrist.z < 0 lowers its point forward, > 0 lays it back
+    const auto sword = [](C& c) { c.right.grip = 1.0f, c.right.hand = {0.225f, 0.98f, 0.27f}, c.right.wrist = {0.0f, 0.0f, -26.0f}, c.right.elbow = 8.0f; };
+    const auto relaxed = [](C& c) { c.right.hand.y += 0.008f; };
+    put(Motion::SwordRest, Script("with a sword", 3.0f, right).base(sword).key(0.0f, [](C&) {}).key(1.5f, relaxed));
+    put(Motion::SwordGuard, Script("on guard", 3.0f, upper, true, 0.09f) // the blade across, the body behind it
+        .base([](C& c) { c.right.grip = 1.0f, c.right.hand = {0.16f, 1.24f, 0.42f}, c.right.wrist = {0.0f, -52.0f, 6.0f}, c.right.elbow = 22.0f, c.left.hand = {0.22f, 1.08f, 0.10f}, c.left.grip = 0.7f, c.chest.y = 14.0f, c.spine.x = 5.0f, c.head.y = -12.0f, c.face.frown = 0.6f; })
+        .key(0.0f, [](C&) {})
+        .key(1.5f, [](C& c) { c.right.hand.y += 0.012f, c.left.hand.y += 0.01f; }));
+    const auto counter = [](C& c) { c.left.grip = 0.6f, c.left.hand = {0.27f, 0.98f, 0.02f}, c.left.elbow = 12.0f; }; // the other arm keeps the balance
+    put(Motion::SwordCut, Script("cutting", 1.0f, upper, false, 0.05f) // from high on the right down to the left
+        .base(sword).base(counter)
+        .key(0.0f, [](C&) {})
+        .key(0.20f, [](C& c) { c.right.hand = {0.36f, 1.46f, 0.02f}, c.right.wrist = {0.0f, 30.0f, 34.0f}, c.chest.y = -26.0f, c.spine.y = -12.0f, c.chest.x = -4.0f, c.head.y = 26.0f, c.face.frown = 0.8f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.08f, 1.22f, 0.56f}, c.right.wrist = {0.0f, 30.0f, -62.0f}, c.chest.y = 10.0f, c.spine.y = 5.0f, c.chest.x = 6.0f, c.head.y = -8.0f, c.left.hand = {0.36f, 1.02f, -0.12f}, c.face.mouth = 0.4f; })
+        .key(0.55f, [](C& c) { c.right.hand = {-0.18f, 0.94f, 0.38f}, c.right.wrist = {0.0f, 40.0f, -70.0f}, c.chest.y = 30.0f, c.spine.y = 14.0f, c.spine.x = 8.0f, c.head.y = -34.0f; })
+        .key(1.0f, [&](C& c) { c = C{}, sword(c), counter(c); }));
+    put(Motion::SwordBackCut, Script("cutting back", 1.0f, upper, false, 0.05f) // and from the left out again
+        .base(sword).base(counter)
+        .key(0.0f, [](C&) {})
+        .key(0.20f, [](C& c) { c.right.hand = {-0.16f, 1.32f, 0.26f}, c.right.wrist = {0.0f, -60.0f, 30.0f}, c.chest.y = 30.0f, c.spine.y = 12.0f, c.head.y = -30.0f, c.face.frown = 0.8f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.12f, 1.24f, 0.56f}, c.right.wrist = {0.0f, -60.0f, -58.0f}, c.chest.y = -4.0f, c.spine.y = -2.0f, c.head.y = 5.0f, c.left.hand = {0.34f, 0.96f, 0.08f}, c.face.mouth = 0.4f; })
+        .key(0.55f, [](C& c) { c.right.hand = {0.46f, 1.12f, 0.24f}, c.right.wrist = {0.0f, -50.0f, -60.0f}, c.chest.y = -28.0f, c.spine.y = -12.0f, c.head.y = 28.0f; })
+        .key(1.0f, [&](C& c) { c = C{}, sword(c), counter(c); }));
+    put(Motion::SwordChop, Script("chopping", 1.0f, upper, false, 0.05f) // straight down
+        .base(sword).base(counter)
+        .key(0.0f, [](C&) {})
+        .key(0.22f, [](C& c) { c.right.hand = {0.14f, 1.72f, 0.02f}, c.right.wrist = {0.0f, 0.0f, 42.0f}, c.chest.x = -10.0f, c.spine.x = -5.0f, c.head.x = 8.0f, c.face.frown = 0.8f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.07f, 1.26f, 0.56f}, c.right.wrist = {0.0f, 0.0f, -55.0f}, c.chest.x = 10.0f, c.spine.x = 8.0f, c.head.x = -8.0f, c.left.hand = {0.30f, 1.04f, -0.10f}, c.face.mouth = 0.5f; })
+        .key(0.55f, [](C& c) { c.right.hand = {0.07f, 0.86f, 0.42f}, c.right.wrist = {0.0f, 0.0f, -66.0f}, c.chest.x = 18.0f, c.spine.x = 12.0f, c.head.x = -20.0f; })
+        .key(1.0f, [&](C& c) { c = C{}, sword(c), counter(c); }));
+
+    const auto rapier = [](C& c) { c.right.grip = 1.0f, c.right.hand = {0.17f, 1.06f, 0.34f}, c.right.wrist = {0.0f, 10.0f, -58.0f}, c.right.elbow = 6.0f, c.chest.y = -8.0f; };
+    const auto behind = [](C& c) { c.left.hand = {0.26f, 1.20f, -0.16f}, c.left.grip = 0.3f, c.left.elbow = 35.0f; }; // as fencers do
+    put(Motion::RapierRest, Script("with a rapier", 2.4f, right).base(rapier).key(0.0f, [](C&) {}).key(1.2f, [](C& c) { c.right.hand += vec3(-0.01f, 0.014f, 0.01f), c.right.wrist.z += 3.0f; }));
+    put(Motion::RapierThrust, Script("thrusting", 1.0f, upper, false, 0.05f)
+        .base(rapier).base(behind)
+        .key(0.0f, [](C&) {})
+        .key(0.18f, [](C& c) { c.right.hand = {0.22f, 1.16f, 0.10f}, c.right.wrist.z = -78.0f, c.chest.y = -24.0f, c.spine.y = -10.0f, c.head.y = 28.0f, c.face.frown = 0.8f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.05f, 1.33f, 0.70f}, c.right.wrist.z = -88.0f, c.chest.y = 24.0f, c.spine.y = 12.0f, c.spine.x = 14.0f, c.head.y = -30.0f, c.head.x = -10.0f, c.left.hand = {0.34f, 1.10f, -0.36f}, c.face.mouth = 0.4f; })
+        .key(0.52f, [](C& c) { c.right.hand.z = 0.68f; })
+        .key(1.0f, [&](C& c) { c = C{}, rapier(c), behind(c); }));
+
+    // Both hands on the grip: the left one below the right, whichever way it goes
+    const auto great = [](C& c) { c.left.grip = c.right.grip = 1.0f, c.right.hand = {0.13f, 1.02f, 0.30f}, c.left.hand = {0.00f, 0.88f, 0.25f}, c.left.elbow = c.right.elbow = 16.0f, c.chest.y = 6.0f, c.right.wrist = c.left.wrist = {0.0f, 0.0f, -10.0f}; };
+    put(Motion::GreatswordRest, Script("with a greatsword", 3.4f, upper).base(great).key(0.0f, [](C&) {}).key(1.7f, [](C& c) { c.right.hand.y += 0.010f, c.left.hand.y += 0.010f; }));
+    put(Motion::GreatswordGuard, Script("behind a greatsword", 3.0f, upper, true, 0.12f)
+        .base([](C& c) { c.left.grip = c.right.grip = 1.0f, c.right.hand = {0.10f, 1.30f, 0.42f}, c.left.hand = {-0.02f, 1.13f, 0.42f}, c.left.elbow = c.right.elbow = 30.0f, c.spine.x = 6.0f, c.face.frown = 0.6f; })
+        .key(0.0f, [](C&) {})
+        .key(1.5f, [](C& c) { c.right.hand.y += 0.012f, c.left.hand.y += 0.012f; }));
+    put(Motion::GreatswordSweep, Script("sweeping", 1.0f, upper, false, 0.06f)
+        .base(great)
+        .key(0.0f, [](C&) {})
+        .key(0.24f, [](C& c) { c.right.hand = {0.38f, 1.18f, 0.04f}, c.left.hand = {-0.20f, 1.10f, 0.16f}, c.chest.y = -34.0f, c.spine.y = -20.0f, c.head.y = 44.0f, c.face.frown = 1.0f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.12f, 1.12f, 0.54f}, c.left.hand = {-0.08f, 1.08f, 0.37f}, c.chest.y = 2.0f, c.spine.y = 0.0f, c.head.y = 0.0f, c.spine.x = 8.0f, c.face.mouth = 0.6f; })
+        .key(0.56f, [](C& c) { c.right.hand = {-0.24f, 1.10f, 0.36f}, c.left.hand = {0.12f, 1.06f, 0.24f}, c.chest.y = 38.0f, c.spine.y = 22.0f, c.head.y = -44.0f; })
+        .key(1.0f, [&](C& c) { c = C{}, great(c); }));
+    put(Motion::GreatswordChop, Script("splitting", 1.0f, upper, false, 0.06f)
+        .base(great)
+        .key(0.0f, [](C&) {})
+        .key(0.24f, [](C& c) { c.right.hand = {0.06f, 1.74f, 0.02f}, c.left.hand = {0.04f, 1.70f, 0.18f}, c.chest.x = -14.0f, c.spine.x = -8.0f, c.head.x = 14.0f, c.face.frown = 1.0f; })
+        .key(0.38f, [](C& c) { c.right.hand = {0.04f, 1.30f, 0.56f}, c.left.hand = {0.02f, 1.20f, 0.42f}, c.chest.x = 12.0f, c.spine.x = 10.0f, c.head.x = -10.0f, c.face.mouth = 0.6f; })
+        .key(0.56f, [](C& c) { c.right.hand = {0.04f, 0.80f, 0.44f}, c.left.hand = {0.02f, 0.86f, 0.28f}, c.chest.x = 26.0f, c.spine.x = 18.0f, c.head.x = -30.0f; })
+        .key(1.0f, [&](C& c) { c = C{}, great(c); }));
+
+    // Firearms. While they aim the hands are held where the sights need them (PeopleView.cpp)
+    put(Motion::PistolRest, Script("with a pistol", 3.0f, right) // the muzzle up beside the shoulder
+        .base([](C& c) { c.right.grip = 0.9f, c.right.hand = {0.20f, 1.10f, 0.24f}, c.right.wrist = {0.0f, 0.0f, 18.0f}, c.right.elbow = 6.0f; })
+        .key(0.0f, [](C&) {})
+        .key(1.5f, relaxed));
+    const auto levelled = [](C& c) { c.right.grip = 0.9f, c.right.hand = {0.05f, 1.42f, 0.60f}, c.right.elbow = 12.0f, c.left.hand = {0.25f, 0.96f, -0.02f}, c.left.grip = 0.7f, c.chest.y = 16.0f, c.head.y = -14.0f, c.face.frown = 0.5f, c.face.lids = 0.25f; };
+    put(Motion::PistolAim, Script("aiming a pistol", 3.0f, upper, true, 0.10f).base(levelled).key(0.0f, [](C&) {}).key(1.5f, [](C& c) { c.right.hand.y += 0.005f; }));
+    put(Motion::PistolFire, Script("firing a pistol", 1.0f, upper, false, 0.03f)
+        .base(levelled)
+        .key(0.0f, [](C&) {})
+        .key(0.14f, [](C& c) { c.right.hand = {0.08f, 1.58f, 0.46f}, c.chest.x = -5.0f, c.face.lids = 0.9f, c.head.x = -4.0f; })
+        .key(0.45f, [](C& c) { c.right.hand = {0.06f, 1.46f, 0.55f}, c.chest.x = -1.0f, c.face.lids = 0.2f; })
+        .key(1.0f, [&](C& c) { c = C{}, levelled(c); }));
+    put(Motion::PistolLoad, Script("loading a pistol", 1.0f, upper, false, 0.14f) // powder and ball from the belt, down the barrel, and rammed home
+        .base([](C& c) { c.right.grip = 0.9f, c.right.hand = {0.07f, 1.04f, 0.30f}, c.right.wrist = {0.0f, 0.0f, 0.0f}, c.right.elbow = 14.0f, c.left.grip = 0.85f, c.neck.x = 9.0f, c.head.x = 14.0f, c.face.gazeY = -14.0f, c.face.frown = 0.3f; })
+        .key(0.0f, [](C& c) { c.left.hand = {0.19f, 0.86f, 0.13f}; })
+        .key(0.20f, [](C& c) { c.left.hand = {-0.01f, 1.38f, 0.33f}, c.left.elbow = 20.0f; })
+        .key(0.32f, [](C& c) { c.left.hand.y = 1.34f; })
+        .key(0.45f, [](C& c) { c.left.hand.y = 1.44f; })
+        .key(0.55f, [](C& c) { c.left.hand.y = 1.26f; })
+        .key(0.65f, [](C& c) { c.left.hand.y = 1.44f; })
+        .key(0.75f, [](C& c) { c.left.hand.y = 1.25f; })
+        .key(0.90f, [](C& c) { c.left.hand = {0.04f, 1.10f, 0.33f}, c.head.x = 6.0f; }) // cocks it
+        .key(1.0f, [](C& c) { c.left.hand = {0.20f, 0.98f, 0.18f}, c.head.x = 0.0f, c.neck.x = 0.0f, c.face.gazeY = 0.0f; }));
+    put(Motion::MusketRest, Script("with a musket", 3.6f, upper) // across the body
+        .base([](C& c) { c.right.grip = 0.9f, c.left.grip = 0.85f, c.right.hand = {0.17f, 0.95f, 0.21f}, c.left.hand = {0.13f, 1.20f, 0.29f}, c.right.elbow = 12.0f, c.left.elbow = 10.0f, c.left.wrist = {0.0f, 50.0f, 0.0f}; })
+        .key(0.0f, [](C&) {})
+        .key(1.8f, [](C& c) { c.right.hand.y += 0.007f, c.left.hand.y += 0.007f; }));
+    const auto shouldered = [](C& c) {
+        c.right.grip = 0.9f, c.left.grip = 0.8f, c.right.hand = {0.105f, 1.36f, 0.24f}, c.left.hand = {-0.065f, 1.36f, 0.56f}, c.right.elbow = 48.0f, c.left.elbow = 8.0f, c.left.wrist = {0.0f, 70.0f, 0.0f};
+        c.chest.y = -18.0f, c.head.y = 14.0f, c.head.z = 9.0f, c.neck.z = 5.0f, c.head.x = 5.0f, c.face.frown = 0.5f, c.face.lids = 0.3f;
+    };
+    put(Motion::MusketAim, Script("aiming a musket", 3.4f, upper, true, 0.12f).base(shouldered).key(0.0f, [](C&) {}).key(1.7f, [](C& c) { c.right.hand.y += 0.004f, c.left.hand.y += 0.004f; }));
+    put(Motion::MusketFire, Script("firing a musket", 1.0f, upper, false, 0.03f)
+        .base(shouldered)
+        .key(0.0f, [](C&) {})
+        .key(0.13f, [](C& c) { c.right.hand += vec3(0.02f, 0.03f, -0.09f), c.left.hand += vec3(0.02f, 0.09f, -0.08f), c.chest.x = -8.0f, c.spine.x = -4.0f, c.chest.y = -26.0f, c.face.lids = 1.0f; })
+        .key(0.50f, [&](C& c) { c = C{}, shouldered(c); c.left.hand.y += 0.01f; })
+        .key(1.0f, [&](C& c) { c = C{}, shouldered(c); }));
+    put(Motion::MusketLoad, Script("loading a musket", 1.0f, upper, false, 0.16f) // stood upright before them, the ramrod going up and down
+        .base([](C& c) { c.left.grip = 0.9f, c.left.hand = {0.05f, 1.10f, 0.34f}, c.left.elbow = 16.0f, c.right.grip = 0.85f, c.right.elbow = 18.0f, c.neck.x = 7.0f, c.head.x = 9.0f, c.face.frown = 0.3f, c.face.gazeY = -10.0f; })
+        .key(0.0f, [](C& c) { c.right.hand = {0.20f, 0.86f, 0.14f}; })
+        .key(0.18f, [](C& c) { c.right.hand = {0.00f, 1.50f, 0.36f}; })
+        .key(0.30f, [](C& c) { c.right.hand.y = 1.46f; })
+        .key(0.42f, [](C& c) { c.right.hand.y = 1.66f; })
+        .key(0.52f, [](C& c) { c.right.hand.y = 1.42f; })
+        .key(0.62f, [](C& c) { c.right.hand.y = 1.66f; })
+        .key(0.72f, [](C& c) { c.right.hand.y = 1.41f; })
+        .key(0.88f, [](C& c) { c.right.hand = {0.10f, 0.98f, 0.33f}, c.head.x = 4.0f; })
+        .key(1.0f, [](C& c) { c.right.hand = {0.13f, 0.95f, 0.26f}, c.left.hand = {0.10f, 1.18f, 0.32f}, c.head.x = 0.0f, c.neck.x = 0.0f; }));
+
+    // A bow stands in the left fist; the right hand has the string
+    put(Motion::BowRest, Script("with a bow", 3.2f, arms)
+        .base([](C& c) { c.left.grip = 0.95f, c.left.hand = {0.25f, 0.86f, 0.22f}, c.left.wrist = {0.0f, 0.0f, 14.0f}, c.left.elbow = 8.0f, c.right.hand = {0.22f, 0.80f, 0.14f}, c.right.grip = 0.6f; })
+        .key(0.0f, [](C&) {})
+        .key(1.6f, [](C& c) { c.left.hand.y += 0.007f, c.right.hand.y += 0.005f; }));
+    const auto stance = [](C& c) { c.left.grip = 0.95f, c.left.elbow = 20.0f, c.right.grip = 0.75f, c.right.elbow = 55.0f, c.face.frown = 0.5f, c.face.lids = 0.2f; };
+    put(Motion::BowDraw, Script("drawing a bow", 1.0f, upper, false, 0.10f) // the shoulders open as the string comes back to the cheek
+        .base(stance)
+        .key(0.0f, [](C& c) { c.left.hand = {0.02f, 1.30f, 0.56f}, c.right.hand = {0.02f, 1.28f, 0.42f}, c.chest.y = -8.0f, c.head.y = 6.0f; })
+        .key(1.0f, [](C& c) { c.left.hand = {-0.02f, 1.42f, 0.66f}, c.right.hand = {0.10f, 1.42f, 0.10f}, c.chest.y = -34.0f, c.spine.y = -10.0f, c.head.y = 40.0f, c.head.z = 5.0f, c.chest.x = -3.0f; }));
+    put(Motion::BowLoose, Script("loosing", 1.0f, upper, false, 0.03f)
+        .base(stance)
+        .key(0.0f, [](C& c) { c.left.hand = {-0.02f, 1.42f, 0.66f}, c.right.hand = {0.14f, 1.42f, 0.02f}, c.right.grip = 0.15f, c.chest.y = -36.0f, c.spine.y = -10.0f, c.head.y = 41.0f; })
+        .key(0.30f, [](C& c) { c.left.hand = {0.00f, 1.36f, 0.66f}, c.right.hand = {0.24f, 1.36f, -0.08f}, c.right.grip = 0.05f; })
+        .key(1.0f, [](C& c) { c.left.hand = {0.12f, 1.14f, 0.46f}, c.right.hand = {0.22f, 0.98f, 0.16f}, c.right.grip = 0.4f, c.chest.y = -10.0f, c.spine.y = 0.0f, c.head.y = 8.0f; }));
+
     put(Motion::Lantern, Script("with a lantern", 3.2f, right) // held up beside the face
         .base([](C& c) { c.right.grip = 1.0f, c.right.elbow = 14.0f, c.right.wrist = {0.0f, -70.0f, 0.0f}; })
         .key(0.0f, [](C& c) { c.right.hand = {0.27f, 1.20f, 0.33f}; })

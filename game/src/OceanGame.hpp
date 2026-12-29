@@ -9,6 +9,8 @@
 #include "ChartPanel.hpp"
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
+#include "WeaponHud.hpp"
+#include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
 #include "Menu.hpp"
 #include "PlayerControl.hpp"
@@ -91,8 +93,10 @@ struct LaunchOptions : SessionOptions {
     std::optional<float> salvo;      // for pictures: a broadside to port, fired this many seconds ago
     std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
     std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
+    std::string weapon;       // host: every weapon with its upgrades and ammunition in the chest, and this one in hand; "musket:fire", "longbow:aim" and "pistol:load" show it at work
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
     bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
+    std::string muster;       // free camera: a row of people, each with another weapon: "rest", "aim", "fire:0.1", "load:0.5:30", how far they are with it and turned how many degrees
     std::string meet;         // free camera in front of a villager at home who is doing this (part of DoingInfo::saying)
     std::vector<std::string> stage; // free camera with a row of characters (CharacterStage.hpp); a sequence of pictures shows them in turn
     int crew = 0;             // extra clients that just stand there (tests)
@@ -184,9 +188,12 @@ private:
     float m_mouseSpeed = 1.0f, m_interfaceSize = 1.0f;
     UseView m_useView;
     int m_useStep = 0;
-    glm::vec3 m_eyes{0.0f, 1.6f, 0.0f}; // of our player over their feet, following how they sit or lie
+    Following m_following; // our player
     void startUsing(ocean::PlayerControls& controls);
     void fishAlone(ocean::PlayerControls& controls); // LaunchOptions::fish
+    void drill(ocean::PlayerControls& controls);     // LaunchOptions::weapon
+    void muster();                                   // LaunchOptions::muster
+    void nextWeapon(int steps);                      // that the crew owns
     int m_fishStep = 0;
     bool m_fishing = false;
     int m_postStep = 0; // of LaunchOptions::post
@@ -195,6 +202,12 @@ private:
     TradePanel m_trade;
     TacklePanel m_tacklePanel;
     ShipPanel m_shipPanel;
+    WeaponPanel m_weaponPanel;
+    WeaponSight m_sight;
+    uint8_t m_weapon = 0; // in hand, with Tool::Weapon
+    std::string m_drill;  // what our player does with it by themselves (LaunchOptions::weapon)
+    int m_drillStep = 0;
+    std::optional<glm::vec3> m_practice; // and where they look all the while: a target
     FishingHud m_fishingHud;
     uint8_t m_rodSeen = 0;  // PlayerState::rod: a new one is taken in hand at once
     std::map<uint8_t, float> m_eating; // seconds they still chew

@@ -130,6 +130,62 @@ void gauge(Canvas& draw, glm::vec2 centre, float half, float from, float to, Col
     if (hi - lo > 1.0f) draw.surface({{lo, all.lo.y}, {hi, all.hi.y}}, {.fill = mix(color, kCream, 0.25f), .radius = 5.0f, .lower = mix(color, {0, 0, 0}, 0.25f)});
 }
 
+void weaponIcon(Canvas& draw, ocean::WeaponHold hold, glm::vec2 at, float s, float alpha) {
+    const auto p = [&](float x, float y) { return at + s * glm::vec2(x, y); };
+    const auto c = [&](int r, int g, int b) { return Color(r, g, b, static_cast<int>(255.0f * alpha)); };
+    const Color wood = c(168, 108, 58), dark = c(52, 30, 16), steel = c(196, 204, 206), brass = c(224, 170, 74);
+    const auto shape = [&](std::initializer_list<glm::vec2> points, Color fill) {
+        const std::span<const glm::vec2> all(points.begin(), points.size());
+        draw.polygon(all, fill);
+        draw.polyline(all, dark, 0.09f * s, true);
+    };
+    const auto bar = [&](glm::vec2 a, glm::vec2 b, float w, Color fill) {
+        stroke(draw, a, b, (w + 0.16f) * s, dark);
+        stroke(draw, a, b, w * s, fill);
+    };
+    switch (hold) {
+    case ocean::WeaponHold::Sword: // broad and curved
+        shape({p(-0.44f, 0.28f), p(-0.26f, 0.46f), p(0.40f, 0.10f), p(0.84f, -0.84f), p(0.24f, -0.34f)}, steel);
+        bar(p(-0.40f, 0.42f), p(-0.76f, 0.78f), 0.15f, wood);
+        bar(p(-0.62f, 0.12f), p(-0.12f, 0.62f), 0.13f, brass);
+        break;
+    case ocean::WeaponHold::Rapier:
+        bar(p(-0.40f, 0.40f), p(0.86f, -0.86f), 0.05f, steel);
+        bar(p(-0.46f, 0.46f), p(-0.80f, 0.80f), 0.13f, wood);
+        draw.circle(p(-0.36f, 0.36f), 0.29f * s, dark), draw.circle(p(-0.36f, 0.36f), 0.21f * s, brass);
+        break;
+    case ocean::WeaponHold::Greatsword:
+        shape({p(-0.42f, 0.24f), p(-0.24f, 0.42f), p(0.76f, -0.58f), p(0.88f, -0.88f), p(0.58f, -0.76f)}, steel);
+        bar(p(-0.34f, 0.34f), p(-0.84f, 0.84f), 0.16f, wood);
+        bar(p(-0.70f, -0.02f), p(0.02f, 0.70f), 0.15f, brass);
+        break;
+    case ocean::WeaponHold::Pistol:
+        shape({p(-0.74f, -0.34f), p(-0.16f, -0.34f), p(0.10f, -0.10f), p(-0.24f, 0.06f), p(-0.52f, 0.78f), p(-0.86f, 0.66f), p(-0.66f, 0.10f)}, wood);
+        bar(p(-0.40f, -0.32f), p(0.84f, -0.32f), 0.20f, steel);
+        bar(p(-0.46f, -0.46f), p(-0.62f, -0.70f), 0.09f, brass);
+        break;
+    case ocean::WeaponHold::Long:
+        shape({p(-0.96f, 0.36f), p(-0.34f, 0.02f), p(-0.08f, -0.02f), p(-0.14f, 0.20f), p(-0.80f, 0.78f)}, wood);
+        bar(p(-0.26f, 0.06f), p(0.62f, -0.40f), 0.18f, wood);
+        bar(p(-0.22f, -0.06f), p(0.92f, -0.66f), 0.12f, steel);
+        bar(p(-0.26f, -0.12f), p(-0.40f, -0.34f), 0.08f, brass);
+        break;
+    case ocean::WeaponHold::Bow: {
+        std::array<glm::vec2, 13> limbs;
+        for (size_t i = 0; i < limbs.size(); ++i) {
+            const float a = glm::pi<float>() * (static_cast<float>(i) / 12.0f - 0.5f);
+            limbs[i] = p(-0.30f + 0.72f * std::cos(a), 0.92f * std::sin(a));
+        }
+        draw.line(limbs.front(), limbs.back(), dark, 0.09f * s);
+        draw.polyline(limbs, dark, 0.28f * s), draw.polyline(limbs, wood, 0.14f * s);
+        bar(p(-0.62f, 0.0f), p(0.62f, 0.0f), 0.05f, brass);
+        shape({p(0.58f, -0.20f), p(0.96f, 0.0f), p(0.58f, 0.20f)}, steel);
+        break;
+    }
+    case ocean::WeaponHold::Count: break;
+    }
+}
+
 void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float s, float alpha) {
     const auto p = [&](float x, float y) { return at + s * glm::vec2(x, y); };
     const auto c = [&](int r, int g, int b) { return Color(r, g, b, static_cast<int>(255.0f * alpha)); };
@@ -198,6 +254,7 @@ void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float s, float alpha
         draw.circle(p(0.62f, 0.44f), 0.22f * s, dark), draw.circle(p(0.62f, 0.44f), 0.15f * s, c(196, 52, 34));
         break;
     }
+    case ocean::Tool::Weapon: weaponIcon(draw, ocean::WeaponHold::Sword, at, s, alpha); break;
     case ocean::Tool::Count: break;
     }
 }
@@ -451,6 +508,22 @@ void prompt(Ui& ui, glm::vec2 at, std::string_view text, const PromptLook& look)
     }
 }
 
+bool listRow(Ui& ui, const Rect& list, const Rect& row, const std::string& title, const std::string& more, float indent, float room) {
+    Canvas& draw = ui.canvas;
+    const bool on = ui.mouse() && row.contains(*ui.mouse()) && list.contains(*ui.mouse());
+    if (const float lit = ui.ease(ui.id("row"), on ? 1.0f : 0.0f, 18.0f); lit > 0.01f) draw.box(row.inset(0.0f, 1.0f), {190, 124, 44, static_cast<int>(95.0f * lit)}, 5.0f);
+    draw.text({row.lo.x + indent, row.lo.y + 19.0f}, title, {.size = 21.0f, .color = kInk});
+    draw.pushClip({row.lo, {row.hi.x - room, row.hi.y}});
+    draw.text({row.lo.x + indent, row.lo.y + 43.0f}, more, {.size = 17.0f, .color = kFaded});
+    draw.popClip();
+    return on;
+}
+Rect rowButton(const Rect& row) { return {{row.hi.x - 126.0f, row.lo.y + 13.0f}, {row.hi.x - 6.0f, row.hi.y - 13.0f}}; }
+
+std::string uncapital(std::string words) {
+    if (!words.empty()) words[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(words[0])));
+    return words;
+}
 std::string itemTitle(const ocean::ItemType& type) { // "a deep sofa" -> "Deep sofa"
     std::string s = type.name;
     for (const char* article : {"a ", "an ", "the ", "some "})

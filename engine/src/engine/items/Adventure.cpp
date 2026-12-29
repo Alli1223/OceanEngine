@@ -71,7 +71,7 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
                 const float aim = aimAt(t.position + glm::vec3(0.0f, 1.1f, 0.0f));
                 if (glm::length(t.position - pose.position) > kTalkReach || aim < 0.45f) continue;
                 const auto target = static_cast<uint16_t>(kTownsperson | i);
-                if (t.role == TownRole::FurnitureSeller || t.role == TownRole::Barber) {
+                if (t.role == TownRole::FurnitureSeller || t.role == TownRole::Barber || t.role == TownRole::Weaponsmith) {
                     if (!full) return Interaction{Interaction::Kind::Browse, target, aim};
                     continue;
                 }
@@ -180,6 +180,7 @@ Adventure::Adventure(uint32_t seed) : m_fishing(seed), m_rng(hashCombine(seed, 0
 void Adventure::newWorld() {
     AdventureState fresh;
     fresh.gold = m_state.gold;
+    fresh.arsenal = m_state.arsenal;
     fresh.store = std::move(m_state.store);
     m_state = std::move(fresh);
     m_chart = {.revision = m_chart.revision + 1, .islands = {}, .course = {}};
@@ -214,6 +215,7 @@ AdventureSave Adventure::save() const {
 void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_state = {};
     m_state.gold = s.state.gold;
+    m_state.arsenal = s.state.arsenal;
     for (const Stored& stored : s.state.store) stow(stored.type, stored.count);
     m_ships.clear();
     m_family.clear();
@@ -469,6 +471,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::AddMark || what == Order::RemoveMark || what == Order::ClearCourse) return draw(p, what, type, in.mark, boats);
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
+    if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
     if (tackleOrder(id, p, what, type, boats, sim)) return;
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
@@ -509,6 +512,39 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
         }
         return;
     default: return;
+    }
+}
+
+// --- Weapons
+
+void Adventure::spend(Ammo ammo) {
+    if (uint16_t& left = m_state.arsenal.ammo[static_cast<size_t>(ammo)]; left > 0) --left;
+}
+
+void Adventure::arms(uint8_t id, const PlayerState& p, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    if (!nearTownsperson(p, TownRole::Weaponsmith, boats, sim)) return;
+    Arsenal& own = m_state.arsenal;
+    auto pay = [&](uint16_t price, EventKind done) {
+        if (m_state.gold < price) return tell(EventKind::CannotAfford, id, 0), false;
+        m_state.gold -= price;
+        tell(done, id, which);
+        return true;
+    };
+    auto stock = [&](Ammo ammo, uint16_t count) { own.ammo[static_cast<size_t>(ammo)] = std::min<uint16_t>(static_cast<uint16_t>(own.left(ammo) + count), kMostAmmo); };
+    if (what == Order::BuyWeapon) {
+        if (which >= weapons().size() || own.owns(which) || !pay(weapons()[which].price, EventKind::BoughtWeapon)) return;
+        own.weapons[which] = {.owned = true};
+        stock(weapons()[which].ammo, ammoType(weapons()[which].ammo).bundle); // to begin with
+    } else if (what == Order::BuyUpgrade) {
+        const auto weapon = static_cast<uint8_t>(which >> 4);
+        const size_t upgrade = which & 15u;
+        if (!own.owns(weapon) || upgrade >= upgradesFor(weapon).size() || (own.weapons[weapon].upgrades >> upgrade & 1) || !pay(upgradePrice(weapon, upgrade), EventKind::BoughtUpgrade)) return;
+        own.weapons[weapon].upgrades = static_cast<uint8_t>(own.weapons[weapon].upgrades | 1u << upgrade);
+    } else {
+        const auto ammo = static_cast<Ammo>(which);
+        if (ammo == Ammo::None || ammo >= Ammo::Count) return;
+        if (own.left(ammo) >= kMostAmmo) return tell(EventKind::AmmoFull, id, which);
+        if (pay(ammoType(ammo).price, EventKind::BoughtAmmo)) stock(ammo, ammoType(ammo).bundle);
     }
 }
 

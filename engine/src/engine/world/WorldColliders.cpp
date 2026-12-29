@@ -34,6 +34,9 @@ Solid propSolid(PropKind kind) {
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
     case K::MarketStall:
     case K::FishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
+    case K::WeaponStall: return {{0.0f, 0.95f, -0.10f}, {1.25f, 1.0f, 0.55f}};
+    case K::ArcheryTarget: return {{0.0f, 1.07f, 0.0f}, {0.60f, 0.62f, 0.13f}};
+    case K::TrainingDummy: return {{0.0f, 0.95f, 0.0f}, {0.24f, 0.95f, 0.20f}};
     case K::TownBench: return {{0.0f, 0.2f, 0.0f}, {0.80f, 0.27f, 0.25f}};
     case K::Vegetables: return {{1.25f, 0.6f, -1.0f}, {0.15f, 0.7f, 0.15f}}; // the scarecrow
     case K::NoticeBoard: return {{0.28f, 1.0f, 0.03f}, {1.05f, 1.1f, 0.28f}};

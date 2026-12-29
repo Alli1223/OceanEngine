@@ -456,11 +456,16 @@ void GameServer::stepClient(Client& c) {
                                         return isTrader(boat) || std::ranges::any_of(m_clients, [&](const auto& e) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
-                                    }};
+                                    }, &m_adventure.state().arsenal};
         const auto mooring = (in.buttons & buttons::Use) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
         if ((in.buttons & buttons::Return) && (!c.state.boat || isTrader(c.state.boat)) && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
         const bool free = c.state.station < 0 && !c.state.use && !c.state.lineOut && c.state.mode == PlayerMode::Walk;
+        const uint8_t salvo = c.state.salvo;
         stepPlayer(c.state, in, env, kPlayerStep);
+        if (c.state.salvo != salvo) { // from where and when they saw it go off: they have been shown the same
+            for (Shot& shot : discharge(c.id, c.state, m_adventure.state().arsenal, seen, when)) m_shots.fire(shot);
+            m_adventure.spend(weapons()[c.state.weapon].ammo);
+        }
         m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (mooring)
             for (BoatState& boat : m_boats)
@@ -495,14 +500,50 @@ void GameServer::stepClient(Client& c) {
 
 void GameServer::stepShots() {
     std::vector<BoatState> ships = allShips();
-    for (const Strike& strike : m_shots.step(m_time, ships, *m_sim)) {
-        if (!strike.boat || !m_config.damage) continue;
+    std::vector<Mark> people;
+    for (const auto& [address, c] : m_clients)
+        if (c.spawned) people.push_back({c.id, worldPose(c.state, ships).position});
+    for (const Strike& strike : m_shots.step(m_time, ships, *m_sim, people)) {
+        if (strike.shot.end == ShotEnd::Person) knock(strike.shot);
+        if (strike.shot.end == ShotEnd::Ground && !strike.shot.pellet) score(strike.shot);
+        if (!strike.boat || !m_config.damage || shotType(strike.shot.kind).hole == 0) continue;
         const auto boat = std::ranges::find(m_boats, strike.boat->id, &BoatState::id);
         if (boat == m_boats.end()) continue; // nothing holes the ships of the islanders
         if (const int hole = holeFrom(strike)) springLeak(*boat, strike.local, hole);
         boat->spin += boat->rotation * glm::vec3(0.0f, 0.0f, strike.velocity.x > 0.0f ? -shotType(strike.shot.kind).kick : shotType(strike.shot.kind).kick);
         if (m_time - boat->struck > kStruckQuiet) m_adventure.announce(EventKind::Struck, boat->id, strike.shot.shooter); // one broadside is one piece of news
         boat->struck = m_time;
+    }
+}
+
+// Nobody gets hurt: they are only sent flying.
+void GameServer::knock(const Shot& shot) {
+    const auto it = std::ranges::find_if(m_clients, [&](const auto& e) { return e.second.id == shot.struck; });
+    if (it == m_clients.end()) return;
+    PlayerState& p = it->second.state;
+    if (p.station >= 0 || p.use || p.mode == PlayerMode::Climb) return; // they hold on to something
+    const glm::vec3 blow = shot.velocityAt(shot.flight);
+    const float share = parries(p, m_boats, blow) ? 0.2f : 1.0f;
+    const glm::vec2 way = glm::normalize(glm::vec2(blow.x, blow.z) + glm::vec2(1e-5f, 0.0f));
+    glm::vec3 push{way.x, 0.45f, way.y};
+    if (const BoatState* boat = p.boat ? findBoat(m_boats, p.boat) : nullptr) push = glm::conjugate(boat->rotation) * push;
+    p.velocity += push * (shot.push * share);
+    p.velocity.y = std::min(p.velocity.y, 6.0f); // a whole charge of shot at once
+    if (const float fast = glm::length(p.velocity); fast > 16.0f) p.velocity *= 16.0f / fast;
+    if (share == 1.0f) p.grounded = false;
+}
+
+void GameServer::score(const Shot& shot) {
+    if (shot.kind != ShotKind::MusketBall && shot.kind != ShotKind::Arrow) return;
+    const glm::vec3 at = shot.at(shot.flight);
+    const auto village = villageAround(at, *m_sim);
+    if (!village) return;
+    for (const IslandLayout::Target& t : village->targets) {
+        const glm::vec3 d = at - t.centre, face{std::sin(t.yaw), 0.0f, std::cos(t.yaw)};
+        const float off = glm::length(d - face * glm::dot(d, face));
+        if (glm::length(d) > 0.95f || off > kTargetRadius) continue;
+        m_adventure.announce(EventKind::TargetHit, static_cast<uint16_t>(2 * (5 - std::min(static_cast<int>(off / kTargetRadius * 5.0f), 4))), shot.shooter);
+        return;
     }
 }
 
@@ -618,14 +659,17 @@ void GameServer::sendSnapshots() {
         serialize(w, a);
         m_socket.send(address, w.data());
     }
-    if (!m_shots.list().empty()) {
-        std::vector<Shot> shots = m_shots.list();
+    // What is in the air or has just ended; the rest every second, for whoever missed it or has just come.
+    std::vector<Shot> shots;
+    for (const Shot& shot : m_shots.list())
+        if (shot.end == ShotEnd::Flying || m_time - shot.over() < 0.4 || (m_tick / kStepsPerSnapshot + shot.id) % 30 == 0) shots.push_back(shot);
+    for (size_t first = 0; first < shots.size(); first += kShotsPerPacket) {
+        std::vector<Shot> some(shots.begin() + static_cast<std::ptrdiff_t>(first), shots.begin() + static_cast<std::ptrdiff_t>(std::min(first + kShotsPerPacket, shots.size())));
         for (const auto& [address, c] : m_clients) {
             ByteWriter w;
             MessageHeader h{.type = MessageType::Shots, .session = c.session};
             serialize(w, h);
-            w.value(m_time);
-            serializeList(w, shots, kMaxShots);
+            serializeList(w, some, kShotsPerPacket);
             m_socket.send(address, w.data());
         }
     }

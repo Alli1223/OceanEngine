@@ -60,12 +60,11 @@ void CharacterRenderer::createPipelines(VkFormat colorFormat, VkFormat depthForm
     m_shadowPipeline = rhi::GraphicsPipelineBuilder().vertexOnly("character_shadow.vert").layout({sizeof(CharacterPush), {}}).depth(true, true, VK_COMPARE_OP_LESS_OR_EQUAL).depthBias(1.5f, 2.0f).depthAttachment(shadowFormat).build(m_device, "charactersShadow");
 }
 
-void CharacterRenderer::add(const Actor& actor, const Dressed& look, Options options) {
+void CharacterRenderer::add(glm::vec3 position, const glm::quat& q, float scale, const std::array<SkinMatrix, kJointCount>& skin, const Dressed& look, Options options) {
     if (m_used == kMaxBodies) return;
     if (m_used == m_people.size()) m_people.emplace_back();
     Someone& s = m_people[m_used++]; // reused, so nothing is allocated every frame
-    const glm::quat q = actor.rotation();
-    s.body = {glm::vec4(actor.position(), actor.scale()), glm::vec4(q.x, q.y, q.z, q.w), glm::vec4(0.0f), look.paints, actor.skin()};
+    s.body = {glm::vec4(position, scale), glm::vec4(q.x, q.y, q.z, q.w), glm::vec4(0.0f), look.paints, skin};
     s.parts = look.parts, s.options = options;
 }
 

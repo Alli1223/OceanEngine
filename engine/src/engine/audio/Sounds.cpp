@@ -69,6 +69,17 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Discovery, "treasure found", G::People, -20, 1, false, 8, 120, 0.4f, sounds::discovery},
     {S::Hail, "shout from a lookout", G::People, -19, 5, false, 6, 170, 0.35f, sounds::hail},
 
+    {S::MusketFire, "musket", G::People, -13, 5, false, 12, 700, 0.45f, sounds::musketFire},
+    {S::BlunderbussFire, "blunderbuss", G::People, -11, 4, false, 14, 800, 0.45f, sounds::blunderbussFire},
+    {S::GunLoad, "loading a gun", G::People, -26, 6, false, 2, 30, 0.15f, sounds::gunLoad},
+    {S::BowDraw, "drawing a bow", G::People, -29, 5, false, 2, 25, 0.10f, sounds::bowDraw},
+    {S::BowLoose, "bowstring", G::People, -22, 6, false, 3, 80, 0.20f, sounds::bowLoose},
+    {S::ArrowHit, "arrow striking home", G::People, -21, 6, false, 3, 90, 0.25f, sounds::arrowHit},
+    {S::BallHit, "ball striking", G::People, -20, 6, false, 3, 100, 0.25f, sounds::ballHit},
+    {S::BladeSwing, "blade through the air", G::People, -26, 6, false, 2, 30, 0.05f, sounds::bladeSwing},
+    {S::BladeHit, "blade striking", G::People, -19, 6, false, 3, 70, 0.30f, sounds::bladeHit},
+    {S::BladeDrawn, "drawing a blade", G::People, -27, 4, false, 2, 30, 0.20f, sounds::bladeDrawn},
+
     {S::Flush, "flushing", G::People, -22, 2, false, 2.5f, 45, 0.25f, sounds::flush},
     {S::Snore, "snoring", G::People, -27, 5, false, 1.5f, 16, 0.12f, sounds::snore},
     {S::Bite, "biting into an apple", G::People, -29, 4, false, 1.5f, 18, 0.1f, sounds::bite},

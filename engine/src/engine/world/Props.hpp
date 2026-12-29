@@ -41,6 +41,8 @@ enum class PropKind : uint16_t {
     GalleonHull, GalleonInterior, GalleonSail, GalleonTopsail,
     GalleonHull80s, GalleonInterior80s, GalleonSail80s, GalleonTopsail80s,
     WarGalleonHull, WarGalleonSail, WarGalleonTopsail, GunCarriage, GunBarrel, RoundShot, GunSmoke, GunFlash, Spark, Splinter,
+    Cutlass, Rapier, Greatsword, Pistol, Musket, Blunderbuss, ShortBow, Longbow, BowString, Arrow, MusketBall, ShotTrail, // a bow is drawn without its string: that moves
+    WeaponStall, ArcheryTarget, TrainingDummy,
     BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
     JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,

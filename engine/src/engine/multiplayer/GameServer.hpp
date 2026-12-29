@@ -97,6 +97,8 @@ private:
     void step();
     void stepClient(Client& client);
     void stepShots();
+    void knock(const Shot& shot);
+    void score(const Shot& shot);
     void appointChooser();
     void chooseShip(uint16_t type, bool final);
     void sendConfig(const Client& client);

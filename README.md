@@ -104,14 +104,14 @@ restart. The systemd service does so by itself; a server started by hand only if
 - Saved are the gold, the furniture in the store and aboard, the ships (which one was chosen,
   where they are, sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the
   markets, what the villages think of the crew, the chart, the fishing tackle, the catch book, the
-  fish in the chests and the clock. Players are not: they come back aboard the first ship, and what they
+  fish in the chests, the weapons and the clock. Players are not: they come back aboard the first ship, and what they
   carried lies where they stood.
 - It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
   crash costs half a minute at most. The old file is only replaced once the new one is
   complete.
 - `--time` sets the hour of a new world only, unless the clock is stopped with `--freeze-time`.
 - With another `--seed` or other `--world` settings it is another world: the gold, the
-  furniture and the fishing tackle come along, everything else begins again. The old file stays beside the new one, as
+  furniture, the weapons and the fishing tackle come along, everything else begins again. The old file stays beside the new one, as
   `world.sav.seed-1234`. To go back, stop the server, rename it to `world.sav` and restore the
   settings.
 - A damaged file is kept as `world.sav.damaged` and the world begins again; one from a newer
@@ -272,3 +272,32 @@ draw and sound everything else from that (`combat/ShotView.cpp`, `audio/layers/S
 
     ocean --ship war-galleon --at-anchor --post 13          # at a gun, firing and loading
     ocean --ship war-galleon --at-anchor --camera 9 --salvo 0.5  # a broadside half a second old
+
+### Hand weapons
+
+Key 8 takes out a weapon; 8 again, Q and R or the mouse wheel change it. The left button strikes or
+fires, or draws a bow while it is held. The right one aims, or holds a blade up against blows. Guns
+load by themselves afterwards, as long as there is ammunition. Nobody gets hurt: whoever is hit is
+sent flying, and a parried blow hardly moves them. Villagers and the islanders' ships take no notice.
+
+A new crew has a cutlass. The weaponsmith by the square of every village sells the others (rapier,
+greatsword, pistol, musket, blunderbuss, short bow, longbow), two or three upgrades for each, and
+ammunition. All of it goes into a chest that the whole crew shares, and is saved with the world. Most
+villages have two targets near the square, with up to ten points for a shot.
+
+| To add | Where |
+|---|---|
+| a weapon | a row in `weapons()` in `combat/Weapons.cpp`, and a mesh for it in `world/meshes/Weapons.cpp` |
+| an upgrade | a row in `upgrades()`: what it multiplies, and which kind of weapon it fits |
+| ammunition | a name in `Ammo` and a row in `ammoType()`; what flies is a row in `combat/Shots.cpp` |
+| another way to hold one | a name in `WeaponHold` and a row in `holdStyle()`, with motions from `characters/Motions.cpp` |
+
+The shop, the chest, the save file, the hands, the display and the sounds follow from these rows.
+Your own shots are predicted, so they go off at once whatever the connection; the server decides what
+they hit.
+
+    ocean --host --weapon musket:aim      # everything in the chest and this one in hand; also :fire and :load
+    ocean --host --muster aim             # one person with each weapon, side by side: rest, aim, fire or load
+    ocean --host --muster load:0.5:90     # half way through it, seen from the side
+    ocean --host --show range --weapon longbow:fire  # practises by itself at the targets
+    ocean --host --show weapons           # the weaponsmith's; or weapon-upgrades, weapon-ammunition

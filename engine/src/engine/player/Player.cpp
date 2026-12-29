@@ -2,6 +2,7 @@
 
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Mooring.hpp"
+#include "engine/combat/Weapons.hpp"
 #include "engine/fishing/Fishing.hpp"
 #include "engine/items/ItemType.hpp"
 #include "engine/items/Uses.hpp"
@@ -138,6 +139,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         else if (p.lineOut) p.charge = -1.0f;
         else if (p.charge >= 0.0f) p.charge = std::min(p.charge + dt / kChargeSeconds, 1.0f);
     }
+    stepWeapon(p, in, env.arsenal, dt);
     if (in.frame != p.boat) { // the view was turned while this side already had the person elsewhere
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();
@@ -263,9 +265,9 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     glm::vec3 wish = lookForward(p.yaw) * std::clamp(in.moveY, -1.0f, 1.0f) + lookRight(p.yaw) * std::clamp(in.moveX, -1.0f, 1.0f);
     if (const float l = glm::length(wish); l > 1.0f) wish /= l;
     // Something heavy in the arms: no running, and slower the heavier it is. Diggers stand still.
-    const bool run = (in.buttons & buttons::Run) && !p.carrying && !p.lineOut;
+    const bool run = (in.buttons & buttons::Run) && !p.carrying && !p.lineOut && walkingWith(p) == 1.0f;
     const float load = p.carrying ? itemTypes()[p.carrying - 1u].carrySpeed : 1.0f, jump = kJump * std::sqrt(load);
-    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : p.lineOut ? 0.7f : load; // small steps with a glass at the eye
+    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : p.lineOut ? 0.7f : load * walkingWith(p); // small steps with a glass at the eye
     if (p.fed > 0.0f) wish *= kWellFed;
 
     // --- Aboard: everything happens in the boat's space -------------------------------------------

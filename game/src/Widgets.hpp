@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/combat/Weapons.hpp>
 #include <engine/items/Item.hpp>
 #include <engine/items/ItemType.hpp>
 #include <engine/ui/Ui.hpp>
@@ -37,6 +38,7 @@ void coin(Canvas& draw, glm::vec2 at, float radius);
 void heart(Canvas& draw, glm::vec2 at, float radius, Color color);
 void goldTag(Canvas& draw, glm::vec2 rightMiddle, uint32_t gold, float size, Color color = kGold); // with its coin
 void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float size, float alpha = 1.0f);
+void weaponIcon(Canvas& draw, ocean::WeaponHold hold, glm::vec2 at, float size, float alpha = 1.0f);
 void gauge(Canvas& draw, glm::vec2 centre, float half, float from, float to, Color color); // filled between two shares, 0..1
 
 // Things to press. Names as for Ui::id().
@@ -64,6 +66,10 @@ private:
     Ui& m_ui;
 };
 
+// A row in such a list: two lines of writing, and room for a button on the right. True if the mouse is on it.
+bool listRow(Ui& ui, const Rect& list, const Rect& row, const std::string& title, const std::string& more, float indent = 10.0f, float room = 130.0f);
+Rect rowButton(const Rect& row);
+
 // Keys and what they do: "F  pick it up     Click  throw it". Two spaces between a key
 // and its action, three or more between one and the next. The keys are drawn as keys.
 struct PromptLook {
@@ -74,6 +80,7 @@ struct PromptLook {
 };
 void prompt(Ui& ui, glm::vec2 at, std::string_view text, const PromptLook& look = {});
 
+std::string uncapital(std::string words); // "Short bow" -> "short bow", inside a sentence
 std::string itemTitle(const ocean::ItemType& type); // "a deep sofa" -> "Deep sofa"
 
 } // namespace game
