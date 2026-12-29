@@ -2,6 +2,8 @@
 
 #include "engine/world/IslandType.hpp"
 
+#include <string_view>
+
 namespace ocean {
 
 const FindType& findType(FindKind kind) {
@@ -84,23 +86,72 @@ const FindType& findType(FindKind kind) {
          .where = "In meadows", .remark = "Wait until it is soft. No, softer"},
         {.id = "jade", .name = "a jade pebble", .island = "cherry", .habitat = H::Anywhere, .spacing = 30.0f, .density = 0.24f, .low = 0.45f, .high = 1.5f, .price = 38, .size = 0.13f,
          .where = "Washed up on the beach. Very rare", .remark = "Cool in the hand on the hottest day"},
+
+        {.id = "ladybird", .name = "a ladybird", .island = "temperate", .habitat = H::Open, .spacing = 14.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 5, .size = 0.1f,
+         .where = "In meadows, on a sunny day", .remark = "Seven spots, and very proud of each", .page = "bugs", .habit = Habit::Crawl, .hours = UpAt::Day, .net = false},
+        {.id = "peacock-butterfly", .name = "a peacock butterfly", .island = "temperate", .habitat = H::Open, .spacing = 17.0f, .density = 0.36f, .low = 2.0f, .high = 1000.0f, .price = 9, .size = 0.16f,
+         .where = "Over the meadows, by day", .remark = "Those are not its eyes. Do not tell the birds", .page = "bugs", .habit = Habit::Flutter, .hours = UpAt::Day, .net = true},
+        {.id = "dragonfly", .name = "a dragonfly", .island = "temperate", .habitat = H::Edge, .spacing = 20.0f, .density = 0.34f, .low = 1.6f, .high = 1000.0f, .price = 14, .size = 0.16f,
+         .where = "Where the woods end, by day", .remark = "Hovers, thinks, and is somewhere else", .page = "bugs", .habit = Habit::Dart, .hours = UpAt::Day, .net = true},
+        {.id = "grasshopper", .name = "a grasshopper", .island = "temperate", .habitat = H::Open, .spacing = 16.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 6, .size = 0.13f,
+         .where = "In meadows, by day", .remark = "Plays the fiddle with its knees", .page = "bugs", .habit = Habit::Hop, .hours = UpAt::Day, .net = true},
+        {.id = "stag-beetle", .name = "a stag beetle", .island = "temperate", .habitat = H::Forest, .spacing = 24.0f, .density = 0.32f, .low = 2.0f, .high = 1000.0f, .price = 22, .size = 0.17f,
+         .where = "In the woods, after dark", .remark = "All that armour, and it only wants tree sap", .page = "bugs", .habit = Habit::Crawl, .hours = UpAt::Night, .net = false},
+        {.id = "firefly", .name = "a firefly", .island = "temperate", .habitat = H::Edge, .spacing = 18.0f, .density = 0.36f, .low = 2.0f, .high = 1000.0f, .price = 12, .size = 0.12f,
+         .where = "At the edge of the woods, after dark", .remark = "A very small lighthouse", .page = "bugs", .habit = Habit::Drift, .hours = UpAt::Night, .net = true},
+        {.id = "blue-morpho", .name = "a blue morpho", .island = "tropical", .habitat = H::Edge, .spacing = 22.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 20, .size = 0.18f,
+         .where = "Where the jungle ends, by day", .remark = "A piece of sky that came loose", .page = "bugs", .habit = Habit::Flutter, .hours = UpAt::Day, .net = true},
+        {.id = "jewel-beetle", .name = "a jewel beetle", .island = "tropical", .habitat = H::Forest, .spacing = 23.0f, .density = 0.32f, .low = 2.0f, .high = 1000.0f, .price = 24, .size = 0.14f,
+         .where = "In the jungle", .remark = "Shines in colours that have no name yet", .page = "bugs", .habit = Habit::Crawl, .hours = UpAt::Any, .net = false},
+        {.id = "ember-moth", .name = "an ember moth", .island = "volcanic", .habitat = H::Anywhere, .spacing = 24.0f, .density = 0.34f, .low = 4.0f, .high = 1000.0f, .price = 26, .size = 0.17f,
+         .where = "On the slopes of a volcano, after dark", .remark = "Warms the hands, if it likes you", .page = "bugs", .habit = Habit::Flutter, .hours = UpAt::Night, .net = true},
+        {.id = "frost-moth", .name = "a frost moth", .island = "snowy", .habitat = H::Open, .spacing = 23.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 24, .size = 0.17f,
+         .where = "Over open snow", .remark = "Leaves tiny ice flowers where it lands", .page = "bugs", .habit = Habit::Flutter, .hours = UpAt::Any, .net = true},
+        {.id = "cicada", .name = "a cicada", .island = "cherry", .habitat = H::Edge, .spacing = 18.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 10, .size = 0.14f,
+         .where = "Where the groves end, by day", .remark = "Seventeen years asleep, and now this noise", .page = "bugs", .habit = Habit::Crawl, .hours = UpAt::Day, .net = false},
+        {.id = "silk-moth", .name = "a silk moth", .island = "cherry", .habitat = H::Forest, .spacing = 23.0f, .density = 0.34f, .low = 2.0f, .high = 1000.0f, .price = 24, .size = 0.17f,
+         .where = "Under the cherry trees, after dark", .remark = "Wears its own fur collar", .page = "bugs", .habit = Habit::Flutter, .hours = UpAt::Night, .net = true},
+
+        {.id = "starfish", .name = "a starfish", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 8, .size = 0.16f,
+         .where = "In rock pools", .remark = "Five arms, and no hurry at all", .page = "pools", .habit = Habit::Still, .hours = UpAt::Any, .net = false, .lives = 9.0f},
+        {.id = "hermit-crab", .name = "a hermit crab", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 11, .size = 0.15f,
+         .where = "In rock pools", .remark = "Looking for something with a sea view", .page = "pools", .habit = Habit::Scuttle, .hours = UpAt::Any, .net = false, .lives = 7.0f},
+        {.id = "sea-urchin", .name = "a sea urchin", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 9, .size = 0.13f,
+         .where = "In rock pools", .remark = "Wears a pebble as a hat", .page = "pools", .habit = Habit::Still, .hours = UpAt::Any, .net = false, .lives = 6.0f},
+        {.id = "shrimp", .name = "a glass shrimp", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 10, .size = 0.13f,
+         .where = "In rock pools. Quick!", .remark = "You can see what it had for lunch", .page = "pools", .habit = Habit::Swim, .hours = UpAt::Any, .net = true, .lives = 6.0f},
+        {.id = "blenny", .name = "a blenny", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 12, .size = 0.15f,
+         .where = "In rock pools. Quick!", .remark = "Always looks a little surprised", .page = "pools", .habit = Habit::Swim, .hours = UpAt::Any, .net = true, .lives = 6.0f},
+        {.id = "sea-slug", .name = "a sea slug", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 18, .size = 0.13f,
+         .where = "In rock pools", .remark = "Dressed for a carnival, on the way there since Tuesday", .page = "pools", .habit = Habit::Scuttle, .hours = UpAt::Any, .net = false, .lives = 4.0f},
+        {.id = "seahorse", .name = "a seahorse", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 30, .size = 0.18f,
+         .where = "In rock pools. Rare", .remark = "Holds on to the weed when it is windy", .page = "pools", .habit = Habit::Bob, .hours = UpAt::Any, .net = true, .lives = 2.4f},
+        {.id = "octopus", .name = "a baby octopus", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 44, .size = 0.17f,
+         .where = "In rock pools. Very rare", .remark = "It has worked out how the net works", .page = "pools", .habit = Habit::Scuttle, .hours = UpAt::Any, .net = true, .lives = 1.6f},
+        {.id = "moon-jelly", .name = "a moon jelly", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 26, .size = 0.16f,
+         .where = "In rock pools, after dark", .remark = "Lit from within, by nobody knows what", .page = "pools", .habit = Habit::Drift, .hours = UpAt::Night, .net = true, .lives = 4.5f},
+        {.id = "sea-glass", .name = "a piece of sea glass", .island = "temperate", .habitat = H::Anywhere, .spacing = 0.0f, .density = 0.0f, .low = 0.0f, .high = 0.0f, .price = 14, .size = 0.11f,
+         .where = "At the bottom of rock pools", .remark = "Once a bottle. The sea took off its corners", .page = "pools", .habit = Habit::Still, .hours = UpAt::Any, .net = false, .lives = 3.4f},
     }};
     return types[static_cast<size_t>(kind)];
 }
 
 std::span<const BookPage> bookPages() {
-    static constexpr std::array<BookPage, 5> pages{{
+    static constexpr std::array<BookPage, 7> pages{{
         {"temperate", "Woods and meadows", 300},
         {"tropical", "Palms and jungle", 300},
         {"volcanic", "Ash and embers", 400},
         {"snowy", "Snow and spruces", 400},
         {"cherry", "Blossom and bamboo", 400},
+        {"bugs", "Six legs and more", 600},
+        {"pools", "In the rock pools", 600},
     }};
     return pages;
 }
 bool onPage(FindKind kind, const BookPage& page) {
-    const std::string& island = findType(kind).island;
-    return island.empty() || island == page.island;
+    const FindType& t = findType(kind);
+    if (!t.page.empty()) return t.page == page.island;
+    return t.island == page.island || (t.island.empty() && std::string_view(page.island) != "bugs" && std::string_view(page.island) != "pools");
 }
 
 } // namespace ocean

@@ -97,6 +97,7 @@ private:
     };
     std::vector<Splash> m_splashes;
     std::map<uint8_t, bool> m_buckets; // were they full?
+    std::map<uint8_t, std::pair<bool, float>> m_nets; // is the button down, and seconds since the net was swung
     std::map<uint8_t, float> m_swing;  // seconds since a bucket was filled or emptied
     struct Swish { // where a blade has just been
         double when;

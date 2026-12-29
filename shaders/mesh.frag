@@ -37,6 +37,8 @@ vec3 tintPalette(float t) {
     return t < 0.25 ? a : t < 0.5 ? b : t < 0.75 ? c : d;
 }
 
+const float kInPool = 32.0; // world/Props.hpp
+
 void main() {
     FrameData f = pc.frame.f;
     vec3 P = inWorldPos;
@@ -64,7 +66,17 @@ void main() {
         albedo = mix(inColor * (0.8 + 0.5 * pattern), vec3(0.42, 0.62, 0.62), 0.6 * smoothstep(0.76, 0.80, pattern));
     }
 
-    if (inParams.x >= 16.0) albedo *= vec3(0.36, 0.33, 0.34); // kScorched
+    if (inParams.x >= kInPool) { // light that the ripples gather, and a wet edge
+        float depth = inMaterial == kMatPoolBed ? (inGrain > 0.5 ? kPoolWater - inLocalPos.y : -1.0) : inMaterial == kMatTender ? kPoolWater - inLocalPos.y : 0.15;
+        if (inMaterial == kMatPoolBed && inGrain > 0.02) albedo *= mix(0.50, 1.0, smoothstep(0.015, 0.075, -depth + 0.02 * (valueNoise3(P * 9.0) - 0.5)));
+        if (depth > 0.0) {
+            float t = f.cameraPos.w, footprint = length(fwidth(P.xz));
+            vec2 q = P.xz + 0.25 * depth * f.lightDir.xz;
+            float net = cellLines(q * 5.2, 1.5 * t, 0.17, footprint * 5.2) + 0.45 * cellLines(q * 8.5 + 7.0, 1.9 * t, 0.14, footprint * 8.5);
+            net = mix(proceduralCaustics(q * 2.4, t) - 1.0, net * 0.95 - 0.12, f.style.x);
+            albedo *= vec3(0.82, 0.92, 0.92) * (1.0 + net * smoothstep(0.0, 0.06, depth) * (0.35 + 0.65 * (1.0 - f.lightColor.w)));
+        }
+    } else if (inParams.x >= 16.0) albedo *= vec3(0.36, 0.33, 0.34); // kScorched
     else if (inParams.x >= 8.0 && inMaterial != kMatLamp && inMaterial != kMatFlame && inMaterial != kMatGlow && inMaterial != kMatSmoke && inMaterial != kMatBilge) { // kSnowed: it lies wherever it can
         float up = gl_FrontFacing || inMaterial == kMatFoliage ? N.y : -N.y;
         if (inMaterial == kMatFoliage && dot(N, V) < 0.0) up = max(up, 0.0);
@@ -88,6 +100,7 @@ void main() {
     if (!gl_FrontFacing && !foliage) N = -N;
 
     vec3 color = litSurface(pc.frame, f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, inMaterial == kMatMetal ? 0.32 : 0.08, inMaterial == kMatMetal ? 24.0 : 40.0, 0.0);
+    if (inMaterial == kMatTender) color += inColor * inGrain * inGrain * f.moonDir.w * (0.24 + 0.10 * sin(1.3 * f.cameraPos.w + 5.0 * P.x + 3.0 * P.z));
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
     outColor = vec4(color, 1.0);
 }

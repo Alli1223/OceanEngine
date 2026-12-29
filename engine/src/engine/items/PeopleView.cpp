@@ -186,6 +186,10 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
                 act.hands = p.charge > 0.0f || work.sinceCast < 0.45f ? Cast : p.lineOut && p.acting ? Reel : Fishing;
                 if (act.hands == Cast) act.handsTime = p.charge > 0.0f ? 0.55f * p.charge : 0.55f + work.sinceCast;
                 break;
+            case Tool::Net: // over the head and down, or across the shoulder
+                act.hands = work.net < kNetSeconds ? GreatswordChop : GreatswordRest;
+                if (work.net < kNetSeconds) act.handsTime = work.net / kNetSeconds * clip(GreatswordChop).length;
+                break;
             case Tool::Weapon: holdWeapon(act, p, heightOf(look)); break;
             default: break;
             }

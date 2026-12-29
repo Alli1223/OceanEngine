@@ -33,7 +33,7 @@ class PropRenderer : NonMovable {
 public:
     PropRenderer(const rhi::Device& device, rhi::UploadQueue& uploads, rhi::DeletionQueue& deletions);
 
-    void createPipelines(VkFormat colorFormat, VkFormat depthFormat, VkFormat shadowFormat);
+    void createPipelines(VkFormat colorFormat, VkFormat depthFormat, VkFormat shadowFormat, VkFormat linearDepthFormat);
     void setChunk(ChunkKey key, const ChunkScatter& scatter);
     void removeChunk(ChunkKey key);
     void clear();
@@ -47,6 +47,9 @@ public:
 
     void draw(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, glm::vec3 camera, const Frustum& frustum,
               const SceneTextures& textures);
+    // Water that lies about on land, into the normals and depths of the sea.
+    void drawWater(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, glm::vec3 camera, const Frustum& frustum,
+                   const SceneTextures& textures, VkImageView sceneDepth, VkSampler nearest);
     void drawShadow(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, uint32_t cascade, glm::vec3 camera,
                     const Frustum& frustum, float cascadeEnd);
 
@@ -87,7 +90,7 @@ private:
         uint32_t used = 0;
     };
     void drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline, uint32_t frameIndex, VkDeviceAddress frame,
-                   uint32_t cascade, glm::vec3 camera, const Frustum& frustum, bool shadow, float cascadeEnd);
+                   uint32_t cascade, glm::vec3 camera, const Frustum& frustum, bool shadow, float cascadeEnd, bool water = false);
 
     const rhi::Device& m_device;
     rhi::UploadQueue& m_uploads;
@@ -97,7 +100,7 @@ private:
     std::unordered_map<ChunkKey, GpuChunk, ChunkKeyHash> m_chunks;
     std::array<DynamicSlot, rhi::kFramesInFlight> m_dynamic;
     std::vector<PointLight> m_dynamicLights;
-    rhi::Pipeline m_pipeline, m_shadowPipeline;
+    rhi::Pipeline m_pipeline, m_shadowPipeline, m_waterPipeline;
     float m_magnification = 1.0f;
     float m_drawDistance = 1.0f;
     uint32_t m_drawCalls = 0, m_shadowDrawCalls = 0;

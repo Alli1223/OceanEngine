@@ -486,7 +486,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
 
 // What there is to hold
 void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon", "Net"};
     static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
     Canvas& draw = ui.canvas;
     const AdventureState& a = client.adventure();

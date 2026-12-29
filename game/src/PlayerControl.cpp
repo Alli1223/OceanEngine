@@ -359,7 +359,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             if (!find) break;
             const FindType& type = findType(find->kind);
             if (std::ranges::find(client.adventure().swarms, client.id(), &Swarm::player) != client.adventure().swarms.end()) lines = {"Not with all these bees around!"};
-            else if (!find->hive) lines = {std::format("F  gather {}{}", type.name, client.forage().found(find->kind) ? "" : "     New!")};
+            else if (!find->hive) lines = {std::format("F  {} {}{}", type.page.empty() ? "gather" : "pick up", type.name, client.forage().found(find->kind) ? "" : "     New!")};
             else if (beesAsleep(*client.simulation(), {here.x, here.z})) lines = {"F  take honeycombs", "The bees are asleep: there is time for three"};
             else lines = {"F  snatch a honeycomb", "The bees are awake, and will not like it. They sleep at night, and stay in when it rains"};
             break;
@@ -400,6 +400,28 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     }
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
+    if (!self.boat && !self.carrying && self.mode == PlayerMode::Walk && (lines.empty() || self.tool == Tool::Net) && client.simulation()) { // something quick nearby
+        const SimulationWorld& sim = *client.simulation();
+        std::vector<FindSpot> spots;
+        sim.forage->near(sim, {self.position.x, self.position.z}, 7.0f, spots);
+        const FindSpot* nearest = nullptr;
+        float least = 5.0f;
+        bool away = false;
+        for (const FindSpot& s : spots) {
+            if (!findType(s.kind).net || !present(sim, s)) continue;
+            const FindNow now = findNow(sim, s, client.adventure().time);
+            const glm::vec3 to = now.position - self.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+            const float far = glm::length(to), ahead = (to.x * std::sin(self.yaw) + to.z * std::cos(self.yaw)) / std::max(std::hypot(to.x, to.z), 0.1f);
+            if (far < least && ahead > 0.5f) least = far, nearest = &s, away = now.away;
+        }
+        if (nearest) {
+            std::string name = client.forage().found(nearest->kind) ? findType(nearest->kind).name : nearest->pool ? "Something new is in the water!" : "Something new!";
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            const std::string how = away ? "It is hiding: wait a moment" : self.tool == Tool::Net ? "Click  swing the net     Walk up to it, running scares it" : "9  take the net";
+            if (self.tool == Tool::Net && !lines.empty()) lines.push_back(how);
+            else lines = {name, how};
+        } else if (self.tool == Tool::Net && lines.empty()) lines = {"Click  swing the net"};
+    }
     if (self.use) lines = {std::format("F  {}", restful(uses()[self.use - 1u]) ? uses()[self.use - 1u].leave : "stop"), "V  through your own eyes, or from outside"};
     if (std::ranges::find(client.adventure().swarms, client.id(), &Swarm::player) != client.adventure().swarms.end()) lines = {"Bees! Run, or jump into the sea"};
     fishingPrompts(client, lines);

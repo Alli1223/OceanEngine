@@ -36,6 +36,39 @@ vec3 refractedScene(vec2 uv, vec2 offset, float surfaceDepth, float near) {
     return textureLod(sceneColor, refrUV, 0.0).rgb;
 }
 
+// Shallow, clear and still: what lives in it is to be seen. At night it gives off a light of its own.
+vec3 shadePool(vec3 N, vec3 V, vec3 P, vec3 behind, float film, float shadow, float dist, FrameData f) {
+    float t = f.cameraPos.w, night = f.moonDir.w;
+    vec3 sun = mainLight(f) * max(f.lightDir.y, 0.0) * mix(0.35, 1.0, shadow), light = 0.36 * sun + 0.55 * ambientLight(vec3(0, 1, 0), f);
+    float deep = 1.0 - exp(-2.3 * film);
+    vec3 color = behind * mix(vec3(1.0), vec3(0.56, 0.92, 0.97), deep) + vec3(0.01, 0.26, 0.31) * light * 0.16 * deep;
+    // Sky, with clear spots in it: more of it from far away
+    float fresnel = 0.02 + 0.62 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+    vec3 R = reflect(-V, N);
+    R.y = abs(R.y);
+    color = mix(color, skyRadiance(R, f), clamp(fresnel, 0.0, 0.62));
+    float glint = dot(R, f.lightDir.xyz);
+    color += mainLight(f) * shadow * (0.55 * smoothstep(0.9978, 0.9985, glint));
+    // Bright lines that wander over it, and a thin one where it meets the rock
+    float footprint = dist * 2.0 / (abs(f.projParams.z) * f.resolution.y);
+    float lines = cellLines(P.xz * 2.1 + 3.0 * N.xz, 0.8 * t, 0.040, footprint * 2.1) * (1.0 - smoothstep(0.02, 0.08, footprint));
+    float edge = 1.0 - smoothstep(0.030, 0.042, film + 0.012 * sin(1.6 * t + 7.0 * P.x + 5.0 * P.z));
+    vec3 white = vec3(0.86, 0.97, 0.96) * (light * 1.5 + 0.1 * night * vec3(0.2, 0.8, 0.8));
+    color = mix(color, white, clamp(0.16 * lines * deep + 0.55 * edge, 0.0, 0.8) * f.style.x);
+    vec3 lamps = pointLightsSpecular(P, N, V, f, 90.0) * night;
+    color += min(lamps, vec3(1.0)) * 0.10;
+    // Tiny things that glow when the ripples stir them
+    if (night > 0.01) {
+        vec2 q = P.xz * 16.0 + 6.0 * N.xz + 0.35 * vec2(sin(0.31 * t), cos(0.27 * t));
+        vec2 cell = floor(q);
+        float seed = hash12(cell), size = 0.10 + 0.13 * hash12(cell + 9.0), near = length(fract(q) - 0.25 - 0.5 * vec2(hash12(cell + 3.0), hash12(cell + 5.0)));
+        float spark = step(0.80, seed) * (1.0 - smoothstep(0.6 * size, size, near)) * pow(0.5 + 0.5 * sin(1.7 * t + 40.0 * seed), 3.0) * (1.0 - smoothstep(0.01, 0.03, footprint));
+        float swirl = smoothstep(0.40, 0.85, valueNoise(P.xz * 1.9 + vec2(0.10 * t, -0.07 * t) + 2.5 * N.xz));
+        color += night * deep * (vec3(0.02, 0.22, 0.26) * (0.05 + 0.17 * swirl) + vec3(0.35, 1.0, 0.92) * 1.3 * spark);
+    }
+    return color;
+}
+
 // Ink lines on the near side of silhouettes, fainter along sharp ridges. Reverse-Z depth is an
 // affine function of the pixel on any plane, so its second difference shows only true edges.
 float inkLine(FrameData f) {
@@ -115,18 +148,19 @@ void main() {
         }
         if (weight > 0.0) {
             vec4 nf = textureLod(oceanNormal, inUV, 0.0);
+            bool pool = nf.w < -0.5; // of rock: pool.frag
             vec3 V = -rayDir;
             float dist = od / rayToDepth;
             vec3 Np = normalize(nf.xyz);
             vec2 slope = rippleSlope(P.xz, time, dist * pixelFootprint / max(V.y, 0.05), 0.04 + 0.03 * f.weatherHere.z + 0.02 * f.weatherHere.x);
-            slope *= 1.0 - 0.6 * f.style.x;
+            slope *= pool ? 0.0 : 1.0 - 0.6 * f.style.x;
             Np = normalize(Np + vec3(-slope.x, 0.0, -slope.y));
             float NoV = dot(Np, V);
             if (NoV < 0.1) Np = normalize(Np + V * (0.1 - NoV));
             float pathLength = min((sceneLinear - od) / rayToDepth, 60.0);
             float film = pathLength;
             vec3 nView = (f.view * vec4(Np, 0.0)).xyz;
-            vec2 offset = nView.xy * vec2(1.0, -1.0) * f.waterScatter.w * clamp(pathLength, 0.0, 1.5) * 0.03;
+            vec2 offset = nView.xy * vec2(1.0, -1.0) * f.waterScatter.w * clamp(pathLength, 0.0, 1.5) * (pool ? 0.075 : 0.03);
             vec3 behind = refractedScene(inUV, offset, od, near);
             // Follow the refracted ray to the sea floor and look that point up on screen. The straight
             // view ray would show the edge of the shelf as a hard silhouette in the water.
@@ -140,6 +174,7 @@ void main() {
             // Rocks, boats and fish standing clear of the sea floor keep the straight view ray.
             vec3 hitPos = camPos + rayDir * min(sceneLinear / rayToDepth, 1e4);
             float object = smoothstep(0.25, 0.5, hitPos.y - regionTerrainHeight(hitPos.xz, f)) * step(sceneLinear, 1e4);
+            if (pool) object = 1.0;
             float bend = (1.0 - object) * smoothstep(0.02, 0.4, film);
             if (bend > 0.0) {
                 vec4 clip = f.viewProj * vec4(floorPos, 1.0);
@@ -158,13 +193,13 @@ void main() {
                 pathLength = mix(pathLength, min(pathLength, bentLength), bend);
             }
             surfaceShadow = shadow;
-            vec3 water = shadeWater(Np, V, P, behind, pathLength, shadow, f);
+            vec3 water = pool ? shadePool(Np, V, P, behind, film, shadow, dist, f) : shadeWater(Np, V, P, behind, pathLength, shadow, f);
             // A line of foam where the water meets hulls, posts and rocks.
             float touch = object * (1.0 - smoothstep(0.28, 0.34, film + 0.16 * sin(time * 1.7 + 2.0 * P.x + 1.3 * P.z))) * f.style.x * (1.0 - smoothstep(40.0, 90.0, dist));
-            water = mix(water, shadeFoam(Np, P, shadow, f), max(nf.w, touch) * 0.9);
+            if (!pool) water = mix(water, shadeFoam(Np, P, shadow, f), max(nf.w, touch) * 0.9);
             planeColor = water;
             // Thin films at the edge of the swash fade out instead of ending in a hard line.
-            planeWeight = weight * smoothstep(0.0, 0.05, film);
+            planeWeight = weight * smoothstep(0.0, pool ? 0.012 : 0.05, film);
             planeDepth = od;
             N = Np;
         }

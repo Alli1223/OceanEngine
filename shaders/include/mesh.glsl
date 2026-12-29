@@ -20,7 +20,8 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u, kMatPoolBed = 19u, kMatTender = 20u;
+const float kPoolWater = 0.37; // world/RockPool.hpp
 
 layout(push_constant) uniform Push {
     FrameRef frame;
@@ -60,6 +61,11 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         float bend = inst.params.y, s = vtx.sway * vtx.sway;
         p.y -= bend * s;
         p.z -= 0.25 * bend * bend * s;
+    } else if (material == kMatTender) { // to and fro in the swell of the pool
+        vec3 at = inst.positionScale.xyz + p;
+        float s = vtx.sway * vtx.sway;
+        p.x += s * (0.020 * sin(t * 1.4 + 4.0 * at.x + 2.0 * at.z + phase) + 0.007 * sin(t * 3.1 + 9.0 * at.z));
+        p.z += s * (0.020 * cos(t * 1.1 + 3.0 * at.z - 2.0 * at.x + phase) + 0.007 * sin(t * 2.7 + 8.0 * at.x));
     } else if (material == kMatStrand) {
         p.z *= inst.params.z;
     } else if (material == kMatFlame) {

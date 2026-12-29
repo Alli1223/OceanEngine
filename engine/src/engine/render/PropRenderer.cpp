@@ -60,7 +60,15 @@ PropRenderer::PropRenderer(const rhi::Device& device, rhi::UploadQueue& uploads,
                                   rhi::MemoryUsage::CpuToGpu, "props.dynamic");
 }
 
-void PropRenderer::createPipelines(VkFormat colorFormat, VkFormat depthFormat, VkFormat shadowFormat) {
+void PropRenderer::createPipelines(VkFormat colorFormat, VkFormat depthFormat, VkFormat shadowFormat, VkFormat linearDepthFormat) {
+    m_waterPipeline = rhi::GraphicsPipelineBuilder()
+                          .shaders("mesh.vert", "pool.frag")
+                          .layout({sizeof(MeshPush), sceneBindings({VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER})})
+                          .depth(true, true)
+                          .colorAttachment(colorFormat)
+                          .colorAttachment(linearDepthFormat)
+                          .depthAttachment(depthFormat)
+                          .build(m_device, "poolWater");
     m_pipeline = rhi::GraphicsPipelineBuilder()
                      .shaders("mesh.vert", "mesh.frag")
                      .layout({sizeof(MeshPush), sceneBindings()})
@@ -143,7 +151,7 @@ void PropRenderer::setDynamic(uint32_t frameIndex, PropKind kind, std::span<cons
 }
 
 void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline, uint32_t frameIndex, VkDeviceAddress frame,
-                             uint32_t cascade, glm::vec3 camera, const Frustum& frustum, bool shadow, float cascadeEnd) {
+                             uint32_t cascade, glm::vec3 camera, const Frustum& frustum, bool shadow, float cascadeEnd, bool water) {
     vkCmdBindIndexBuffer(cmd, m_indices.handle(), 0, VK_INDEX_TYPE_UINT32);
     for (const auto& [key, chunk] : m_chunks) {
         if (!chunk.instances || !frustum.intersectsBox(chunk.min, chunk.max)) continue;
@@ -154,6 +162,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
             const auto [first, count] = chunk.ranges[k];
             if (count == 0) continue;
             const PropDef& def = propDef(static_cast<PropKind>(k));
+            if (def.water != water) continue;
             const float limit = (shadow ? def.shadowDistance : def.drawDistance) * m_drawDistance;
             if (dist > limit) continue;
             // Small things don't cast shadows into the distant cascades.
@@ -188,6 +197,7 @@ void PropRenderer::drawKinds(VkCommandBuffer cmd, const rhi::Pipeline& pipeline,
     }
     // Ships, animals and what people carry: they move, so they are culled one by one, and each
     // unbroken run of visible ones is still a single draw.
+    if (water) return;
     const DynamicSlot& slot = m_dynamic[frameIndex];
     bool pushed = false;
     for (size_t k = 0; k < kPropKindCount; ++k) {
@@ -230,6 +240,14 @@ void PropRenderer::draw(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddres
     drawKinds(cmd, m_pipeline, frameIndex, frame, 0, camera, frustum, false, 0.0f);
     // The slot is rewritten next time this frame index comes around.
     m_dynamic[frameIndex].used = 0;
+}
+
+void PropRenderer::drawWater(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, glm::vec3 camera, const Frustum& frustum,
+                             const SceneTextures& textures, VkImageView sceneDepth, VkSampler nearest) {
+    m_waterPipeline.bind(cmd);
+    rhi::PushDescriptors d;
+    textures.bind(d).sampled(4, sceneDepth, nearest).push(m_device, cmd, m_waterPipeline);
+    drawKinds(cmd, m_waterPipeline, frameIndex, frame, 0, camera, frustum, false, 0.0f, true);
 }
 
 void PropRenderer::drawShadow(VkCommandBuffer cmd, uint32_t frameIndex, VkDeviceAddress frame, uint32_t cascade,

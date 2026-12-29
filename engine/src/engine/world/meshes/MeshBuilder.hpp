@@ -241,6 +241,10 @@ public:
             }
         }
     }
+    void markBed(uint32_t first, MeshMaterial mat, const std::function<float(vec3)>& fn) { // the sway of those of one material
+        for (size_t i = first; i < m_mesh.vertices.size(); ++i)
+            if (m_mesh.vertices[i].color >> 24 == static_cast<uint32_t>(mat)) m_mesh.vertices[i].sway = fn(m_mesh.vertices[i].position);
+    }
     void setSway(uint32_t firstVertex, float sway) {
         for (size_t i = firstVertex; i < m_mesh.vertices.size(); ++i) m_mesh.vertices[i].sway = sway;
     }

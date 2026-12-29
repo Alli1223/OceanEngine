@@ -200,6 +200,10 @@ void meshFind(MeshBuilder&, FindKind); // Finds.cpp
 void meshBeehive(MeshBuilder&);
 void meshBee(MeshBuilder&);
 void meshGlint(MeshBuilder&);
+void meshRockPool(MeshBuilder&, size_t size, int lod);
+void meshPoolWater(MeshBuilder&, size_t size);
+void meshBugNet(MeshBuilder&);
+void meshCreature(MeshBuilder&, FindKind kind);
 void meshShovel(MeshBuilder&);
 // Goods.cpp
 void meshNoticeBoard(MeshBuilder&);

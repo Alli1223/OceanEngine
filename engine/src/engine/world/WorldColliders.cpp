@@ -2,11 +2,13 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/world/HouseType.hpp"
+#include "engine/world/RockPool.hpp"
 #include "engine/world/VillageLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -105,6 +107,23 @@ float thicket(PropKind kind) { // how far its leaves reach, near the ground
 }
 } // namespace
 
+namespace {
+std::vector<Solid> poolSolids(size_t size) { // a rim to step on, a lower step around it, and the bed
+    std::vector<Solid> all{{{0.0f, kPoolBottom[size] - 0.2f, 0.0f}, {0.5f * kPoolRadius[size], 0.2f, 0.5f * kPoolRadius[size]}}};
+    constexpr int kSides = 12;
+    for (int i = 0; i < kSides; ++i) {
+        const float a = 2.0f * glm::pi<float>() * static_cast<float>(i) / kSides, edge = poolEdge(size, a);
+        const auto ring = [&](float out, float top, float thick) {
+            const float r = edge + out;
+            all.push_back({{r * std::cos(a), top - 0.4f, r * std::sin(a)}, {thick, 0.4f, 0.30f * r}, -a});
+        };
+        ring(0.18f, kPoolRim - 0.04f, 0.20f), ring(0.72f, 0.21f, 0.30f);
+        ring(-0.28f * edge, poolBed(size, a, 0.72f), 0.13f * edge);
+    }
+    return all;
+}
+} // namespace
+
 struct WorldColliders::Shared {
     std::shared_ptr<const WorldGenerator> world;
     mutable std::mutex mutex;
@@ -175,7 +194,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);

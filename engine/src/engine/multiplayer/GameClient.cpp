@@ -467,6 +467,7 @@ void GameClient::updateAdventure() {
     const float t = b->time > a->time ? static_cast<float>(std::clamp((m_viewTime - a->time) / (b->time - a->time), 0.0, 1.0)) : 1.0f;
     m_adventure = *b;
     m_sim->festivals = festivalsOf(m_adventure.standings);
+    m_sim->startled = m_adventure.startled;
     for (ItemState& item : m_adventure.items)
         if (const auto from = std::ranges::find(a->items, item.id, &ItemState::id); from != a->items.end() && from->holder == item.holder) item = interpolateItems(*from, item, t, m_boats);
     for (FishingLine& l : m_adventure.lines)

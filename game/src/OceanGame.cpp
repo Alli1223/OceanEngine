@@ -795,7 +795,8 @@ void OceanGame::updatePlayer(float dt) {
         else if (e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::SoldFish || e.kind == ocean::EventKind::SoldFinds || e.kind == ocean::EventKind::PageFilled || e.kind == ocean::EventKind::BoughtTackle || e.kind == ocean::EventKind::FestivalPresent || e.kind == ocean::EventKind::BoughtWeapon || e.kind == ocean::EventKind::BoughtUpgrade || e.kind == ocean::EventKind::BoughtAmmo) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && e.kind == ocean::EventKind::Caught) m_soundscape.stage().play(ocean::Sound::CatchTune, at, e.value & ocean::kFirstOfItsKind ? 1.2f : 0.9f);
         else if (e.kind == ocean::EventKind::Gathered) {
-            if (mine) m_soundscape.stage().play(ocean::Sound::Pluck, at);
+            const ocean::FindType& found = ocean::findType(static_cast<ocean::FindKind>(std::min<size_t>(e.value & 0xff, ocean::kFindKindCount - 1)));
+            if (mine) m_soundscape.stage().play(found.lives > 0.0f ? ocean::Sound::Plop : ocean::Sound::Pluck, at);
             if (e.value & ocean::kFirstOfItsKind) m_soundscape.stage().play(ocean::Sound::CatchTune, at, 0.9f, 1.12f);
         } else if (mine && e.kind == ocean::EventKind::AteFind) m_soundscape.stage().play(ocean::Sound::Bite, at), m_soundscape.stage().play(ocean::Sound::Bite, at, 0.9f, 0.9f, 0, 0.9f);
         else if (mine && e.kind == ocean::EventKind::LineLost && e.value == static_cast<uint16_t>(ocean::LineNews::Snapped)) m_soundscape.stage().play(ocean::Sound::LineSnap, at);
@@ -1781,15 +1782,17 @@ void OceanGame::goGathering(ocean::PlayerControls& controls) {
         }
         return;
     }
-    const glm::vec3 at = m_gatherAt->position, away = 1.5f * glm::vec3(std::sin(m_gatherAt->yaw), 0.0f, std::cos(m_gatherAt->yaw)) + glm::vec3(0.0f, m_gatherAt->hive ? -0.3f : 0.2f, 0.0f);
-    if (++m_gatherStep % 60 == 1 && glm::length(ocean::worldPose(p, m_client->boats()).position - at) > 2.6f) {
+    const bool net = ocean::findType(m_gatherAt->kind).net;
+    const glm::vec3 at = net ? ocean::findNow(sim, *m_gatherAt, m_clock).position : m_gatherAt->position, away = 1.5f * glm::vec3(std::sin(m_gatherAt->yaw), 0.0f, std::cos(m_gatherAt->yaw)) + glm::vec3(0.0f, m_gatherAt->hive ? -0.3f : 0.2f, 0.0f);
+    if (++m_gatherStep % 60 == 1 && glm::length(ocean::worldPose(p, m_client->boats()).position - at) > (net ? 3.4f : 2.6f)) {
         const ocean::BoatState* ship = p.boat ? ocean::findBoat(m_client->boats(), p.boat) : nullptr;
         m_server->movePlayer(m_client->id(), ship ? ship->toLocal(at + away) : at + away);
     }
     if (p.boat) return;
     const glm::vec3 to = at + glm::vec3(0.0f, 0.1f, 0.0f) - p.position - glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
     controls.look = {std::remainder(std::atan2(to.x, to.z) - m_client->lookYaw(), glm::two_pi<float>()), std::atan2(to.y, glm::length(glm::vec2(to.x, to.z))) - m_client->lookPitch()};
-    if (m_gatherStep == 420) controls.use = true;
+    if (net) controls.tool = m_tool = ocean::Tool::Net, controls.act = m_gatherStep % 130 == 100;
+    else if (m_gatherStep == 420) controls.use = true;
 }
 
 // LaunchOptions::use: a piece of that kind on the deck, and our player in front of it

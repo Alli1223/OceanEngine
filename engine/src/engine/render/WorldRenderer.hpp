@@ -186,7 +186,7 @@ private:
     void causticsPass(VkCommandBuffer cmd, const WaterState& water);
     void shadowPass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view);
     void scenePass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view, const WaterState& water);
-    void oceanPass(VkCommandBuffer cmd, const WorldView& view);
+    void oceanPass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view);
     void fluidPasses(VkCommandBuffer cmd, rhi::GpuProfiler& profiler, const WaterState& water);
     void fogPass(VkCommandBuffer cmd);
     void compositePass(VkCommandBuffer cmd);

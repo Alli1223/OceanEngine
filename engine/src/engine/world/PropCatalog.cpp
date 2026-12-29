@@ -280,6 +280,13 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     houseOutside<K::BasaltHouse>("basalt house"), houseInside<K::BasaltHouseInside>("inside of the basalt house"),
     houseOutside<K::TeaHouse>("tea house"), houseInside<K::TeaHouseInside>("inside of the tea house"),
     houseOutside<K::Minka>("thatched farmhouse"), houseInside<K::MinkaInside>("inside of the thatched farmhouse"),
+    {K::PoolLarge, "rock pool", 500, 60, 24, 0, [](B& b, int l) { meshRockPool(b, 0, l); }, true},
+    {K::PoolMiddling, "rock pool B", 500, 60, 24, 0, [](B& b, int l) { meshRockPool(b, 1, l); }, true},
+    {K::PoolSmall, "rock pool C", 500, 60, 24, 0, [](B& b, int l) { meshRockPool(b, 2, l); }, true},
+    {K::PoolWaterLarge, "water of a rock pool", 500, 0, 0, 0, [](B& b, int) { meshPoolWater(b, 0); }, true, false, true},
+    {K::PoolWaterMiddling, "water of a rock pool B", 500, 0, 0, 0, [](B& b, int) { meshPoolWater(b, 1); }, true, false, true},
+    {K::PoolWaterSmall, "water of a rock pool C", 500, 0, 0, 0, [](B& b, int) { meshPoolWater(b, 2); }, true, false, true},
+    {K::BugNet, "net", 90, 25, 0, 0, [](B& b, int) { meshBugNet(b); }},
 }};
 // clang-format on
 
