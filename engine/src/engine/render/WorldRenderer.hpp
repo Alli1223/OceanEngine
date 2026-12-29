@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/world/IslandType.hpp"
 #include "engine/render/CharacterRenderer.hpp"
 #include "engine/render/HullWater.hpp"
 #include "engine/core/NonCopyable.hpp"
@@ -142,6 +143,10 @@ struct Environment {
     float fogBanks = 1.0f;     // strong winds blow the patchy fog away
     WeatherField weather;
     Lightning lightning;
+    Air air = Air::Clear; // what drifts about, and how much of it
+    float drift = 0.0f;
+    float snow = 0.0f;    // instead of rain
+    float aurora = 0.0f;
 };
 
 // Renders the open world: sky, shadowed terrain and props, the open ocean and
@@ -229,7 +234,8 @@ private:
     glm::vec2 m_causticsOrigin{0.0f};
     glm::vec2 m_fogOffset{0.0f};
     float m_gustPhase = 0.0f;
-    float m_rain = 0.0f; // here
+    float m_rain = 0.0f;
+    uint32_t m_drifting = 0; // here
     glm::vec2 m_rainDrift{0.0f};
 
     // Terrain height and wave travel time to the shore around the camera (for the ocean's shoaling, caustics, fog).

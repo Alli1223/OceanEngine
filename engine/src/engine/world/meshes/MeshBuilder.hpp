@@ -75,9 +75,10 @@ public:
         for (const auto& f : faces) flatQuad(corner(f[0]), corner(f[1]), corner(f[2]), corner(f[3]), color, mat);
     }
 
-    // Tube along a polyline with per-point radius and colour; smooth normals.
+    // Tube along a polyline with per-point radius and colour; smooth normals. Unless `outward`, its triangles
+    // face inwards, for which the shader turns the normals round: lit from the far side. Older meshes have it so.
     void tube(const std::vector<vec3>& spine, const std::vector<float>& radius, int segments,
-              const std::function<vec3(int ring, int seg)>& color, MeshMaterial mat, bool capEnd = true) {
+              const std::function<vec3(int ring, int seg)>& color, MeshMaterial mat, bool capEnd = true, bool outward = false) {
         const uint32_t base = vertexCount();
         vec3 prevSide = anyPerpendicular(glm::normalize(spine[1] - spine[0]));
         for (size_t i = 0; i < spine.size(); ++i) {
@@ -96,7 +97,8 @@ public:
         for (uint32_t i = 0; i + 1 < spine.size(); ++i)
             for (uint32_t s = 0; s < static_cast<uint32_t>(segments); ++s) {
                 const uint32_t a = base + i * ring + s, b = a + 1, c = a + ring + 1, d = a + ring;
-                quad(a, d, c, b);
+                if (outward) quad(a, b, c, d);
+                else quad(a, d, c, b);
             }
         if (capEnd) {
             const vec3 tip = spine.back();

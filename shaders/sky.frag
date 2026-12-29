@@ -42,6 +42,24 @@ vec3 lightningBolt(vec3 dir, FrameData f) {
     return vec3(0.75, 0.83, 1.0) * light * f.lightning.z * 70.0;
 }
 
+// Curtains of green light over the snowy islands, with rays standing in them.
+vec3 northernLights(vec3 dir, FrameData f) {
+    float t = f.cameraPos.w;
+    vec3 sum = vec3(0.0);
+    const int kSteps = 14;
+    float jitter = interleavedGradientNoise(gl_FragCoord.xy, f.counts.y) / float(kSteps);
+    for (int i = 0; i < kSteps; ++i) {
+        float up = float(i) / float(kSteps) + jitter;
+        vec2 q = dir.xz / (dir.y + 0.12) * (1.0 + 0.55 * up);
+        vec2 bent = q + 0.9 * vec2(valueNoise(q * 0.55 + 0.012 * t), valueNoise(q * 0.55 + 9.0 - 0.010 * t));
+        float line = abs(valueNoise(bent * vec2(0.45, 0.95) + vec2(0.0, 0.009 * t)) - 0.5);
+        float curtain = exp(-line * line * 700.0) * smoothstep(0.35, 0.6, valueNoise(q * 0.4 + 0.02 * t + 4.0));
+        float rays = 0.45 + 0.75 * valueNoise(vec2(bent.x * 9.0 + 0.25 * t, bent.y * 2.0));
+        sum += mix(vec3(0.10, 1.0, 0.42), vec3(0.55, 0.16, 0.85), smoothstep(0.25, 0.95, up)) * curtain * rays * (1.0 - 0.75 * up);
+    }
+    return sum / float(kSteps) * smoothstep(0.03, 0.30, dir.y);
+}
+
 void main() {
     FrameData f = pc.frame.f;
     vec4 world = f.invViewProj * vec4(inUV * 2.0 - 1.0, 1e-6, 1.0);
@@ -49,6 +67,7 @@ void main() {
     vec3 c = skyRadiance(dir, f);
     // Bodies are dimmed towards the horizon by the atmosphere they shine through.
     c += skyBodies(dir, f, true) * smoothstep(-0.02, 0.08, dir.y);
+    if (f.air.z > 0.0 && dir.y > 0.02) c += northernLights(dir, f) * f.air.z * 0.35;
     if (dir.y > -0.05) {
         vec2 deck = cloudDeckPoint(dir, f);
         vec4 weather = weatherOverhead(dir, f);

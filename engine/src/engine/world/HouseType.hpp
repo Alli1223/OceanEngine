@@ -148,6 +148,9 @@ HouseType windmill();
 HouseType weaversHouse();
 HouseType netLoft();
 HouseType tradingPost();
+HouseType basaltHouse();
+HouseType teaHouse();
+HouseType minka();
 HouseType barberShop();
 HouseType barberHut();
 

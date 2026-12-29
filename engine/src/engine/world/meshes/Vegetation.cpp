@@ -407,6 +407,13 @@ void meshMaple(MeshBuilder& b, int lod) {
     t.clusters = 12; t.clusterSize = 1.6f; t.leaf = {0.46f, 0.17f, 0.03f};
     buildBroadleaf(b, lod, t);
 }
+void meshCherryTree(MeshBuilder& b, int lod) { // in blossom all year round
+    Broadleaf t;
+    t.height = 7.6f; t.trunkRadius = 0.26f; t.crownBase = 0.30f; t.crownRadius = 3.9f;
+    t.clusters = 13; t.clusterSize = 1.65f; t.flatness = 0.62f; t.lean = 0.09f;
+    t.bark = {0.115f, 0.075f, 0.068f}; t.leaf = {0.86f, 0.39f, 0.52f};
+    buildBroadleaf(b, lod, t);
+}
 void meshPine(MeshBuilder& b, int lod) { // Scots pine: bare reddish trunk, flat clouds of needles
     Broadleaf t;
     t.height = 14.0f; t.trunkRadius = 0.27f; t.crownBase = 0.52f; t.crownRadius = 3.2f;

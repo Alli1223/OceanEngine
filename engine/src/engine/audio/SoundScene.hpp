@@ -31,6 +31,7 @@ struct Listener {
 };
 
 struct FishingLine;
+struct Swarm;
 struct SoundPerson {
     uint8_t id = 0;
     PlayerState state;
@@ -53,6 +54,8 @@ struct SoundScene {
     std::span<const FittedBoat> ships; // the furniture aboard
     std::span<const Shot> shots{};
     std::span<const FishingLine> lines = {};
+    std::span<const Swarm> swarms = {}; // of angry bees
+    std::optional<glm::vec3> hive;      // the nearest one with bees about
     const Fauna* fauna = nullptr;
     WeatherAmounts weather{0.0f};
     float windSpeed = 7.5f;
@@ -68,6 +71,7 @@ struct SoundScene {
     float shore = 1000.0f; // metres to the nearest coast, about
     float trees = 0.0f, land = 0.0f; // of the surroundings, 0..1
     bool tropical = false;
+    bool frozen = false; // snow lies on the island nearby
     bool submerged = false; // the listener
 };
 

@@ -121,6 +121,19 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
         score = s;
         best = Interaction{item.spec().use == ItemUse::Read ? Interaction::Kind::Read : Interaction::Kind::PickUp, item.id, aim};
     }
+    if (!state.boat && state.mode == PlayerMode::Walk) {
+        std::vector<FindSpot> spots;
+        sim.forage->near(sim, flat(pose.position), kItemReach, spots);
+        for (const FindSpot& spot : spots) {
+            if (std::ranges::find(sim.picked, spot.key) != sim.picked.end()) continue;
+            const glm::vec3 p = spot.position + glm::vec3(0.0f, 0.5f * findType(spot.kind).size, 0.0f), d = p - pose.position;
+            if (d.y < -1.3f || d.y > 2.1f) continue;
+            const float aim = aimAt(p), distance = glm::length(flat(d)), s = aim - 0.12f * distance + (distance < 0.7f ? 0.5f : 0.0f);
+            if (s < score) continue;
+            score = s;
+            best = Interaction{Interaction::Kind::Gather, spot.target(), aim};
+        }
+    }
     if (!(best && best->aim > 0.985f)) {
         if (isA([](Furniture k) { return k == Furniture::RodRack; })) return Interaction{Interaction::Kind::Rack, before->id, 1.0f};
         if (isA([&](Furniture k) { return holdsFish(k) && (k != Furniture::SeaChest || before->worth); })) return Interaction{Interaction::Kind::OpenChest, before->id, 1.0f}; // an empty sea chest is for sitting on
@@ -143,7 +156,7 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
         if (const auto held = std::ranges::find(items, player, &ItemState::holder); held != items.end() && fishDone(held->worth) != Doneness::Burnt)
             if (const auto fire = findUse(state, ships, boats, sim, seats, true)) return Interaction{Interaction::Kind::Cook, static_cast<uint16_t>(kUsable | fire->use), fire->aim};
     if (what && (what->kind == Interaction::Kind::Rack || what->kind == Interaction::Kind::OpenChest)) return what;
-    if (state.carrying || state.tool == Tool::Hammer || (what && (what->kind == Interaction::Kind::PickUp || what->kind == Interaction::Kind::Read || what->kind == Interaction::Kind::Chart))) return what;
+    if (state.carrying || state.tool == Tool::Hammer || (what && (what->kind == Interaction::Kind::PickUp || what->kind == Interaction::Kind::Read || what->kind == Interaction::Kind::Gather || what->kind == Interaction::Kind::Chart))) return what;
     const auto place = findUse(state, ships, boats, sim, seats);
     if (!place || (what && place->aim < what->aim + 0.03f)) return what; // people first, unless it is the chair beside them that is looked at
     return Interaction{Interaction::Kind::Use, static_cast<uint16_t>(kUsable | place->use), place->aim};
@@ -183,6 +196,8 @@ void Adventure::newWorld() {
     fresh.arsenal = m_state.arsenal;
     fresh.store = std::move(m_state.store);
     m_state = std::move(fresh);
+    m_forage.picked.clear();
+    ++m_forage.revision;
     m_chart = {.revision = m_chart.revision + 1, .islands = {}, .course = {}};
     m_hands.clear();
     m_fishing.clear();
@@ -198,6 +213,7 @@ AdventureSave Adventure::save() const {
     s.state.events.clear();
     s.state.chats.clear();
     s.state.sightings.clear();
+    s.state.swarms.clear();
     for (ItemState& item : s.state.items) item.holder = 0;
     for (const auto& [family, own] : m_fitted) s.fitted.push_back({family, own.fittings.fittings});
     s.chart = m_chart;
@@ -210,6 +226,7 @@ AdventureSave Adventure::save() const {
     s.luck = Rng(m_rng).next();
     s.tackle = m_tackle;
     s.nextChest = m_nextChest;
+    s.forage = m_forage;
     return s;
 }
 
@@ -237,6 +254,10 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_tackle = s.tackle.value_or(firstTackle());
     m_tackle.revision += kRevisionsPerRestart;
     m_nextChest = std::max<uint16_t>(s.nextChest, 1);
+    m_forage = s.forage.value_or(ForageBox{});
+    m_forage.revision += kRevisionsPerRestart;
+    keepLast(m_forage.picked, kMaxPicked);
+    if (!sameWorld) m_forage.picked.clear();
     if (!s.tackle) // her furniture was left without these, so they wait in the store
         for (const char* id : {"rod-rack", "fish-chest", "fishing-step"}) stow(itemType(id));
     const auto lostFish = [&] { // of chests that are no more
@@ -474,7 +495,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
-    if (tackleOrder(id, p, what, type, boats, sim)) return;
+    if (tackleOrder(id, p, what, type, boats, sim) || forageOrder(id, p, what, type, boats, sim)) return;
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
     const bool have = stored != m_state.store.end() && stored->count > 0;
@@ -872,6 +893,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 m_rods.erase(id);
                 break;
             case Interaction::Kind::Stow: stowFish(id, p, in.target); break;
+            case Interaction::Kind::Gather: gather(id, p, in.target, sim); break;
             case Interaction::Kind::OpenChest:
             case Interaction::Kind::Cook:
             case Interaction::Kind::Browse:
@@ -1134,6 +1156,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
     }
     separateItems(m_state.items);
     stepFishing(people, boats, sim, dt);
+    stepForaging(people, sim, dt);
 
     m_sinceCalm += dt;
     if (m_sinceCalm > 45.0f) { // markets recover

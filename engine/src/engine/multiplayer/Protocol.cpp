@@ -35,9 +35,12 @@ template <class S> void serializeWorld(S& s, WorldParams& w) {
     auto types = static_cast<uint8_t>(w.types.size());
     s.value(types);
     if constexpr (S::kReading) {
-        if (types != w.types.size() || w.homeType < 0 || w.homeType >= static_cast<int>(types) || w.homeCover >= IslandCover::Count) return s.fail();
+        if (types == 0 || types > w.types.size() || w.homeType < 0 || w.homeType >= static_cast<int>(types) || w.homeCover >= IslandCover::Count) return s.fail();
     }
-    for (IslandType& t : w.types) {
+    // A world from before the last types were thought of goes on without them: every island stays what it was.
+    for (size_t i = types; i < w.types.size(); ++i) w.types[i].weight = 0.0f;
+    for (size_t i = 0; i < types; ++i) {
+        IslandType& t = w.types[i];
         s.value(t.weight);
         TerrainShape& g = t.terrain;
         range(s, g.peak);
@@ -48,6 +51,7 @@ template <class S> void serializeWorld(S& s, WorldParams& w) {
         range(s, g.coves);
         range(s, g.peninsulas);
         range(s, g.islets);
+        if (i >= 2) s.value(g.crater), s.value(g.terraces); // the first two types are older than these
         for (FloraLayer& l : t.flora) s.value(l.density);
         for (WildlifeSpec& l : t.wildlife) range(s, l.groups);
         for (IslandFeature& f : t.features) s.value(f.chance);
@@ -100,12 +104,21 @@ std::vector<uint8_t> encodeWorld(const WorldParams& world) {
     return {w.data().begin(), w.data().end()};
 }
 
+bool decodeWorld(std::span<const uint8_t> data, WorldParams& out) {
+    ByteReader r(data);
+    WorldParams world;
+    serializeWorld(r, world);
+    if (!r.ok() || !r.rest().empty()) return false;
+    out = std::move(world);
+    return true;
+}
+
 bool sameWorld(const SessionConfig& a, const SessionConfig& b) { return encodeWorld(a.world) == encodeWorld(b.world); }
 
 SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
     : world(std::make_shared<const WorldGenerator>(config.world)),
       sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)), clock(config.clock()),
-      colliders(std::make_unique<WorldColliders>(world, jobs)) {}
+      colliders(std::make_unique<WorldColliders>(world, jobs)), forage(std::make_unique<ForageMap>()) {}
 SimulationWorld::~SimulationWorld() = default;
 
 void SimulationWorld::configure(const SessionConfig& config) {

@@ -50,6 +50,18 @@ publishes the release if all of it passes:
 
 A tag with a hyphen, such as `v0.2.0-beta1`, makes a pre-release.
 
+## Saved worlds
+
+"Host a game" lists the worlds saved on this computer. "Sail on" continues one where it was left:
+the ship and where she lies, her furniture, the gold, the chart, the basket and the books. Below the
+list a new world can be named and begun. It saves every 30 seconds, and when the host leaves or
+closes the game.
+
+The files are in `~/.local/share/ocean/worlds` (`%APPDATA%\Ocean\worlds` on Windows), one `.sav`
+each, the same as a server's `--save-file`: copy one to a server to move the world there.
+`ocean --saved NAME` hosts one by its name without the menu. `--host` alone saves nothing, unless
+`--save-file` is given.
+
 ## Running a server
 
 `ocean_server` is headless: it runs the simulation and nothing else.
@@ -104,7 +116,7 @@ restart. The systemd service does so by itself; a server started by hand only if
 - Saved are the gold, the furniture in the store and aboard, the ships (which one was chosen,
   where they are, sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the
   markets, what the villages think of the crew, the chart, the fishing tackle, the catch book, the
-  fish in the chests, the weapons and the clock. Players are not: they come back aboard the first ship, and what they
+  fish in the chests, the basket and collection book, the weapons and the clock. Players are not: they come back aboard the first ship, and what they
   carried lies where they stood.
 - It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
   crash costs half a minute at most. The old file is only replaced once the new one is
@@ -191,7 +203,7 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `shaders/ui.frag` (wood, paper, brass and rope). The game's boards, sheets and buttons are in
 `game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1).
 
-`ocean --show PAGE` opens one screen at once: `title`, `join`, `connecting`, `pause`,
+`ocean --show PAGE` opens one screen at once: `title`, `worlds`, `join`, `connecting`, `pause`,
 `settings`, `trade`, `deliveries`, `shop`, `store`, `chart` or `ship` (the choice of a ship).
 
 `creator` and `barber` show the two places where players change how they look.
@@ -243,14 +255,60 @@ let go. When the bobber goes under, click to strike. Hold to wind the line in, l
 snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
 fish from the stern: elsewhere the line gets under the hull.
 
-F puts a fish on a stove or campfire, or into a chest; X eats a cooked one. J opens the catch book.
+F puts a fish on a stove or campfire, or into a chest; X eats a cooked one. J opens the collection book, with a page for fish.
 Merchants buy fish and sell better rods and bobbers. Fish, rods and bobbers are the tables in
 `engine/src/engine/fishing/` (`FishType.cpp`, `Tackle.cpp`).
 
     ocean --host --fish tuna --rod admiral   # fishes by itself, at the stern; without --rod it takes one from the rack
-    ocean --host --rod all --fish all --show book  # or tackle, bobbers, tackle-shop
+    ocean --host --rod all --fish all --show book  # the page of fish; or tackle, bobbers, tackle-shop
     ocean --host --give salmon --use stove
     ocean --camera 11 --watch fish
+
+### Kinds of islands
+
+There are five: tropical, temperate, volcanic, snowy and cherry blossom. Each has its own plants,
+animals, houses, things to gather and goods to trade.
+
+- **Volcanic**: a crater with a lake of lava, and streams of it that run down to the sea. Lava is hot
+  underfoot: it makes one hop, but does no harm. Every few minutes the mountain rumbles and throws
+  glowing rocks (`world/Volcano.hpp`: they follow from the island and the time, so everybody sees the
+  same). There are hot springs to bathe in.
+- **Snowy**: snow instead of rain, ice floes one can stand on, penguins, seals, and northern lights
+  on clear nights.
+- **Cherry blossom**: terraced hills, petals on the wind, koi ponds, a pagoda and a gate by the sea.
+
+An island type is a table in `engine/src/engine/world/islands/`, listed in `world/IslandType.cpp`.
+A world saved before there were the last three goes on without them; begin a new one to see them.
+
+    ocean --host --world home=volcanic    # or snowy, cherry, tropical, temperate
+    ocean --host --world home=cherry --watch place:koi_pond    # or place:pagoda@24,9,25 : away, up, degrees
+    ocean --host --world home=volcanic --use-ashore hot-spring --third-person
+    ocean --host --world home=volcanic --clock 36 --watch place:smoke_of_a_volcano@160,45,200    # it erupts
+
+### Gathering, and the collection book
+
+Things to gather lie about on every island, and each kind of island has its own: honeycombs,
+mushrooms, berries, apples, hazelnuts, lavender, four-leaf clovers and amber on temperate ones;
+coconuts, mangoes, pineapples, bananas, hibiscus, orchids, conches and pearls on tropical ones;
+obsidian, pumice, sulphur, fire opals, ash lilies and dragon fruit on volcanic ones; cloudberries,
+lingonberries, snowdrops, pine cones, ice crystals and lost mittens on snowy ones; cherry blossom, tea
+leaves, plums, bamboo shoots, persimmons and jade under the cherry trees; scallops on any beach. They glint now and then. F gathers one; it has grown again two days later (24 minutes).
+
+What the crew finds goes into a basket they share, and into their collection book (J). A full page
+earns 300 or 400 gold. Some of it can be eaten from the basket, which makes one as strong as a cooked fish
+does. Merchants buy it on their page "Your finds", and pay 1.8 times as much for what does not grow
+on their island.
+
+Beehives stand at the edge of the woods. By day one can snatch a honeycomb and run: the bees keep
+after the thief for 14 seconds, or until they are in the water. At night and in the rain the bees
+stay in, and there is time for three.
+
+The finds are a table, `engine/src/engine/foraging/FindType.cpp`, with a mesh each in
+`world/meshes/Finds.cpp` and a drawing in `game/src/BookPanel.cpp`. Where they lie follows from the
+world, so only what has been picked is sent.
+
+    ocean --host --world home=temperate --gather honeycomb  # goes to one and takes it
+    ocean --host --finds --show basket    # or book-temperate, book-tropical, book-volcanic, book-snowy, book-cherry, and finds at the merchant's
 
 ## Cannons and shots
 

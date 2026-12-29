@@ -79,5 +79,17 @@ void main() {
         R.y = abs(R.y);
         color = mix(color, skyRadiance(R, f), fresnel * wetness * wetness * 0.6);
     }
+    if (inCover < -0.02 && depth <= 0.0) { // lava: a dark crust that cracks and closes again, over a glow
+        float t = f.cameraPos.w;
+        vec2 q = P.xz * 0.42 + 0.35 * vec2(valueNoise(P.xz * 0.23 + 0.05 * t), valueNoise(P.xz * 0.23 + 31.0 - 0.04 * t));
+        float a = abs(valueNoise(q + vec2(0.03, -0.05) * t) - 0.5), b = abs(valueNoise(q * 2.1 - vec2(0.06, 0.04) * t + 17.0) - 0.5);
+        float crack = 1.0 - smoothstep(0.03, 0.16, min(a, 0.7 * b + 0.03));
+        float hot = clamp(crack + 0.45 * smoothstep(0.45, 0.75, valueNoise(P.xz * 0.16 - 0.03 * t)), 0.0, 1.0);
+        hot = mix(hot, smoothstep(0.18, 0.24, hot) * 0.45 + smoothstep(0.58, 0.64, hot) * 0.55, f.style.x); // in flat tones
+        vec3 crust = vec3(0.055, 0.030, 0.026) * (sun + ambient + lamps) + vec3(0.30, 0.028, 0.004);
+        vec3 melt = mix(crust, mix(vec3(1.9, 0.27, 0.025), vec3(4.2, 1.35, 0.16), smoothstep(0.5, 1.0, hot)), smoothstep(0.02, 0.35, hot));
+        float inside = smoothstep(0.22, 0.50, -inCover);
+        color = mix(color * mix(1.0, 0.35, smoothstep(0.02, 0.2, -inCover)), melt, inside); // scorched along its edge
+    }
     outColor = vec4(color, 1.0);
 }

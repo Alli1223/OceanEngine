@@ -67,7 +67,7 @@ const std::vector<Fauna::Group>& Fauna::population(const Island& is) {
             if (!wet && !rng.chance(habitatDensity(spec.habitat, m_world->forest(is, p), 1.0f))) continue;
             auto walkable = [&](glm::vec2 q) {
                 const float h = m_world->height(is, q);
-                return h > spec.height.min && h < spec.height.max && m_world->normal(is, q).y > 0.8f &&
+                return h > spec.height.min && h < spec.height.max && m_world->normal(is, q).y > 0.8f && m_world->lava(is, q) < -2.0f &&
                        !(is.village && is.townDistance(q) < 5.0f);
             };
             if (spec.behaviour == Behaviour::Walk && !walkable(p)) continue;

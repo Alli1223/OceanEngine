@@ -29,7 +29,7 @@ FishWaters habitatAt(const SimulationWorld& sim, glm::vec2 p, double time) {
     FishWaters h;
     h.depth = -sim.world->height(p);
     h.warmth = 0.5f;
-    if (const auto island = sim.world->nearestIsland(p, 700.0f)) h.warmth = sim.world->type(*island).id == "tropical" ? 1.0f : 0.0f;
+    if (const auto island = sim.world->nearestIsland(p, 700.0f)) h.warmth = sim.world->type(*island).warmth;
     const double hour = std::fmod(sim.clock.hoursAt(time), 24.0);
     h.night = hour < 5.5 || hour > 19.5;
     return h;

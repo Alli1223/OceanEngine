@@ -10,11 +10,11 @@
 
 namespace game {
 
-// The rack of rods, the bobbers, the book of catches; and a chest full of fish.
+// The rack of rods and the bobbers; and a chest full of fish.
 class TacklePanel {
 public:
     enum class View : uint8_t { Closed, Tackle, Chest };
-    void open(size_t page) { m_view = View::Tackle, m_page = page; } // 0 rods, 1 bobbers, 2 the book
+    void open(size_t page) { m_view = View::Tackle, m_page = page; } // 0 rods, 1 bobbers
     void openChest(uint16_t chest) { m_view = View::Chest, m_chest = chest; } // Fitting::worth
     void close() { m_view = View::Closed, m_shown.reset(); }
     bool isOpen() const { return m_view != View::Closed; }

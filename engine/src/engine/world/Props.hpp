@@ -2,6 +2,7 @@
 
 #include "engine/fishing/FishType.hpp"
 #include "engine/fishing/Tackle.hpp"
+#include "engine/foraging/FindType.hpp"
 #include "engine/world/Furniture.hpp"
 
 #include <glm/vec3.hpp>
@@ -55,16 +56,25 @@ enum class PropKind : uint16_t {
     RumKeg, FruitCrate, SpiceBox, WoolBale, CheeseBox, HoneyCrate, FishBarrel, Sailcloth, MailSack, HenCrate, GlassCrate, WeddingCake, Strongbox,
     // Animals
     Seagull, Parrot, Songbird, Butterfly, Fish, Turtle, Dolphin, Crab, Deer, Rabbit, Sheep, Firefly, Hen,
+    Beehive, Bee, Glint,
+    // The volcanic, the snowy and the cherry blossom islands
+    CraterSmoke, Steam, Basalt, LavaBomb, HotSpring,
+    IceFloe, Snowman, Penguin, Seal,
+    CherryTree, StoneLantern, Torii, Pagoda, KoiPond, Koi,
+    ObsidianCrate, PepperCrate, FurBale, IceBlock, TeaChest, SilkRolls,
+    BasaltHouse, BasaltHouseInside, TeaHouse, TeaHouseInside, Minka, MinkaInside,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
-// kind for every piece in every style (kPieces, ShipStyle), then fish, rods and bobbers (fishing/).
+// kind for every piece in every style (kPieces, ShipStyle), then fish, rods and bobbers (fishing/), and what is gathered (foraging/).
 inline constexpr size_t kWorldKindCount = static_cast<size_t>(PropKind::Count);
 inline constexpr size_t kFurnitureStyles = 2;
 inline constexpr size_t kFirstFish = kWorldKindCount + kPieceCount * kFurnitureStyles;
 inline constexpr size_t kFirstRod = kFirstFish + kFishKindCount * kDonenessCount;
 inline constexpr size_t kFirstBobber = kFirstRod + kRodCount;
-inline constexpr size_t kPropKindCount = kFirstBobber + kBobberCount;
+inline constexpr size_t kFirstFind = kFirstBobber + kBobberCount;
+inline constexpr size_t kPropKindCount = kFirstFind + kFindKindCount;
+constexpr PropKind findMesh(FindKind kind) { return static_cast<PropKind>(kFirstFind + static_cast<size_t>(kind)); }
 constexpr PropKind fishMesh(FishKind kind, Doneness done) { return static_cast<PropKind>(kFirstFish + static_cast<size_t>(kind) * kDonenessCount + static_cast<size_t>(done)); } // one metre long
 constexpr PropKind rodMesh(RodKind kind) { return static_cast<PropKind>(kFirstRod + static_cast<size_t>(kind)); }
 constexpr PropKind bobberMesh(BobberKind kind) { return static_cast<PropKind>(kFirstBobber + static_cast<size_t>(kind)); }
@@ -77,6 +87,8 @@ struct PropInstance {
     glm::vec4 params{0.0f};                          // x random [0,1), y tint / gait / flap strength (>= 2: floats on water), z emissive scale or wing tint, w animation phase
 };
 static_assert(sizeof(PropInstance) == 48);
+inline constexpr float kScorched = 16.0f; // the same: a dark rock
+inline constexpr float kSnowed = 8.0f; // added to params.x: snow lies on it (shaders/mesh.frag)
 
 // GPU layout: shaders/include/lights.glsl (PointLight). 48 bytes.
 struct PointLight {

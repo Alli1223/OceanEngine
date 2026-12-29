@@ -102,6 +102,7 @@ struct FrameData {
     vec4 weatherSea;        // xy = mean squared compression of ordinary and storm waves, z = choppiness, w = wind speed here
     vec4 lightning;         // xy = where it struck, z = brightness, w = seed; z = 0: none
     vec4 style;             // cartoon look: x = amount, y = outlines, z = saturation; w = fog march steps
+    vec4 air;               // x = what drifts through it (Air in IslandType.hpp), y = how much, z = northern lights, w = snow instead of rain
     uvec4 counts;           // x = point lights, y = frame number, z = boats, w = weather systems
     LightBuffer lights;
     WaveBuffer waves;

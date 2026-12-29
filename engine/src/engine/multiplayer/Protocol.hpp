@@ -31,6 +31,7 @@
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
+//   server -> client  Forage     what has been gathered: the basket, the book, and where nothing is left. Likewise
 //   server -> client  Part       a piece of any of these that is too big for one packet
 //   both              Bye
 //
@@ -39,7 +40,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f62; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f64; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 8;
@@ -56,7 +57,7 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -93,6 +94,7 @@ struct SessionConfig {
 std::vector<uint8_t> encodeConfig(const SessionConfig& config);
 bool decodeConfig(std::span<const uint8_t> data, SessionConfig& out);
 std::vector<uint8_t> encodeWorld(const WorldParams& world); // the part of it that islands are made from
+bool decodeWorld(std::span<const uint8_t> data, WorldParams& out); // false: of a version with other island types
 bool sameWorld(const SessionConfig& a, const SessionConfig& b);
 
 struct PlayerSnapshot {
@@ -407,6 +409,18 @@ template <class S> void serialize(S& s, TackleBox& m) {
     serializeList(s, m.larder, kMaxStowed);
     for (CatchRecord& r : m.book) s.value(r.count), s.value(r.best);
 }
+template <class S> void serialize(S& s, Picked& m) { s.value(m.key); }
+template <class S> void serialize(S& s, ForageBox& m) {
+    s.value(m.revision);
+    for (uint8_t& n : m.basket) s.value(n);
+    for (uint16_t& n : m.book) s.value(n);
+    s.value(m.pages);
+    serializeList(s, m.picked, kMaxPicked);
+}
+template <class S> void serialize(S& s, Swarm& m) {
+    s.value(m.player);
+    s.value(m.left);
+}
 template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
@@ -424,6 +438,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.standings, kMaxStandings);
     serializeList(s, m.lines, kMaxFishingLines);
     serializeList(s, m.strays, kMaxStrays);
+    serializeList(s, m.swarms, kMaxSwarms);
 }
 template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536ths of a turn: see rounded()
     s.value(m.id);
@@ -531,6 +546,8 @@ struct SimulationWorld {
     std::unique_ptr<SeaSurface> sea;
     DayClock clock;
     std::unique_ptr<WorldColliders> colliders;
+    std::unique_ptr<ForageMap> forage;
+    std::vector<uint32_t> picked;    // FindSpot::key of what is gone for now, from the ForageBox
     std::vector<Festival> festivals; // from the AdventureState, for everybody who asks where villagers are
 
     const Festival* festivalAt(const Island& island) const; // the latest, or the next

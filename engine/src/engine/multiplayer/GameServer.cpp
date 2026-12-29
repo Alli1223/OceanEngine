@@ -62,6 +62,14 @@ bool GameServer::start(uint16_t port, bool anyFree) {
 }
 
 bool GameServer::resume(WorldSave save) {
+    // Begun when there were fewer types of islands? Then go on with those, if all the rest is the same.
+    if (WorldParams before; decodeWorld(save.world, before)) {
+        WorldParams now = m_config.world;
+        for (size_t i = 0; i < std::min(now.types.size(), before.types.size()); ++i)
+            if (before.types[i].weight == 0.0f) now.types[i].weight = 0.0f;
+        save.world = encodeWorld(before);
+        if (encodeWorld(now) == save.world) m_config.world = std::move(now);
+    }
     const bool same = save.world == encodeWorld(m_config.world);
     if (same) {
         m_time = save.time;
@@ -716,6 +724,18 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Tackle, .session = c.session};
         serialize(w, h);
         serialize(w, tackle);
+        deliver(address, c.session, w.data());
+    }
+    ForageBox forage = m_adventure.forage();
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.foraged;
+        if (revision != forage.revision) revision = forage.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 27) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Forage, .session = c.session};
+        serialize(w, h);
+        serialize(w, forage);
         deliver(address, c.session, w.data());
     }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.

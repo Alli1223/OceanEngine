@@ -188,6 +188,14 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         TackleBox b;
         serialize(r, b);
         if (r.ok() && m_sim && b.revision > m_tackle.revision) m_tackle = std::move(b);
+    } else if (h.type == MessageType::Forage) {
+        ForageBox b;
+        serialize(r, b);
+        if (r.ok() && m_sim && b.revision > m_forage.revision) {
+            m_forage = std::move(b);
+            m_sim->picked.clear();
+            for (const Picked& p : m_forage.picked) m_sim->picked.push_back(p.key);
+        }
     } else if (h.type == MessageType::Bye) {
         m_status = Status::Lost;
     } else if (h.type == MessageType::Challenge) {
@@ -212,6 +220,7 @@ void GameClient::applyConfig(SessionConfig config) {
         m_adventures.clear();
         m_adventure = {};
         m_chart = {};
+        m_forage = {};
         m_shots.clear();
         m_ownShots.clear();
         m_pending.clear();
@@ -238,6 +247,7 @@ void GameClient::forgetServer() {
     m_cutUp.clear();
     m_chart = {};
     m_tackle = {};
+    m_forage = {};
     m_jitter = 0.0f;
     m_haveSelf = m_clockSet = false;
     m_revision = 0;
@@ -388,6 +398,14 @@ std::optional<Interaction> GameClient::interaction() const {
     const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
     const bool gear = !m_state.carrying && (mooring() || (boat && (reachableStation(m_state, *boat) >= 0 || reachableBell(state, *boat))));
     return what && gear && what->aim < 0.9f ? std::nullopt : what;
+}
+std::optional<FindSpot> GameClient::find(uint16_t target) const {
+    if (!m_sim) return std::nullopt;
+    const glm::vec3 here = worldPose(m_state, m_boats).position;
+    std::vector<FindSpot> spots;
+    m_sim->forage->near(*m_sim, {here.x, here.z}, kItemReach + 0.5f, spots);
+    const auto it = std::ranges::find(spots, target, &FindSpot::target);
+    return it != spots.end() ? std::optional(*it) : std::nullopt;
 }
 const ItemState* GameClient::item(uint16_t id) const {
     const auto it = std::ranges::find(m_adventure.items, id, &ItemState::id);

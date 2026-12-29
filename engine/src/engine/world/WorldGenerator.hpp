@@ -82,6 +82,13 @@ struct Island {
     float bayRadius = 0.0f;
     std::array<float, 2> quays{}; // SettlementType::quays, those there is room for
 
+    // A volcano (TerrainShape::crater)
+    glm::vec2 crater{0.0f};    // the middle of it
+    float craterRadius = 0.0f; // of its rim; 0 = there is none
+    std::array<float, 2> streams{}; // which way lava runs down from it
+    uint32_t streamCount = 0;
+    float lavaLevel = 0.0f;    // height of the lava in the crater
+
     float townDistance(glm::vec2 p) const;   // to the level ground of the village, < 0 on it
     float streetDistance(glm::vec2 p) const; // to the edge of the nearest street, < 0 on it
     const SettlementType& town() const;
@@ -118,7 +125,12 @@ public:
 
     // Tree cover at a point of an island, 0..1 (ignores height and slope).
     float forest(const Island& island, glm::vec2 p) const;
-    // Ground cover: 0 = bare, 1 = grass, 2 = forest floor.
+    // How far a point is inside molten rock, metres (< 0: outside). lava(p) looks for the island itself.
+    float lava(const Island& island, glm::vec2 p) const;
+    bool lava(glm::vec2 p) const;
+    // The middle of a stream of lava, this far from the middle of the crater.
+    static glm::vec2 lavaStream(const Island& island, uint32_t stream, float distance);
+    // Ground cover: 0 = bare, 1 = grass, 2 = forest floor; < 0 = lava.
     float groundCover(const Island& island, glm::vec2 p) const;
 
     // True if no island affects the box: only open ocean floor.
@@ -137,6 +149,7 @@ private:
     std::optional<std::array<int32_t, 2>> giantNear(int32_t cx, int32_t cz) const; // the huge island in this cell or next to it
     float coastDistance(const Island& island, glm::vec2 p) const; // metres, > 0 on land
     float islandHeight(const Island& island, glm::vec2 p) const;
+    void raiseVolcano(Island& island) const;
     float seabed(glm::vec2 p) const;
 
     WorldParams m_params;

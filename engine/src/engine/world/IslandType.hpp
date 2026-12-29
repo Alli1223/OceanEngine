@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Data model of an island type. To add a new kind of island:
@@ -52,6 +53,8 @@ struct TerrainShape {
     IntRange coves{1, 2};      // round, sheltered, narrow mouth
     IntRange peninsulas{0, 2};
     IntRange islets{0, 3};
+    float crater = 0.0f;   // 1 = the hills are a volcano: a cone with lava in its crater, and streams of it down to the sea
+    float terraces = 0.0f; // the hills climb in steps of this many metres; 0 = smoothly
 };
 
 // Linear colours. GPU layout: shaders/terrain.frag (GroundPalette).
@@ -96,6 +99,7 @@ struct FloraLayer {
     float sink = 0.05f;             // pushed into the ground (times scale)
     float slopeAlign = 0.0f;        // 0 = upright, 1 = perpendicular to the ground
     bool leansSeaward = false;
+    bool afloat = false;            // lies in the water, not on the sea bed; clear of harbours
 };
 
 enum class Behaviour : uint8_t {
@@ -149,6 +153,9 @@ struct IslandFeature {
     bool wild = false; // only on islands without a village
 };
 
+// What drifts through the air when the weather is fair.
+enum class Air : uint8_t { Clear, Snow, Petals, Ash };
+
 struct IslandType {
     std::string id;   // stable, for --world type=...
     std::string name;
@@ -159,10 +166,17 @@ struct IslandType {
     std::vector<WildlifeSpec> wildlife;
     VillageStyle village;
     std::vector<IslandFeature> features;
+    float warmth = 0.5f;  // 0 = cold water around it, 1 = warm: which fish there are
+    bool snow = false;    // lies on everything, and falls instead of rain
+    Air air = Air::Clear;
+    std::vector<std::string_view> names; // the first half of what some of them are called (IslandName.cpp)
 };
 
 IslandType tropicalIsland();
 IslandType temperateIsland();
+IslandType volcanicIsland();
+IslandType snowyIsland();
+IslandType cherryIsland();
 std::vector<IslandType> defaultIslandTypes();
 
 } // namespace ocean

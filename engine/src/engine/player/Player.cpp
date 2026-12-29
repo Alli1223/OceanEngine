@@ -377,6 +377,10 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         body.position.y = ground;
         body.velocity.y = 0.0f;
     }
+    if (p.grounded && !aboard && env.world.lava(glm::vec2(body.position.x, body.position.z)) && body.position.y < env.world.height(glm::vec2(body.position.x, body.position.z)) + 0.1f) {
+        p.grounded = false; // ouch! Up and away, over and over, until there is something cooler underfoot
+        body.velocity.y = 6.2f;
+    }
     p.position = body.position;
     p.velocity = body.velocity;
     if (aboard) {

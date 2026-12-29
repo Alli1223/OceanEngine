@@ -56,6 +56,7 @@ private:
             const glm::vec3 at{prop.instance.positionScale};
             if (prop.kind == PropKind::Campfire) add(Sound::Fire, at + glm::vec3(0.0f, 0.4f, 0.0f), 1.0f, 0.95f);
             if (prop.kind == PropKind::Torch) add(Sound::Fire, at + glm::vec3(0.0f, 1.7f, 0.0f), 0.28f, 1.2f);
+            if (prop.kind == PropKind::HotSpring) add(Sound::LavaBubble, at + glm::vec3(0.0f, 0.4f, 0.0f), 0.30f, 1.9f);
             const HouseType* house = houseType(prop.kind);
             if (!house) continue;
             const glm::quat turn{prop.instance.rotation.w, prop.instance.rotation.x, prop.instance.rotation.y, prop.instance.rotation.z};

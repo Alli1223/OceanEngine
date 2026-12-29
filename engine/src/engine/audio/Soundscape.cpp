@@ -31,8 +31,10 @@ Soundscape::Soundscape(Mixer& mixer) : m_mixer(mixer), m_stage(mixer) {
     m_layers.push_back(makeUseLayer());
     m_layers.push_back(makeFishingLayer());
     m_layers.push_back(makeItemLayer());
+    m_layers.push_back(makeBeeLayer());
     m_layers.push_back(makeWildlifeLayer());
     m_layers.push_back(makeVillageLayer());
+    m_layers.push_back(makeVolcanoLayer());
 }
 Soundscape::~Soundscape() = default;
 
@@ -83,7 +85,8 @@ void Soundscape::survey(SoundScene& scene) {
     scene.shore = m_shore;
     scene.land = m_land;
     scene.trees = m_trees;
-    scene.tropical = island && scene.world.type(*island).id == "tropical";
+    scene.tropical = island && scene.world.type(*island).warmth > 0.9f;
+    scene.frozen = island && scene.world.type(*island).snow;
 
     // Gusts are the same at any moment for everybody, like the weather.
     scene.gust = 0.5f * wave(scene.time, 7.0, 11) + 0.32f * wave(scene.time, 2.9, 12) + 0.18f * wave(scene.time, 1.1, 13);

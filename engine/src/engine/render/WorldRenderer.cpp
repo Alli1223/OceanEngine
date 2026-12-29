@@ -52,6 +52,8 @@ constexpr uint32_t kOceanSegments = 400;
 constexpr float kOceanGrowth = 1.018f;
 constexpr float kOceanRadiusScale = 3.33f;
 constexpr float kRainDrops = 42'000.0f; // around the camera in a downpour
+constexpr uint32_t kDrifting = 1u << 20; // rain.vert: from this instance on it is flakes, petals or ash
+constexpr std::array<float, 4> kDrifts{0.0f, 26'000.0f, 1'500.0f, 2'600.0f}; // of each kind of Air, at most
 constexpr uint32_t kSprayDroplets = 260'000; // candidates; only those on a breaking crest are visible
 
 // Mirror of shaders/include/frame.glsl.
@@ -63,7 +65,7 @@ struct FrameDataGPU {
         simRegionMin, simRegionMax, oceanParams, regionInfo, causticsInfo, surfParams;
     glm::vec4 splashes[4];
     glm::vec4 weatherEverywhere, weatherHere, weatherSea, lightning;
-    glm::vec4 style;
+    glm::vec4 style, air;
     glm::uvec4 counts;
     VkDeviceAddress lights, waves, ambient, hulls, weather;
     glm::vec2 rainDrift;
@@ -72,7 +74,7 @@ struct FrameDataGPU {
     VkDeviceAddress near;
     glm::vec2 nearOrigin;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 33 * 16 + 16 + 80);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 34 * 16 + 16 + 80);
 
 // One bit for every lamp and room in each cell of the ground it reaches.
 void fillNearGrid(std::vector<uint32_t>& grid, glm::vec2 origin, std::span<const PointLight> lights, std::span<const HouseRoom> rooms) {
@@ -593,12 +595,17 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     d.weather = m_weather[frame.frameIndex].address();
     d.weatherEverywhere = env.weather.everywhere;
     d.weatherHere = here;
+    d.weatherHere.z *= 1.0f - env.snow; // it falls as snow
     d.weatherSea = {water.compression.x, water.compression.y, water.choppiness, env.windSpeed};
     if (env.lightning.age >= 0.0f) { // a stroke, then a few weaker ones down the same channel
         const float t = env.lightning.age, flicker = std::max(0.0f, std::sin(t * 38.0f + env.lightning.seed * 6.0f));
         d.lightning = {env.lightning.position.x, env.lightning.position.y, std::exp(-t * 9.0f) + 0.6f * flicker * std::exp(-t * 4.5f), env.lightning.seed};
     }
-    m_rain = here.z;
+    m_rain = d.weatherHere.z;
+    const bool snowing = env.snow > 0.0f;
+    const float inAir = std::clamp(snowing ? env.drift * 0.30f + env.snow * here.z : env.drift * (1.0f - here.z), 0.0f, 1.0f);
+    d.air = {static_cast<float>(env.air), inAir, env.aurora, env.snow};
+    m_drifting = static_cast<uint32_t>(kDrifts[static_cast<size_t>(env.air)] * inAir);
     constexpr float kRainBox = 34.0f; // rain.vert
     m_rainDrift = glm::mod(m_rainDrift + env.windDirection * (0.55f * env.windSpeed * view.deltaTime), kRainBox);
     d.rainDrift = m_rainDrift;
@@ -972,7 +979,7 @@ void WorldRenderer::compositePass(VkCommandBuffer cmd) {
             .push(m_device, cmd, m_pipelines.composite);
     }
     vkCmdDraw(cmd, 3, 1, 0, 0);
-    if (m_rain > 0.02f) {
+    if (m_rain > 0.02f || m_drifting > 0) {
         m_pipelines.rain.bind(cmd);
         m_pipelines.rain.push(cmd, FramePush{m_currentFrameData});
         rhi::PushDescriptors d;
@@ -981,7 +988,8 @@ void WorldRenderer::compositePass(VkCommandBuffer cmd) {
             .sampled(4, m_sceneDepth.view(), m_samplers.nearestClamp())
             .sampled(5, m_oceanDepth.view(), m_samplers.nearestClamp())
             .push(m_device, cmd, m_pipelines.rain);
-        vkCmdDraw(cmd, 4, static_cast<uint32_t>(kRainDrops * m_rain), 0, 0);
+        if (m_rain > 0.02f) vkCmdDraw(cmd, 4, static_cast<uint32_t>(kRainDrops * m_rain), 0, 0);
+        if (m_drifting > 0) vkCmdDraw(cmd, 4, m_drifting, 0, kDrifting);
     }
     vkCmdEndRendering(cmd);
     m_hdr.transition(cmd, kAnyShaderRead);

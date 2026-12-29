@@ -2,6 +2,7 @@
 
 #include "engine/fishing/FishType.hpp"
 #include "engine/fishing/Tackle.hpp"
+#include "engine/foraging/FindType.hpp"
 
 #include <cstdint>
 
@@ -22,6 +23,7 @@ void meshBamboo(MeshBuilder&, int lod);
 void meshOak(MeshBuilder&, int lod, int variant);
 void meshBirch(MeshBuilder&, int lod);
 void meshMaple(MeshBuilder&, int lod);
+void meshCherryTree(MeshBuilder&, int lod);
 void meshPine(MeshBuilder&, int lod);
 void meshSpruce(MeshBuilder&, int lod, int variant);
 void meshDeadTree(MeshBuilder&, int lod);
@@ -41,6 +43,28 @@ void meshRock(MeshBuilder&, int variant);
 void meshLog(MeshBuilder&);
 void meshStump(MeshBuilder&);
 void meshDriftwood(MeshBuilder&);
+
+// FarIslands.cpp
+void meshCraterSmoke(MeshBuilder&);
+void meshSteam(MeshBuilder&);
+void meshBasalt(MeshBuilder&);
+void meshLavaBomb(MeshBuilder&);
+void meshHotSpring(MeshBuilder&);
+void meshIceFloe(MeshBuilder&);
+void meshSnowman(MeshBuilder&);
+void meshPenguin(MeshBuilder&);
+void meshSeal(MeshBuilder&);
+void meshStoneLantern(MeshBuilder&);
+void meshTorii(MeshBuilder&);
+void meshPagoda(MeshBuilder&);
+void meshKoiPond(MeshBuilder&);
+void meshKoi(MeshBuilder&);
+void meshObsidianCrate(MeshBuilder&);
+void meshPepperCrate(MeshBuilder&);
+void meshFurBale(MeshBuilder&);
+void meshIceBlock(MeshBuilder&);
+void meshTeaChest(MeshBuilder&);
+void meshSilkRolls(MeshBuilder&);
 
 // Buildings.cpp
 void meshLantern(MeshBuilder&);
@@ -172,6 +196,10 @@ void meshOpenBook(MeshBuilder&);
 void meshPiece(MeshBuilder& b, size_t piece, ShipStyle style); // kPieces: furniture on its own
 void meshChest(MeshBuilder&, int tier);
 void meshBottle(MeshBuilder&);
+void meshFind(MeshBuilder&, FindKind); // Finds.cpp
+void meshBeehive(MeshBuilder&);
+void meshBee(MeshBuilder&);
+void meshGlint(MeshBuilder&);
 void meshShovel(MeshBuilder&);
 // Goods.cpp
 void meshNoticeBoard(MeshBuilder&);

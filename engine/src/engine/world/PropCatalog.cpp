@@ -253,6 +253,33 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Sheep,          "sheep",          350,    80,     0,     0,     [](B& b, int) { meshSheep(b); }},
     {K::Firefly,        "firefly",        120,    0,      0,     0,     [](B& b, int) { meshFirefly(b); }},
     {K::Hen,            "hen in the yard", 120,  30,     0,     0,     [](B& b, int) { meshHen(b); }},
+    {K::Beehive,        "beehive",        260,    60,     0,     0,     [](B& b, int) { meshBeehive(b); }},
+    {K::Bee,            "bee",            40,     0,      0,     0,     [](B& b, int) { meshBee(b); }},
+    {K::Glint,          "glint",          60,     0,      0,     0,     [](B& b, int) { meshGlint(b); }},
+    {K::CraterSmoke, "smoke of a volcano", 1900, 0, 0, 0, [](B& b, int) { meshCraterSmoke(b); }},
+    {K::Steam, "steam", 260, 0, 0, 0, [](B& b, int) { meshSteam(b); }},
+    {K::Basalt, "basalt", 900, 200, 0, 0, [](B& b, int) { meshBasalt(b); }},
+    {K::LavaBomb, "lava bomb", 900, 0, 0, 0, [](B& b, int) { meshLavaBomb(b); }},
+    {K::HotSpring, "hot spring", 300, 40, 0, 0, [](B& b, int) { meshHotSpring(b); }},
+    {K::IceFloe, "ice floe", 900, 0, 0, 0, [](B& b, int) { meshIceFloe(b); }},
+    {K::Snowman, "snowman", 260, 70, 0, 0, [](B& b, int) { meshSnowman(b); }},
+    {K::Penguin, "penguin", 260, 50, 0, 0, [](B& b, int) { meshPenguin(b); }},
+    {K::Seal, "seal", 300, 60, 0, 0, [](B& b, int) { meshSeal(b); }},
+    {K::CherryTree, "cherry tree", 1700, 450, 55, 220, [](B& b, int l) { meshCherryTree(b, l); }},
+    {K::StoneLantern, "stone lantern", 350, 60, 0, 0, [](B& b, int) { meshStoneLantern(b); }},
+    {K::Torii, "gate", 1200, 250, 0, 0, [](B& b, int) { meshTorii(b); }},
+    {K::Pagoda, "pagoda", 1900, 500, 0, 0, [](B& b, int) { meshPagoda(b); }},
+    {K::KoiPond, "koi pond", 400, 40, 0, 0, [](B& b, int) { meshKoiPond(b); }},
+    {K::Koi, "koi", 70, 0, 0, 0, [](B& b, int) { meshKoi(b); }},
+    {K::ObsidianCrate, "obsidiancrate", 150, 45, 0, 0, [](B& b, int) { meshObsidianCrate(b); }},
+    {K::PepperCrate, "peppercrate", 150, 45, 0, 0, [](B& b, int) { meshPepperCrate(b); }},
+    {K::FurBale, "furbale", 150, 45, 0, 0, [](B& b, int) { meshFurBale(b); }},
+    {K::IceBlock, "iceblock", 150, 45, 0, 0, [](B& b, int) { meshIceBlock(b); }},
+    {K::TeaChest, "teachest", 150, 45, 0, 0, [](B& b, int) { meshTeaChest(b); }},
+    {K::SilkRolls, "silkrolls", 150, 45, 0, 0, [](B& b, int) { meshSilkRolls(b); }},
+    houseOutside<K::BasaltHouse>("basalt house"), houseInside<K::BasaltHouseInside>("inside of the basalt house"),
+    houseOutside<K::TeaHouse>("tea house"), houseInside<K::TeaHouseInside>("inside of the tea house"),
+    houseOutside<K::Minka>("thatched farmhouse"), houseInside<K::MinkaInside>("inside of the thatched farmhouse"),
 }};
 // clang-format on
 
@@ -275,7 +302,8 @@ constexpr auto kFurniture = allFurniture(std::make_index_sequence<kPieceCount * 
 template <size_t I>
 constexpr PropDef fishy() {
     constexpr size_t rod = I + kFirstFish - kFirstRod, bobber = I + kFirstFish - kFirstBobber;
-    if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
+    if constexpr (I + kFirstFish >= kFirstFind) return {static_cast<PropKind>(kFirstFish + I), "find", 90, 20, 0, 0, [](B& b, int) { meshFind(b, static_cast<FindKind>(I + kFirstFish - kFirstFind)); }};
+    else if constexpr (I + kFirstFish >= kFirstBobber) return {static_cast<PropKind>(kFirstFish + I), "bobber", 160, 0, 0, 0, [](B& b, int) { meshBobber(b, static_cast<BobberKind>(bobber)); }};
     else if constexpr (I + kFirstFish >= kFirstRod) return {static_cast<PropKind>(kFirstFish + I), "rod", 90, 25, 0, 0, [](B& b, int) { meshRod(b, static_cast<RodKind>(rod)); }};
     else return {static_cast<PropKind>(kFirstFish + I), "caught fish", 90, 25, 0, 0, [](B& b, int) { meshFishKind(b, static_cast<FishKind>(I / kDonenessCount), static_cast<Doneness>(I % kDonenessCount)); }};
 }

@@ -195,6 +195,15 @@ Clip mumble(Rng& rng, int variant) { // the tune of a sentence without its words
     fadeOut(out, 0.1f);
     return {out, {}};
 }
+Clip pluck(Rng& rng, int) { // leaves aside, and off it comes
+    Samples out = silence(0.55f);
+    for (int i = 0; i < 26; ++i) puff(out, 0.24f * rng.uniform(), 0.002f, rng.range(0.006f, 0.02f), rng.range(2200.0f, 6500.0f), 1.0f, 0.16f * rng.range(0.3f, 1.0f), rng.next());
+    puff(out, 0.27f, 0.0005f, 0.007f, rng.range(1300.0f, 1900.0f), 1.6f, 1.0f, rng.next());
+    ring(out, 0.27f, rng.range(330.0f, 430.0f), 0.035f, 0.5f, 0.5f);
+    for (int i = 0; i < 12; ++i) puff(out, 0.29f + 0.14f * rng.uniform(), 0.002f, 0.012f, rng.range(2500.0f, 6000.0f), 1.0f, 0.10f, rng.next());
+    fadeOut(out, 0.05f);
+    return {out, {}};
+}
 Clip coins(Rng& rng, int) {
     Samples out = silence(1.3f);
     for (int i = 0; i < 15; ++i) {

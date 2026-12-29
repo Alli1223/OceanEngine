@@ -3,6 +3,7 @@
 #include "LookEditor.hpp"
 #include "PlayerSettings.hpp"
 #include "Preferences.hpp"
+#include "SavedWorlds.hpp"
 #include "Widgets.hpp"
 
 #include <engine/multiplayer/Protocol.hpp>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace game {
 
@@ -17,7 +19,7 @@ namespace game {
 // wants; OceanGame does it.
 class Menu {
 public:
-    enum class Page : uint8_t { Closed, Title, Join, Connecting, Pause, Settings, Look };
+    enum class Page : uint8_t { Closed, Title, Worlds, Join, Connecting, Pause, Settings, Look };
     enum class Action : uint8_t { None, Host, Join, Cancel, Resume, Leave, Quit };
 
     // What is going on, to be shown.
@@ -27,6 +29,7 @@ public:
         bool answered = false; // the server's world has arrived
         std::optional<uint16_t> hostPort;
         size_t players = 0;
+        bool saved = false, failing = false; // the hosted world is kept on disk; or it should be, but that does not work
     };
 
     Menu();
@@ -42,11 +45,21 @@ public:
     std::string address() const { return trimmed(m_address); }
     std::string name() const { return trimmed(m_name); }
 
+    // With Action::Host: which world. One without a file is new.
+    struct Choice {
+        std::filesystem::path path;
+        std::string name;
+        bool fresh = false;
+        bool first = false; // and there are no others
+    };
+    const Choice& choice() const { return m_choice; }
+
     Preferences preferences;
     LookEditor look; // open while its page is
 
 private:
     Action drawTitle(Ui& ui, const Info& info);
+    Action drawWorlds(Ui& ui, const Info& info);
     Action drawJoin(Ui& ui);
     Action drawLook(Ui& ui);
     Action drawConnecting(Ui& ui, const Info& info);
@@ -60,6 +73,10 @@ private:
     double m_openFor = 0.0;
     bool m_appearing = false; // first frame of a page
     std::string m_address, m_name;
+    std::vector<SavedWorld> m_worlds; // read when their page is opened
+    std::string m_worldName;
+    std::optional<size_t> m_sinking; // the one they are asked about before it is deleted
+    Choice m_choice;
     std::optional<float> m_interfaceSize; // while its slider is held: it must not move under the hand
     std::optional<float> m_renderScale;   // while its slider is held: changing it rebuilds the screen's images
 };
