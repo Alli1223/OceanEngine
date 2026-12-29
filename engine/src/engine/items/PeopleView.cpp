@@ -127,6 +127,7 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             break;
         case StationKind::Sail: act.hands = Ropes; break;
         case StationKind::Anchor: act.hands = Capstan; break;
+        case StationKind::Cannon: act.hands = p.acting && boat->guns[s.index].load < 1.0f ? Ropes : None; break;
         case StationKind::Pump:
             act.hands = Pump;
             act.handsTime = clip(Pump).length * (0.5f + 0.5f * std::remainder(boat->pump + 0.5f * glm::pi<float>(), glm::two_pi<float>()) / glm::pi<float>());

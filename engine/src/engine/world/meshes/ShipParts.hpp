@@ -19,6 +19,7 @@ struct ShellStyle {
     std::function<vec3(const DeckLevel&, float z)> ceiling;
     vec3 bottom = kBottom, rail = kDark * 1.4f;
     bool transom = true;
+    std::vector<HullGate> clear; // no frames against the bulwark here: gun ports
     bool stem = true; // false for a flat bow
     bool seams = false; // dark lines between the strakes
     MeshMaterial skin = kStd; // of the outside; Metal = an iron hull

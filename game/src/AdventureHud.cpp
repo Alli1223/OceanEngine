@@ -175,6 +175,9 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
                 text += std::format("  It comes from {}, {}", compassPoint(bearing(flat(ship->position) - flat(here))), distanceText(glm::length(flat(ship->position) - flat(here))));
             break;
         }
+        case EventKind::Struck:
+            if (const BoatState* ship = findBoat(client.boats(), e.value)) text = client.self().boat == e.value ? std::format("We are hit! {} fired on us", me ? "You" : who) : who + std::format(" {} the {}!", me ? "hit" : "hits", ship->spec().name);
+            break;
         case EventKind::Caught: break; // FishingHud shows it
         case EventKind::LineLost: {
             constexpr std::array<const char*, static_cast<size_t>(LineNews::Count)> kNews{"It took the bait and is gone", "You have frightened it off: wait until the bobber goes under", "The line breaks! Give it line while it pulls, or get a stronger rod", "It has shaken off the hook: keep the line tight", "The line is caught under the ship. While she is moving, fish from the stern", "That is the deck, not the sea", "There are no fish on land"};

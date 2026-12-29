@@ -346,6 +346,13 @@ void operateStation(BoatState& boat, const StationSpec& station, glm::vec2 axes,
         boat.pump += 5.0f * dt;
         if (boat.water < 1.0f) boat.water = std::max(boat.water - dt / type.flood.pumpSeconds, 0.0f);
         break;
+    case StationKind::Cannon: {
+        GunState& gun = boat.guns[station.index];
+        const GunSpec& spec = type.guns[station.index];
+        gun.traverse = std::clamp(gun.traverse + axes.x * spec.side * 0.16f * dt, -spec.maxTraverse, spec.maxTraverse); // to their right
+        gun.elevation = std::clamp(gun.elevation + axes.y * 0.12f * dt, spec.lowest, spec.highest);
+        break;
+    }
     case StationKind::Anchor:
         if (axes.y < -0.5f && boat.cable <= 0.0f) boat.dropping = true; // let go
         else if (!boat.dropping) boat.cable = std::max(boat.cable - std::max(axes.y, 0.0f) * type.raiseSpeed * dt, 0.0f);
@@ -381,6 +388,11 @@ BoatState interpolateBoats(const BoatState& a, const BoatState& b, float t, floa
     for (size_t i = 0; i < kMaxSails; ++i) {
         s.sails[i].lowered = glm::mix(a.sails[i].lowered, b.sails[i].lowered, t);
         s.sails[i].angle = glm::mix(a.sails[i].angle, b.sails[i].angle, t);
+    }
+    for (size_t i = 0; i < kMaxGuns; ++i) {
+        s.guns[i].load = glm::mix(a.guns[i].load, b.guns[i].load, t);
+        s.guns[i].traverse = glm::mix(a.guns[i].traverse, b.guns[i].traverse, t);
+        s.guns[i].elevation = glm::mix(a.guns[i].elevation, b.guns[i].elevation, t);
     }
     return s;
 }

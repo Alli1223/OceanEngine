@@ -11,6 +11,7 @@
 #include "engine/world/WorldColliders.hpp"
 
 #include <engine/boats/Damage.hpp>
+#include <engine/boats/Gunnery.hpp>
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -22,6 +23,7 @@
 #include <cmath>
 #include <format>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace game {
@@ -83,6 +85,11 @@ void UseView::update(const GameClient& client, ViewMode& mode, PlayerControls& c
         mode = p.use ? m_liked : m_before;
         m_use = p.use;
         m_left = kTurn;
+    }
+    if (const int8_t before = std::exchange(m_station, p.station); p.station >= 0 && before < 0) { // whoever takes a gun wants to see where it points
+        const BoatState* boat = findBoat(client.boats(), p.boat);
+        const StationSpec* s = boat ? &boat->spec().stations[static_cast<size_t>(p.station)] : nullptr;
+        if (s && s->kind == StationKind::Cannon) m_yaw = s->facing, m_left = kTurn;
     }
     if (m_left <= 0.0f) return;
     m_left -= dt;
@@ -243,6 +250,21 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             gauge(-1.0f, 2.0f * std::min(boat->water, 1.0f) - 1.0f, y);
             lines = {boat->water > 0.0f ? std::format("Water in the hull {:.0f} %", std::ceil(static_cast<double>(std::min(boat->water, 1.0f)) * 100.0)) : "She is dry", "Hold W  work the pump     F  let go"};
             break;
+        case StationKind::Cannon: {
+            const GunSpec& spec = boat->spec().guns[station.index];
+            const GunState& gun = boat->guns[station.index];
+            const bool ready = gun.load >= 1.0f;
+            gauge(-1.0f, 2.0f * gun.load - 1.0f, y);
+            // Where it points: left and right in its port, and how high
+            const float row = y - 28.0f, side = gun.traverse * spec.side / spec.maxTraverse;
+            gauge(0.0f, 0.0f, row);
+            draw.line({centre.x, row - 7}, {centre.x, row + 7}, white, 2.0f);
+            draw.circle({centre.x + bar * side, row}, 9.5f, kIron);
+            draw.circle({centre.x + bar * side, row}, 7.5f, ready ? Color(255, 222, 140, 250) : white);
+            prompt(ui, {centre.x, row - 32.0f}, std::format("{} {:.0f}\u00b0     Carries about {:.0f} m", gun.elevation < -0.005f ? "Lowered" : "Raised", std::abs(static_cast<double>(glm::degrees(gun.elevation))), 5.0 * std::round(static_cast<double>(gunRange(*boat, station.index)) / 5.0)), {.size = 18.0f, .color = soft});
+            lines = {ready ? "Click  fire!" : self.acting ? std::format("{}...", loadingStep(gun.load)) : "Hold click  load the gun", "A / D  train it     W / S  raise and lower     F  let go"};
+            break;
+        }
         case StationKind::Anchor:
             lines = {boat->cable <= 0.0f ? "Anchor up" : boat->dropping ? "Anchor away!" : std::format("{}, {:.0f} m of cable out", boat->holding ? "At anchor" : "Anchor hanging", static_cast<double>(boat->cable)),
                      boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
@@ -262,7 +284,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             lines = {"F  ring the bell"};
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
-            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : "man the capstan (anchor)";
+            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : kind == StationKind::Cannon ? "man the gun" : "man the capstan (anchor)";
             lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
         }
         const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));

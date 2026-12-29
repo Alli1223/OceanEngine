@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/combat/Shots.hpp"
 #include "engine/characters/Appearance.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/items/Adventure.hpp"
@@ -27,6 +28,7 @@
 //   client -> server  Look       what they want to look like: only heard at a barber's, repeated until the snapshots show it
 //   client -> server  Ship       which ship it shall be, from whom Snapshot::choosing names; repeated until it is
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
+//   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
 //   both              Bye
 //
@@ -35,10 +37,10 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f41; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f51; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
-inline constexpr size_t kMaxBoats = 4;
+inline constexpr size_t kMaxBoats = 8;
 inline constexpr size_t kMaxTraders = 12;
 inline constexpr size_t kMaxNameLength = 15;
 inline constexpr size_t kConfigPartSize = 1000;
@@ -46,7 +48,7 @@ inline constexpr size_t kInputsPerPacket = 36;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Tackle, Ship };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -122,6 +124,13 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y);
 }
 
+// A fraction in one byte: exact enough to see, small enough to send for every gun.
+template <class S> void small(S& s, float& v, float low, float high) {
+    auto byte = static_cast<uint8_t>(std::lround(std::clamp((v - low) / (high - low), 0.0f, 1.0f) * 255.0f));
+    s.value(byte);
+    if constexpr (S::kReading) v = low + (high - low) * static_cast<float>(byte) / 255.0f;
+}
+
 template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.id);
     s.value(m.type);
@@ -146,6 +155,12 @@ template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.pump);
     s.value(m.bell);
     for (size_t i = 0; i < std::min(kMaxLeaks, m.spec().leakSites.size()); ++i) s.value(m.leaks[i]);
+    for (size_t i = 0; i < std::min(kMaxGuns, m.spec().guns.size()); ++i) {
+        const GunSpec& gun = m.spec().guns[i];
+        small(s, m.guns[i].load, 0.0f, 1.0f);
+        small(s, m.guns[i].traverse, -gun.maxTraverse, gun.maxTraverse);
+        small(s, m.guns[i].elevation, gun.lowest, gun.highest);
+    }
     for (size_t i = 0; i < std::min(kMaxLines, m.spec().cleats.size()); ++i) {
         s.value(m.lines[i].tied);
         if (!m.lines[i].tied) continue;
@@ -412,6 +427,23 @@ template <class S> void serialize(S& s, SeaChart& m) {
         if constexpr (S::kReading) if (c.known < Known::Heard || c.known >= Known::Count) return s.fail();
     }
     for (size_t i = 0; i < marks; ++i) s.value(m.course[i].x), s.value(m.course[i].y);
+}
+
+template <class S> void serialize(S& s, Shot& m) {
+    s.value(m.id);
+    s.value(m.kind);
+    if (m.kind >= ShotKind::Count) {
+        m.kind = ShotKind::RoundShot;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.value(m.shooter);
+    s.value(m.boat);
+    s.vec(m.from);
+    s.vec(m.velocity);
+    s.value(m.fired);
+    s.value(m.end);
+    if (m.end >= ShotEnd::Count) m.end = ShotEnd::Spent;
+    if (m.end != ShotEnd::Flying) s.value(m.flight), s.value(m.struck);
 }
 
 template <class S> void serialize(S& s, Snapshot& m) {

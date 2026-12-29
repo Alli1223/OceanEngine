@@ -21,6 +21,12 @@ struct SailState {
     float angle = 0.0f;   // radians; positive = the sail faces to port
 };
 
+struct GunState {
+    float load = 1.0f;     // 0 = just fired, 1 = ready: she comes with a broadside in her guns (boats/Gunnery.hpp)
+    float traverse = 0.0f; // radians, towards the bow
+    float elevation = 0.0f;
+};
+
 struct MooringLine {
     bool tied = false;
     glm::vec3 post{0.0f}; // top of the bollard
@@ -69,12 +75,15 @@ struct BoatState {
     float water = 0.0f; // in the hull: 1 = full, then she founders and at 2 she is gone
     float pump = 0.0f;  // radians its handle has worked
 
+    std::array<GunState, kMaxGuns> guns{}; // one per BoatType::guns
+
     // Only the server needs these (boats/Damage.hpp)
     Blow blow;                       // the hardest since the last look at the damage
     float sore = 0.0f, mend = 0.0f; // seconds
 
     uint8_t bell = 0;    // counts the strokes
     double rung = -1e9;  // when the last one was; server only
+    double struck = -1e9; // when a shot last hit her; server only
 
     Trading trading; // only of the islanders' ships
 
@@ -134,6 +143,7 @@ SailTrim sailTrim(const BoatState& boat, size_t sail, glm::vec2 wind);
 
 // A person working a station. axes: x = right, y = forward, -1..1.
 // Helm: x turns the wheel. Sail: y raises (+) and lowers (-), x swings the yard.
+// Cannon: x trains it, y raises (+) and lowers (-) the muzzle. Loading and firing: boats/Gunnery.hpp.
 // Anchor: y heaves in (+) or, with the anchor up, lets it go (-).
 void operateStation(BoatState& boat, const StationSpec& station, glm::vec2 axes, float dt);
 

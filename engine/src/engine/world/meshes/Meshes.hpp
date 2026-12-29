@@ -97,9 +97,18 @@ void meshAnchorCable(MeshBuilder&);
 void meshShipFlag(MeshBuilder&);
 
 // Galleon.cpp
-void meshGalleonHull(MeshBuilder&, ShipStyle);
+void meshGalleonHull(MeshBuilder&, ShipStyle, bool armed = false);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);
-void meshGalleonSail(MeshBuilder&, ShipStyle, bool course);
+void meshGalleonSail(MeshBuilder&, ShipStyle, bool course, bool armed = false);
+
+// Guns.cpp: a gun points to +Z; its barrel turns about the origin, its carriage stands on y = 0 below that
+void meshGunCarriage(MeshBuilder&);
+void meshGunBarrel(MeshBuilder&);
+void meshRoundShot(MeshBuilder&);
+void meshGunSmoke(MeshBuilder&, int lod); // one puff, 1 m across
+void meshGunFlash(MeshBuilder&); // 1 m long
+void meshSpark(MeshBuilder&);
+void meshSplinter(MeshBuilder&);
 
 // Barge.cpp
 void meshBargeHull(MeshBuilder&);

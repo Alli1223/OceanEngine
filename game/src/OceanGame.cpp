@@ -3,6 +3,7 @@
 #include "WorldSettings.hpp"
 
 #include <engine/boats/Damage.hpp>
+#include <engine/boats/Gunnery.hpp>
 #include <engine/core/Log.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/Noise.hpp>
@@ -586,8 +587,10 @@ void OceanGame::updatePlayer(float dt) {
             const ocean::BoatState* ship = ocean::findBoat(m_client->boats(), p.boat);
             const auto n = static_cast<size_t>(*m_options.post);
             if (++m_postStep == 5 && ship && n < ship->spec().stations.size()) m_server->movePlayer(m_client->id(), ship->spec().stations[n].stand);
-            if (m_postStep > 30 && m_postStep % 20 == 0 && p.station < 0) controls.use = true;
-            if (m_postStep > 60) controls.move = {m_postStep / 90 % 2 ? 1.0f : -0.4f, 1.0f}; // and at work there
+            if (m_postStep > 12 && m_postStep % 8 == 0 && p.station < 0) controls.use = true;
+            const bool gun = ship && p.station >= 0 && ship->spec().stations[static_cast<size_t>(p.station)].kind == ocean::StationKind::Cannon;
+            if (gun) controls.act = m_postStep > 28 && (m_postStep - 28) % 600 < 560; // fires, and loads again
+            else if (m_postStep > 60) controls.move = {m_postStep / 90 % 2 ? 1.0f : -0.4f, 1.0f}; // and at work there
         }
         if (m_client->playing()) m_useView.update(*m_client, m_viewMode, controls, dt);
         if (!m_options.use.empty() && hosting() && m_client->playing()) startUsing(controls);
@@ -611,6 +614,8 @@ void OceanGame::updatePlayer(float dt) {
     m_boatView.setCourse(m_client && !m_client->chart().course.empty() ? std::optional(m_client->chart().course.front()) : std::nullopt);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, m_clock, dt,
                       {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr, m_camera.position());
+    m_shotView.update(m_options.salvo ? std::span<const ocean::Shot>(salvo(*m_options.salvo)) : started ? std::span<const ocean::Shot>(m_client->shots()) : std::span<const ocean::Shot>{}, m_clock, {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
+    for (const auto& s : m_shotView.splashes()) m_splashes[m_nextSplash++ % m_splashes.size()] = {s.position, s.time, s.strength};
     if (!started || !m_client->simulation()) {
         m_itemView.clear();
         return;
@@ -659,6 +664,20 @@ void OceanGame::updatePlayer(float dt) {
     }
 }
 
+// All her port guns at once, frozen at one moment
+std::vector<ocean::Shot> OceanGame::salvo(float age) const {
+    std::vector<ocean::Shot> shots;
+    if (!m_client || m_client->boats().empty()) return shots;
+    const ocean::BoatState& boat = m_client->boats().front();
+    for (size_t i = 0; i < boat.spec().guns.size(); ++i) {
+        if (boat.spec().guns[i].side < 0.0f) continue;
+        const ocean::GunAim aim = ocean::gunAim(boat, i);
+        const float speed = ocean::shotType(ocean::ShotKind::RoundShot).speed, flight = ocean::gunRange(boat, i) / speed;
+        shots.push_back({.id = static_cast<uint16_t>(i + 1), .boat = boat.id, .from = aim.muzzle, .velocity = speed * aim.direction, .fired = m_clock - static_cast<double>(age), .end = age > flight ? ocean::ShotEnd::Water : ocean::ShotEnd::Flying, .flight = flight});
+    }
+    return shots;
+}
+
 void OceanGame::updateSound(float dt) {
     if (!m_audio && !m_recorder) return;
     if (m_client && m_client->playing() && m_client->sea()) {
@@ -683,6 +702,7 @@ void OceanGame::updateSound(float dt) {
                              .people = m_audible,
                              .items = m_client->adventure().items,
                              .ships = m_client->ships(),
+                             .shots = m_client->shots(),
                              .lines = m_client->adventure().lines,
                              .fauna = m_fauna.get(),
                              .weather = env.weather.at({eye.x, eye.z}),
@@ -931,8 +951,7 @@ void OceanGame::splashAtCursor() {
     const float t = (seaLevel - ray.origin.y) / ray.direction.y;
     if (t <= 0.0f) return;
     const glm::vec3 hit = ray.origin + ray.direction * t;
-    m_splashes[m_nextSplash] = {{hit.x, hit.z}, m_ocean->time(), m_splashStrength / 7.0f};
-    m_nextSplash = (m_nextSplash + 1) % m_splashes.size();
+    m_splashes[m_nextSplash++ % m_splashes.size()] = {{hit.x, hit.z}, m_ocean->time(), m_splashStrength / 7.0f};
     if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::SplashBig, hit, 1.0f);
     if (!m_ocean->particlesActive()) return;
     // Impulse centred just below the surface: pushes water down and outward,
@@ -1144,14 +1163,16 @@ void OceanGame::onRender(const ocean::FrameContext& frame) {
     for (size_t k = 0; k < ocean::kPropKindCount; ++k) {
         const auto kind = static_cast<ocean::PropKind>(k);
         const auto animals = m_fauna->instances(kind);
-        const auto ships = m_boatView.instances(kind), things = m_itemView.instances(kind);
+        const auto ships = m_boatView.instances(kind), things = m_itemView.instances(kind), shots = m_shotView.instances(kind);
         m_instances.assign(animals.begin(), animals.end());
         m_instances.insert(m_instances.end(), ships.begin(), ships.end());
         m_instances.insert(m_instances.end(), things.begin(), things.end());
+        m_instances.insert(m_instances.end(), shots.begin(), shots.end());
         m_renderer->props().setDynamic(frame.frameIndex, kind, m_instances, k < ocean::kWorldKindCount ? ~size_t{0} : m_itemView.shadowCasters(kind));
     }
     std::vector<ocean::PointLight> lamps = m_boatView.lights();
     lamps.insert(lamps.end(), m_itemView.lights().begin(), m_itemView.lights().end());
+    lamps.insert(lamps.end(), m_shotView.lights().begin(), m_shotView.lights().end());
     m_renderer->props().setDynamicLights(std::move(lamps));
 
     ocean::WaterState water;

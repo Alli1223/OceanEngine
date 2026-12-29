@@ -43,8 +43,15 @@ vec3 wallColor(const Painter& b, float y, float z) { // panelling: a dado below,
 
 // The hull's skin at (z, y): position and outward normal.
 // The outside, by height
-vec3 hullColor(const Painter& b, float y) {
+vec3 hullColor(const Painter& b, float y, bool armed = false) {
     const Paint& c = b.c;
+    if (armed) { // tarred black and crimson, with gilded wales
+        const vec3 tar{0.060f, 0.040f, 0.030f}, crimson{0.30f, 0.040f, 0.028f};
+        if (y < 0.45f) return tar * 0.8f;
+        if (y < 2.2f) return c.walnut * 0.62f;
+        if (y < 2.45f || (y > 4.72f && y < 4.95f)) return c.gold * 0.62f;
+        return y < 3.52f || y > 4.95f ? crimson : tar;
+    }
     if (c.tiles) return y < 0.45f ? c.cream : y < 2.2f ? c.teal : y < 2.45f ? c.gold : y < 4.72f ? c.cream : y < 4.95f ? c.gold : c.coral;
     if (y < 0.45f) return c.walnut * 0.8f;
     if (y < 2.2f) return c.honey * 0.72f;
@@ -135,7 +142,7 @@ void walls(Painter& b, const HullShape& hull) {
     b.box({0, kMain + 0.45f, 0.5f * (kFore + kForeEnd)}, {0.06f, 0.45f, 0.5f * (kForeEnd - kFore)}, wallColor(b, kMain + 0.5f, kFore + 1.0f), kStd);
 }
 
-void stern(Painter& b, const HullShape& hull) {
+void stern(Painter& b, const HullShape& hull, bool armed) {
     const HullSection s = hull.at(hull.zMin());
     constexpr float kLow = 3.15f, kHigh = 4.45f, kWide = 2.45f; // the cabin's windows are open to the sea
     const float z = s.z;
@@ -150,7 +157,7 @@ void stern(Painter& b, const HullShape& hull) {
     for (size_t i = 0; i + 1 < rows.size(); ++i) {
         const float y0 = std::max(rows[i], s.keel + 0.001f), y1 = rows[i + 1], y = 0.5f * (y0 + y1);
         const float open = y > kLow && y < kHigh ? kWide : 0.0f;
-        strip(y0, y1, open, open, z, false, y < 0.15f ? b.c.bottom : hullColor(b, y));
+        strip(y0, y1, open, open, z, false, y < 0.15f ? b.c.bottom : hullColor(b, y, armed));
         if (y > kMain - 0.1f) strip(std::max(y0, kMain - 0.1f), y1, open, open, z + 0.13f, true, wallColor(b, y, z + 0.5f));
     }
     for (const float y : {kLow, kHigh}) b.box({0, y, z + 0.02f}, {kWide + 0.12f, 0.07f, 0.20f}, b.c.trim, kStd);
@@ -180,13 +187,13 @@ void stern(Painter& b, const HullShape& hull) {
     b.tube(crest, std::vector<float>(crest.size(), 0.10f), 8, [&](int, int) { return b.c.trim; }, kStd);
     for (int i = 0; i < 24; ++i) {
         const vec3 p = crest[static_cast<size_t>(i)], q = crest[static_cast<size_t>(i) + 1];
-        for (const float d : {-0.04f, 0.06f}) b.flatQuad({p.x, s.rim - 0.02f, z + d}, {p.x, p.y, z + d}, {q.x, q.y, z + d}, {q.x, s.rim - 0.02f, z + d}, hullColor(b, 5.5f), kStd);
+        for (const float d : {-0.04f, 0.06f}) b.flatQuad({p.x, s.rim - 0.02f, z + d}, {p.x, p.y, z + d}, {q.x, q.y, z + d}, {q.x, s.rim - 0.02f, z + d}, hullColor(b, 5.5f, armed), kStd);
     }
 }
 
-void whale(Painter& b, vec3 at) { // figurehead, leaping forwards
+void whale(Painter& b, vec3 at, bool gilded) { // figurehead, leaping forwards
     const uint32_t first = b.vertexCount();
-    const vec3 blue = b.c.whale;
+    const vec3 blue = gilded ? b.c.gold * 0.42f : b.c.whale;
     b.sphere({0, 0, 0}, {0.52f, 0.50f, 0.80f}, 4, [&](vec3 d) { return d.y < -0.18f + 0.25f * d.z * d.z ? b.c.belly : blue; }, kStd, [&](vec3 d) { return d.z < 0 ? 1.0f - 0.25f * d.z * d.z * (1.0f - d.y) * 0.5f : 1.0f; });
     b.tube({{0, 0.0f, -0.50f}, {0, 0.01f, -0.62f}, {0, 0.02f, -0.74f}}, {0.30f, 0.17f, 0.09f}, 12, [&](int, int) { return blue; }, kStd);
     for (const float s : {1.0f, -1.0f}) {
@@ -220,6 +227,41 @@ void mast(Painter& b, float z, float foot, float top, float r, float shroudTop, 
     }
 }
 
+// A port in the bulwark for every gun, its lid up, and what belongs to a gun around it
+constexpr float kPort = 0.29f; // half its size
+void cutGunPorts(Painter& b, const BoatType& type, uint32_t shell) {
+    for (const GunSpec& g : type.guns) {
+        const auto [at, n] = onSkin(type.hull, g.trunnion.z, g.trunnion.y, g.side, 0.06f);
+        b.cutHole(shell, at, n, kPort * std::sqrt(2.0f), 0.30f, 4, 0.0f);
+    }
+}
+void gunPort(Painter& b, const HullShape& hull, const GunSpec& g) {
+    const auto [out, n] = onSkin(hull, g.trunnion.z, g.trunnion.y, g.side, 0.0f);
+    const vec3 along = glm::normalize(glm::cross(vec3(0, 1, 0), n)), up = glm::cross(n, along), middle = out - n * 0.06f, crimson{0.42f, 0.05f, 0.03f};
+    for (const float s : {1.0f, -1.0f}) {
+        b.box(middle + along * (s * (kPort + 0.02f)), {0.04f, kPort + 0.06f, 0.12f}, b.c.walnut, kStd, along, up);
+        b.box(middle + up * (s * (kPort + 0.02f)), {kPort + 0.06f, 0.04f, 0.12f}, b.c.walnut, kStd, along, up);
+    }
+    // The lid stands out over the port, painted red on the inside
+    const vec3 hinge = out + up * (kPort + 0.05f) + n * 0.05f, outwards = glm::normalize(n + up * 0.35f), upper = glm::cross(outwards, along);
+    b.box(hinge + outwards * kPort, {kPort, 0.012f, kPort}, crimson, kStd, along, glm::cross(outwards, along));
+    b.box(hinge + outwards * kPort + upper * (glm::dot(upper, up) > 0 ? 0.03f : -0.03f), {kPort + 0.01f, 0.022f, kPort + 0.01f}, b.c.walnut * 0.7f, kStd, along, glm::cross(outwards, along));
+    for (const float s : {1.0f, -1.0f}) rod(b, hinge + outwards * (1.7f * kPort) + along * (s * 0.18f), out + up * (kPort + 0.32f) + along * (s * 0.18f), 0.012f, 0.012f, kRope * 0.6f, 4);
+    // Ring bolts and tackle, shot in a garland, a bucket of water
+    const float deck = g.trunnion.y - 0.56f;
+    const vec3 in{-g.side, 0.0f, 0.0f};
+    for (const float s : {1.0f, -1.0f}) {
+        const vec3 bolt = out + in * 0.17f + vec3(0.0f, -0.14f, s * 0.46f);
+        ring(b, bolt, {0, 0, 1}, 0.055f, 0.014f, kIron * 1.6f, 12);
+        const vec3 coil{g.trunnion.x + in.x * 0.05f, deck + 0.025f, g.trunnion.z + s * 0.60f};
+        for (int i = 0; i < 3; ++i) ring(b, coil + vec3(0, 0.022f * static_cast<float>(i), 0), {0, 1, 0}, 0.14f - 0.02f * static_cast<float>(i), 0.017f, kRope * 0.8f, 16);
+    }
+    const vec3 rack{out.x + in.x * 0.33f, deck, g.trunnion.z + 0.80f};
+    b.box(rack + vec3(0, 0.05f, 0), {0.11f, 0.05f, 0.27f}, b.c.walnut, kStd);
+    for (int i = 0; i < 4; ++i) ball(b, rack + vec3(0, 0.14f, -0.195f + 0.13f * static_cast<float>(i)), vec3(0.062f), kIron * 1.3f);
+    for (int i = 0; i < 3; ++i) ball(b, rack + vec3(0, 0.245f, -0.13f + 0.13f * static_cast<float>(i)), vec3(0.062f), kIron * 1.3f);
+}
+
 void railing(Painter& b, const Rail& r) {
     const vec3 along = r.to - r.from, dir = glm::normalize(along);
     const float length = glm::length(along), n = std::max(std::round(length / 0.28f), 1.0f);
@@ -234,9 +276,9 @@ void railing(Painter& b, const Rail& r) {
 
 } // namespace
 
-void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
+void meshGalleonHull(MeshBuilder& builder, ShipStyle look, bool armed) {
     Painter b(builder, look);
-    const BoatType type = galleon(look);
+    const BoatType type = armed ? warGalleon() : galleon(look);
     const HullShape& hull = type.hull;
     ShellStyle style;
     style.rings = 60;
@@ -244,7 +286,8 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
     style.bottom = b.c.bottom;
     style.rail = b.c.trim;
     style.transom = false;
-    style.side = [&](int, float y, float) { return hullColor(b, y); };
+    style.side = [&](int, float y, float) { return hullColor(b, y, armed); };
+    for (const GunSpec& g : type.guns) style.clear.push_back({g.trunnion.z - 0.45f, g.trunnion.z + 0.45f});
     style.lining = [&](float y, float z) { return wallColor(b, y, z); };
     style.seams = !b.c.tiles;
     if (!b.c.tiles) style.levels = {0.45f, 0.8f, 1.15f, 1.5f, 1.85f, 2.2f, 2.45f, 2.75f, 3.1f, 3.5f, 3.9f, 4.3f, 4.72f, 4.95f, 5.3f, 5.65f, 9.0f};
@@ -258,11 +301,13 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
     const uint32_t shell = b.indexCount();
     hullShell(b, hull, decks(), gates(), style);
     cutPortholes(b, hull, shell);
+    cutGunPorts(b, type, shell);
     if (!b.c.tiles) b.grainWood(shell, {1.0f, 1.0f, 3.0f}); // planks run fore and aft
     const uint32_t rest = b.indexCount();
     walls(b, hull);
-    stern(b, hull);
-    whale(b, {0, 5.05f, 17.85f});
+    stern(b, hull, armed);
+    whale(b, {0, 5.05f, 17.85f}, armed);
+    for (const GunSpec& g : type.guns) gunPort(b, hull, g);
     for (const float side : {1.0f, -1.0f}) { // scrolls lead from the bows to the whale
         std::vector<vec3> scroll;
         for (int i = 0; i <= 14; ++i) {
@@ -285,6 +330,7 @@ void meshGalleonHull(MeshBuilder& builder, ShipStyle look) {
     // Hearts and rosettes along the raised sides, ladder rungs under the gates
     for (const float side : {1.0f, -1.0f}) {
         for (const float z : {-12.8f, -11.2f, -9.6f, -8.0f, -6.4f, 10.4f, 12.0f}) {
+            if (std::ranges::any_of(type.guns, [&](const GunSpec& g) { return g.trunnion.y > kUpper && std::abs(g.trunnion.z - z) < 0.75f; })) continue;
             const auto [p, n] = onSkin(hull, z, 5.4f, side, -0.02f);
             heart(b, p, 0.17f, b.c.cream, glm::normalize(glm::cross(vec3(0, 1, 0), n)));
         }
@@ -366,7 +412,7 @@ void meshGalleonInterior(MeshBuilder& builder, ShipStyle look) {
     if (!b.c.tiles) b.grainWood(first);
 }
 
-void meshGalleonSail(MeshBuilder& builder, ShipStyle look, bool course) {
+void meshGalleonSail(MeshBuilder& builder, ShipStyle look, bool course, bool armed) {
     Painter b(builder, look);
     const bool emblem = course && b.c.hearts;
     constexpr int kX = 20, kY = 14;
@@ -379,7 +425,7 @@ void meshGalleonSail(MeshBuilder& builder, ShipStyle look, bool course) {
     const vec3 stripe = emblem ? b.c.coral * 1.05f : b.c.sea;
     for (int i = 0; i < kX; ++i) {
         const int band = i / 2;
-        const vec3 cloth = !b.c.tiles ? vec3(0.56f, 0.48f, 0.35f) * (band % 2 ? 1.0f : 0.90f) : emblem ? (band == 0 || band == 9 || band == 2 || band == 7 ? stripe : b.c.white) : (band % 2 ? stripe : b.c.white);
+        const vec3 cloth = armed ? (band % 3 == 1 ? vec3(0.42f, 0.055f, 0.035f) : vec3(0.62f, 0.54f, 0.40f)) : !b.c.tiles ? vec3(0.56f, 0.48f, 0.35f) * (band % 2 ? 1.0f : 0.90f) : emblem ? (band == 0 || band == 9 || band == 2 || band == 7 ? stripe : b.c.white) : (band % 2 ? stripe : b.c.white);
         std::vector<uint32_t> id;
         for (int j = 0; j <= kY; ++j)
             for (int x = i; x <= i + 1; ++x) {

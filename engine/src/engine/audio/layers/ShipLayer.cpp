@@ -161,6 +161,10 @@ private:
         if (boat.water >= 1.0f && stage.chance(1.3f)) stage.play(Sound::TimberGroan, somewhere(), 1.1f, 0.85f, boat.id);
         if (std::floor(boat.pump / 6.2831853f) != std::floor(old.pump / 6.2831853f)) stage.play(Sound::PumpStroke, stationAt(StationKind::Pump), 0.9f, 1.0f, boat.id);
 
+        // --- Loading the guns: a thump for every step of it
+        for (size_t i = 0; i < std::min(type.guns.size(), kMaxGuns); ++i)
+            if (const float load = boat.guns[i].load; load > old.guns[i].load && std::floor(load * 6.0f) != std::floor(old.guns[i].load * 6.0f)) stage.play(Sound::CannonLoad, type.guns[i].trunnion, load >= 1.0f ? 1.3f : 0.9f, load >= 1.0f ? 0.8f : 1.0f, boat.id);
+
         collisions(scene, stage, boat, ship, size);
     }
 

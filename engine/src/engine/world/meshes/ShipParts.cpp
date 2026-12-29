@@ -124,7 +124,8 @@ void hullShell(MeshBuilder& b, const HullShape& hull, const std::vector<DeckLeve
         }
         // Frames against the bulwark
         const float w0 = hull.halfWidth(s0.z, deck) - 0.05f;
-        if (i % 4 == 2 && !gate && w0 > 0.4f)
+        const bool port = std::ranges::any_of(style.clear, [&](const HullGate& g) { return s0.z > g.zMin && s0.z < g.zMax; });
+        if (i % 4 == 2 && !gate && !port && w0 > 0.4f)
             for (const float side : {1.0f, -1.0f}) {
                 const vec3 foot{side * (hull.halfWidth(s0.z, deck) - 0.2f), deck, s0.z}, head{side * (s0.halfBeam - 0.17f), s0.rim, s0.z};
                 b.box(0.5f * (foot + head), {0.05f, 0.5f * glm::length(head - foot), 0.07f}, style.frames, kStd, glm::cross(head - foot, vec3(0, 0, 1)), head - foot);

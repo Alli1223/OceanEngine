@@ -10,7 +10,9 @@
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
 #include <engine/boats/Boat.hpp>
+#include <engine/boats/Gunnery.hpp>
 #include <engine/boats/Mooring.hpp>
+#include <engine/combat/ShotView.hpp>
 #include <engine/core/JobSystem.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
@@ -40,6 +42,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <utility>
@@ -1420,7 +1423,7 @@ void docked() {
         check(linesTied(ship) == 2 && !ship.holding && client.predicted().boat == ship.id, "aboard, at the pier, anchor up");
         check(island && island->village && (island->cellX == 0 && island->cellZ == 0) == village, "of the nearest village");
         check(glm::length(ship.position - start) < 5.0f && ship.water == 0.0f, "and she lies there quietly");
-        check(glm::length(ship.position - client.boats()[1].position) > 25.0f, "clear of the other ship");
+        check(std::ranges::all_of(client.boats().begin() + 1, client.boats().end(), [&](const BoatState& o) { return glm::length(ship.position - o.position) > 25.0f; }), "clear of the other ships");
     }
 }
 
@@ -1443,7 +1446,7 @@ void fleet() {
     run(8.0f);
     if (!client.playing() || client.boats().size() < 2) return check(false, "both ships are there");
     check(client.boats()[0].type == 1 && client.boats()[1].type == 0 && client.predicted().boat == client.boats()[0].id, "both ships are there, everybody starts on the galleon");
-    for (const std::string_view id : {"barge", "junk"}) check(std::ranges::count(client.boats(), shipType(id), &BoatState::type) == 1, "so is every other kind of ship");
+    for (const std::string_view id : {"barge", "junk", "war-galleon"}) check(std::ranges::count(client.boats(), shipType(id), &BoatState::type) == 1, "so is every other kind of ship");
     for (size_t i = 0; i < client.boats().size(); ++i)
         for (size_t k = 0; k < i; ++k) check(glm::length(client.boats()[i].position - client.boats()[k].position) > 35.0f, "each with room to swing");
     const size_t ships = client.boats().size();
@@ -4412,6 +4415,181 @@ void sharedUse() {
     check(clients[1].predicted().use == index && clients[0].others()[0].state.use == index, "now it is the other's turn");
 }
 
+// Cannons: whether they fit where they stand, how they are served, where the shot goes and what it does
+void gunnery() {
+    const uint16_t armed = shipType("war-galleon");
+    for (const BoatType& type : boatTypes()) check(type.guns.size() <= kMaxGuns, type.id + ": her guns fit into a snapshot");
+    const BoatType& type = boatTypes()[armed];
+    check(type.guns.size() == 10 && std::ranges::count(type.stations, StationKind::Cannon, &StationSpec::kind) == 10, "ten guns, each with a place to serve it");
+
+    Tank tank(openSea(0.0f));
+    tank.boat.type = armed;
+    tank.run(3.0f);
+    Walker walker(tank);
+    int served = 0, clear = 0, inPort = 0;
+    for (size_t i = 0; i < type.stations.size(); ++i) {
+        const StationSpec& s = type.stations[i];
+        if (s.kind != StationKind::Cannon) continue;
+        // Somebody can stand there, reach it, and get to it from amidships
+        Body body{s.stand, glm::vec3(0.0f)};
+        resolveSolids(type.solids, {}, body);
+        clear += glm::length(glm::vec2(body.position.x - s.stand.x, body.position.z - s.stand.z)) < 0.01f;
+        walker.p = {};
+        walker.p.boat = tank.boat.id;
+        walker.p.position = s.stand;
+        walker.step(0.0f, 0.0f, s.facing);
+        walker.step(0.0f, 0.0f, s.facing, buttons::Use);
+        served += walker.p.station == static_cast<int>(i);
+        // The barrel looks out through the port, however it is trained
+        const GunSpec& gun = type.guns[s.index];
+        bool through = true;
+        for (const float t : {-gun.maxTraverse, gun.maxTraverse})
+            for (const float e : {gun.lowest, gun.highest}) {
+                const float out = type.hull.halfWidth(gun.trunnion.z, gun.trunnion.y) - std::abs(gun.trunnion.x);
+                through &= std::abs(out * std::tan(t)) + 0.09f < 0.29f && std::abs(out * std::tan(e)) + 0.09f < 0.29f && out < kBarrelLength;
+            }
+        inPort += through;
+    }
+    std::printf("  %d free to stand at, %d taken, %d through the port\n", clear, served, inPort);
+    check(clear == 10 && served == 10 && inPort == 10, "every gun can be served and points out of its port");
+
+    // Port, middle of the waist
+    size_t place = 0;
+    while (type.stations[place].kind != StationKind::Cannon) ++place;
+    const StationSpec& station = type.stations[place];
+    GunState& gun = tank.boat.guns[station.index];
+    GunWork work;
+    PlayerState p;
+    p.boat = tank.boat.id, p.station = static_cast<int8_t>(place);
+    PlayerInput hold, rest;
+    hold.buttons = buttons::Act;
+    auto serve = [&](const PlayerInput& in) { return workGun(work, p, in, &tank.boat, kPlayerStep); };
+    check(gun.load == 1.0f && serve(hold).has_value() && gun.load == 0.0f, "she comes with her guns loaded: a click fires");
+    float seconds = 0.0f;
+    bool early = false;
+    for (; gun.load < 1.0f && seconds < 30.0f; seconds += kPlayerStep) early |= serve(hold).has_value();
+    for (int i = 0; i < 60; ++i) early |= serve(hold).has_value();
+    std::printf("  loaded in %.1f s\n", d(seconds));
+    check(!early && std::abs(seconds - kLoadSeconds) < 0.2f, "loading takes a while, and does not fire it by itself");
+    serve(rest);
+    gun.load = 0.5f;
+    serve(rest);
+    check(gun.load == 0.5f, "half loaded stays half loaded");
+    gun.load = 1.0f;
+    for (int i = 0; i < 600; ++i) operateStation(tank.boat, station, {1.0f, 1.0f}, kPlayerStep);
+    const GunSpec& spec = type.guns[station.index];
+    check(std::abs(gun.traverse - spec.maxTraverse) < 1e-4f && std::abs(gun.elevation - spec.highest) < 1e-4f && gunAim(tank.boat, station.index).direction.z > 0.1f, "to port, right is forwards; it stops at the edge of the port");
+    const float far = gunRange(tank.boat, station.index);
+    for (int i = 0; i < 600; ++i) operateStation(tank.boat, station, {-1.0f, -1.0f}, kPlayerStep);
+    const float near = gunRange(tank.boat, station.index);
+    std::printf("  carries %.0f to %.0f m\n", d(near), d(far));
+    check(near < 50.0f && far > 150.0f, "raising the muzzle carries further");
+
+    // Into the water, as far as promised; and into a ship
+    auto shoot = [&](std::vector<BoatState>& boats) {
+        Shots shots;
+        auto shot = *serve(hold);
+        serve(rest);
+        shot.fired = tank.time;
+        const float promised = gunRange(tank.boat, station.index);
+        shots.fire(shot);
+        std::vector<Strike> ended;
+        double t = tank.time;
+        for (int i = 0; i < 900 && ended.empty(); ++i) t += kServerStep, tank.sim.sea->setTime(t), ended = shots.step(t, boats, tank.sim);
+        gun.load = 1.0f;
+        return std::pair(ended.empty() ? Strike{} : ended.front(), promised);
+    };
+    gun.traverse = 0.0f, gun.elevation = 0.10f;
+    std::vector<BoatState> alone{tank.boat};
+    const auto [splash, promised] = shoot(alone);
+    const float flew = glm::length(glm::vec2(splash.shot.at(splash.shot.flight).x - splash.shot.from.x, splash.shot.at(splash.shot.flight).z - splash.shot.from.z));
+    std::printf("  flew %.1f m, the gauge said %.1f m\n", d(flew), d(promised));
+    check(splash.shot.end == ShotEnd::Water && std::abs(flew - promised) < 4.0f, "it falls into the sea where the gauge says, and leaves its own ship alone");
+    gun.elevation = -0.02f;
+    const GunAim aim = gunAim(tank.boat, station.index);
+    std::vector<BoatState> two{tank.boat, makeBoat(0, 2, tank.boat.position + glm::vec3(aim.direction.x, 0.0f, aim.direction.z) * 35.0f + glm::vec3(0.0f, 0.0f, -2.5f), 0.0f)};
+    two[1].position.y = 0.0f;
+    const auto [hit, unused] = shoot(two);
+    (void)unused;
+    check(hit.shot.end == ShotEnd::Ship && hit.shot.struck == 2 && hit.boat == &two[1] && hit.velocity.x > 30.0f && hit.local.x < 0.0f, "a ship in the way is hit, on the side it came from");
+    check(hit.boat && holeFrom(hit) > 0, "and holed");
+    BoatState iron = makeBoat(shipType("barge"), 3, two[1].position, 0.0f);
+    Strike low = hit, high = hit;
+    low.boat = high.boat = &two[1], low.local.y = 0.0f, high.local.y = 1.6f;
+    const int oakLow = holeFrom(low), oakHigh = holeFrom(high);
+    low.boat = high.boat = &iron;
+    check(oakLow == 2 && oakHigh == 1 && holeFrom(low) == 1 && holeFrom(high) == 0, "worse near the waterline, and iron takes more than oak");
+    gun.elevation = 0.12f;
+    const auto [over, unused2] = shoot(two);
+    (void)unused2;
+    check(over.shot.end == ShotEnd::Water, "aimed too high, it flies over her");
+    Shots many;
+    for (int i = 0; i < 60; ++i) many.fire({.fired = tank.time});
+    check(many.list().size() == kMaxShots, "there is an end to how many are kept");
+}
+
+// A real server: somebody mans a gun, fires at the ship alongside, and both see and hear about it
+void sharedGuns() {
+    SessionConfig c = openSea(0.2f);
+    c.ship = shipType("war-galleon");
+    c.fleet = true;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.05f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    PlayerControls gunner;
+    std::set<uint16_t> seen;
+    bool struck = false, flash = false;
+    ShotView view;
+    auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            clients[0].update(0.0102f, gunner), clients[1].update(0.0102f, {});
+            gunner.use = false, gunner.look = {};
+            for (const Shot& s : clients[1].shots()) seen.insert(s.id);
+            view.update(clients[1].shots(), clients[1].viewTime(), {1.0f, 0.0f}, clients[1].sea());
+            flash |= !view.instances(PropKind::GunFlash).empty();
+            for (const AdventureEvent& e : clients[1].adventure().events) struck |= e.kind == EventKind::Struck && e.player == clients[0].id();
+        }
+    };
+    run(3.0);
+    if (!clients[0].playing() || !clients[1].playing()) return check(false, "both get in");
+    const BoatType& type = boatTypes()[c.ship];
+    size_t place = 0;
+    while (type.stations[place].kind != StationKind::Cannon) ++place;
+    const uint32_t gun = type.stations[place].index;
+    uint16_t target = 0;
+    server.modifyBoats([&](std::vector<BoatState>& boats) { // the next one lies close by on the port side
+        BoatState& other = *std::ranges::find_if(boats, [&](const BoatState& b) { return b.type == shipType("galleon"); });
+        other.rotation = boats[0].rotation;
+        other.position = boats[0].position + boats[0].rotation * glm::vec3(30.0f, 0.0f, 0.0f);
+        other.holding = false, other.cable = 0.0f, other.velocity = other.spin = glm::vec3(0.0f);
+        target = other.id;
+    });
+    server.movePlayer(clients[0].id(), type.stations[place].stand);
+    run(0.6);
+    gunner.use = true;
+    run(0.6);
+    check(clients[0].predicted().station == static_cast<int>(place), "at the gun");
+    gunner.act = true;
+    run(3.0);
+    const auto after = [&](size_t k) { return *findBoat(clients[k].boats(), target); };
+    std::printf("  %zu shots seen, %d holes, gun loaded to %.2f\n", seen.size(), openLeaks(after(1)), d(clients[1].boats()[0].guns[gun].load));
+    check(seen.size() == 1 && flash, "the other sees it fire, once");
+    check(openLeaks(after(0)) == 1 && after(0).leaks == after(1).leaks && struck, "the ship alongside is holed, and all hear of it");
+    const float half = clients[1].boats()[0].guns[gun].load;
+    check(half > 0.2f && half < 0.6f, "both see it being loaded again");
+    run(6.0);
+    check(clients[1].boats()[0].guns[gun].load == 1.0f && seen.size() == 1, "ready, and it waits for the word");
+    gunner.act = false;
+    run(0.2);
+    gunner.act = true;
+    run(1.0);
+    check(seen.size() == 2, "a click, and it fires again");
+}
+
 // --- Fishing
 
 struct Angling { // somebody at the rail with a rod, on a ship that is wherever `way` takes her
@@ -4908,7 +5086,7 @@ void castingOff() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
             std::printf("%s\n", name);

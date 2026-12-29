@@ -210,4 +210,25 @@ Clip bellStroke(Rng& rng, int) { // the same bell, once, left to ring
     return {out, {}};
 }
 
+Clip cannonFire(Rng& rng, int) {
+    // The crack, the boom that is felt more than heard, and the roll that comes back over the water
+    Samples out = silence(4.2f);
+    puff(out, 0.0f, 0.0004f, 0.010f, 2600.0f, 0.5f, 1.6f, rng.next());
+    puff(out, 0.0f, 0.001f, 0.09f, 420.0f, 0.5f, 2.4f, rng.next());
+    puff(out, 0.005f, 0.004f, 0.30f, 130.0f, 0.6f, 3.0f, rng.next());
+    ring(out, 0.0f, rng.range(44.0f, 52.0f), 0.28f, 1.7f, 0.9f);
+    ring(out, 0.0f, rng.range(76.0f, 88.0f), 0.16f, 1.0f, 0.7f);
+    for (int i = 0; i < 6; ++i) puff(out, 0.25f + 0.32f * static_cast<float>(i) + rng.range(0.0f, 0.15f), 0.08f, 0.35f, rng.range(90.0f, 210.0f), 0.6f, 0.7f / (1.0f + 0.7f * static_cast<float>(i)), rng.next());
+    fadeOut(out, 1.2f);
+    return {out, {}};
+}
+Clip cannonLoad(Rng& rng, int) {
+    Samples out = silence(0.8f);
+    puff(out, 0.0f, 0.09f, 0.05f, rng.range(800.0f, 1200.0f), 0.8f, 0.35f, rng.next()); // the rammer slides in
+    thud(out, rng, 0.17f, 0.8f, 0.6f);
+    clink(out, rng, 0.18f, rng.range(520.0f, 700.0f), 0.05f, 0.25f);
+    fadeOut(out, 0.2f);
+    return {out, {}};
+}
+
 } // namespace ocean::sounds

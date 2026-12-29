@@ -54,7 +54,7 @@ std::optional<ShipPanel::Wish> ShipPanel::draw(Ui& ui, uint16_t there) {
             draw.text({x, row.lo.y + 21.0f}, ship.name, {.size = 26.0f, .color = chosen ? kRed : kInk});
             draw.text({x, row.lo.y + 48.0f}, ship.about, {.size = 18.0f, .color = kInk, .wrap = wide});
             const auto sails = ship.sails.size();
-            draw.text({x, row.hi.y - 14.0f}, std::format("{:.0f} m long     {} {}     {:.0f} knots", static_cast<double>(2.0f * boatModel(static_cast<uint16_t>(i)).halfLength), sails, sails == 1 ? "sail" : "sails", static_cast<double>(1.944f * ship.topSpeed)), {.size = 17.0f, .color = kFaded});
+            draw.text({x, row.hi.y - 14.0f}, std::format("{:.0f} m long     {} {}{}     {:.0f} knots", static_cast<double>(2.0f * boatModel(static_cast<uint16_t>(i)).halfLength), sails, sails == 1 ? "sail" : "sails", ship.guns.empty() ? "" : std::format("     {} cannons", ship.guns.size()), static_cast<double>(1.944f * ship.topSpeed)), {.size = 17.0f, .color = kFaded});
         }
     }
     if (boardButton(ui, "take", Rect::at(foot.centre() - glm::vec2(140.0f, 24.0f), {280.0f, 48.0f}), "Take this ship", 26.0f, !m_taken)) m_taken = true;

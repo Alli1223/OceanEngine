@@ -20,6 +20,8 @@
 #include <engine/audio/SoundBank.hpp>
 #include <engine/audio/Soundscape.hpp>
 #include <engine/boats/BoatView.hpp>
+#include <engine/combat/ShotView.hpp>
+#include "engine/combat/ShotView.hpp"
 #include <engine/items/ItemView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/multiplayer/GameServer.hpp>
@@ -86,6 +88,7 @@ struct LaunchOptions : SessionOptions {
     bool fullStore = false;   // host: one of every piece of furniture in the ship's store
     std::string show;         // open this at once (tests, screenshots): title, join, connecting, pause, settings, trade, deliveries, shop, store, chart, creator, barber
     std::optional<int> post;  // host: our player at this station of the ship, steering or hauling (BoatType::stations)
+    std::optional<float> salvo;      // for pictures: a broadside to port, fired this many seconds ago
     std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
     std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
@@ -158,6 +161,7 @@ private:
     void drawAdventureSettings();
     void fillStore();
     void holeShip(int size);
+    std::vector<ocean::Shot> salvo(float age) const; // LaunchOptions::salvo
     void handOut(uint8_t type); // host: an item at the feet of our player
 
     LaunchOptions m_options;
@@ -166,6 +170,7 @@ private:
     std::unique_ptr<ocean::GameClient> m_client;
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
+    ocean::ShotView m_shotView;
     ocean::Appearance m_look = ocean::Appearance::ordinary(); // of the player: chosen in the menu, or at a barber's
     std::optional<CharacterStage> m_stage; // LaunchOptions::stage
     size_t m_staged = 0;

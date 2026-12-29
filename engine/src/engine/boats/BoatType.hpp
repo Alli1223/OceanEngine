@@ -26,6 +26,7 @@ namespace ocean {
 inline constexpr size_t kMaxSails = 4;
 inline constexpr size_t kMaxLines = 4; // mooring lines
 inline constexpr size_t kMaxLeaks = 8;
+inline constexpr size_t kMaxGuns = 12;
 
 struct HullSection {
     float z;
@@ -57,12 +58,12 @@ struct SailSpec {
     glm::vec3 sheet{0.0f};
 };
 
-enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump };
+enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump, Cannon };
 struct StationSpec {
     StationKind kind = StationKind::Helm;
     glm::vec3 stand{0.0f}; // feet of the person using it
     float facing = 0.0f;   // yaw, 0 = towards the bow
-    uint32_t index = 0;    // which sail
+    uint32_t index = 0;    // which sail or gun
 };
 
 struct LadderSpec {
@@ -85,14 +86,21 @@ struct CrowsNest {
 
 // Visible pieces and what moves them. Those of a boom are modelled along +X, the foot of the sail at y = 0:
 // Boom only swings, BoomSail is hoisted from there, BoomFurled is the bundle that is left on it.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Boom, BoomSail, BoomFurled };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Boom, BoomSail, BoomFurled, Gun, GunCarriage };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
     glm::vec3 pivot{0.0f};
-    uint32_t index = 0; // which sail
+    uint32_t index = 0; // which sail or gun
     float yaw = 0.0f, scale = 1.0f;
     float tilt = 0.0f; // towards the stern, for things to be read from the helm
+};
+
+// A cannon at the rail, worked from its station (boats/Gunnery.hpp).
+struct GunSpec {
+    glm::vec3 trunnion{0.0f}; // what the barrel turns on, when it is run out
+    float side = 1.0f;        // 1 = it points to port, -1 = to starboard
+    float maxTraverse = 0.22f, lowest = -0.07f, highest = 0.26f; // radians
 };
 
 // Enclosed space the whole width of the hull: dry, dim, and out of the rain.
@@ -164,6 +172,7 @@ struct BoatType {
     std::vector<Room> rooms;    // at most kHullRooms
     std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
     Flood flood;
+    std::vector<GunSpec> guns; // at most kMaxGuns; addCannon()
     // Ships of the islanders (traffic/TradeFleet.hpp)
     float trade = 1.0f;           // how common she is among those who trade; 0 = never seen there
     std::vector<glm::vec3> cargo; // on deck, where they stow their goods, in this order
@@ -217,6 +226,9 @@ void addCompass(BoatType& type, float deck, float wheelZ);
 // A bell in its little belfry, across the deck at `foot`.
 void addBell(BoatType& type, glm::vec3 foot);
 
+// A cannon that looks out through the bulwark at z, on this deck, with the place to work it from.
+void addCannon(BoatType& type, float deck, float z, float side);
+
 // On the inside of the skin.
 LeakSite leakInSide(const HullShape& hull, float z, float y, float side);
 
@@ -224,6 +236,7 @@ BoatType sloop();
 BoatType galleon(ShipStyle style = ShipStyle::Wooden);
 BoatType barge();
 BoatType junk();
+BoatType warGalleon();
 // Every boat type in the game. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();
 

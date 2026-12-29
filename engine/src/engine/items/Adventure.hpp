@@ -53,7 +53,7 @@ struct Hole {
 enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, NothingHere, Sold, TooManyMaps, NoMapsLeft, Bought, CannotAfford, StoreFull, ShipFull, SoldBack, Holed, Foundering, ShipLost,
                                 BoughtGoods, SoldGoods, JobTaken, Delivered, DeliveredLate, JobLost, TooManyJobs, PierFull, Knocked, WishGranted, Called, MarkReached, BellRung,
                                 Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
-                                RegardRose, FestivalCalled, FestivalPresent, Count };
+                                RegardRose, FestivalCalled, FestivalPresent, Struck, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;

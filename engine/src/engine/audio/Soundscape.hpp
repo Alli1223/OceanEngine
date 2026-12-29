@@ -43,6 +43,7 @@ private:
 std::unique_ptr<SoundLayer> makeSeaLayer();
 std::unique_ptr<SoundLayer> makeWeatherLayer();
 std::unique_ptr<SoundLayer> makeShipLayer();
+std::unique_ptr<SoundLayer> makeShotLayer();
 std::unique_ptr<SoundLayer> makePeopleLayer();
 std::unique_ptr<SoundLayer> makeUseLayer();
 std::unique_ptr<SoundLayer> makeFishingLayer();

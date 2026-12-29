@@ -183,6 +183,10 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
                 p.position += to * std::min(1.0f, 4.0f * dt / std::max(glm::length(to), 1e-3f)); // steps up to it
                 p.velocity = glm::vec3(0.0f);
                 p.grounded = true;
+                if (stations[static_cast<size_t>(p.station)].kind == StationKind::Cannon) { // loading, or about to fire
+                    p.acting = (in.buttons & buttons::Act) != 0;
+                    p.tool = Tool::Hands;
+                }
             }
             return;
         }
