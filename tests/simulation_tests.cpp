@@ -1,5 +1,6 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include "engine/boats/types/GreatBritainLayout.hpp"
 #include "engine/boats/Damage.hpp"
 #include <DedicatedServer.hpp>
 #include <Keeper.hpp>
@@ -201,6 +202,7 @@ void seaworthy(std::string_view id) {
 void bigShip() { seaworthy("galleon"); }
 void bargeAtSea() { seaworthy("barge"); }
 void junkAtSea() { seaworthy("junk"); }
+void greatBritainAtSea() { seaworthy("great-britain"); }
 
 // Sailing hard into and across big waves: how far does the sea climb up the hull?
 void slamming() {
@@ -802,7 +804,7 @@ void mooring(uint16_t type, float swell, WeatherMode weather) {
     for (; steps < 600 && !(w.boat == 0 && w.grounded); ++steps) walk(-out);
     std::printf("  ashore after %.1f s at y %.2f\n", steps / 60.0, d(w.position.y));
     check(w.boat == 0 && w.mode == PlayerMode::Walk && w.position.y > 1.0f, "one can step off onto the pier");
-    for (int i = 0; i < 15; ++i) walk(-out);
+    for (int i = 0; i < 15 && glm::dot(berth.edge - w.position, out) < 1.4f; ++i) walk(-out); // from a high deck one lands further in, and it is a narrow pier
     for (steps = 0; steps < 900 && !(w.boat == 1 && w.mode == PlayerMode::Walk && w.grounded); ++steps) {
         glm::vec3 to = w.boat ? out : t.boat.toWorld({stand.x, 0, stand.z}) - w.position;
         to.y = 0;
@@ -838,6 +840,7 @@ void mooringBig(std::string_view id) {
 void mooringGalleon() { mooringBig("galleon"); }
 void mooringBarge() { mooringBig("barge"); }
 void mooringJunk() { mooringBig("junk"); }
+void mooringGreatBritain() { mooringBig("great-britain"); }
 
 void grounding() {
     SessionConfig c;
@@ -1342,6 +1345,47 @@ void roomsOfJunk() {
     }, {{0.0f, 1.35f, -5.8f}, {-0.1f, 1.35f, -10.2f}, {1.0f, -1.35f, -1.0f}, {-0.1f, -1.35f, -6.6f}, {-0.8f, -1.35f, 2.7f}, {0.0f, 2.1f, 11.6f}, {0.0f, 3.75f, -8.5f}, {0.9f, 3.75f, -11.2f}});
 }
 
+void roomsOfGreatBritain() {
+    using namespace great_britain_layout;
+    std::vector<Stop> tour;
+    const auto go = [&](const char* name, float x, float y, float z) { tour.push_back({name, {x, y, z}}); };
+    const auto cabin = [&](const char* name, float side, float wall, float y, float z, float passage) { // in at the door and out again
+        go(name, side * passage, y, z), go(name, side * (wall - 0.55f), y, z), go(name, side * (wall + 0.65f), y, z), go(name, side * (wall - 0.55f), y, z), go(name, side * passage, y, z);
+    };
+    go("on deck", 2.5f, kMain, -17.8f), go("companionway", 0.0f, kMain, -18.4f), go("promenade saloon", 0.0f, kProm, -22.3f), go("beside the stairs", 1.55f, kProm, -23.2f);
+    for (const float side : {1.0f, -1.0f}) {
+        go("along the saloon", side * 1.55f, kProm, -22.6f), go("along the saloon", side * 1.55f, kProm, -19.85f);
+        for (const float aft : {-18.8f, -23.6f, -28.4f, -33.2f, -38.0f}) cabin("a stateroom", side, kCabins, kProm, aft + kStateroomDoor, aft > -20.0f || aft < -25.0f ? 1.75f : 1.55f), aft == -23.6f ? go("past the chess players", side * 1.55f, kProm, -23.4f) : void();
+        go("after end of the saloon", side * 1.6f, kProm, -36.9f);
+        if (side > 0.0f) go("captain's door", 0.0f, kProm, -37.3f), go("captain's cabin", 0.0f, kProm, -39.4f), go("by the four-poster", 1.8f, kProm, -42.5f), go("out again", 0.0f, kProm, -39.4f), go("saloon", 0.0f, kProm, -37.0f);
+    }
+    go("forward again", -1.75f, kProm, -29.5f), go("forward again", -1.55f, kProm, -23.6f), go("head of the lower stairs", 0.0f, kProm, -23.6f), go("dining saloon", 0.0f, kSaloon, -27.9f);
+    go("the pantry's door", 0.0f, kSaloon, -31.4f), go("pantry", 0.0f, kSaloon, -33.5f), go("saloon", 0.0f, kSaloon, -31.4f), go("between the columns", 1.2f, kSaloon, -27.0f), go("forward", 1.2f, kSaloon, -18.0f), go("past the piano", 1.2f, kSaloon, -15.6f);
+    go("door of the baths", 1.9f, kSaloon, -14.3f), go("door of the baths", 1.9f, kSaloon, -13.2f), go("over the engine", 3.2f, kSaloon, -13.3f);
+    for (const float z : kMidDoors) cabin("a bathroom", 1.0f, kSides, kSaloon, z, 3.35f);
+    go("round the uptake", 3.3f, kSaloon, 4.8f), go("round the uptake", 0.0f, kSaloon, 5.2f), go("stores", 0.0f, kSaloon, 7.0f), go("beside the stairs", 1.4f, kSaloon, 9.5f), go("head of the hold's stairs", 2.6f, kSaloon, 13.4f), go("main hold", 2.6f, kHold, 9.5f);
+    go("in the hold", 1.2f, kHold, 9.0f), go("the hold's middle", 0.9f, kHold, 12.0f), go("fore door", 0.0f, kHold, 21.2f), go("fore hold", 0.0f, kHold, 26.0f), go("back", 0.0f, kHold, 21.2f), go("past the mast", 0.9f, kHold, 12.0f), go("after door", 0.0f, kHold, 6.8f), go("boiler room", 0.0f, kHold, 5.3f), go("round the boilers", 2.75f, kHold, 5.2f), go("stokehold", 2.75f, kHold, -0.6f), go("furnaces", 0.0f, kHold, -1.6f);
+    go("beside the engine", 1.8f, kHold, -4.0f), go("beside the engine", 1.8f, kHold, -10.4f), go("wine and spirits", 1.7f, kHold, -14.6f), go("wine and spirits", 1.7f, kHold, -21.2f), go("after hold", 1.7f, kHold, -23.0f), go("treasure", 1.0f, kHold, -31.8f), go("back", 1.7f, kHold, -23.0f), go("back", 1.7f, kHold, -13.0f), go("over the shaft", -0.9f, kHold, -11.0f), go("engine room", -1.75f, kHold, -9.4f), go("engine room's stairs", -1.9f, kSaloon, -13.0f);
+    go("starboard side", -3.2f, kSaloon, -13.2f);
+    for (const float z : kMidDoors) cabin("a bathroom", -1.0f, kSides, kSaloon, z, 3.35f);
+    go("round the uptake", -3.3f, kSaloon, 4.8f), go("stores", 0.0f, kSaloon, 5.2f), go("stores", 0.0f, kSaloon, 7.5f), go("past the mast", -0.9f, kSaloon, 11.0f), go("steerage", 0.0f, kSaloon, 14.8f), go("steerage", 0.0f, kSaloon, 19.2f), go("round the stove", 1.4f, kSaloon, 20.5f), go("beside the stairs", 1.5f, kSaloon, 24.9f), go("forward", 0.4f, kSaloon, 25.3f), go("boatswain's door", 0.0f, kSaloon, 29.3f), go("boatswain's store", 0.0f, kSaloon, 31.0f), go("out", 0.0f, kSaloon, 29.3f), go("foot of the stairs", 0.0f, kSaloon, 25.0f), go("second class", 0.0f, kProm, 21.3f);
+    for (const float side : {1.0f, -1.0f}) {
+        go("past the lower stairs", side * 1.35f, kProm, 21.1f);
+        for (size_t i = 3; i-- > 0;) cabin("a second class cabin", side, kCabins, kProm, kSecondCabins[i] + kSecondDoor, 1.35f), i == 1 ? go("past the bench", side * 1.15f, kProm, 20.6f) : void(), i == 1 ? go("past the bench", side * 1.15f, kProm, 18.6f) : void();
+        go("the galley's door", 0.0f, kProm, 14.8f);
+        if (side > 0.0f) go("galley", 0.0f, kProm, 13.0f), go("round the mast", 1.2f, kProm, 11.2f), go("galley", 1.2f, kProm, 7.6f), go("galley", 4.8f, kProm, 7.7f), go("at the ranges", 4.8f, kProm, 9.2f), go("galley", 4.8f, kProm, 7.7f), go("galley", 1.2f, kProm, 7.6f), go("after door", 0.0f, kProm, 6.8f), go("round the engine", 0.0f, kProm, 5.0f);
+        if (side > 0.0f) for (const float way : {1.0f, -1.0f}) {
+            go("round the engine", way * 3.3f, kProm, 4.8f);
+            for (const float z : {kMidDoors[2], kMidDoors[1], kMidDoors[0]}) cabin("library, surgeon, officers", way, kSides, kProm, z, 3.35f);
+            go("abaft the engine", way * 3.2f, kProm, -13.2f), go("door of the saloon", way * 1.9f, kProm, -13.2f), go("saloon", way * 1.9f, kProm, -14.7f), go("back", way * 1.9f, kProm, -13.2f), go("back", way * 3.2f, kProm, -13.2f), go("forward", way * 3.3f, kProm, 4.8f), go("forward", 0.0f, kProm, 5.0f);
+        }
+        if (side > 0.0f) go("galley", 0.0f, kProm, 7.0f), go("galley", 1.2f, kProm, 11.2f), go("door", 0.0f, kProm, 13.0f), go("second class", 0.0f, kProm, 15.0f), go("past the stairs", -1.35f, kProm, 17.0f), go("forward", -1.2f, kProm, 20.6f);
+    }
+    go("past the stairs", 1.35f, kProm, 17.0f), go("forward", 1.2f, kProm, 20.6f), go("past the lower stairs", 1.4f, kProm, 25.6f), go("crew's door", 0.0f, kProm, 27.4f), go("crew's quarters", 0.0f, kProm, 29.0f), go("among the bunks", 0.8f, kProm, 31.6f), go("round the crew's stairs", 1.0f, kProm, 35.5f), go("foot of the stairs", 0.0f, kProm, 38.0f), go("on deck", 0.0f, kMain, 34.4f);
+    go("past the foremast", 1.4f, kMain, 32.0f), go("beside the skylight", 2.2f, kMain, 27.0f), go("forward", 1.6f, kMain, 35.0f), go("round the capstan", 1.4f, kMain, 40.0f), go("bow", 0.0f, kMain, 44.2f), go("capstan", -1.4f, kMain, 40.0f), go("past the stairs", -1.6f, kMain, 35.0f), go("starboard side", -3.0f, kMain, 24.0f), go("waist", -3.0f, kMain, 8.0f), go("past the funnel", -3.0f, kMain, 0.0f), go("past the engine's skylight", -3.0f, kMain, -12.0f), go("aft", -3.0f, kMain, -34.0f), go("helm", -1.0f, kMain, -43.2f), go("stern", -0.9f, kMain, -45.9f);
+    visit("great-britain", tour, {{0.0f, kProm, -39.6f}, {0.0f, kProm, -30.0f}, {4.0f, kProm, -29.45f}, {4.6f, kProm, -10.0f}, {0.0f, kProm, 8.0f}, {0.0f, kProm, 20.8f}, {0.0f, kProm, 38.6f}, {0.0f, kSaloon, -30.0f}, {3.3f, kSaloon, -5.0f}, {0.0f, kSaloon, 16.0f}, {0.0f, kSaloon, 33.0f}, {0.9f, kHold, -28.0f}, {1.8f, kHold, -3.0f}, {0.0f, kHold, 16.0f}, {0.0f, kHold, 27.0f}, {0.0f, kMain, 44.0f}, {1.5f, kMain, -44.5f}});
+}
+
 void ashore() {
     SessionConfig c;
     Tank t(c);
@@ -1525,7 +1569,7 @@ void fleet() {
     run(8.0f);
     if (!client.playing() || client.boats().size() < 2) return check(false, "both ships are there");
     check(client.boats()[0].type == 1 && client.boats()[1].type == 0 && client.predicted().boat == client.boats()[0].id, "both ships are there, everybody starts on the galleon");
-    for (const std::string_view id : {"barge", "junk", "war-galleon"}) check(std::ranges::count(client.boats(), shipType(id), &BoatState::type) == 1, "so is every other kind of ship");
+    for (const std::string_view id : {"barge", "junk", "war-galleon", "great-britain"}) check(std::ranges::count(client.boats(), shipType(id), &BoatState::type) == 1, "so is every other kind of ship");
     for (size_t i = 0; i < client.boats().size(); ++i)
         for (size_t k = 0; k < i; ++k) check(glm::length(client.boats()[i].position - client.boats()[k].position) > 35.0f, "each with room to swing");
     const size_t ships = client.boats().size();
@@ -3131,7 +3175,22 @@ void furnishing() {
     for (size_t i = 0; exact && i < full.fittings.size(); ++i) exact = back.fittings[i].position == full.fittings[i].position && back.fittings[i].yaw == full.fittings[i].yaw && back.fittings[i].type == full.fittings[i].type;
     std::printf("  a full ship takes %zu bytes\n", w.data().size());
     check(exact, "arrives exactly as sent");
-    check(w.data().size() < 1380, "in one packet");
+    check(w.data().size() < kMaxParts * 1000, "in as few packets as a message may be cut up into");
+    // The longest ship's own furniture, from end to end
+    const auto& longest = *std::ranges::max_element(ships, {}, [](const BoatType& type) { return type.hull.zMax() - type.hull.zMin(); });
+    FittedBoat long1{1, 9, {}}, long2;
+    for (const Furnishing& f : longest.furnishings) long1.fittings.push_back(rounded({1, 0, 0, f.at, f.yaw}));
+    bool near = long1.fittings.size() <= kMaxFittings;
+    for (size_t i = 0; near && i < long1.fittings.size(); ++i) near = glm::length(long1.fittings[i].position - longest.furnishings[i].at) < 0.002f;
+    check(near, "however long she is, everything stays in its place");
+    ByteWriter w2;
+    serialize(w2, long1);
+    ByteReader r2(w2.data());
+    serialize(r2, long2);
+    exact = r2.ok() && long2.fittings.size() == long1.fittings.size();
+    for (size_t i = 0; exact && i < long1.fittings.size(); ++i) exact = long2.fittings[i].position == long1.fittings[i].position;
+    std::printf("  %s: %zu pieces, %zu bytes\n", longest.name.c_str(), long1.fittings.size(), w2.data().size());
+    check(exact, "and arrives there");
 
     // Changing ships and coming back
     const size_t mine = count();
@@ -3689,7 +3748,7 @@ void damage() {
         stepDamage(ships[1], 0.0f, true, rng, 1.0f / 60.0f);
         check(openLeaks(ships[1]) == 1, "but not everything");
     }
-    for (const uint16_t type : {uint16_t{0}, uint16_t{1}, shipType("barge"), shipType("junk")}) {
+    for (const uint16_t type : {uint16_t{0}, uint16_t{1}, shipType("barge"), shipType("junk"), shipType("great-britain")}) {
         Tank t(openSea(1.5f));
         t.boat = makeBoat(type, 1, {4000.0f, 0.0f, 4000.0f}, 0.3f);
         const BoatType& spec = t.boat.spec();
@@ -3750,7 +3809,7 @@ void damage() {
         w.p.acting = false;
         w.p.pitch = -0.4f;
         const glm::vec3 below = type == 0 ? glm::vec3(0.0f, spec.flood.floor, 2.4f) : glm::vec3(0.7f, spec.flood.floor, 3.4f);
-        const glm::vec3 above = type == 0 ? glm::vec3(1.1f, spec.flood.floor, 2.4f) : glm::vec3(0.0f, 2.5f, 5.2f);
+        const glm::vec3 above = type == 0 ? glm::vec3(1.1f, spec.flood.floor, 2.4f) : spec.id == "great-britain" ? glm::vec3(0.0f, spec.ladders[0].top, 5.2f) : glm::vec3(0.0f, 2.5f, 5.2f);
         HullWork work;
         int trips = 0;
         auto click = [&](glm::vec3 where, float yaw) {
@@ -6137,7 +6196,7 @@ void castingOff() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
                                                         {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"older_world", olderWorld}, {"gathering", gathering}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     bool any = false;

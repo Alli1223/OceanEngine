@@ -237,6 +237,7 @@ BoatType galleon(ShipStyle style = ShipStyle::Wooden);
 BoatType barge();
 BoatType junk();
 BoatType warGalleon();
+BoatType greatBritain();
 // Every boat type in the game. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();
 

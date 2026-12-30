@@ -54,7 +54,7 @@ float waterDepth(vec3 P, FrameData f) {
         float y;
         vec2 l = hullLocalXZ(f.hulls, i, P, y);
         if (abs(l.x) < hullHalfWidth(f.hulls, i, l.y, y) - 0.05) return -1.0; // the inside is dry
-        if (abs(l.x) < 7.0 && l.y > extent.x - 2.0 && l.y < extent.y + 4.0) return min(depth, -y);
+        if (abs(l.x) < max(7.0, f.hulls.h[i].sections[16].x + 2.4) && l.y > extent.x - 2.0 && l.y < extent.y + 4.0) return min(depth, -y);
     }
     return depth;
 }

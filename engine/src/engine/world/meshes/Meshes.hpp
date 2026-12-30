@@ -120,6 +120,14 @@ void meshAnchor(MeshBuilder&);
 void meshAnchorCable(MeshBuilder&);
 void meshShipFlag(MeshBuilder&);
 
+// GreatBritain.cpp
+void meshGreatBritainHull(MeshBuilder&);
+void meshGreatBritainInterior(MeshBuilder&);
+void meshGreatBritainRudder(MeshBuilder&);
+void meshGreatBritainSail(MeshBuilder&, bool course);
+void meshGreatBritainBoom(MeshBuilder&);
+void meshGreatBritainFurled(MeshBuilder&);
+void meshGreatBritainSpanker(MeshBuilder&);
 // Galleon.cpp
 void meshGalleonHull(MeshBuilder&, ShipStyle, bool armed = false);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);

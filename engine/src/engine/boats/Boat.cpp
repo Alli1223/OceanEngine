@@ -15,15 +15,17 @@ namespace ocean {
 namespace {
 
 constexpr float kWater = 1025.0f, kGravity = 9.81f;
-constexpr int kColumnsZ = 16, kColumnsX = 6;
+constexpr int kColumnsX = 6;
+// Fore and aft: no pier post may slip in between the points of a long hull.
+int columnsAlong(const HullShape& hull) { return std::max(16, 2 * static_cast<int>(std::ceil((hull.zMax() - hull.zMin()) / 4.2f))); }
 
 BoatModel buildModel(const BoatType& type) {
     BoatModel m;
     m.volume = 0.0f;
     const HullShape& hull = type.hull;
-    const float length = hull.zMax() - hull.zMin(), dz = length / kColumnsZ;
+    const float length = hull.zMax() - hull.zMin(), dz = length / static_cast<float>(columnsAlong(hull));
     float volume = 0.0f, moment = 0.0f, depth = 0.0f, height = 0.0f;
-    for (int i = 0; i < kColumnsZ; ++i) {
+    for (int i = 0; i < columnsAlong(hull); ++i) {
         const float z = hull.zMin() + dz * (static_cast<float>(i) + 0.5f);
         const HullSection s = hull.at(z);
         const float dx = 2.0f * s.halfBeam / kColumnsX;
@@ -82,9 +84,9 @@ bool overTheSide(const BoatType& type, glm::vec3 local, float margin) {
 
 void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out) {
     const HullShape& hull = boat.spec().hull;
-    constexpr int kBoxes = 7;
-    const float dz = (hull.zMax() - hull.zMin()) / kBoxes;
-    for (int i = 0; i < kBoxes; ++i) {
+    const int boxes = std::max(7, static_cast<int>((hull.zMax() - hull.zMin()) / 5.0f));
+    const float dz = (hull.zMax() - hull.zMin()) / static_cast<float>(boxes);
+    for (int i = 0; i < boxes; ++i) {
         const float z = hull.zMin() + dz * (static_cast<float>(i) + 0.5f);
         const HullSection s = hull.at(z);
         out.push_back({boat.toWorld({0.0f, 0.5f * (s.keel + s.rim), z}), {0.93f * s.halfBeam, 0.5f * (s.rim - s.keel), 0.5f * dz}, boat.heading()});

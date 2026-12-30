@@ -46,6 +46,7 @@ enum class PropKind : uint16_t {
     WeaponStall, ArcheryTarget, TrainingDummy,
     BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
     JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
+    GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,

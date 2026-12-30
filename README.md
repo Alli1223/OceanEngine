@@ -104,7 +104,7 @@ Good to know:
 - While nobody is there, time stands still.
 - In a new world the first player to join chooses the ship at the pier; the others see who is
   choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
-  `--ship galleon`, `galleon-80s`, `sloop`, `barge` or `junk` in the settings nobody is asked.
+  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon` or `great-britain` in the settings nobody is asked.
 - The world starts at a harbour town of 50 houses. `--world size=210` makes it a village.
 - The world is made from the settings. What the crew has changed is saved: see below.
 
@@ -170,6 +170,7 @@ anchor nearby. The host can change ships in the menu.
 | `barge` | Dutch barge: as long as the galleon, one sail for a crew of one to three, an iron hull that takes twice the knocks, a wide hold and a home aft |
 | `war-galleon` | the galleon with ten cannons, see [Cannons and shots](#cannons-and-shots) |
 | `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
+| `great-britain` | the SS Great Britain of 1843: an iron ship 98 m long, three times the galleon, with four masts and a funnel. Four decks from end to end: ten staterooms, dining and promenade saloon, library, galley, second class, steerage, baths, engine room and holds, some 500 pieces of furniture |
 
 A ship is a `BoatType` in `engine/src/engine/boats/types`. One with rooms has a layout header
 beside it (`BargeLayout.hpp`): decks, walls, doors, stairs, rails and furniture, from which both

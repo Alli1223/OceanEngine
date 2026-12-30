@@ -250,7 +250,10 @@ BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     const glm::vec2 out = island.village ? island.villageDir : glm::vec2(std::cos(wind), std::sin(wind));
     const auto place = static_cast<float>(berth);
-    const glm::vec2 from = (island.village ? island.bay : island.center) + glm::vec2(-out.y, out.x) * (42.0f * place);
+    // They lie bow to stern: long ones need more room, she and the first one, which is in the middle
+    const auto longer = [](uint16_t t) { return 1.25f * std::max(boatModel(t).halfLength - 17.0f, 0.0f); };
+    const float aside = berth > 0 ? longer(type) + longer(m_boats.empty() ? m_config.ship : m_boats.front().type) : 0.0f;
+    const glm::vec2 from = (island.village ? island.bay : island.center) + glm::vec2(-out.y, out.x) * (42.0f * place + aside);
     const float room = boatModel(type).halfLength + 16.5f, deep = std::min(boatModel(type).lowest - 3.6f, -5.0f);
     glm::vec2 spot = from;
     std::vector<Solid> obstacles;

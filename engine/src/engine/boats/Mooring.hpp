@@ -38,6 +38,7 @@ struct Berth {
     glm::vec2 sea{1.0f, 0.0f}; // along the pier, away from the land
     float head = 16.0f;        // metres from here to the end of the pier
     float arm = 0.0f;          // how far the pier's arm reaches out there, past her side
+    bool across = false;       // at the very end of it: deep water both ways
 };
 // Port side to the pier, all lines on that side made fast, anchor up.
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders);
