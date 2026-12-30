@@ -304,13 +304,18 @@ animals, houses, things to gather and goods to trade.
   same). There are hot springs to bathe in.
 - **Snowy**: snow instead of rain, ice floes one can stand on, penguins, seals, and northern lights
   on clear nights.
-- **Cherry blossom**: terraced hills, petals on the wind, koi ponds, a pagoda and a gate by the sea.
+- **Cherry blossom**: terraced hills under cherry trees, tall cedars and groves of bamboo, petals on the
+  wind, a koi pond with an arched bridge, a pagoda and a gate by the sea. About two in three have rice
+  paddies, with cranes in them. People live behind paper screens that glow at night, under tiled roofs,
+  and sleep on futons around a sunken hearth; paper lanterns hang over the square.
 
 An island type is a table in `engine/src/engine/world/islands/`, listed in `world/IslandType.cpp`.
 A world saved before there were the last three goes on without them; begin a new one to see them.
 
     ocean --host --world home=volcanic    # or snowy, cherry, tropical, temperate
     ocean --host --world home=cherry --watch place:koi_pond    # or place:pagoda@24,9,25 : away, up, degrees
+    ocean --host --world home=cherry --watch place:rice_paddy@20,9,30
+    ocean --host --world home=cherry --world houses-min=20 --house ryokan 7 4 15 205 -4    # x y z degrees tilt
     ocean --host --world home=volcanic --use-ashore hot-spring --third-person
     ocean --host --world home=volcanic --clock 36 --watch place:smoke_of_a_volcano@160,45,200    # it erupts
 
@@ -338,6 +343,25 @@ world, so only what has been picked is sent.
 
     ocean --host --world home=temperate --gather honeycomb  # goes to one and takes it
     ocean --host --finds --show basket    # or book-temperate, book-tropical, book-volcanic, book-snowy, book-cherry, and finds at the merchant's
+
+## Bug catching and rock pools
+
+Most temperate islands have rock pools on their beaches: basins of rock with anemones, weed and small
+animals in clear water, which glow at night. One can wade in them. Bugs live on every island, some only by day or
+only at night.
+
+Slow creatures are picked up with F. Quick ones need the net: key 9, then click to swing it. Walk up
+to them; running, or a swing that misses, scares them off for seven seconds. The catch goes into
+the basket and onto two pages of the collection book, worth 600 gold each.
+
+The creatures are finds like any other (`FindType::habit`, `hours`, `net`, `lives`), with meshes in
+`world/meshes/Creatures.cpp`. `findNow()` says where one is at any moment; only those that have been
+startled are sent. The shape of a pool is in `world/RockPool.hpp`, its water in `shaders/pool.frag` and
+`shadePool` in `shaders/composite.frag`.
+
+    ocean --host --world home=temperate --watch place:rock_pool@2.6,1.8,30 --time 22
+    ocean --host --world home=temperate --gather octopus   # goes there with the net
+    ocean --host --finds --show book-pools                 # or book-bugs
 
 ## Cannons and shots
 

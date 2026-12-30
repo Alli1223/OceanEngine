@@ -273,6 +273,136 @@ void findPicture(Canvas& draw, FindKind kind, glm::vec2 c, float size, bool know
         blob(0.0f, 0.08f, 0.80f, 0.54f, {84, 170, 122}, -0.2f);
         if (known) blob(-0.26f, -0.10f, 0.24f, 0.12f, {176, 226, 194}, -0.35f), draw.line(p(0.0f, 0.44f), p(0.46f, -0.10f), tone({52, 128, 88}), pen);
         break;
+    case FindKind::Ladybird:
+        for (const float y : {-0.05f, 0.25f, 0.52f}) stroke(-0.85f, y + 0.1f, 0.85f, y + 0.1f, kInk, 0.03f);
+        stroke(-0.12f, -0.55f, -0.34f, -0.92f, kInk, 0.03f), stroke(0.12f, -0.55f, 0.34f, -0.92f, kInk, 0.03f), blob(0.0f, -0.48f, 0.34f, 0.26f, {44, 36, 40}), blob(0.0f, 0.18f, 0.66f, 0.68f, {212, 52, 40});
+        if (known) {
+            stroke(0.0f, -0.48f, 0.0f, 0.84f, kInk, 0.02f);
+            for (const auto& [x, y] : {std::pair(0.32f, -0.10f), std::pair(0.40f, 0.30f), std::pair(0.20f, 0.60f)}) dot(x, y, 0.11f, {44, 36, 40}), dot(-x, y, 0.11f, {44, 36, 40});
+            dot(-0.13f, -0.52f, 0.07f, {250, 248, 240}), dot(0.13f, -0.52f, 0.07f, {250, 248, 240});
+        }
+        break;
+    case FindKind::PeacockButterfly:
+    case FindKind::BlueMorpho:
+    case FindKind::EmberMoth:
+    case FindKind::FrostMoth:
+    case FindKind::SilkMoth: {
+        struct Look { Color fore, hind, spot, eye; };
+        const Look look = kind == FindKind::PeacockButterfly ? Look{{206, 84, 48}, {190, 76, 48}, {246, 208, 116}, {62, 88, 176}} : kind == FindKind::BlueMorpho ? Look{{52, 132, 232}, {72, 156, 240}, {34, 44, 84}, {220, 236, 255}} : kind == FindKind::EmberMoth ? Look{{116, 54, 46}, {214, 92, 34}, {255, 190, 74}, {255, 230, 150}} : kind == FindKind::FrostMoth ? Look{{214, 232, 246}, {228, 240, 250}, {116, 170, 226}, {255, 255, 255}} : Look{{186, 228, 184}, {198, 232, 194}, {246, 214, 122}, {112, 70, 112}};
+        for (const float x : {-1.0f, 1.0f}) {
+            if (kind == FindKind::SilkMoth) stroke(0.34f * x, 0.60f, 0.46f * x, 0.96f, look.hind, 0.16f);
+            blob(0.40f * x, 0.38f, 0.36f, 0.42f, look.hind, -0.4f * x), blob(0.50f * x, -0.26f, 0.50f, 0.40f, look.fore, -0.65f * x);
+            if (known) dot(0.62f * x, -0.36f, 0.16f, look.spot), dot(0.62f * x, -0.36f, 0.09f, look.eye), dot(0.42f * x, 0.40f, 0.13f, look.spot), dot(0.42f * x, 0.40f, 0.07f, look.eye);
+            stroke(0.02f * x, -0.40f, 0.24f * x, -0.86f, kInk, 0.02f);
+        }
+        blob(0.0f, 0.06f, kind == FindKind::PeacockButterfly || kind == FindKind::BlueMorpho ? 0.09f : 0.15f, 0.50f, kind == FindKind::FrostMoth || kind == FindKind::SilkMoth ? pale : Color(92, 64, 48));
+        break;
+    }
+    case FindKind::Dragonfly:
+        for (const float x : {-1.0f, 1.0f}) blob(0.50f * x, -0.32f, 0.48f, 0.13f, {196, 230, 238}, -0.22f * x), blob(0.46f * x, 0.02f, 0.46f, 0.13f, {196, 230, 238}, 0.22f * x);
+        stroke(0.0f, 0.0f, 0.0f, 0.90f, {40, 142, 160}, 0.11f), blob(0.0f, -0.18f, 0.15f, 0.30f, {44, 158, 166}), blob(-0.12f, -0.54f, 0.15f, 0.16f, {110, 200, 142}), blob(0.12f, -0.54f, 0.15f, 0.16f, {110, 200, 142});
+        break;
+    case FindKind::Grasshopper:
+        stroke(0.10f, 0.10f, -0.42f, -0.62f, green, 0.13f), stroke(-0.42f, -0.62f, -0.62f, 0.70f, {176, 104, 56}, 0.05f), stroke(0.30f, 0.25f, 0.36f, 0.72f, green, 0.05f), stroke(0.52f, 0.18f, 0.66f, 0.70f, green, 0.05f), stroke(0.72f, -0.20f, 0.96f, -0.88f, green, 0.03f);
+        blob(-0.12f, 0.16f, 0.66f, 0.20f, {134, 190, 72}, 0.10f), blob(0.62f, 0.0f, 0.24f, 0.26f, {150, 204, 84});
+        dot(0.70f, -0.06f, 0.09f, {250, 248, 240}), dot(0.72f, -0.05f, 0.05f, kInk);
+        break;
+    case FindKind::StagBeetle:
+    case FindKind::JewelBeetle: {
+        const bool stag = kind == FindKind::StagBeetle;
+        for (const float y : {-0.05f, 0.25f, 0.55f}) stroke(-0.78f, y + 0.12f, 0.78f, y + 0.12f, kInk, 0.04f);
+        for (const float x : {-1.0f, 1.0f}) {
+            if (stag) stroke(0.14f * x, -0.46f, 0.40f * x, -0.72f, {128, 54, 34}, 0.12f), stroke(0.40f * x, -0.72f, 0.16f * x, -0.96f, {128, 54, 34}, 0.08f);
+            else stroke(0.10f * x, -0.50f, 0.30f * x, -0.92f, kInk, 0.02f);
+        }
+        blob(0.0f, -0.36f, 0.34f, 0.22f, stag ? Color(78, 42, 36) : Color(224, 138, 52)), blob(0.0f, 0.28f, 0.46f, 0.62f, stag ? Color(116, 58, 40) : Color(46, 174, 130));
+        if (known) {
+            if (!stag) blob(-0.24f, 0.30f, 0.10f, 0.46f, {176, 62, 150}), blob(0.24f, 0.30f, 0.10f, 0.46f, {176, 62, 150});
+            stroke(0.0f, -0.28f, 0.0f, 0.88f, kInk, 0.02f), dot(-0.16f, -0.02f, 0.06f, {250, 236, 210});
+        }
+        break;
+    }
+    case FindKind::Firefly:
+        if (known) draw.circle(p(0.0f, 0.42f), 0.56f * s, fade(Color(244, 240, 130), 0.55f * alpha));
+        for (const float x : {-1.0f, 1.0f}) blob(0.42f * x, -0.02f, 0.44f, 0.16f, {222, 228, 218}, -0.5f * x), stroke(0.06f * x, -0.66f, 0.26f * x, -0.96f, kInk, 0.02f);
+        blob(0.0f, 0.44f, 0.26f, 0.34f, {238, 236, 88}), blob(0.0f, -0.02f, 0.22f, 0.36f, {92, 66, 56}), blob(0.0f, -0.48f, 0.24f, 0.22f, {204, 98, 54});
+        break;
+    case FindKind::Cicada:
+        blob(0.0f, 0.10f, 0.30f, 0.66f, {118, 138, 78}), blob(0.0f, -0.42f, 0.40f, 0.26f, {146, 168, 92}), blob(-0.36f, -0.52f, 0.13f, 0.14f, {196, 92, 62}), blob(0.36f, -0.52f, 0.13f, 0.14f, {196, 92, 62});
+        for (const float x : {-1.0f, 1.0f}) blob(0.28f * x, 0.32f, 0.22f, 0.60f, {214, 230, 208}, -0.22f * x);
+        break;
+    case FindKind::Starfish: {
+        std::array<glm::vec2, 20> star;
+        for (size_t i = 0; i < star.size(); ++i) { const float a = kTau * static_cast<float>(i) / 20.0f, r = std::array{0.94f, 0.66f, 0.38f, 0.66f}[i % 4]; star[i] = p(r * std::sin(a), -r * std::cos(a) + 0.04f); }
+        draw.polygon(star, tone({240, 138, 60})), draw.polyline(star, dark, pen, true);
+        if (known) {
+            for (int i = 0; i < 5; ++i) for (const float r : {0.42f, 0.64f}) dot(r * std::sin(kTau * static_cast<float>(i) / 5.0f), 0.04f - r * std::cos(kTau * static_cast<float>(i) / 5.0f), 0.05f, {255, 218, 170});
+            for (const float x : {-0.14f, 0.14f}) dot(x, 0.0f, 0.10f, {250, 248, 240}), dot(x, 0.01f, 0.06f, kInk);
+        }
+        break;
+    }
+    case FindKind::HermitCrab:
+        blob(0.18f, -0.12f, 0.62f, 0.60f, {238, 192, 142}), blob(0.26f, -0.18f, 0.38f, 0.36f, {214, 142, 96}), blob(0.30f, -0.20f, 0.18f, 0.17f, {240, 206, 164});
+        for (const float x : {-0.56f, -0.20f, 0.20f}) stroke(x, 0.50f, x - 0.14f, 0.88f, {216, 84, 54}, 0.09f);
+        blob(-0.36f, 0.42f, 0.40f, 0.22f, {224, 92, 60}), blob(-0.80f, 0.30f, 0.17f, 0.22f, {232, 108, 72}), stroke(-0.50f, 0.28f, -0.56f, -0.06f, {224, 92, 60}, 0.06f), stroke(-0.34f, 0.28f, -0.32f, -0.10f, {224, 92, 60}, 0.06f);
+        for (const float x : {-0.57f, -0.32f}) dot(x, -0.14f, 0.13f, kInk), dot(x, -0.14f, 0.10f, {250, 248, 240}), dot(x - 0.02f, -0.13f, 0.055f, kInk);
+        break;
+    case FindKind::SeaUrchin:
+        for (int i = 0; i < 22; ++i) { const float a = kTau * static_cast<float>(i) / 22.0f, r = i % 2 ? 0.94f : 0.80f; stroke(0.4f * std::cos(a), 0.10f + 0.4f * std::sin(a), r * std::cos(a), 0.10f + 0.9f * r * std::sin(a), i % 2 ? Color(150, 88, 176) : Color(184, 130, 206), 0.05f); }
+        blob(0.0f, 0.10f, 0.52f, 0.46f, {118, 62, 142}), blob(0.02f, -0.40f, 0.26f, 0.13f, {206, 192, 164});
+        if (known) for (const float x : {-0.17f, 0.17f}) dot(x, 0.08f, 0.13f, {250, 248, 240}), dot(x + 0.02f, 0.10f, 0.07f, kInk);
+        break;
+    case FindKind::Shrimp: {
+        stroke(0.52f, -0.28f, 0.92f, -0.86f, {222, 92, 80}, 0.02f), stroke(0.52f, -0.28f, 0.98f, -0.52f, {222, 92, 80}, 0.02f);
+        leaf(-0.60f, 0.52f, 2.5f, 0.42f, 0.13f, {222, 84, 74}), leaf(-0.60f, 0.52f, 1.6f, 0.42f, 0.13f, {222, 84, 74});
+        for (int i = 6; i >= 0; --i) { const float a = -0.35f + 0.44f * static_cast<float>(i), x = 0.06f + 0.56f * std::cos(a + 0.2f), y = 0.28f - 0.62f * std::sin(0.55f * a + 0.75f); stroke(x, y, x + 0.06f, y + 0.44f, {240, 150, 130}, 0.03f), blob(x, y, 0.27f - 0.02f * static_cast<float>(i), 0.25f - 0.02f * static_cast<float>(i), i % 2 ? Color(224, 92, 80) : Color(250, 184, 164)); }
+        dot(0.68f, -0.06f, 0.10f, {250, 248, 240}), dot(0.70f, -0.05f, 0.06f, kInk);
+        break;
+    }
+    case FindKind::Blenny:
+        for (int i = 0; i < 5; ++i) leaf(0.34f - 0.22f * static_cast<float>(i), -0.12f, -1.9f, 0.44f, 0.11f, i % 2 ? Color(70, 120, 186) : Color(244, 142, 62));
+        leaf(-0.60f, 0.08f, 3.8f, 0.46f, 0.15f, {244, 142, 62}), leaf(-0.60f, 0.08f, 2.4f, 0.46f, 0.15f, {244, 142, 62}), blob(0.0f, 0.10f, 0.74f, 0.32f, {248, 200, 84});
+        if (known) for (const float x : {-0.42f, -0.18f, 0.06f}) stroke(x, -0.10f, x - 0.04f, 0.32f, {70, 120, 186}, 0.07f);
+        blob(0.52f, 0.04f, 0.36f, 0.34f, {250, 208, 96}), leaf(0.24f, 0.24f, 1.9f, 0.42f, 0.14f, {244, 142, 62}), dot(0.60f, -0.10f, 0.17f, kInk), dot(0.60f, -0.10f, 0.14f, {250, 248, 240}), dot(0.64f, -0.09f, 0.08f, kInk), stroke(0.72f, 0.20f, 0.86f, 0.16f, {206, 96, 72}, 0.03f);
+        break;
+    case FindKind::SeaSlug:
+        for (int i = 0; i < 9; ++i) dot(-0.82f + 0.20f * static_cast<float>(i), 0.52f, 0.14f, i % 2 ? Color(250, 162, 62) : Color(254, 224, 140));
+        for (const float a : {-2.2f, -1.57f, -0.95f}) leaf(-0.46f, 0.08f, a, 0.62f, 0.09f, {250, 178, 84});
+        stroke(0.48f, 0.02f, 0.40f, -0.50f, {250, 162, 62}, 0.09f), stroke(0.68f, 0.06f, 0.76f, -0.44f, {250, 162, 62}, 0.09f), blob(0.0f, 0.24f, 0.86f, 0.32f, {126, 92, 212}), dot(0.62f, 0.20f, 0.09f, {250, 248, 240}), dot(0.64f, 0.21f, 0.05f, kInk);
+        break;
+    case FindKind::Seahorse: {
+        const Color gold(250, 204, 86), rust(236, 138, 58);
+        for (int i = 0; i < 12; ++i) { const float t = static_cast<float>(i) / 11.0f, x = 0.02f - 0.16f * std::sin(3.0f * t) + (t > 0.7f ? 1.4f * (t - 0.7f) : 0.0f), y = -0.34f + 1.12f * t - (t > 0.85f ? 1.3f * (t - 0.85f) : 0.0f); blob(x, y, 0.24f - 0.17f * t + (t > 0.2f && t < 0.5f ? 0.05f : 0.0f), 0.17f - 0.08f * t, i % 2 ? gold : rust); }
+        leaf(-0.18f, 0.04f, 3.3f, 0.42f, 0.16f, {254, 230, 160}), stroke(0.20f, -0.52f, 0.68f, -0.40f, gold, 0.14f), blob(0.06f, -0.58f, 0.28f, 0.26f, gold);
+        for (const float x : {-0.12f, 0.02f, 0.16f}) leaf(x, -0.76f, -1.7f, 0.22f, 0.06f, rust);
+        dot(0.14f, -0.60f, 0.10f, {250, 248, 240}), dot(0.16f, -0.59f, 0.06f, kInk);
+        break;
+    }
+    case FindKind::Octopus: {
+        const Color coral(242, 116, 118);
+        for (int i = 0; i < 6; ++i) { const float x = -0.62f + 0.25f * static_cast<float>(i), out = x * 1.35f; stroke(0.7f * x, 0.28f, out, 0.66f, coral, 0.14f), stroke(out, 0.66f, out + (x < 0.0f ? -0.12f : 0.12f), 0.84f, coral, 0.10f); }
+        blob(0.0f, -0.18f, 0.58f, 0.62f, coral);
+        if (known) {
+            for (const auto& [x, y] : {std::pair(-0.24f, -0.60f), std::pair(0.06f, -0.66f), std::pair(0.32f, -0.48f)}) dot(x, y, 0.07f, {252, 188, 178});
+            for (const float x : {-0.22f, 0.22f}) dot(x, -0.04f, 0.17f, {250, 248, 240}), dot(x + 0.02f, -0.02f, 0.10f, kInk), dot(x + 0.05f, -0.06f, 0.035f, {255, 255, 255});
+            dot(0.0f, 0.20f, 0.06f, {150, 46, 58});
+        }
+        break;
+    }
+    case FindKind::MoonJelly: {
+        if (known) draw.circle(p(0.0f, -0.16f), 0.92f * s, fade(Color(150, 200, 255), 0.35f * alpha));
+        for (int i = 0; i < 6; ++i) { const float x = -0.50f + 0.20f * static_cast<float>(i); stroke(x, 0.10f, x + 0.07f, 0.50f, {150, 190, 246}, 0.03f), stroke(x + 0.07f, 0.50f, x - 0.02f, i % 2 ? 0.92f : 0.76f, {150, 190, 246}, 0.03f); }
+        std::array<glm::vec2, 16> bell;
+        for (size_t i = 0; i < 12; ++i) { const float a = 3.14159f * static_cast<float>(i) / 11.0f; bell[i] = p(-0.70f * std::cos(a), 0.12f - 0.86f * std::sin(a)); }
+        bell[12] = p(0.36f, 0.24f), bell[13] = p(0.12f, 0.12f), bell[14] = p(-0.12f, 0.24f), bell[15] = p(-0.36f, 0.12f);
+        draw.polygon(bell, tone({186, 206, 250})), draw.polyline(bell, dark, pen, true);
+        if (known) for (const auto& [x, y] : {std::pair(-0.24f, -0.22f), std::pair(0.24f, -0.22f), std::pair(0.0f, -0.42f)}) dot(x, y, 0.11f, {244, 176, 226});
+        break;
+    }
+    case FindKind::SeaGlass:
+        blob(-0.16f, -0.02f, 0.64f, 0.48f, {92, 194, 164}, -0.3f), blob(0.50f, 0.44f, 0.36f, 0.26f, {92, 146, 214}, 0.3f), blob(-0.44f, 0.60f, 0.28f, 0.20f, {240, 214, 128});
+        if (known) blob(-0.34f, -0.18f, 0.20f, 0.09f, {204, 240, 226}, -0.4f), dot(0.42f, 0.36f, 0.06f, {206, 226, 248});
+        break;
     case FindKind::Count: break;
     }
 }
@@ -318,8 +448,8 @@ std::optional<uint16_t> BookPanel::draw(Ui& ui, const GameClient& client) {
     r.cutBottom(8.0f);
     const bool shut = smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close");
     const auto say = [&](const std::string& text) { draw.text({foot.lo.x, foot.centre().y}, text, {.size = 18.0f, .color = kFaded}); };
-    static_assert(kFishPage == 6);
-    constexpr std::array<const char*, 7> kPages{"Basket", "Temperate", "Tropical", "Volcanic", "Snowy", "Cherry", "Fish"};
+    static_assert(kFishPage == 8);
+    constexpr std::array<const char*, 9> kPages{"Basket", "Temperate", "Tropical", "Volcanic", "Snowy", "Cherry", "Bugs", "Pools", "Fish"};
     const size_t before = m_page;
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
     if (before != m_page) m_shown.reset();
@@ -331,7 +461,7 @@ std::optional<uint16_t> BookPanel::draw(Ui& ui, const GameClient& client) {
         for (size_t k = 0; k < kFindKindCount; ++k)
             if (box.basket[k]) have.push_back(static_cast<FindKind>(k));
         say("The whole crew shares it. Merchants buy what is in it.");
-        if (have.empty()) draw.text({r.lo.x, r.lo.y + 26.0f}, "It is empty. Go ashore and look around in the woods, in meadows and on beaches, and press F to gather what you find.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
+        if (have.empty()) draw.text({r.lo.x, r.lo.y + 26.0f}, "It is empty. Go ashore and look around in the woods, in meadows and on beaches, and press F to gather what you find. A net (9) is for what gets away.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
         const Scrolled list(ui, "basket", r, kRow * static_cast<float>(have.size()));
         Rect rows = list.rows;
         for (const FindKind kind : have) {

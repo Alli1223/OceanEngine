@@ -123,13 +123,13 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
     }
     if (!state.boat && state.mode == PlayerMode::Walk) {
         std::vector<FindSpot> spots;
-        sim.forage->near(sim, flat(pose.position), kItemReach, spots);
+        sim.forage->near(sim, flat(pose.position), kItemReach + kRoams, spots);
         for (const FindSpot& spot : spots) {
-            if (std::ranges::find(sim.picked, spot.key) != sim.picked.end()) continue;
-            const glm::vec3 p = spot.position + glm::vec3(0.0f, 0.5f * findType(spot.kind).size, 0.0f), d = p - pose.position;
+            if (findType(spot.kind).net || !present(sim, spot)) continue;
+            const glm::vec3 p = findNow(sim, spot, sim.sea->time()).position + glm::vec3(0.0f, 0.5f * findType(spot.kind).size, 0.0f), d = p - pose.position;
             if (d.y < -1.3f || d.y > 2.1f) continue;
-            const float aim = aimAt(p), distance = glm::length(flat(d)), s = aim - 0.12f * distance + (distance < 0.7f ? 0.5f : 0.0f);
-            if (s < score) continue;
+            const float aim = aimAt(p), distance = glm::length(flat(d)), s = aim - 0.12f * distance + (distance < 0.7f && !spot.pool ? 0.5f : 0.0f); // in a pool there are several: the one looked at
+            if (s < score || distance > kItemReach) continue;
             score = s;
             best = Interaction{Interaction::Kind::Gather, spot.target(), aim};
         }
@@ -215,6 +215,7 @@ AdventureSave Adventure::save() const {
     s.state.chats.clear();
     s.state.sightings.clear();
     s.state.swarms.clear();
+    s.state.startled.clear();
     for (ItemState& item : s.state.items) item.holder = 0;
     for (const auto& [family, own] : m_fitted) s.fitted.push_back({family, own.fittings.fittings});
     s.chart = m_chart;
@@ -999,6 +1000,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
             }
         }
     }
+    sweep(id, p, hands, pressed, sim);
     if (p.acting && p.tool == Tool::Shovel && !p.boat) {
         hands.dig += kPlayerStep;
         if (hands.dig >= kDigSeconds) {

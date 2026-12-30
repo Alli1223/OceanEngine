@@ -314,7 +314,10 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         }
     }
     const bool digs = p.acting && p.tool == Tool::Shovel;
-    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating}, boats, sim, own, dt).actor;
+    auto& [netDown, netTime] = m_nets.try_emplace(person.id, false, 9.0f).first->second;
+    netTime += dt;
+    if (const bool down = p.acting && p.tool == Tool::Net; std::exchange(netDown, down) != down && down && netTime >= kNetSeconds) netTime = 0.0f;
+    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime}, boats, sim, own, dt).actor;
     constexpr BodySide kRight = BodySide::Right;
     const float size = body.scale();
     if (p.use && held && held->spec().isFish()) { // on the fire
@@ -349,6 +352,11 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         if (own) add(PropKind::Shovel, at + q * glm::vec3(-0.24f, -0.36f - 0.10f * push, 0.18f + 0.22f * push), q * turn(0.18f, {0, 0, 1}) * turn(1.02f + 0.95f * push, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.8f);
         else if (digs) add(PropKind::Shovel, between(body, kRight, 0.0f, false), 0.95f * size);
         else add(PropKind::Shovel, Held{body.grip(kRight).position - body.grip(kRight).rotation * glm::vec3(0.0f, 0.42f, 0.0f), body.grip(kRight).rotation}, 0.95f * size); // at the trail
+    } else if (p.tool == Tool::Net && free) {
+        if (own) { // back over the shoulder, then down in front
+            const float t = netTime / kNetSeconds, back = glm::smoothstep(0.0f, 0.22f, t) * (1.0f - glm::smoothstep(0.24f, 0.46f, t)), down = glm::smoothstep(0.24f, 0.46f, t) * (1.0f - glm::smoothstep(0.62f, 1.0f, t));
+            add(PropKind::BugNet, at + q * glm::vec3(-0.30f + 0.16f * down, -0.42f + 0.05f * back, 0.50f + 0.18f * down), q * turn(-0.16f * (1.0f - down), {0, 0, 1}) * turn(0.50f - 0.62f * back + 1.05f * down, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.92f);
+        } else add(PropKind::BugNet, inFist(body, kRight), 1.05f * size);
     } else if (p.tool == Tool::Hammer && free) {
         const float blow = nailing ? (phase < 0.7f ? -0.75f * glm::smoothstep(0.0f, 0.7f, phase) : glm::mix(-0.75f, 0.55f, glm::smoothstep(0.7f, 0.98f, phase))) : 0.0f; // back, then down on the nail
         if (own) add(PropKind::Hammer, at + q * glm::vec3(-0.25f, -0.30f, 0.46f + 0.10f * blow), q * turn(0.15f, {0, 0, 1}) * turn(0.45f + 1.1f * blow, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.85f);

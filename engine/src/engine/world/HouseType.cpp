@@ -66,7 +66,8 @@ float HouseType::hinge() const {
 
 const std::vector<HouseType>& houseTypes() {
     static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore(),
-                                              logCabin(), farmhouse(), captainsHouse(), longhouse(), whitewashedHouse(), beachHouse(), tallHut(), bookshop(), smithy(), windmill(), weaversHouse(), netLoft(), tradingPost(), barberShop(), barberHut(), harbourOffice(), basaltHouse(), teaHouse(), minka()};
+                                              logCabin(), farmhouse(), captainsHouse(), longhouse(), whitewashedHouse(), beachHouse(), tallHut(), bookshop(), smithy(), windmill(), weaversHouse(), netLoft(), tradingPost(), barberShop(), barberHut(), harbourOffice(), basaltHouse(), teaHouse(), minka(),
+                                              paperHouse(), machiya(), ryokan(), silkHouse(), scrollShop(), merchantHouse(), hairHouse()};
     return types;
 }
 
@@ -121,6 +122,7 @@ std::vector<Solid> houseSolids(const HouseType& h) {
         out.push_back({{0.0f, h.floor - 0.1f, h.half.y + 0.5f * h.porch}, {h.half.x, 0.1f, 0.5f * h.porch}});
         const float gap = 0.5f * door.width + 0.2f;
         for (const float s : {-1.0f, 1.0f}) {
+            if (h.engawa) break; // no railing
             const float from = door.at + s * gap, to = s * h.half.x;
             out.push_back({{0.5f * (from + to), h.floor + 0.45f, edge - 0.06f}, {0.5f * std::abs(to - from), 0.45f, 0.06f}});
             out.push_back({{s * (h.half.x - 0.06f), h.floor + 0.45f, h.half.y + 0.5f * h.porch}, {0.06f, 0.45f, 0.5f * h.porch}});

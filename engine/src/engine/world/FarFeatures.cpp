@@ -107,10 +107,19 @@ void buildKoiPond(LayoutContext& ctx) {
         const glm::vec2 p = *spot + way(turn + a) * 4.6f;
         ctx.lantern({p.x, ctx.height(p) - 0.05f, p.y}, turn);
     }
+    const glm::vec2 across = way(turn + 1.3f);
+    ctx.place(PropKind::ArchedBridge, {spot->x, y - 0.02f, spot->y}, yawFacing(across));
+    for (const float s : {-4.8f, 4.8f}) ctx.clear(*spot + across * s, 1.6f);
     const glm::vec2 seat = *spot + way(turn + 2.0f) * 5.0f, tree = *spot + way(turn + 4.9f) * 6.2f;
     ctx.placeOnGround(PropKind::TownBench, seat, yawFacing(*spot - seat));
     ctx.clear(seat, 1.5f);
-    ctx.placeOnGround(PropKind::CherryTree, tree, ctx.rng.range(0.0f, kTwoPi), 1.1f, 0.2f);
+    ctx.placeOnGround(PropKind::WeepingCherry, tree, ctx.rng.range(0.0f, kTwoPi), 1.1f, 0.2f);
+    const glm::vec2 maple = *spot + way(turn + 2.9f) * 5.6f;
+    ctx.placeOnGround(PropKind::RedMaple, maple, ctx.rng.range(0.0f, kTwoPi), 1.0f, 0.15f);
+    for (int i = 0; i < 5; ++i) {
+        const glm::vec2 p = *spot + way(turn + 5.3f + 0.42f * static_cast<float>(i)) * ctx.rng.range(4.9f, 5.8f);
+        ctx.placeOnGround(i % 2 ? PropKind::Fern : PropKind::Hydrangea, p, ctx.rng.range(0.0f, kTwoPi), ctx.rng.range(0.6f, 0.85f), 0.1f);
+    }
 }
 
 // A gate on the shore or on a hill, looking out to sea, with lanterns on the way up to it.

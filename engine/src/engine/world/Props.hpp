@@ -66,6 +66,14 @@ enum class PropKind : uint16_t {
     CherryTree, StoneLantern, Torii, Pagoda, KoiPond, Koi,
     ObsidianCrate, PepperCrate, FurBale, IceBlock, TeaChest, SilkRolls,
     BasaltHouse, BasaltHouseInside, TeaHouse, TeaHouseInside, Minka, MinkaInside,
+    // Rock pools (RockPool.hpp), their water, and what one catches things with
+    PoolLarge, PoolMiddling, PoolSmall, PoolWaterLarge, PoolWaterMiddling, PoolWaterSmall, BugNet,
+    // The Japanese islands: their woods, houses, streets and rice
+    WeepingCherry, RedMaple, Cedar, TallBamboo, Hydrangea,
+    PaperHouse, PaperHouseInside, Machiya, MachiyaInside, Ryokan, RyokanInside, SilkHouse, SilkHouseInside,
+    ScrollShop, ScrollShopInside, MerchantHouse, MerchantHouseInside, HairHouse, HairHouseInside,
+    LanternLine, BambooPole, WoodenStall, WoodenFishStall, RoofedWell, ZenGarden, ArchedBridge,
+    PaddyYoung, PaddyLush, PaddyWater, Scarecrow, Crane,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
@@ -91,6 +99,7 @@ struct PropInstance {
 };
 static_assert(sizeof(PropInstance) == 48);
 inline constexpr float kScorched = 16.0f; // the same: a dark rock
+inline constexpr float kInPool = 32.0f;   // light plays on it, as under water
 inline constexpr float kSnowed = 8.0f; // added to params.x: snow lies on it (shaders/mesh.frag)
 
 // GPU layout: shaders/include/lights.glsl (PointLight). 48 bytes.
@@ -118,6 +127,7 @@ struct PropDef {
     void (*build)(MeshBuilder&, int lod);
     bool apart = false;    // few but rich in detail: culled and given its level of detail one by one
     bool openings = false; // mesh 2 is for the shadows: coarse, but the sun shines in through its windows
+    bool water = false;    // seen through: drawn after everything else (shaders/pool.frag)
 };
 const PropDef& propDef(PropKind kind);
 

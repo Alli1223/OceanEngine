@@ -75,6 +75,8 @@ public:
             const glm::vec3 at = p.position + glm::vec3(std::sin(p.yaw), 0.4f, std::cos(p.yaw));
             if (p.tool == Tool::Map && h.tool != Tool::Map) stage.play(Sound::Paper, at, 1.0f, 1.0f, p.boat);
             h.tool = p.tool;
+            h.net -= scene.dt;
+            if (const bool down = p.acting && p.tool == Tool::Net; std::exchange(h.netDown, down) != down && down && h.net <= 0.0f) stage.play(Sound::RodSwish, at + glm::vec3(0.0f, 0.8f, 0.0f), 0.8f, 0.82f), h.net = kNetSeconds;
             if (p.bucketFull != h.bucket) stage.play(p.bucketFull ? Sound::SplashSmall : Sound::SplashBig, at, p.bucketFull ? 0.8f : 0.35f, p.bucketFull ? 1.1f : 1.5f, p.boat);
             h.bucket = p.bucketFull;
             const BoatState* ship = p.boat ? findBoat(scene.boats, p.boat) : nullptr;
@@ -101,7 +103,8 @@ private:
     struct Hands {
         Tool tool = Tool::Hands;
         float dig = 0.0f, nail = 0.0f;
-        bool bucket = false;
+        bool bucket = false, netDown = false;
+        float net = 0.0f;
     };
     std::map<uint16_t, Thing> m_things;
     std::map<uint16_t, std::pair<uint32_t, std::set<uint16_t>>> m_placed; // by boat: revision and what stood there

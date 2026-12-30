@@ -255,6 +255,19 @@ void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float s, float alpha
         break;
     }
     case ocean::Tool::Weapon: weaponIcon(draw, ocean::WeaponHold::Sword, at, s, alpha); break;
+    case ocean::Tool::Net: {
+        bar(p(-0.80f, 0.84f), p(0.10f, -0.10f), 0.16f, wood);
+        shape({p(0.06f, -0.52f), p(0.72f, 0.02f), p(0.70f, 0.52f), p(0.44f, 0.72f), p(0.14f, 0.50f), p(-0.02f, 0.02f)}, c(226, 234, 222));
+        for (const float t : {0.3f, 0.62f}) draw.line(p(0.06f + 0.66f * t, -0.52f + 0.54f * t), p(0.05f + 0.55f * t, 0.30f + 0.36f * t), fade(dark, 0.4f), 0.05f * s);
+        draw.line(p(0.02f, 0.02f), p(0.70f, 0.34f), fade(dark, 0.4f), 0.05f * s);
+        std::array<glm::vec2, 18> hoop;
+        for (size_t i = 0; i < hoop.size(); ++i) {
+            const float a = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(hoop.size()), x = 0.50f * std::cos(a), y = 0.26f * std::sin(a);
+            hoop[i] = p(0.40f + 0.77f * x - 0.64f * y, -0.26f + 0.64f * x + 0.77f * y);
+        }
+        draw.polyline(hoop, dark, 0.24f * s, true), draw.polyline(hoop, wood, 0.11f * s, true);
+        break;
+    }
     case ocean::Tool::Count: break;
     }
 }

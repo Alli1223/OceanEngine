@@ -49,6 +49,7 @@ std::vector<FurnitureUse> makeUses() {
     for (const float x : {-0.38f, 0.38f}) lie(F::FourPoster, "lie down", {x, 0.60f, 0.76f});
     lie(F::Bunk, "lie down in the lower bunk", {0.80f, 0.50f, 0.0f}, kQuarterTurn);
     lie(F::Bunk, "climb into the upper bunk", {0.80f, 1.38f, 0.0f}, kQuarterTurn);
+    for (const float x : {-0.40f, 0.40f}) lie(F::Futon, "lie down", {x, 0.17f, 0.78f});
     lie(F::Hammock, "get in the hammock", {0.0f, 0.78f, 0.72f});
     // Seats
     sit(F::Chair, "sit down", 0.50f, 0.0f, 0.02f);
@@ -79,6 +80,7 @@ std::vector<FurnitureUse> makeUses() {
     stand(F::KegRack, "draw a mug of ale", M::Drink, 0.42f, PropKind::Mug);
     stand(F::BarCounter, "have a drink", M::Drink, 0.40f, PropKind::Mug);
     for (const F f : {F::Hearth, F::PotBellyStove}) stand(f, "warm your hands", M::WarmHands, 0.50f);
+    stand(F::Irori, "warm your hands", M::WarmHands, 0.35f), all.back().round = true;
     all.push_back({std::nullopt, PropKind::Campfire, "warm your hands at the fire", S::Foot, M::WarmHands, {0.0f, 0.0f, 0.95f}, kBack}), all.back().round = true;
     // Trades
     stand(F::Anvil, "hammer at the anvil", M::Forge, 0.36f, PropKind::Hammer);

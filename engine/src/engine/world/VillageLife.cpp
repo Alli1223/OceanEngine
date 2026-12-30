@@ -57,6 +57,20 @@ struct House {
     }
 };
 
+// Whose trade is carried on there: a merchant keeps shop like any shopkeeper
+K tradeOf(K kind) {
+    switch (kind) {
+    case K::Ryokan: return K::Tavern;
+    case K::MerchantHouse: return K::GeneralStore;
+    case K::ScrollShop: return K::Bookshop;
+    case K::SilkHouse: return K::WeaversHouse;
+    case K::WoodenStall: return K::MarketStall;
+    case K::WoodenFishStall: return K::FishStall;
+    case K::RoofedWell: return K::Well;
+    default: return kind;
+    }
+}
+
 struct Settling {
     const Island& island;
     const IslandLayout& layout;
@@ -76,7 +90,7 @@ struct Settling {
 
     void furnishings(int index) {
         const House& h = houses[static_cast<size_t>(index)];
-        const K kind = h.type->outside;
+        const K kind = tradeOf(h.type->outside);
         const HouseUse use = h.type->use;
         const bool inn = use == HouseUse::Inn, shop = use == HouseUse::Shop, business = inn || shop || use == HouseUse::Workshop;
         const int table = groups++;
@@ -94,6 +108,10 @@ struct Settling {
             case Furniture::Bed:
                 for (const float s : {-1.0f, 1.0f}) // out on their own side, or over the other when that is against the wall
                     if (!add(D::Sleep, by({s * (size.x + 0.35f), 0.0f, 0.2f}), yaw, 0.7f, by({s * 0.34f, 0.57f, 0.78f}), index)) add(D::Sleep, by({-s * (size.x + 0.35f), 0.0f, 0.2f}), yaw, 1.5f, by({s * 0.34f, 0.57f, 0.78f}), index);
+                break;
+            case Furniture::Futon:
+                for (const float s : {-1.0f, 1.0f})
+                    if (!add(D::Sleep, by({s * (size.x + 0.35f), 0.0f, 0.2f}), yaw, 0.7f, by({s * 0.40f, 0.17f, 0.78f}), index)) add(D::Sleep, by({-s * (size.x + 0.35f), 0.0f, 0.2f}), yaw, 1.5f, by({s * 0.40f, 0.17f, 0.78f}), index);
                 break;
             case Furniture::Hammock: add(D::Sleep, by({size.x + 0.35f, 0.0f, 0.0f}), yaw, 1.4f, by({0.0f, 0.78f, 0.72f}), index); break;
             case Furniture::ArmChair: seat({0.0f, 0.0f, 0.10f}, 0.47f, yaw); break;
@@ -148,12 +166,13 @@ struct Settling {
             const float yaw = 2.0f * std::atan2(p.instance.rotation.y, p.instance.rotation.w), c = std::cos(yaw), s = std::sin(yaw);
             auto local = [&](float x, float z) { return at + glm::vec3(c * x + s * z, 0.0f, -s * x + c * z); };
             const bool inTown = island.townDistance({at.x, at.z}) < 8.0f;
-            switch (p.kind) {
+            const K kind = tradeOf(p.kind);
+            switch (kind) {
             case K::MarketStall:
             case K::FishStall: {
                 const int group = groups++;
-                add(D::Keep, local(0.2f, -1.05f), yaw, 0.6f, {}, -1, group, p.kind);
-                for (const float x : {-0.6f, 0.55f}) add(D::Browse, local(x, 1.25f), yaw + kHalfTurn, 0.6f, {}, -1, group, p.kind);
+                add(D::Keep, local(0.2f, -1.05f), yaw, 0.6f, {}, -1, group, kind);
+                for (const float x : {-0.6f, 0.55f}) add(D::Browse, local(x, 1.25f), yaw + kHalfTurn, 0.6f, {}, -1, group, kind);
                 break;
             }
             case K::TownBench: {
@@ -163,7 +182,7 @@ struct Settling {
             }
             case K::FlowerBed: if (inTown) add(D::Garden, local(0.2f, 0.85f), yaw + kHalfTurn, 0.8f, {}, -1, -1, p.kind); break;
             case K::Vegetables: if (inTown) add(D::Garden, local(0.0f, 1.55f), yaw + kHalfTurn, 1.0f, {}, -1, -1, p.kind); break;
-            case K::Well: add(D::Tend, local(0.0f, 1.45f), yaw + kHalfTurn, 0.8f, {}, -1, -1, p.kind); break;
+            case K::Well: add(D::Tend, local(0.0f, 1.45f), yaw + kHalfTurn, 0.8f, {}, -1, -1, kind); break;
             case K::FishRack:
             case K::WoodPile:
             case K::Laundry:

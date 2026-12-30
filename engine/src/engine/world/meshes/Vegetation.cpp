@@ -143,28 +143,34 @@ void bladeLeaf(MeshBuilder& b, vec3 start, vec3 dirH, float elevation, float len
 
 // Rounded mass of leaves. Close up it is a dark core inside a shell of leaf-sized
 // cards whose normals follow the mass, so it shades softly but has a ragged edge.
-void leafCluster(MeshBuilder& b, int lod, vec3 centre, vec3 radii, vec3 leaf, float shade) {
+struct Leafage {
+    int cards = 120;
+    float size = 1.0f;     // of the cards
+    float shadow = 1.0f;   // how much darker the inside is
+    float core = 0.8f;     // of the solid ball under the cards
+};
+void leafCluster(MeshBuilder& b, int lod, vec3 centre, vec3 radii, vec3 leaf, float shade, Leafage style = {}) {
     const uint32_t seed = b.rng().next();
     auto ragged = [seed](vec3 d) {
         const uint32_t h = hash32(seed ^ static_cast<uint32_t>((d.x + 2.0f) * 97.0f + (d.y + 2.0f) * 57.0f + (d.z + 2.0f) * 13.0f));
         return 0.85f + 0.3f * static_cast<float>(h & 255u) / 255.0f;
     };
-    const float core = lod == 0 ? 0.8f : 1.08f;
+    const float core = lod == 0 ? style.core : 1.08f;
     b.sphere(centre, radii * core, lod == 0 ? 1 : 0,
-             [&](vec3 d) { return leaf * shade * (0.62f + 0.38f * d.y) * (lod == 0 ? 0.75f : 1.0f); }, MeshMaterial::Foliage, ragged);
+             [&](vec3 d) { return leaf * shade * glm::mix(1.0f, (0.62f + 0.38f * d.y) * (lod == 0 ? 0.75f : 1.0f), style.shadow); }, MeshMaterial::Foliage, ragged);
     if (lod > 0) return;
-    constexpr int kCards = 120;
+    const int kCards = style.cards;
     for (int i = 0; i < kCards; ++i) {
         // Fibonacci sphere: evenly spread, never clumped.
-        const float y = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / kCards;
+        const float y = 1.0f - 2.0f * (static_cast<float>(i) + 0.5f) / static_cast<float>(kCards);
         const float a = 2.39996f * static_cast<float>(i) + static_cast<float>(seed & 63u);
         const vec3 d{std::sqrt(1.0f - y * y) * std::cos(a), y, std::sqrt(1.0f - y * y) * std::sin(a)};
-        const vec3 p = centre + d * radii * b.rng().range(0.8f, 1.1f);
+        const vec3 p = centre + d * radii * b.rng().range(style.core, 1.1f);
         const vec3 n = glm::normalize(d + vec3(0, 0.25f, 0));
         const vec3 u = glm::normalize(anyPerpendicular(d) + d * b.rng().range(-0.7f, 0.7f));
         const vec3 v = glm::normalize(glm::cross(d, u) + d * b.rng().range(-0.5f, 0.5f));
-        const float size = b.rng().range(0.10f, 0.17f) * (radii.x + radii.y) * 0.8f;
-        const vec3 c = jitterColor(b.rng(), leaf * shade * (0.75f + 0.35f * d.y), 0.18f);
+        const float size = b.rng().range(0.10f, 0.17f) * (radii.x + radii.y) * 0.8f * style.size;
+        const vec3 c = jitterColor(b.rng(), leaf * shade * glm::mix(1.0f, 0.75f + 0.35f * d.y, style.shadow), 0.18f * style.shadow + 0.06f * (1.0f - style.shadow));
         const uint32_t i0 = b.vertex(p - u * size, n, c * 0.85f, MeshMaterial::Foliage);
         const uint32_t i1 = b.vertex(p - v * size * 0.55f, n, c, MeshMaterial::Foliage);
         const uint32_t i2 = b.vertex(p + u * size, n, c * 1.1f, MeshMaterial::Foliage);
@@ -198,6 +204,9 @@ struct Broadleaf {
     vec3 leaf{0.10f, 0.22f, 0.05f};
     float lean = 0.0f;
     bool birchBark = false;
+    vec3 tips{-1.0f};         // colour of the top of the crown, if it is another one
+    float inside = 0.70f;     // how dark the lowest leaves are
+    Leafage leafage{};
 };
 
 void buildBroadleaf(MeshBuilder& b, int lod, const Broadleaf& t) {
@@ -245,8 +254,9 @@ void buildBroadleaf(MeshBuilder& b, int lod, const Broadleaf& t) {
     for (int i = 0; i < t.clusters; i += step) {
         const auto k = static_cast<size_t>(i);
         const float s = sizes[k] * (lod == 2 ? 1.75f : 1.0f);
-        const float shade = 0.7f + 0.45f * (centres[k].y - base) / crownH; // darker towards the inside
-        leafCluster(b, lod, centres[k], vec3(s, s * t.flatness, s), jitterColor(b.rng(), t.leaf, 0.12f), shade);
+        const float up = (centres[k].y - base) / crownH, shade = t.inside + (1.15f - t.inside) * up; // darker towards the inside
+        const vec3 leaf = t.tips.x < 0.0f ? t.leaf : glm::mix(t.leaf, t.tips, std::clamp(1.25f * up - 0.1f + 0.35f * static_cast<float>(i % 3 == 0), 0.0f, 1.0f));
+        leafCluster(b, lod, centres[k], vec3(s, s * t.flatness, s), jitterColor(b.rng(), leaf, 0.12f), shade, t.leafage);
     }
     b.setSway(0, [&](vec3 p) { return 1.1f * std::pow(std::max(p.y, 0.0f) / t.height, 1.7f) + 0.06f * glm::length(vec3(p.x, 0, p.z)); });
 }
@@ -409,10 +419,135 @@ void meshMaple(MeshBuilder& b, int lod) {
 }
 void meshCherryTree(MeshBuilder& b, int lod) { // in blossom all year round
     Broadleaf t;
-    t.height = 7.6f; t.trunkRadius = 0.26f; t.crownBase = 0.30f; t.crownRadius = 3.9f;
-    t.clusters = 13; t.clusterSize = 1.65f; t.flatness = 0.62f; t.lean = 0.09f;
-    t.bark = {0.115f, 0.075f, 0.068f}; t.leaf = {0.86f, 0.39f, 0.52f};
+    t.height = 7.4f; t.trunkRadius = 0.28f; t.crownBase = 0.32f; t.crownRadius = 4.3f;
+    t.clusters = 15; t.clusterSize = 1.45f; t.flatness = 0.60f; t.lean = 0.10f;
+    t.bark = {0.125f, 0.082f, 0.070f}; t.leaf = {0.92f, 0.46f, 0.55f}; t.tips = {0.97f, 0.72f, 0.75f};
+    t.inside = 0.86f; t.leafage = {.cards = 300, .size = 0.62f, .shadow = 0.45f, .core = 0.34f};
     buildBroadleaf(b, lod, t);
+}
+void meshWeepingCherry(MeshBuilder& b, int lod) { // blossom on long hanging strands
+    const vec3 bark{0.125f, 0.085f, 0.072f}, pink{0.88f, 0.42f, 0.56f}, pale{0.95f, 0.72f, 0.78f};
+    constexpr float kTop = 5.6f;
+    branchTube(b, {{0, -0.3f, 0}, {0.10f, 1.4f, 0.05f}, {-0.12f, 3.0f, 0.0f}, {0.05f, 4.5f, 0.08f}, {0, kTop - 0.3f, 0}}, 0.30f, 0.09f, lod == 0 ? 9 : 4, bark);
+    const int boughs = lod == 2 ? 6 : 9;
+    for (int i = 0; i < boughs; ++i) {
+        const float a = 2.39996f * static_cast<float>(i), reach = 1.5f + 1.5f * static_cast<float>((i * 5) % 9) / 8.0f, high = kTop + 0.35f - 0.28f * reach;
+        if (lod == 0) branchTube(b, {{0, 3.0f + 0.16f * static_cast<float>(i), 0}, aroundY(a, 0.55f * reach, high), aroundY(a, reach, high - 0.35f)}, 0.085f, 0.03f, 5, bark);
+        const vec3 leaf = glm::mix(pink, pale, 0.25f + 0.5f * static_cast<float>(i % 3) / 2.0f);
+        const float size = lod == 2 ? 1.45f : 1.0f;
+        leafCluster(b, lod, aroundY(a, 0.72f * reach, high), vec3(0.95f, 0.55f, 0.95f) * size, leaf, 1.0f, {.cards = 130, .size = 0.72f, .shadow = 0.5f, .core = 0.34f});
+    }
+    const int strands = lod == 0 ? 78 : lod == 1 ? 40 : 14;
+    for (int i = 0; i < strands; ++i) {
+        const float a = 2.39996f * static_cast<float>(i) + b.rng().range(-0.2f, 0.2f), r = b.rng().range(1.3f, 3.3f), high = kTop + 0.25f - 0.33f * r, low = std::max(b.rng().range(0.9f, 2.6f), 0.7f);
+        const vec3 side = aroundY(a + 0.5f * kPi + b.rng().range(-0.7f, 0.7f)), out = aroundY(a), root = out * r;
+        auto at = [&](float t) { return root + vec3(0, glm::mix(high, low, t), 0) + out * (0.55f * std::sin(0.5f * kPi * t)); };
+        const vec3 leaf = glm::mix(pale, pink, b.rng().uniform());
+        if (lod > 0) { // a ribbon will do
+            const float w = lod == 1 ? 0.13f : 0.42f;
+            const vec3 n = glm::normalize(out + vec3(0, 0.6f, 0));
+            const uint32_t v = b.vertex(at(0) - side * w, n, leaf, MeshMaterial::Foliage);
+            b.vertex(at(0) + side * w, n, leaf, MeshMaterial::Foliage), b.vertex(at(1) + side * (0.5f * w), n, leaf * 0.95f, MeshMaterial::Foliage), b.vertex(at(1) - side * (0.5f * w), n, leaf * 0.95f, MeshMaterial::Foliage);
+            b.quad(v, v + 1, v + 2, v + 3);
+            continue;
+        }
+        const int n = static_cast<int>((high - low) / 0.17f);
+        for (int k = 0; k < n; ++k) {
+            const float t = (static_cast<float>(k) + 0.5f) / static_cast<float>(n), turn = b.rng().range(0.0f, 2.0f * kPi), size = b.rng().range(0.075f, 0.125f) * (1.15f - 0.5f * t);
+            const vec3 u = aroundY(turn, 1.0f, 0.3f), w = aroundY(turn + 1.4f, 0.45f, -0.85f), p = at(t) + aroundY(turn, 0.05f), nn = glm::normalize(out + vec3(0, 0.5f, 0));
+            const vec3 c = jitterColor(b.rng(), leaf, 0.08f);
+            const uint32_t v = b.vertex(p - u * size, nn, c, MeshMaterial::Foliage);
+            b.vertex(p - w * size, nn, c * 0.95f, MeshMaterial::Foliage), b.vertex(p + u * size, nn, c, MeshMaterial::Foliage), b.vertex(p + w * size, nn, c * 0.9f, MeshMaterial::Foliage);
+            b.quad(v, v + 1, v + 2, v + 3);
+        }
+    }
+    b.setSway(0, [](vec3 p) { const float r = glm::length(vec3(p.x, 0, p.z)); return 0.35f * std::pow(std::max(p.y, 0.0f) / 6.0f, 1.5f) + (r > 1.4f ? 0.22f * std::max(5.6f - 0.3f * r - p.y, 0.0f) : 0.0f); });
+}
+void meshRedMaple(MeshBuilder& b, int lod) { // a small Japanese one, in flat layers
+    Broadleaf t;
+    t.height = 5.0f; t.trunkRadius = 0.15f; t.crownBase = 0.30f; t.crownRadius = 2.9f;
+    t.clusters = 12; t.clusterSize = 1.05f; t.flatness = 0.42f; t.lean = 0.12f;
+    t.bark = {0.17f, 0.125f, 0.100f}; t.leaf = {0.42f, 0.055f, 0.030f}; t.tips = {0.62f, 0.135f, 0.040f};
+    t.inside = 0.78f; t.leafage = {.cards = 170, .size = 0.80f, .shadow = 0.8f, .core = 0.62f};
+    buildBroadleaf(b, lod, t);
+}
+void meshCedar(MeshBuilder& b, int lod) { // straight and tall, red bark, in clouds of dark green
+    const float height = 17.0f;
+    const vec3 bark{0.235f, 0.115f, 0.070f}, leaf{0.055f, 0.145f, 0.062f};
+    branchTube(b, {{0, -0.4f, 0}, {0, 0.8f, 0}, {0, 8.0f, 0}, {0, height * 0.94f, 0}}, 0.40f, 0.05f, lod == 0 ? 9 : lod == 1 ? 5 : 3, bark);
+    const int tiers = lod == 2 ? 4 : 11;
+    for (int i = 0; i < tiers; ++i) {
+        const float k = (static_cast<float>(i) + 0.5f) / static_cast<float>(tiers), y = height * (0.30f + 0.70f * k);
+        const float r = 2.35f * std::pow(1.0f - k, 0.72f) * (0.92f + 0.12f * std::sin(2.6f * static_cast<float>(i))) + 0.28f;
+        if (lod > 0) { leafCluster(b, lod, {0.12f * std::sin(static_cast<float>(i) * 2.0f), y, 0}, {r, lod == 1 ? 1.25f : 2.4f, r}, leaf, 0.80f + 0.35f * k); continue; }
+        const int n = k > 0.8f ? 1 : 3;
+        for (int j = 0; j < n; ++j) {
+            const float a = 2.0f * kPi * static_cast<float>(j) / static_cast<float>(n) + 1.3f * static_cast<float>(i), size = n == 1 ? r : 0.68f * r;
+            leafCluster(b, lod, aroundY(a, n == 1 ? 0.0f : 0.48f * r, y - 0.10f * static_cast<float>(j)), {size, 0.80f, size}, jitterColor(b.rng(), leaf, 0.10f), 0.78f + 0.40f * k, {.cards = 58, .size = 0.80f});
+        }
+    }
+    b.setSway(0, [&](vec3 p) { return 0.8f * std::pow(std::max(p.y, 0.0f) / height, 2.0f); });
+}
+void meshTallBamboo(MeshBuilder& b, int lod) { // a few culms of a grove, as thick as an arm
+    const int culms = lod == 2 ? 3 : 6;
+    for (int i = 0; i < culms; ++i) {
+        const float a = 2.39996f * static_cast<float>(i) + 0.4f, h = b.rng().range(8.0f, 12.0f), thick = b.rng().range(0.050f, 0.072f) * (lod == 2 ? 1.6f : 1.0f);
+        const vec3 root = aroundY(a, 0.42f * std::sqrt(static_cast<float>(i) + 0.3f)), lean = aroundY(a + b.rng().range(-1.0f, 1.0f), b.rng().range(0.4f, 1.5f));
+        const vec3 stalk = glm::mix(vec3(0.165f, 0.335f, 0.085f), vec3(0.34f, 0.39f, 0.125f), b.rng().uniform() * 0.8f);
+        auto at = [&](float t) { return root + vec3(0, h * t - 0.15f * (1.0f - t), 0) + lean * (t * t * t); };
+        if (lod == 0) { // every joint with its ring
+            const int joints = static_cast<int>(h / 0.62f);
+            std::vector<vec3> spine;
+            std::vector<float> radius;
+            for (int j = 0; j <= joints; ++j) {
+                const float t = static_cast<float>(j) / static_cast<float>(joints), r = thick * (1.0f - 0.80f * t);
+                if (j) spine.push_back(at(t - 0.055f / h)), radius.push_back(r);
+                spine.push_back(at(t)), radius.push_back(r * 1.20f);
+                if (j < joints) spine.push_back(at(t + 0.055f / h)), radius.push_back(r);
+            }
+            b.tube(spine, radius, 6, [&](int ring, int) { return ring % 3 == 0 ? stalk * vec3(1.7f, 1.45f, 1.9f) : ring % 3 == 1 ? stalk * 0.62f : stalk; }, MeshMaterial::Standard, false, true);
+        } else b.tube({at(0.0f), at(0.5f), at(0.98f)}, {thick, 0.7f * thick, 0.2f * thick}, 3, [&](int, int) { return stalk; }, MeshMaterial::Standard, false, true);
+        const vec3 green{0.185f, 0.385f, 0.080f};
+        const int sprays = lod == 0 ? 15 : lod == 1 ? 9 : 4;
+        for (int s = 0; s < sprays; ++s) {
+            const float t = 0.42f + 0.58f * (static_cast<float>(s) + 0.7f) / static_cast<float>(sprays), turn = 2.39996f * static_cast<float>(s) + a;
+            const float reach = (0.55f + 1.05f * std::sin(kPi * std::min(1.25f * (1.05f - t) + 0.12f, 1.0f))) * b.rng().range(0.75f, 1.1f);
+            const vec3 from = at(t), out = aroundY(turn), tip = from + out * reach + vec3(0, 0.22f * reach, 0), light = jitterColor(b.rng(), green * (0.72f + 0.55f * t), 0.12f);
+            if (lod == 0) b.tube({from, tip}, {0.012f, 0.004f}, 3, [&](int, int) { return stalk * 0.9f; }, MeshMaterial::Standard, false, true);
+            const int leaves = lod == 0 ? 9 : lod == 1 ? 4 : 2;
+            for (int l = 0; l < leaves; ++l) { // hanging from the twig, pointed
+                const float u = (static_cast<float>(l) + 0.6f) / static_cast<float>(leaves), way = turn + (l % 2 ? 0.9f : -0.9f) + b.rng().range(-0.5f, 0.5f), length = b.rng().range(0.34f, 0.54f) * (lod == 0 ? 1.0f : lod == 1 ? 1.7f : 3.0f), wide = 0.13f * length * (lod ? 1.6f : 1.0f);
+                const vec3 p = glm::mix(from, tip, u), d = glm::normalize(aroundY(way, 1.0f, b.rng().range(-0.85f, -0.15f))), q = glm::normalize(glm::cross(d, vec3(0, 1, 0))) * wide, mid = p + d * (0.36f * length) + vec3(0, 0.05f * length, 0);
+                const vec3 n = glm::normalize(out * 0.4f + vec3(0, 1, 0)), c = jitterColor(b.rng(), light, 0.16f);
+                const uint32_t v = b.vertex(p, n, c * 0.85f, MeshMaterial::Foliage);
+                b.vertex(mid + q, n, c, MeshMaterial::Foliage), b.vertex(p + d * length, n, c * 1.2f, MeshMaterial::Foliage), b.vertex(mid - q, n, c, MeshMaterial::Foliage);
+                b.quad(v, v + 1, v + 2, v + 3);
+            }
+        }
+    }
+    b.setSway(0, [](vec3 p) { return 1.5f * std::pow(std::max(p.y, 0.0f) / 10.0f, 2.0f); });
+}
+void meshHydrangea(MeshBuilder& b, int lod) { // blue on one side, going over into purple
+    buildBush(b, lod, 4, {0.075f, 0.195f, 0.060f});
+    const vec3 blue{0.17f, 0.27f, 0.72f}, violet{0.46f, 0.24f, 0.66f}, pale{0.62f, 0.68f, 0.86f};
+    const int heads = lod == 0 ? 17 : 11;
+    for (int i = 0; i < heads; ++i) {
+        const float a = 2.39996f * static_cast<float>(i), y = 0.50f + 0.80f * static_cast<float>(i) / static_cast<float>(heads), r = 1.06f * std::sqrt(std::max(1.0f - std::pow((y - 0.5f) / 0.95f, 2.0f), 0.05f));
+        const vec3 at = aroundY(a, r, y), color = glm::mix(glm::mix(blue, violet, 0.5f + 0.5f * std::sin(a)), pale, 0.35f * b.rng().uniform());
+        const float size = b.rng().range(0.13f, 0.18f);
+        if (lod) { b.sphere(at, {size, 0.8f * size, size}, 0, [&](vec3) { return color; }, MeshMaterial::Foliage); continue; }
+        b.sphere(at, vec3(size, 0.8f * size, size) * 0.85f, 1, [&](vec3 d) { return color * (0.62f + 0.2f * d.y); }, MeshMaterial::Foliage);
+        for (int k = 0; k < 34; ++k) {
+            const float h = 1.0f - 1.6f * (static_cast<float>(k) + 0.5f) / 34.0f, w = 2.39996f * static_cast<float>(k), e = std::sqrt(1.0f - h * h);
+            const vec3 d{e * std::cos(w), h, e * std::sin(w)}, u = anyPerpendicular(d), v = glm::cross(d, u), p = at + d * vec3(size, 0.8f * size, size);
+            const float s = 0.24f * size;
+            const vec3 c = jitterColor(b.rng(), color, 0.16f);
+            const uint32_t q = b.vertex(p + u * s, d, c, MeshMaterial::Foliage);
+            b.vertex(p + v * s, d, c * 1.1f, MeshMaterial::Foliage), b.vertex(p - u * s, d, c, MeshMaterial::Foliage), b.vertex(p - v * s, d, c * 1.1f, MeshMaterial::Foliage);
+            b.quad(q, q + 1, q + 2, q + 3);
+        }
+    }
+    b.setSway(0, [](vec3 p) { return std::max(p.y, 0.0f) * 0.22f; });
 }
 void meshPine(MeshBuilder& b, int lod) { // Scots pine: bare reddish trunk, flat clouds of needles
     Broadleaf t;

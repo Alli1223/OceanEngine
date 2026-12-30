@@ -423,7 +423,7 @@ void WorldRenderer::createPipelines() {
                               .colorAttachment(m_swapchainFormat)
                               .build(m_device, "tonemap");
     m_terrain->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
-    m_props->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
+    m_props->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat, kLinearDepthFormat);
     m_characters->createPipelines(kHdrFormat, kDepthFormat, kShadowFormat);
 }
 
@@ -659,7 +659,7 @@ void WorldRenderer::render(const FrameContext& frame, rhi::GpuProfiler& profiler
     }
     {
         rhi::GpuScope scope(profiler, m_device, cmd, "Ocean");
-        oceanPass(cmd, view);
+        oceanPass(cmd, frame, view);
     }
     fluidPasses(cmd, profiler, water);
     {
@@ -813,7 +813,7 @@ void WorldRenderer::scenePass(VkCommandBuffer cmd, const FrameContext& frame, co
     m_sceneDepth.transition(cmd, kAnyShaderRead);
 }
 
-void WorldRenderer::oceanPass(VkCommandBuffer cmd, const WorldView& view) {
+void WorldRenderer::oceanPass(VkCommandBuffer cmd, const FrameContext& frame, const WorldView& view) {
     m_oceanNormal.discard();
     m_oceanNormal.transition(cmd, rhi::states::ColorAttachment);
     m_oceanDepth.discard();
@@ -837,6 +837,7 @@ void WorldRenderer::oceanPass(VkCommandBuffer cmd, const WorldView& view) {
     }
     vkCmdBindIndexBuffer(cmd, m_oceanIndices.handle(), 0, VK_INDEX_TYPE_UINT32);
     vkCmdDrawIndexed(cmd, m_oceanIndexCount, 1, 0, 0, 0);
+    m_props->drawWater(cmd, frame.frameIndex, m_currentFrameData, view.cameraPosition, Frustum::fromMatrix(view.projection * view.view), sceneTextures(), m_sceneDepth.view(), m_samplers.nearestClamp());
     vkCmdEndRendering(cmd);
     m_oceanNormal.transition(cmd, kAnyShaderRead);
     m_oceanDepth.transition(cmd, kAnyShaderRead);

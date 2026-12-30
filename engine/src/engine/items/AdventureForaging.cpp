@@ -20,14 +20,22 @@ void Adventure::showPicked(SimulationWorld& sim) const {
 void Adventure::gather(uint8_t id, const PlayerState& p, uint16_t target, SimulationWorld& sim) {
     if (std::ranges::find(m_state.swarms, id, &Swarm::player) != m_state.swarms.end()) return; // busy waving their arms
     std::vector<FindSpot> spots;
-    sim.forage->near(sim, {p.position.x, p.position.z}, kItemReach + 0.5f, spots);
+    sim.forage->near(sim, {p.position.x, p.position.z}, kItemReach + 0.5f + kRoams, spots);
     const FindSpot* spot = nullptr;
-    for (const FindSpot& s : spots)
-        if (s.target() == target && std::ranges::find(sim.picked, s.key) == sim.picked.end() && (!spot || glm::length(s.position - p.position) < glm::length(spot->position - p.position))) spot = &s;
-    if (!spot) return;
+    float nearest = kItemReach + 0.5f;
+    for (const FindSpot& s : spots) {
+        if (s.target() != target || findType(s.kind).net || !present(sim, s)) continue;
+        const glm::vec3 to = findNow(sim, s, sim.sea->time()).position - p.position;
+        if (const float far = std::hypot(to.x, to.z); far < nearest) nearest = far, spot = &s;
+    }
+    if (spot) take(id, *spot, p.position, sim);
+}
+
+void Adventure::take(uint8_t id, const FindSpot& found, glm::vec3 from, SimulationWorld& sim) {
+    const FindSpot* spot = &found;
     const auto k = static_cast<size_t>(spot->kind);
     if (m_forage.basket[k] >= kBasketRoom) return tell(EventKind::BasketFull, id, static_cast<uint16_t>(k));
-    const bool asleep = spot->hive && beesAsleep(sim, {p.position.x, p.position.z});
+    const bool asleep = spot->hive && beesAsleep(sim, {from.x, from.z});
     const int count = std::min(asleep ? 3 : 1, kBasketRoom - m_forage.basket[k]);
     const bool first = m_forage.book[k] == 0;
     m_forage.basket[k] = static_cast<uint8_t>(m_forage.basket[k] + count);
@@ -44,6 +52,38 @@ void Adventure::gather(uint8_t id, const PlayerState& p, uint16_t target, Simula
             m_state.gold += bookPages()[i].reward;
             tell(EventKind::PageFilled, id, static_cast<uint16_t>(i));
         }
+}
+
+void Adventure::startle(const FindSpot& spot, SimulationWorld& sim) {
+    if (std::ranges::contains(m_state.startled, spot.key, &Startled::key)) return;
+    m_state.startled.push_back({spot.key, sim.sea->time()});
+    if (m_state.startled.size() > kMaxStartled) m_state.startled.erase(m_state.startled.begin());
+    sim.startled = m_state.startled;
+}
+
+// One swing for each click. What is nearest to the middle of the sweep is caught; the rest is off.
+void Adventure::sweep(uint8_t id, const PlayerState& p, Hands& hands, bool pressed, SimulationWorld& sim) {
+    const bool ready = p.tool == Tool::Net && !p.boat && !p.carrying && !p.use && p.station < 0 && p.mode == PlayerMode::Walk;
+    const float before = hands.net;
+    hands.net = ready ? std::max(hands.net - kPlayerStep, 0.0f) : 0.0f;
+    if (ready && pressed && before <= 0.0f) hands.net = kNetSeconds;
+    constexpr float kMeets = kNetSeconds - kNetMeets;
+    if (!(before > kMeets && hands.net <= kMeets && hands.net > 0.0f)) return;
+    const glm::vec3 eye = p.position + glm::vec3(0.0f, kEyeHeight, 0.0f), way{std::sin(p.yaw) * std::cos(p.pitch), std::sin(p.pitch), std::cos(p.yaw) * std::cos(p.pitch)};
+    std::vector<FindSpot> spots;
+    sim.forage->near(sim, {p.position.x, p.position.z}, 6.0f, spots);
+    const FindSpot* best = nullptr;
+    float nearest = kNetWide;
+    for (const FindSpot& s : spots) {
+        if (!findType(s.kind).wild() || !present(sim, s)) continue;
+        const FindNow now = findNow(sim, s, sim.sea->time());
+        const glm::vec3 to = now.position - eye;
+        const float off = glm::length(to - way * std::clamp(glm::dot(to, way), kNetNear, kNetFar));
+        if (!now.away && off < nearest) nearest = off, best = &s;
+    }
+    for (const FindSpot& s : spots)
+        if (&s != best && findType(s.kind).net && present(sim, s) && glm::length(findNow(sim, s, sim.sea->time()).position - eye - 1.6f * way) < 1.6f) startle(s, sim);
+    if (best) take(id, *best, p.position, sim);
 }
 
 bool Adventure::forageOrder(uint8_t id, PlayerState& p, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim) {
@@ -76,6 +116,17 @@ void Adventure::stepForaging(std::span<const Person> people, SimulationWorld& si
     std::erase_if(m_forage.picked, [&](const Picked& p) { return p.until < now; });
     if (m_forage.picked.size() != before) ++m_forage.revision, showPicked(sim);
     if (m_forage.picked.size() != sim.picked.size()) showPicked(sim); // another world
+    std::erase_if(m_state.startled, [&](const Startled& s) { return now > s.since + kShySeconds || now < s.since; });
+    if (++m_looks % 6 == 0) // whoever runs scares them off
+        for (const Person& person : people) {
+            const PlayerState& p = *person.state;
+            if (p.boat || std::hypot(p.velocity.x, p.velocity.z) < kTooFast) continue;
+            std::vector<FindSpot> spots;
+            sim.forage->near(sim, {p.position.x, p.position.z}, kShyOf + 2.0f, spots);
+            for (const FindSpot& s : spots)
+                if (findType(s.kind).net && present(sim, s) && glm::length(findNow(sim, s, now).position - p.position - glm::vec3(0.0f, 0.8f, 0.0f)) < kShyOf) startle(s, sim);
+        }
+    sim.startled = m_state.startled;
     std::erase_if(m_state.swarms, [&](Swarm& s) {
         const auto who = std::ranges::find(people, s.player, &Person::id);
         s.left -= dt;

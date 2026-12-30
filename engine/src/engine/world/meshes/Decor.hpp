@@ -44,6 +44,8 @@ void heart(Painter& b, vec3 c, float size, vec3 color, vec3 right = {1, 0, 0}, v
 void star(Painter& b, vec3 c, float size, vec3 color, vec3 right = {1, 0, 0}, vec3 up = {0, 1, 0});
 void bunting(Painter& b, vec3 from, vec3 to, float sag, int flags, float size);
 void cabinLantern(Painter& b, vec3 at, float ceiling);
+inline const vec3 kPaperGlow{0.95f, 0.66f, 0.36f}, kRedGlow{0.78f, 0.14f, 0.055f};
+void hoopLantern(Painter& b, vec3 at, float r, vec3 color); // round, of paper over hoops; `at` is its middle
 void planter(Painter& b, vec3 at, float r, vec3 color);
 void blossoms(Painter& b, vec3 at, float spread, int count, float size);
 void book(Painter& b, vec3 at, vec3 half, vec3 color);

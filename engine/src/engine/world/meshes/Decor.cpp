@@ -39,7 +39,17 @@ const Paint& paintOf(HousePaint style) {
         p.quilts = {{{p.teal, p.white}, {p.coral, p.white}, {p.sun, p.white}, {p.sea, p.cream}, {p.coral, p.sun}}};
         return p;
     }();
-    return style == HousePaint::Island ? island : cottage;
+    static const Paint japan = [] { // dark cedar, indigo, persimmon and undyed cotton
+        Paint p = paintOf(ShipStyle::Wooden);
+        p.honey = {0.27f, 0.155f, 0.086f}, p.walnut = {0.125f, 0.070f, 0.040f};
+        p.teal = {0.055f, 0.085f, 0.16f}, p.sea = {0.10f, 0.16f, 0.27f}, p.sky = {0.30f, 0.37f, 0.36f};
+        p.coral = {0.46f, 0.085f, 0.045f}, p.pink = {0.62f, 0.34f, 0.34f}, p.sun = {0.52f, 0.30f, 0.09f};
+        p.cream = {0.62f, 0.55f, 0.42f}, p.white = {0.70f, 0.66f, 0.56f};
+        p.panel = {0.23f, 0.133f, 0.075f}, p.front = {0.31f, 0.180f, 0.100f}, p.leather = p.teal * 1.4f;
+        p.quilts = {{{p.sea, p.cream}, {p.coral, p.cream}, {p.pink, p.white}, {{0.16f, 0.21f, 0.10f}, p.cream}, {{0.24f, 0.15f, 0.25f}, p.white}}};
+        return p;
+    }();
+    return style == HousePaint::Japan ? japan : style == HousePaint::Island ? island : cottage;
 }
 
 // --- Shapes
@@ -137,6 +147,20 @@ void cabinLantern(Painter& b, vec3 at, float ceiling) {
         b.tube({at + aroundY(a, 0.075f, -0.09f), at + aroundY(a, 0.108f, 0.0f), at + aroundY(a, 0.075f, 0.11f)}, {0.009f, 0.009f, 0.009f}, 5, [&](int, int) { return b.c.gold; }, kStd);
     }
     rod(b, at + vec3(0, 0.14f, 0), {at.x, ceiling, at.z}, 0.010f, 0.010f, b.c.gold * 0.7f, 5);
+}
+void hoopLantern(Painter& b, vec3 at, float r, vec3 color) {
+    constexpr int kHoops = 9;
+    std::vector<vec3> spine;
+    std::vector<float> radius;
+    for (int i = 0; i <= 2 * kHoops; ++i) {
+        const float v = static_cast<float>(i) / kHoops - 1.0f; // -1 to 1
+        spine.push_back(at + vec3(0, 1.12f * r * v, 0));
+        radius.push_back(r * std::pow(1.0f - 0.82f * std::pow(std::abs(v), 2.6f), 0.5f) * (i % 2 ? 0.965f : 1.0f));
+    }
+    b.tube(spine, radius, 14, [&](int i, int) { return color * (i % 2 ? 1.0f : 0.80f); }, MeshMaterial::Lantern, false, true);
+    for (const float s : {-1.0f, 1.0f}) b.tube({at + vec3(0, (s * 1.16f - 0.06f) * r, 0), at + vec3(0, (s * 1.16f + 0.06f) * r, 0)}, {0.50f * r, 0.50f * r}, 12, [](int, int) { return vec3(0.030f, 0.026f, 0.024f); }, kStd, true, true);
+    b.tube({at + vec3(0, 1.2f * r, 0), at + vec3(0, 1.6f * r, 0)}, {0.05f * r, 0.03f * r}, 4, [](int, int) { return vec3(0.030f, 0.026f, 0.024f); }, kStd);
+    b.tube({at - vec3(0, 1.2f * r, 0), at - vec3(0, 1.75f * r, 0)}, {0.10f * r, 0.07f * r}, 5, [](int, int) { return vec3(0.42f, 0.07f, 0.045f); }, kStd); // a tassel
 }
 void planter(Painter& b, vec3 at, float r, vec3 color) {
     lathe(b, at, {{r * 0.68f, 0.0f}, {r * 0.92f, r * 1.25f}, {r * 1.08f, r * 1.3f}, {r * 1.08f, r * 1.55f}, {r * 0.9f, r * 1.56f}}, color);
@@ -314,7 +338,14 @@ void chair(Painter& b) {
     b.sphere({0, 0.85f, -0.21f}, {0.25f, 0.17f, 0.03f}, 2, [&](vec3) { return b.c.honey * 1.15f; }, kStd);
     heart(b, {0, 0.84f, -0.185f}, 0.07f, b.c.coral);
 }
-void stool(Painter& b) {
+void stool(Painter& b, int variant) {
+    if (variant) { // a low bench for one, with a cushion
+        b.box({0, 0.375f, 0}, {0.19f, 0.022f, 0.17f}, b.c.honey * 1.2f, kStd);
+        for (const float x : {-0.15f, 0.15f}) b.box({x, 0.18f, 0}, {0.018f, 0.18f, 0.145f}, b.c.honey, kStd);
+        b.box({0, 0.20f, 0}, {0.14f, 0.022f, 0.016f}, b.c.honey * 0.9f, kStd);
+        cushion(b, {0, 0.425f, 0}, {0.185f, 0.042f, 0.170f}, variant % 2 ? b.c.sea : b.c.coral, 4.5f, 3);
+        return;
+    }
     for (int i = 0; i < 3; ++i) rod(b, aroundY(2.1f * static_cast<float>(i), 0.17f, 0.0f), aroundY(2.1f * static_cast<float>(i), 0.10f, 0.42f), 0.022f, 0.028f, b.c.honey);
     lathe(b, {0, 0.40f, 0}, {{0.17f, 0.0f}, {0.19f, 0.03f}, {0.18f, 0.06f}}, b.c.honey * 1.15f);
 }
@@ -327,7 +358,26 @@ void armChair(Painter& b) {
     heart(b, {0, 0.60f, -0.12f}, 0.17f, b.c.pink, {1, 0, 0}, {0, 0.95f, -0.3f}, 0.55f);
     for (const float x : {-0.28f, 0.28f}) for (const float z : {-0.25f, 0.30f}) ball(b, {x, 0.04f, z}, vec3(0.045f), b.c.walnut, 1);
 }
+void lacquerTable(Painter& b) { // with a pot of green tea
+    b.box({0, 0.59f, 0}, {0.42f, 0.024f, 0.36f}, vec3(0.110f, 0.034f, 0.024f), MeshMaterial::Metal);
+    b.box({0, 0.545f, 0}, {0.37f, 0.026f, 0.31f}, vec3(0.085f, 0.028f, 0.020f), kStd);
+    for (const float x : {-0.33f, 0.33f}) for (const float z : {-0.27f, 0.27f}) b.box({x, 0.27f, z}, {0.026f, 0.27f, 0.026f}, vec3(0.085f, 0.028f, 0.020f), kStd);
+    b.box({0, 0.622f, 0}, {0.25f, 0.008f, 0.17f}, b.c.honey * 1.6f, kStd); // a tray
+    const vec3 iron{0.055f, 0.060f, 0.062f}, glaze{0.24f, 0.33f, 0.25f};
+    lathe(b, {-0.10f, 0.630f, 0}, {{0.055f, 0.0f}, {0.088f, 0.035f}, {0.090f, 0.070f}, {0.055f, 0.105f}, {0.018f, 0.112f}, {0.020f, 0.130f}}, iron, 16);
+    rod(b, {-0.02f, 0.690f, 0}, {0.035f, 0.735f, 0}, 0.016f, 0.010f, iron, 7);
+    std::vector<vec3> grip;
+    for (int i = 0; i <= 8; ++i) { const float a = kPi * static_cast<float>(i) / 8.0f; grip.push_back(vec3(-0.10f, 0.705f, 0) + vec3(0.078f * std::cos(a), 0.095f * std::sin(a), 0)); }
+    b.tube(grip, std::vector<float>(grip.size(), 0.007f), 5, [&](int, int) { return b.c.sun; }, kStd);
+    for (const vec3 p : {vec3(0.11f, 0.630f, 0.08f), vec3(0.14f, 0.630f, -0.06f)}) {
+        lathe(b, p, {{0.022f, 0.0f}, {0.032f, 0.020f}, {0.036f, 0.055f}, {0.030f, 0.055f}, {0.028f, 0.045f}}, glaze, 12);
+        disc(b, p + vec3(0, 0.046f, 0), {0, 1, 0}, 0.0f, 0.030f, {0.22f, 0.30f, 0.06f}, kStd, 12);
+    }
+    lathe(b, {0.27f, 0.614f, 0.22f}, {{0.055f, 0.0f}, {0.060f, 0.010f}}, b.c.white, 14); // dumplings: pink, white and green
+    for (int i = 0; i < 3; ++i) ball(b, {0.235f + 0.034f * static_cast<float>(i), 0.642f, 0.22f}, vec3(0.020f), i == 0 ? vec3(0.74f, 0.36f, 0.42f) : i == 1 ? b.c.white * 1.1f : vec3(0.36f, 0.46f, 0.18f), 2);
+}
 void teaTable(Painter& b, int variant) {
+    if (variant == 2) return lacquerTable(b);
     lathe(b, {0, 0, 0}, {{0.24f, 0.0f}, {0.22f, 0.04f}, {0.05f, 0.10f}, {0.07f, 0.30f}, {0.05f, 0.54f}, {0.16f, 0.575f}}, b.c.honey);
     lathe(b, {0, 0.575f, 0}, {{0.36f, 0.0f}, {0.40f, 0.015f}, {0.40f, 0.045f}}, b.c.honey * 1.2f, 24);
     disc(b, {0, 0.6225f, 0}, {0, 1, 0}, 0.0f, 0.24f, variant ? b.c.coral : b.c.white);
@@ -769,7 +819,11 @@ void wallShelf(Painter& b, int variant) { // hangs at chest height, back at loca
         }
     }
 }
-void hangingLamp(Painter& b) { // 1.95 m up, on a chain from a beam at 2.45 m
+void hangingLamp(Painter& b, int variant) { // 1.95 m up, on a chain from a beam at 2.45 m
+    if (variant) {
+        hoopLantern(b, {0, 2.02f, 0}, 0.185f, kPaperGlow);
+        return rod(b, {0, 2.20f, 0}, {0, 2.46f, 0}, 0.007f, 0.007f, kDark, 4);
+    }
     cabinLantern(b, {0, 1.95f, 0}, 2.46f);
     lathe(b, {0, 2.065f, 0}, {{0.20f, 0.0f}, {0.19f, 0.012f}, {0.06f, 0.085f}}, b.c.gold * 0.8f, 16);
 }
@@ -784,6 +838,97 @@ void wardrobe(Painter& b) {
     b.box({0, 0.06f, 0.01f}, {0.55f, 0.06f, 0.28f}, b.c.walnut * 1.6f, kStd);
     b.box({-0.15f, 1.99f, 0}, {0.26f, 0.085f, 0.18f}, b.c.cream * 0.7f, kStd); // a hat box on top
     lathe(b, {0.32f, 1.905f, 0}, {{0.14f, 0.0f}, {0.15f, 0.14f}, {0.16f, 0.15f}, {0.15f, 0.17f}}, b.c.coral, 16);
+}
+// --- Of Japanese houses
+void futon(Painter& b, int variant) { // two, side by side on the mats
+    for (const float x : {-0.40f, 0.40f}) {
+        const auto& [one, two] = b.c.quilts[static_cast<size_t>(variant + (x > 0.0f)) % b.c.quilts.size()];
+        cushion(b, {x, 0.060f, 0}, {0.375f, 0.065f, 1.03f}, b.c.white * 1.05f, 8.0f, 3);
+        cushion(b, {x, 0.130f, 0.24f}, {0.385f, 0.065f, 0.78f}, one, 7.0f, 3);
+        cushion(b, {x, 0.155f, -0.44f}, {0.380f, 0.045f, 0.11f}, two * 1.05f, 5.0f, 3);
+        cushion(b, {x, 0.165f, -0.80f}, {0.215f, 0.055f, 0.125f}, two * 0.95f, 3.4f, 3);
+        for (int i = 0; i < 9; ++i) { // blossoms printed on it
+            const vec3 p{x - 0.24f + 0.24f * static_cast<float>(i % 3), 0.1965f, -0.12f + 0.30f * static_cast<float>(i / 3)};
+            for (int k = 0; k < 5; ++k) ball(b, p + aroundY(1.257f * static_cast<float>(k) + 0.4f * static_cast<float>(i), 0.024f), {0.015f, 0.002f, 0.015f}, two * 1.1f, 0);
+        }
+    }
+}
+void irori(Painter& b) { // a hearth sunk into the floor, a kettle over it
+    const vec3 frame = b.c.walnut * 1.4f, iron{0.045f, 0.045f, 0.047f};
+    for (const float s : {-1.0f, 1.0f}) b.box({s * 0.50f, 0.035f, 0}, {0.05f, 0.035f, 0.55f}, frame, kStd), b.box({0, 0.035f, s * 0.50f}, {0.45f, 0.035f, 0.05f}, frame, kStd);
+    b.box({0, 0.010f, 0}, {0.45f, 0.010f, 0.45f}, {0.33f, 0.31f, 0.28f}, kStd); // ash, raked
+    for (int i = 0; i < 4; ++i) ring(b, {0, 0.020f, 0}, {0, 1, 0}, 0.22f + 0.055f * static_cast<float>(i), 0.007f, {0.40f, 0.38f, 0.34f}, 24);
+    for (int i = 0; i < 7; ++i) { const vec3 p = aroundY(0.9f * static_cast<float>(i), i ? 0.075f : 0.0f, 0.04f); ball(b, p, {0.042f, 0.030f, 0.036f}, i % 2 ? vec3(0.05f) : vec3(0.10f, 0.05f, 0.03f), 1); }
+    for (int i = 0; i < 5; ++i) b.sphere(aroundY(1.257f * static_cast<float>(i) + 0.4f, 0.052f, 0.062f), {0.024f, 0.016f, 0.022f}, 1, [](vec3) { return vec3(0.10f, 0.022f, 0.004f); }, MeshMaterial::Flame);
+    for (int i = 0; i < 3; ++i) { const float a = 2.1f * static_cast<float>(i); rod(b, aroundY(a, 0.15f, 0.02f), aroundY(a, 0.15f, 0.13f), 0.009f, 0.009f, iron, 5); }
+    ring(b, {0, 0.13f, 0}, {0, 1, 0}, 0.15f, 0.010f, iron, 20);
+    lathe(b, {0, 0.14f, 0}, {{0.06f, 0.0f}, {0.125f, 0.035f}, {0.145f, 0.095f}, {0.120f, 0.155f}, {0.060f, 0.185f}, {0.060f, 0.195f}, {0.016f, 0.210f}, {0.022f, 0.235f}}, iron * 1.3f, 20);
+    rod(b, {0.12f, 0.25f, 0}, {0.20f, 0.33f, 0}, 0.026f, 0.014f, iron * 1.3f, 8);
+    std::vector<vec3> grip;
+    for (int i = 0; i <= 10; ++i) { const float a = kPi * static_cast<float>(i) / 10.0f; grip.push_back({0, 0.30f + 0.17f * std::sin(a), 0.115f * std::cos(a)}); }
+    b.tube(grip, std::vector<float>(grip.size(), 0.009f), 6, [&](int, int) { return iron * 1.2f; }, kStd);
+}
+void tansu(Painter& b) { // a chest of drawers in steps, bound in iron
+    const vec3 wood{0.265f, 0.125f, 0.062f}, iron{0.050f, 0.050f, 0.054f};
+    for (int i = 0; i < 3; ++i) {
+        const float x = -0.385f + 0.385f * static_cast<float>(i), top = 0.40f + 0.36f * static_cast<float>(i);
+        b.box({x, 0.5f * top, 0}, {0.191f, 0.5f * top, 0.225f}, wood * 0.8f, kStd);
+        b.box({x, top + 0.012f, 0.005f}, {0.194f, 0.014f, 0.235f}, wood * 1.25f, kStd);
+        for (int k = 0; k <= i; ++k) {
+            const float y = 0.215f + 0.36f * static_cast<float>(k);
+            b.box({x, y, 0.228f}, {0.170f, 0.155f, 0.010f}, wood * 1.15f, kStd);
+            for (const float s : {-1.0f, 1.0f}) for (const float u : {-1.0f, 1.0f}) b.box({x + 0.148f * s, y + 0.133f * u, 0.240f}, {0.022f, 0.022f, 0.003f}, iron, kStd);
+            disc(b, {x, y, 0.2395f}, {0, 0, 1}, 0.0f, 0.040f, iron, kStd, 14);
+            ring(b, {x, y - 0.022f, 0.248f}, {0, 0, 1}, 0.026f, 0.005f, iron * 1.8f, 12);
+        }
+    }
+    lathe(b, {-0.385f, 0.426f, 0}, {{0.045f, 0.0f}, {0.070f, 0.06f}, {0.028f, 0.135f}, {0.040f, 0.160f}}, {0.13f, 0.20f, 0.27f}, 14); // a sprig in a vase
+    std::vector<vec3> twig{{-0.385f, 0.57f, 0}, {-0.40f, 0.72f, 0.02f}, {-0.34f, 0.84f, 0.02f}, {-0.36f, 0.96f, 0.0f}};
+    b.tube(twig, {0.009f, 0.008f, 0.006f, 0.003f}, 5, [&](int, int) { return vec3(0.10f, 0.062f, 0.042f); }, kStd);
+    for (int i = 0; i < 14; ++i) ball(b, glm::mix(twig[1], twig[3], b.rng().uniform()) + vec3(b.rng().range(-0.05f, 0.05f), 0, b.rng().range(-0.04f, 0.04f)), vec3(0.017f), i % 3 ? vec3(0.78f, 0.42f, 0.50f) : vec3(0.84f, 0.70f, 0.70f), 0);
+}
+void hangingScroll(Painter& b, int variant) { // its back at z = 0, its middle 1.45 m up
+    const vec3 silk = variant ? vec3(0.23f, 0.29f, 0.22f) : vec3(0.31f, 0.13f, 0.12f), ink{0.055f, 0.052f, 0.055f};
+    b.box({0, 1.42f, 0.010f}, {0.24f, 0.56f, 0.004f}, silk, kStd);
+    b.box({0, 1.44f, 0.016f}, {0.19f, 0.40f, 0.004f}, b.c.white * 1.08f, kStd);
+    for (const float y : {0.86f, 1.98f}) rod(b, {-0.275f, y, 0.018f}, {0.275f, y, 0.018f}, 0.016f, 0.016f, b.c.walnut, 8);
+    rod(b, {-0.20f, 1.98f, 0.012f}, {0, 2.09f, 0.012f}, 0.004f, 0.004f, ink, 3), rod(b, {0.20f, 1.98f, 0.012f}, {0, 2.09f, 0.012f}, 0.004f, 0.004f, ink, 3);
+    if (variant) { // a mountain under the sun
+        disc(b, {0.07f, 1.66f, 0.0212f}, {0, 0, 1}, 0.0f, 0.052f, b.c.coral, kStd, 20);
+        b.flatTri({-0.18f, 1.24f, 0.0215f}, {0.17f, 1.24f, 0.0215f}, {-0.02f, 1.56f, 0.0215f}, {0.17f, 0.22f, 0.29f}, kStd);
+        b.flatTri({-0.075f, 1.462f, 0.0220f}, {0.045f, 1.462f, 0.0220f}, {-0.02f, 1.565f, 0.0220f}, b.c.white * 1.2f, kStd);
+        for (int i = 0; i < 3; ++i) b.box({-0.03f + 0.05f * static_cast<float>(i), 1.20f - 0.035f * static_cast<float>(i), 0.0215f}, {0.12f, 0.007f, 0.0008f}, {0.20f, 0.29f, 0.33f}, kStd);
+    } else { // bamboo, in five strokes
+        for (int i = 0; i < 3; ++i) {
+            const float x = -0.09f + 0.075f * static_cast<float>(i);
+            for (int k = 0; k < 4; ++k) b.box({x + 0.012f * static_cast<float>(k), 1.17f + 0.165f * static_cast<float>(k), 0.0212f}, {0.009f - 0.002f * static_cast<float>(i), 0.076f, 0.0008f}, ink * (1.0f + 1.4f * static_cast<float>(i)), kStd, {1, 0.02f, 0});
+            for (int k = 0; k < 6; ++k) {
+                const vec3 p{x + 0.03f, 1.34f + 0.075f * static_cast<float>(k), 0.0220f}, d = glm::normalize(vec3(k % 2 ? 1.0f : -1.0f, -0.55f, 0)), q{-d.y, d.x, 0};
+                const vec3 l = p + d * 0.035f + q * 0.010f, r = p + d * 0.035f - q * 0.010f;
+                b.flatTri(p, r, p + d * 0.09f, ink * (1.0f + static_cast<float>(i)), kStd), b.flatTri(p, p + d * 0.09f, l, ink * (1.0f + static_cast<float>(i)), kStd);
+            }
+        }
+        b.box({0.13f, 1.12f, 0.0215f}, {0.016f, 0.016f, 0.0008f}, b.c.coral, kStd); // the painter's seal
+    }
+}
+void andon(Painter& b) { // a lamp of paper in a wooden frame
+    const vec3 wood = b.c.walnut;
+    b.box({0, 0.42f, 0}, {0.105f, 0.27f, 0.105f}, kPaperGlow * 0.9f, MeshMaterial::Lantern);
+    for (const float x : {-1.0f, 1.0f}) for (const float z : {-1.0f, 1.0f}) b.box({x * 0.115f, 0.37f, z * 0.115f}, {0.011f, 0.37f, 0.011f}, wood, kStd);
+    for (const float y : {0.14f, 0.33f, 0.52f, 0.70f}) for (const float s : {-1.0f, 1.0f}) b.box({0, y, s * 0.113f}, {0.115f, 0.007f, 0.006f}, wood, kStd), b.box({s * 0.113f, y, 0}, {0.006f, 0.007f, 0.115f}, wood, kStd);
+    b.box({0, 0.012f, 0}, {0.150f, 0.012f, 0.150f}, wood * 1.3f, kStd);
+}
+void bonsai(Painter& b) { // on a stand
+    const vec3 wood = b.c.walnut * 1.3f;
+    b.box({0, 0.50f, 0}, {0.25f, 0.018f, 0.18f}, wood, kStd);
+    for (const float x : {-0.21f, 0.21f}) for (const float z : {-0.14f, 0.14f}) b.box({x, 0.24f, z}, {0.016f, 0.24f, 0.016f}, wood, kStd);
+    b.box({0, 0.555f, 0}, {0.18f, 0.035f, 0.115f}, {0.085f, 0.15f, 0.19f}, kStd);
+    b.box({0, 0.590f, 0}, {0.165f, 0.006f, 0.100f}, {0.13f, 0.17f, 0.055f}, kStd);
+    b.tube({{-0.05f, 0.58f, 0}, {-0.09f, 0.66f, 0.01f}, {-0.01f, 0.74f, 0.0f}, {0.05f, 0.80f, -0.01f}, {0.01f, 0.90f, 0}}, {0.032f, 0.026f, 0.021f, 0.016f, 0.008f}, 8, [](int i, int) { return vec3(0.17f, 0.105f, 0.066f) * (i % 2 ? 0.85f : 1.05f); }, kStd);
+    for (const auto& [p, r] : {std::pair(vec3(-0.15f, 0.76f, 0.03f), 0.085f), std::pair(vec3(0.14f, 0.83f, -0.02f), 0.095f), std::pair(vec3(0.0f, 0.93f, 0.0f), 0.105f)}) {
+        rod(b, vec3(0.0f, p.y - 0.06f, 0), p, 0.010f, 0.006f, {0.15f, 0.09f, 0.06f}, 5);
+        for (int i = 0; i < 9; ++i) ball(b, p + aroundY(2.4f * static_cast<float>(i), r * 0.27f * std::sqrt(static_cast<float>(i)), 0.012f * static_cast<float>(i % 3)), {0.44f * r, 0.28f * r, 0.44f * r}, vec3(0.085f, 0.185f, 0.060f) * b.rng().range(0.8f, 1.25f), 1);
+    }
 }
 void woodBasket(Painter& b) {
     lathe(b, {0, 0, 0}, {{0.21f, 0.0f}, {0.25f, 0.10f}, {0.24f, 0.11f}, {0.27f, 0.22f}, {0.26f, 0.23f}, {0.28f, 0.30f}}, b.c.cream * 0.6f, 16);
@@ -1460,7 +1605,7 @@ void furnish(Painter& b, const Furnishing& f) {
     case F::SeaChest: seaChest(b, f.variant); break;
     case F::Desk: desk(b); break;
     case F::Chair: chair(b); break;
-    case F::Stool: stool(b); break;
+    case F::Stool: stool(b, f.variant); break;
     case F::ArmChair: armChair(b); break;
     case F::TeaTable: teaTable(b, f.variant); break;
     case F::Bookshelf: bookshelf(b); break;
@@ -1486,7 +1631,13 @@ void furnish(Painter& b, const Furnishing& f) {
     case F::Hearth: hearth(b); break;
     case F::BarCounter: barCounter(b, f.variant); break;
     case F::WallShelf: wallShelf(b, f.variant); break;
-    case F::HangingLamp: hangingLamp(b); break;
+    case F::HangingLamp: hangingLamp(b, f.variant); break;
+    case F::Futon: futon(b, f.variant); break;
+    case F::Irori: irori(b); break;
+    case F::Tansu: tansu(b); break;
+    case F::HangingScroll: hangingScroll(b, f.variant); break;
+    case F::Andon: andon(b); break;
+    case F::Bonsai: bonsai(b); break;
     case F::Painting: painting(b, {0, 1.55f, 0}, 0.36f, 0.28f, 0.0f, f.variant); break;
     case F::Wardrobe: wardrobe(b); break;
     case F::WoodBasket: woodBasket(b); break;

@@ -96,6 +96,9 @@ struct FloraLayer {
     Range scale{0.8f, 1.2f};
     float patchiness = 0.0f;        // 0 = even, 1 = only in patches...
     float patchSize = 25.0f;        // ...of about this size
+    float rarity = 0.0f;            // up to 0.3: how much less of the ground its patches cover
+    std::string within;             // another layer: grows in the patches of that one instead of its own...
+    std::vector<std::string> outside; // ...and not in those of these
     float sink = 0.05f;             // pushed into the ground (times scale)
     float slopeAlign = 0.0f;        // 0 = upright, 1 = perpendicular to the ground
     bool leansSeaward = false;
@@ -141,6 +144,9 @@ struct VillageStyle {
     std::vector<PropKind> gardens;     // beside the front door
     std::vector<PropKind> clutter;     // barrels, laundry, ... along the sides of the houses
     bool festoons = true;              // strings of lights and bunting over the square
+    PropKind pole = PropKind::FestoonPole;                                     // what they hang from
+    std::array<PropKind, 2> strings{PropKind::StringLights, PropKind::BuntingLine}; // 8 m each
+    PropKind gate = PropKind::Count;   // stands across the way from the pier
     bool beachedBoat = true;           // a rowing boat pulled up on the sand
 };
 
@@ -162,6 +168,7 @@ struct IslandType {
     float weight = 1.0f; // relative frequency
     TerrainShape terrain;
     GroundPalette ground;
+    float woods = 0.0f; // 0 to 1: how far its forests spread beyond what is usual for the cover of an island
     std::vector<FloraLayer> flora;
     std::vector<WildlifeSpec> wildlife;
     VillageStyle village;

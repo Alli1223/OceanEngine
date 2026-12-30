@@ -94,6 +94,7 @@ struct AdventureState {
     std::vector<FishingLine> lines;
     std::vector<uint32_t> strays; // Swimmer::key of fish that are not with their shoal
     std::vector<Swarm> swarms;
+    std::vector<Startled> startled; // creatures, oldest first
 };
 
 std::string townspersonName(const Townsperson& person);
@@ -217,6 +218,7 @@ private:
         float dig = 0.0f; // seconds into the stroke
         float charge = 0.0f; // of a cast, or of what is on the fire
         bool cooking = false;
+        float net = 0.0f;    // seconds left of a swing
     };
     void tell(EventKind kind, uint8_t player, uint16_t value = 0);
     void strike(uint8_t id, const PlayerState& player, const SimulationWorld& sim);
@@ -269,6 +271,10 @@ private:
     // Gathering (AdventureForaging.cpp)
     void gather(uint8_t id, const PlayerState& player, uint16_t target, SimulationWorld& sim);
     bool forageOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void sweep(uint8_t id, const PlayerState& player, Hands& hands, bool pressed, SimulationWorld& sim); // the net
+    void take(uint8_t id, const FindSpot& spot, glm::vec3 from, SimulationWorld& sim);
+    void startle(const FindSpot& spot, SimulationWorld& sim);
+    uint32_t m_looks = 0;
     void stepForaging(std::span<const Person> people, SimulationWorld& sim, float dt);
     void showPicked(SimulationWorld& sim) const; // to everybody who asks what there is
     void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);

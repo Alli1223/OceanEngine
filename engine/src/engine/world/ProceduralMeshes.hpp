@@ -29,6 +29,10 @@ enum class MeshMaterial : uint8_t {
     Creature = 16,  // swims as hard as params.y says (sway = distance from the head), params.w = phase
     Bending = 17,   // a rod: the tip (sway = 1) is params.y metres lower than the butt
     Strand = 18,    // params.z times as long as it is made
+    PoolBed = 19,   // rock of a pool: light plays on what is under water, and it is wet at the edge
+    Tender = 20,    // sways as in water (sway = how far from where it is fixed), and glows at night
+    Paper = 21,     // sliding screens: glow from within by night, and let the day into the room
+    Lantern = 22,   // paper round a candle: like Lamp, but softer, and in its own colour
     Turning = 15,   // sails of a mill: turns about the Z axis (sway = height of the axle)
 };
 

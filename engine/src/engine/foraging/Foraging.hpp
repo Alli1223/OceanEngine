@@ -1,13 +1,16 @@
 #pragma once
 
 #include "engine/foraging/FindType.hpp"
+#include "engine/world/RockPool.hpp"
 
 #include <glm/vec2.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -26,8 +29,30 @@ struct FindSpot {
     glm::vec3 position{0.0f}; // on the ground, or on the board of its hive
     float yaw = 0.0f, scale = 1.0f;
     bool hive = false;
+    std::optional<RockPool> pool = {}; // that it lives in
     uint16_t target() const { return static_cast<uint16_t>(key & 0x7fffu); } // PlayerInput::target
 };
+
+// Where it is at a moment: small creatures move about.
+struct FindNow {
+    glm::vec3 position{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    float effort = 0.0f; // of its wings, or its tail
+    bool away = false;   // frightened: out of reach for a few seconds
+};
+struct Startled {
+    uint32_t key = 0;  // FindSpot
+    double since = 0.0; // of the sea clock
+};
+inline constexpr double kShySeconds = 7.0;
+inline constexpr size_t kMaxStartled = 24;
+inline constexpr float kShyOf = 2.9f, kTooFast = 4.4f; // metres, and metres per second: walking is fine
+FindNow findNow(const SimulationWorld& sim, const FindSpot& spot, double time);
+inline constexpr float kRoams = 1.2f; // metres: how far a slow one may be from its FindSpot::position
+bool present(const SimulationWorld& sim, const FindSpot& spot); // not picked, and up at this hour
+
+// A net is swept from in front of the face to as far as its pole reaches.
+inline constexpr float kNetNear = 0.5f, kNetFar = 2.7f, kNetWide = 0.62f, kNetSeconds = 0.62f, kNetMeets = 0.26f;
 
 class ForageMap {
 public:

@@ -59,7 +59,9 @@ void buildVolcano(LayoutContext& ctx); // the light, smoke and steam of one; the
 void buildHotSprings(LayoutContext& ctx);
 void buildSnowmen(LayoutContext& ctx);
 void buildKoiPond(LayoutContext& ctx);
+void buildRockPools(LayoutContext& ctx);
 void buildTorii(LayoutContext& ctx);
 void buildPagoda(LayoutContext& ctx);
+void buildRicePaddies(LayoutContext& ctx); // RicePaddies.cpp
 
 } // namespace ocean

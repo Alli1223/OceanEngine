@@ -420,6 +420,7 @@ void meshFind(MeshBuilder& b, FindKind kind) {
         leaves(b, 4, {0, 0.112f, 0}, 0.055f, 0.012f, 0.026f, {0.22f, 0.32f, 0.10f}), stalk(b, {{0, 0.108f, 0}, {0.005f, 0.140f, 0}}, 0.008f, 0.006f, {0.18f, 0.11f, 0.05f}, 5);
         break;
     case FindKind::Jade: lump(b, {0, 0.045f, 0}, {0.090f, 0.050f, 0.066f}, {0.06f, 0.36f, 0.20f}, {0.22f, 0.58f, 0.36f}, 0.03f, MeshMaterial::Metal); break;
+    default: meshCreature(b, kind); break;
     case FindKind::Count: break;
     }
 }
