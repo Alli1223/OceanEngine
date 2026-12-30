@@ -1,5 +1,7 @@
 #include "SavedWorlds.hpp"
 
+#include "UserFolder.hpp"
+
 #include <engine/boats/BoatType.hpp>
 
 #include <algorithm>
@@ -18,10 +20,10 @@ constexpr const char* kEnding = ".sav";
 
 std::filesystem::path worldsFolder() {
 #if defined(_WIN32)
-    if (const wchar_t* data = _wgetenv(L"APPDATA"); data && *data) return std::filesystem::path(data) / "Ocean" / "worlds";
+    if (const wchar_t* data = _wgetenv(L"APPDATA"); data && *data) return userFolder(data, "worlds") / "worlds";
 #else
-    if (const char* data = std::getenv("XDG_DATA_HOME"); data && *data) return std::filesystem::path(data) / "ocean" / "worlds";
-    if (const char* home = std::getenv("HOME"); home && *home) return std::filesystem::path(home) / ".local" / "share" / "ocean" / "worlds";
+    if (const char* data = std::getenv("XDG_DATA_HOME"); data && *data) return userFolder(data, "worlds") / "worlds";
+    if (const char* home = std::getenv("HOME"); home && *home) return userFolder(std::filesystem::path(home) / ".local" / "share", "worlds") / "worlds";
 #endif
     return {};
 }

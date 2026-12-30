@@ -33,7 +33,7 @@ namespace {
 
 ocean::ApplicationDesc makeAppDesc(const LaunchOptions& options) {
     ocean::ApplicationDesc desc;
-    desc.window.title = "Ocean";
+    desc.window.title = "Fairwinds";
     desc.window.width = 1600;
     desc.window.height = 900;
 #ifndef NDEBUG
@@ -1209,7 +1209,7 @@ void OceanGame::onUpdate(float dt) {
     }
     if (input().keyPressed(GLFW_KEY_M)) m_volume.muted = !m_volume.muted;
     if (input().keyPressed(GLFW_KEY_F5)) reloadShaders();
-    if (input().keyPressed(GLFW_KEY_F12)) requestScreenshot("ocean_screenshot.png");
+    if (input().keyPressed(GLFW_KEY_F12)) requestScreenshot("fairwinds_screenshot.png");
 
     if (m_rebuildWorld) {
         m_rebuildWorld = false;
@@ -1483,7 +1483,7 @@ void OceanGame::drawMultiplayerSettings() {
     if (!section.open) return;
     if (m_server) {
         ImGui::Text("Hosting on port %u, %zu aboard", m_server->port(), m_server->playerCount());
-        ImGui::TextDisabled("Others: ocean --join <this computer's address>:%u", m_server->port());
+        ImGui::TextDisabled("Others: fairwinds --join <this computer's address>:%u", m_server->port());
         ImGui::Text("Server step %.2f ms", static_cast<double>(m_server->stepMilliseconds()));
     } else if (m_client) {
         const char* states[] = {"Connecting to", "Sailing with", "Lost", "Full:"};

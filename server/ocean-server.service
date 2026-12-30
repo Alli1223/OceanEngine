@@ -1,5 +1,5 @@
 [Unit]
-Description=Ocean game server
+Description=Fairwinds game server
 Documentation=https://github.com/Alli1223/OceanEngine
 Wants=network-online.target
 After=network-online.target
@@ -7,7 +7,7 @@ After=network-online.target
 [Service]
 # Options are in /etc/default/ocean-server
 EnvironmentFile=-/etc/default/ocean-server
-ExecStart=/usr/local/bin/ocean_server --status-file /run/ocean-server/status.json --save-file /var/lib/ocean-server/world.sav $OCEAN_SERVER_ARGS
+ExecStart=/usr/local/bin/fairwinds_server --status-file /run/ocean-server/status.json --save-file /var/lib/ocean-server/world.sav $OCEAN_SERVER_ARGS
 Restart=on-failure
 RestartSec=3
 

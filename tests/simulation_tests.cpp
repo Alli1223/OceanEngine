@@ -6,6 +6,7 @@
 #include <DedicatedServer.hpp>
 #include <Keeper.hpp>
 #include <SavedWorlds.hpp>
+#include <UserFolder.hpp>
 #include <Preferences.hpp>
 
 #include <engine/characters/Actor.hpp>
@@ -2834,6 +2835,18 @@ void savedWorld() {
 
 // Worlds hosted from the menu: a list of files, and a ship that is where she was left.
 void savedWorldsList() {
+    { // the folder of the game under its earlier name is kept, but only by those who have it
+        const auto home = std::filesystem::temp_directory_path() / ("fairwinds_test_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        const auto fresh = game::userFolder(home, "worlds");
+        std::filesystem::path before = fresh;
+        before.replace_filename(fresh.filename() == "Fairwinds" ? "Ocean" : "ocean");
+        check(fresh.filename() == "fairwinds" || fresh.filename() == "Fairwinds", "new players get a folder with the game's name");
+        std::filesystem::create_directories(before / "worlds");
+        check(game::userFolder(home, "worlds") == before && game::userFolder(home, "menu.conf") == fresh, "worlds from before the new name are found");
+        std::filesystem::create_directories(fresh / "worlds");
+        check(game::userFolder(home, "worlds") == fresh, "but the new folder comes first");
+        std::filesystem::remove_all(home);
+    }
     const TestFolder folder;
     check(game::savedWorlds(folder.path / "nowhere").empty() && game::savedWorlds({}).empty(), "no folder, no worlds");
     const auto path = game::pathForWorld(folder.path, "Alli's Isle!");
