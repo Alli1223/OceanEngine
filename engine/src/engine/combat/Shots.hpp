@@ -61,6 +61,8 @@ struct Shot {
     float flight = 0.0f; // seconds, once it has ended
     uint16_t struck = 0; // the ship or the player it hit
     glm::vec3 lodged{0.0f}, along{0.0f, 0.0f, 1.0f}; // where, and which way it was going: in the space of the ship, or in the world
+    // Only for a client: when it heard of a shot by somebody else, which may be after it was fired
+    double heard = -1e9;
     // Only for the server
     float push = 0.0f;    // m/s for whoever it hits
     double looked = -1e9; // it has been followed up to this moment

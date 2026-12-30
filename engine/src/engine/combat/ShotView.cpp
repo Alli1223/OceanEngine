@@ -16,7 +16,7 @@ namespace ocean {
 
 namespace {
 constexpr glm::vec3 kZ{0, 0, 1};
-constexpr float kSmokeSeconds = 5.5f, kFlashSeconds = 0.09f;
+constexpr float kSmokeSeconds = 5.5f, kFlashSeconds = 0.09f, kNews = 0.6f; // what is older when we hear of it does not flash
 glm::quat towards(glm::vec3 d) {
     const float l = glm::length(d);
     return l > 1e-4f ? glm::rotation(kZ, d / l) : glm::quat(1, 0, 0, 0);
@@ -38,7 +38,10 @@ void ShotView::update(std::span<const Shot> shots, std::span<const BoatState> bo
         const auto age = static_cast<float>(time - shot.fired);
         if (age < 0.0f) continue; // not yet, as we see it
         const uint32_t seed = shot.seed();
-        if (shot.pellet == 0 && age < kSmokeSeconds) smoke(shot, type, shot.from + type.ahead * glm::normalize(shot.velocity), age, wind);
+        if (shot.pellet == 0 && age < kSmokeSeconds) {
+            const auto late = static_cast<float>(std::max(shot.heard - shot.fired, 0.0)); // the flash is shorter than news can take to get here
+            smoke(shot, type, shot.from + type.ahead * glm::normalize(shot.velocity), age, late < kNews ? age - late : age, wind);
+        }
         if (shot.flying(time)) {
             if (age > type.lasts) continue; // nobody has told us yet how it ended
             const glm::vec3 at = shot.at(age), way = shot.velocityAt(age);
@@ -76,11 +79,11 @@ void ShotView::update(std::span<const Shot> shots, std::span<const BoatState> bo
     m_last = time;
 }
 
-void ShotView::smoke(const Shot& shot, const ShotType& type, glm::vec3 muzzle, float age, glm::vec2 wind) {
+void ShotView::smoke(const Shot& shot, const ShotType& type, glm::vec3 muzzle, float age, float shown, glm::vec2 wind) {
     if (type.smoke <= 0.0f && type.flash <= 0.0f) return;
     const glm::vec3 way = glm::normalize(shot.velocity);
-    if (type.flash > 0.0f && age < kFlashSeconds) {
-        const float left = 1.0f - age / kFlashSeconds;
+    if (type.flash > 0.0f && shown >= 0.0f && shown < kFlashSeconds) {
+        const float left = 1.0f - shown / kFlashSeconds;
         add(PropKind::GunFlash, muzzle, towards(way) * glm::angleAxis(static_cast<float>(shot.seed() % 64u), kZ), type.flash * (1.0f + 1.1f * left));
         m_lights.push_back({.position = muzzle + way * (0.8f * type.flash), .radius = 16.0f * type.flash, .color = {1.0f, 0.62f, 0.28f}, .intensity = 14.0f * left * type.flash, .dayFactor = 0.8f});
     }

@@ -29,7 +29,7 @@ public:
 
 private:
     void add(PropKind kind, glm::vec3 position, const glm::quat& rotation, float scale, float shade = 0.5f);
-    void smoke(const Shot& shot, const ShotType& type, glm::vec3 muzzle, float age, glm::vec2 wind);
+    void smoke(const Shot& shot, const ShotType& type, glm::vec3 muzzle, float age, float shown, glm::vec2 wind); // shown: seconds since its flash began
     void chips(glm::vec3 at, glm::vec3 out, float size, uint32_t seed, float age, float floor);
     void sparks(glm::vec3 at, glm::vec3 out, float size, uint32_t seed, float age);
     void column(glm::vec3 at, float size, uint32_t seed, float age);
