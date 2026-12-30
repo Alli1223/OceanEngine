@@ -64,6 +64,7 @@ struct FrameDataGPU {
         moonColor, resolution, projParams, fogParams, fogParams2, wind, waterAbsorption, waterScatter, fluidParams,
         simRegionMin, simRegionMax, oceanParams, regionInfo, causticsInfo, surfParams;
     glm::vec4 splashes[4];
+    glm::vec4 spouts[8];
     glm::vec4 weatherEverywhere, weatherHere, weatherSea, lightning;
     glm::vec4 style, air;
     glm::uvec4 counts;
@@ -74,7 +75,7 @@ struct FrameDataGPU {
     VkDeviceAddress near;
     glm::vec2 nearOrigin;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 34 * 16 + 16 + 80);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 42 * 16 + 16 + 80);
 
 // One bit for every lamp and room in each cell of the ground it reaches.
 void fillNearGrid(std::vector<uint32_t>& grid, glm::vec2 origin, std::span<const PointLight> lights, std::span<const HouseRoom> rooms) {
@@ -589,6 +590,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     d.surfParams = {water.surfPeriod, water.surfHeight, s.spray,
                     static_cast<float>(std::fmod(water.time / static_cast<double>(water.surfPeriod), 512.0))};
     for (size_t i = 0; i < water.splashes.size(); ++i) d.splashes[i] = water.splashes[i];
+    for (size_t i = 0; i < water.spouts.size(); ++i) d.spouts[i] = water.spouts[i];
     const WeatherAmounts here = env.weather.at({view.cameraPosition.x, view.cameraPosition.z});
     const size_t systems = std::min(env.weather.systems.size(), kMaxWeatherSystems);
     if (systems > 0) std::memcpy(m_weather[frame.frameIndex].mapped(), env.weather.systems.data(), systems * sizeof(WeatherSystem));
@@ -875,7 +877,7 @@ void WorldRenderer::fluidPasses(VkCommandBuffer cmd, rhi::GpuProfiler& profiler,
                 .sampled(5, m_oceanDepth.view(), m_samplers.nearestClamp())
                 .push(m_device, cmd, m_pipelines.spray);
             // The splashes take the front of the range (kSplashDroplets in spray.vert); fewer leaves out crest droplets.
-            constexpr uint32_t kSplashes = 4 * 700;
+            constexpr uint32_t kSplashes = (4 + 8) * 700;
             const auto droplets = static_cast<uint32_t>(static_cast<float>(kSprayDroplets) * std::clamp(m_settings.sprayAmount, 0.0f, 1.0f));
             vkCmdDraw(cmd, 4, std::max(droplets, kSplashes), 0, 0);
         }

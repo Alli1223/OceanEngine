@@ -18,7 +18,9 @@ const vec2 kCorners[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 
 const float kTile = 70.0;
 const int kSlamDroplets = 3000; // per crash of a bow into a wave, taken after the splashes
 const int kSpindrift = 70000;
-const int kSplashDroplets = 700; // per splash, taken from the front of the range
+const int kSplashDroplets = 700; // per splash and spout, taken from the front of the range
+const int kSpouts = 8;
+const int kFront = (4 + kSpouts) * kSplashDroplets;
 
 void emit(vec3 P, vec3 velocity, float age, float life, float radius, float alpha, FrameData f) {
     if (indoors(P, f)) return;
@@ -74,8 +76,48 @@ void main() {
         return;
     }
 
+    // Whales: a plume of breath that spreads as it climbs, hangs for a moment and drifts down; water thrown up where one falls.
+    if (slot < 4 + kSpouts) {
+        vec4 s = pc.frame.f.spouts[slot - 4];
+        if (s.z < 0.0) return;
+        // Drawn as jets, each with its own way to go: together they are ragged, never a ball.
+        float size = abs(s.w), r = hash12(vec2(id & 1023, id >> 10) + 311.3);
+        bool breath = s.w > 0.0;
+        float jet = floor(rnd.x * (breath ? 11.0 : 17.0)), own = hash12(vec2(jet, 7.0 + floor(s.x))), own2 = hash12(vec2(jet, 31.0 + floor(s.y)));
+        float angle = 6.2831853 * (jet + 0.9 * own) / (breath ? 11.0 : 17.0) + 0.35 * (r - 0.5);
+        vec3 around = vec3(cos(angle), 0.0, sin(angle));
+        vec3 foot = vec3(s.x, f.fogParams.z + sampleWater(s.xy, 0.5, f).displacement.y, s.y);
+        bool mist = (id & 1) != 0;
+        if (breath) {
+            float along = rnd.y, age = s.z - 0.55 * (1.0 - along), life = 0.9 + 1.5 * rnd.z, high = 5.4 * size; // the first of it goes highest
+            if (age < 0.0 || age > life) return;
+            float slowed = exp(-3.0 * age), risen = 1.0 - slowed;
+            vec3 way = (vec3(0.0, 1.0, 0.0) + around * (0.10 + 0.34 * own2)) * (0.45 + 0.55 * own) * (0.25 + 0.75 * along);
+            vec3 p = foot + vec3(0.0, 0.3 * size, 0.0) + way * (high * risen) - vec3(0.0, (mist ? 0.35 : 1.3) * age * age, 0.0);
+            p += (vec3(rnd.z, r, hash12(vec2(id, 3.0))) - 0.5) * high * 0.13 * risen;
+            if (mist) {
+                outMist = 1.0 + 50.0 * rnd.x;
+                emit(p, vec3(0.0), age, life, high * (0.020 + 0.065 * risen), 0.13, f);
+            } else emit(p, way * (3.0 * high * slowed) - vec3(0.0, 2.6 * age, 0.0), age, life, (0.014 + 0.030 * r * r) * sqrt(size), 0.9, f);
+        } else {
+            float power = 1.15 * sqrt(size), age = s.z - 0.18 * r * power, life = 0.5 + 1.9 * power * (0.4 + 0.6 * rnd.z);
+            if (age < 0.0 || age > life) return;
+            bool crown = jet < 12.0; // thrown outwards; the rest goes nearly straight up
+            float along = pow(rnd.y, 1.15); // from the water to the tip of the jet
+            vec3 v = power * along * (around * (crown ? 3.0 + 3.6 * own2 : 1.5 * own2) + vec3(0.0, crown ? 4.0 + 4.5 * own : 7.5 + 4.5 * own, 0.0));
+            vec3 p = foot + around * ((crown ? 2.6 : 0.9) * size) + v * age + (vec3(rnd.z, r, hash12(vec2(id, 3.0))) - 0.5) * power * (0.4 + 1.1 * age);
+            p.y -= (mist ? 4.0 : 4.905) * age * age;
+            if (p.y < foot.y - 0.5) return;
+            if (mist) {
+                outMist = 1.0 + 50.0 * rnd.x;
+                emit(p, vec3(0.0), age, life, power * (0.24 + 0.55 * age) * (1.25 - 0.5 * along), 0.42, f);
+            } else emit(p, v - vec3(0.0, 9.81 * age, 0.0), age, life, power * (0.018 + 0.055 * r * r), 0.95, f);
+        }
+        return;
+    }
+
     // Sheets of water thrown up on both sides of a bow.
-    int slam = (id - 4 * kSplashDroplets) / kSlamDroplets;
+    int slam = (id - kFront) / kSlamDroplets;
     if (slam < int(f.counts.z) * 4) {
         vec4 s = f.hulls.h[slam / 4].slams[slam % 4], m = f.hulls.h[slam / 4].slamMotion[slam % 4];
         float delay = 0.35 * rnd.z * rnd.z, age = s.w - delay, power = m.y;
@@ -99,7 +141,7 @@ void main() {
     }
 
     // Spindrift: the wind tears the tops off storm waves.
-    int torn = id - 4 * kSplashDroplets - 4 * kSlamDroplets * int(f.counts.z);
+    int torn = id - kFront - 4 * kSlamDroplets * int(f.counts.z);
     if (f.weatherHere.x > 0.12 && torn < kSpindrift) {
         const float tile = 110.0;
         vec2 x = rnd.xy * tile;

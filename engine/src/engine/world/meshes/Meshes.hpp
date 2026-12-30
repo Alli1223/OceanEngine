@@ -104,6 +104,10 @@ void meshNetRack(MeshBuilder&);
 void meshAnchorPile(MeshBuilder&);
 void meshHarbourBeacon(MeshBuilder&);
 void meshPierLadder(MeshBuilder&);
+// SeaCreatures.cpp
+void meshHumpback(MeshBuilder&);
+void meshOrca(MeshBuilder&);
+void meshManta(MeshBuilder&);
 void meshBollard(MeshBuilder&);
 void meshCleat(MeshBuilder&);
 void meshGangplank(MeshBuilder&);

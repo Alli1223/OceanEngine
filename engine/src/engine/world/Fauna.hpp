@@ -16,6 +16,7 @@
 
 namespace ocean {
 
+class SeaSurface;
 class WorldGenerator;
 struct Island;
 struct SkyState;
@@ -37,7 +38,7 @@ public:
     explicit Fauna(std::shared_ptr<const WorldGenerator> world);
 
     void setWorld(std::shared_ptr<const WorldGenerator> world);
-    void update(glm::vec3 camera, double time, float dt, const SkyState& sky, float seaLevel);
+    void update(glm::vec3 camera, double time, float dt, const SkyState& sky, float seaLevel, const SeaSurface* sea = nullptr); // sea: for those that come up to the waves
 
     std::span<const PropInstance> instances(PropKind kind) const { return static_cast<size_t>(kind) < kWorldKindCount ? std::span<const PropInstance>(m_instances[static_cast<size_t>(kind)]) : std::span<const PropInstance>{}; }
     size_t count() const;
@@ -59,6 +60,7 @@ private:
     void addGroup(const Island& island, const WildlifeSpec& spec, const Group& group, float t, float activity, float seaLevel);
 
     std::shared_ptr<const WorldGenerator> m_world;
+    const SeaSurface* m_sea = nullptr; // during update()
     FaunaSettings m_settings;
     float m_builtDensity = 1.0f;
     std::unordered_map<uint64_t, std::vector<Group>> m_cache;

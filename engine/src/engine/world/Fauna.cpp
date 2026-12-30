@@ -1,6 +1,7 @@
 #include "engine/world/Fauna.hpp"
 
 #include "engine/core/Hash.hpp"
+#include "engine/physics/SeaSurface.hpp"
 #include "engine/world/DayNightCycle.hpp"
 #include "engine/world/Scatter.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -141,7 +142,8 @@ void Fauna::addGroup(const Island& island, const WildlifeSpec& spec, const Group
             inst.params.w = t * spec.wingRate + phase;
             break;
         }
-        case Behaviour::School: {
+        case Behaviour::School:
+        case Behaviour::Breathe: {
             const float dir = (g.seed & 1u) ? 1.0f : -1.0f;
             const float radius = spec.range * r.range(0.4f, 1.0f);
             const float angle = (t * spec.speed / radius * r.range(0.9f, 1.15f) + phase) * dir;
@@ -152,6 +154,15 @@ void Fauna::addGroup(const Island& island, const WildlifeSpec& spec, const Group
             pos.y = std::min(bed + r.range(spec.altitude.min, spec.altitude.max) + std::sin(t * 0.8f + phase) * 0.15f, seaLevel - 0.6f);
             if (bed > seaLevel - 0.9f) continue; // swam into the shallows: out of sight for a while
             forward = {-std::sin(angle) * dir, 0.0f, std::cos(angle) * dir};
+            if (spec.behaviour == Behaviour::Breathe) { // up in a slant, a few breaths with its back out of the water, and down again
+                const float period = r.range(38.0f, 60.0f), rise = 7.0f, stay = 9.0f, c = std::fmod(t + phase * 9.0f, period);
+                const float air = seaLevel + (m_sea ? m_sea->height({pos.x, pos.z}) : 0.0f) - 0.07f * scale;
+                const float up = glm::smoothstep(0.0f, rise, c) * (1.0f - glm::smoothstep(rise + stay, 2.0f * rise + stay, c)), slope = (air - pos.y) / (spec.speed * rise);
+                const float going = c < rise ? std::sin(0.5f * kTau * c / rise) : c > rise + stay && c < 2.0f * rise + stay ? -std::sin(0.5f * kTau * (c - rise - stay) / rise) : 0.0f;
+                pos.y = std::lerp(pos.y, air, up);
+                forward.y = std::clamp(slope * going, -0.7f, 0.7f);
+            }
+            if (spec.kind == PropKind::Manta) bank = -0.22f * dir;
             inst.params.y = spec.wingRate > 0.0f ? 0.5f : 0.01f + 0.98f * static_cast<float>(g.seed % 1000u) / 1000.0f; // strokes, or colour
             if (spec.wingRate > 0.0f) inst.params.w = t * spec.wingRate + phase;
             break;
@@ -189,8 +200,8 @@ void Fauna::addGroup(const Island& island, const WildlifeSpec& spec, const Group
             const glm::vec2 dir = distance > 1e-3f ? to - from : lastDir;
             const float yaw0 = std::atan2(lastDir.x, lastDir.y);
             const float yaw = yaw0 + angleDifference(yaw0, std::atan2(dir.x, dir.y)) * glm::smoothstep(0.0f, 1.0f, elapsed) + (spec.sideways ? kTau * 0.25f : 0.0f);
-            const float step = elapsed * 10.0f;
-            pos = {xz.x, m_world->height(island, xz), xz.y};
+            const float step = elapsed * (spec.wingRate > 0.0f ? spec.wingRate : 10.0f);
+            pos = {xz.x, m_world->height(island, xz) + spec.lift * scale, xz.y};
             if (moving) pos.y += spec.bounce * std::abs(std::sin(step * 0.8f));
             inst.positionScale = glm::vec4(pos, scale);
             inst.rotation = yawQuaternion(yaw);
@@ -221,7 +232,8 @@ void Fauna::addGroup(const Island& island, const WildlifeSpec& spec, const Group
     }
 }
 
-void Fauna::update(glm::vec3 camera, double time, float /*dt*/, const SkyState& sky, float seaLevel) {
+void Fauna::update(glm::vec3 camera, double time, float /*dt*/, const SkyState& sky, float seaLevel, const SeaSurface* sea) {
+    m_sea = sea;
     for (auto& list : m_instances) list.clear();
     if (!m_settings.enabled || !m_world) return;
     if (m_builtDensity != m_settings.density) {

@@ -110,6 +110,7 @@ public:
     explicit WorldGenerator(const WorldParams& params);
 
     const WorldParams& params() const { return m_params; }
+    uint64_t id() const { return m_id; } // another one for every generator: for remembering what follows from it
     const IslandType& type(const Island& island) const { return m_params.types[island.type]; }
 
     std::optional<Island> islandInCell(int32_t cx, int32_t cz) const;
@@ -156,7 +157,7 @@ private:
     float seabed(glm::vec2 p) const;
 
     WorldParams m_params;
-    uint64_t m_id; // of this world, for cell()
+    uint64_t m_id;
     Noise2D m_noise, m_warpNoise, m_detailNoise, m_forestNoise;
 };
 

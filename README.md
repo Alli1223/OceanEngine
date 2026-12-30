@@ -219,6 +219,22 @@ hangs from a yard. To look at one from outside, or from a spot aboard:
     fairwinds --host --ship junk --at-anchor --camera 9 --ship-angle 60
     fairwinds --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
 
+## Life of the sea
+
+Humpback whales and dolphins live in the deep water between the islands, orcas near the snowy
+ones. They follow from the world and the clock, so everybody sees the same and nothing is sent.
+
+- Whales breathe a few times in a row and go down again; humpbacks show their tails as they do.
+  Now and then one leaps. They stay below while a ship is above them. Calling out (the lookout)
+  when they are up tells the crew: "There she blows!"
+- Dolphins travel in groups, and now and then some ride the bow wave of a ship under way by day.
+- Around tropical islands there are turtles, which come up for air and crawl up the beaches at
+  night, and manta rays.
+- Under water one hears the whales sing.
+- `SeaLife.cpp` has a row for every kind of the open sea; those that keep to an island are in its
+  `wildlife`. `--watch whales`, `orcas` or `pod` shows the nearest; `whales@20,3,-100` from 20 m
+  away, 3 m up and 100 degrees round from ahead.
+
 ## Trading ships
 
 The islanders have ships of their own, which carry goods from village to village. They unload,

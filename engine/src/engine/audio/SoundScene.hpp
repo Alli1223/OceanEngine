@@ -22,6 +22,7 @@ struct ItemState;
 struct Shot;
 struct FittedBoat;
 class Fauna;
+class SeaLifeView;
 class SeaSurface;
 class WorldColliders;
 class WorldGenerator;
@@ -57,6 +58,7 @@ struct SoundScene {
     std::span<const Swarm> swarms = {}; // of angry bees
     std::optional<glm::vec3> hive;      // the nearest one with bees about
     const Fauna* fauna = nullptr;
+    const SeaLifeView* seaLife = nullptr;
     WeatherAmounts weather{0.0f};
     float windSpeed = 7.5f;
     glm::vec2 windDirection{1.0f, 0.0f};

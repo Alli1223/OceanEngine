@@ -35,6 +35,7 @@
 #include <engine/render/WorldRenderer.hpp>
 #include <engine/world/DayNightCycle.hpp>
 #include <engine/world/Fauna.hpp>
+#include <engine/world/SeaLifeView.hpp>
 #include <engine/world/WorldGenerator.hpp>
 #include <engine/world/WorldStreamer.hpp>
 
@@ -186,6 +187,7 @@ private:
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
     ocean::ShotView m_shotView;
+    ocean::SeaLifeView m_seaLife;
     ocean::Appearance m_look = ocean::Appearance::ordinary(); // of the player: chosen in the menu, or at a barber's
     std::optional<CharacterStage> m_stage; // LaunchOptions::stage
     size_t m_staged = 0;

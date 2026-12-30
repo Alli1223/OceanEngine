@@ -27,6 +27,7 @@ enum class MeshMaterial : uint8_t {
     HouseWall = 13, // limewash or paint, another one for every house (PropInstance::params.y)
     HouseTrim = 14, // doors and shutters, likewise
     Creature = 16,  // swims as hard as params.y says (sway = distance from the head), params.w = phase
+    Fluke = 23,     // the tail goes up and down by params.y metres (sway = 1), params.w = phase; params.z = how much the back is bent
     Bending = 17,   // a rod: the tip (sway = 1) is params.y metres lower than the butt
     Strand = 18,    // params.z times as long as it is made
     PoolBed = 19,   // rock of a pool: light plays on what is under water, and it is wet at the edge

@@ -870,6 +870,7 @@ void OceanGame::updateSound(float dt) {
                              .swarms = m_client->adventure().swarms,
                              .hive = m_itemView.hive(),
                              .fauna = m_fauna.get(),
+                             .seaLife = &m_seaLife,
                              .weather = env.weather.at({eye.x, eye.z}),
                              .windSpeed = env.windSpeed,
                              .windDirection = env.windDirection,
@@ -1070,6 +1071,21 @@ void OceanGame::watchWildlife() {
         m_camera.lookAt(near->position + away * glm::normalize(glm::vec3(out.x, 0.25f, out.z)), near->position);
         return;
     }
+    if (const size_t cut = m_watch.find('@'); m_watch.starts_with("whales") || m_watch.starts_with("orcas") || m_watch.starts_with("pod")) { // of the open sea; "whales@30,8,60": away, up, degrees from ahead
+        const auto kind = m_watch[0] == 'w' ? ocean::SeaCreature::Humpback : m_watch[0] == 'o' ? ocean::SeaCreature::Orca : ocean::SeaCreature::Dolphin;
+        std::vector<ocean::Pod> pods;
+        ocean::podsNear(*m_world, m_homeIsland.center, 9000.0f, pods);
+        const auto far = [&](const ocean::Pod& p) { return p.kind == kind ? glm::length(p.centre - m_homeIsland.center) : 1e9f; };
+        const auto pod = std::ranges::min_element(pods, {}, far);
+        if (pod == pods.end() || pod->kind != kind) return ocean::log::warn("No {} anywhere near", m_watch), m_watch.clear();
+        float away = 26.0f, up = 7.0f, turn = 70.0f;
+        if (cut != std::string::npos) std::sscanf(m_watch.c_str() + cut + 1, "%f,%f,%f", &away, &up, &turn);
+        const ocean::SwimPose pose = ocean::swim(*pod, 0, m_clock);
+        const float yaw = std::atan2(pose.forward.x, pose.forward.z) + glm::radians(turn);
+        const glm::vec3 p{pose.position.x, 0.0f, pose.position.z};
+        m_camera.lookAt(p + glm::vec3(away * std::sin(yaw), up, away * std::cos(yaw)), p + glm::vec3(0.0f, up < 0.0f ? pose.position.y : 0.0f, 0.0f));
+        return;
+    }
     if (m_watch.starts_with("place:")) { // a landmark, as "place:koi_pond" or, from another distance, height and side, "place:pagoda@20,6,45"
         std::string name = m_watch.substr(6, m_watch.find('@') - 6);
         std::ranges::replace(name, '_', ' ');
@@ -1226,7 +1242,10 @@ void OceanGame::onUpdate(float dt) {
     m_ocean->update(m_camera.position(), m_camera.forward(), dt);
     streamWorld();
     m_fauna->update(m_camera.position(), m_clock, dt, m_dayNight.state(),
-                    m_world->seaLevel() + m_ocean->seaLevelOffset());
+                    m_world->seaLevel() + m_ocean->seaLevelOffset(), m_client ? m_client->sea() : nullptr);
+    if (m_fauna->settings().enabled) m_seaLife.update(*m_world, m_client ? m_client->sea() : nullptr, m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, m_camera.position(), m_clock, dt, m_dayNight.state().nightFactor);
+    else m_seaLife.clear();
+    for (const auto& s : m_seaLife.splashes()) m_splashes[m_nextSplash++ % m_splashes.size()] = {s.position, s.time, s.strength};
     watchWildlife();
     updateSound(dt);
     if (hosting() && m_client && m_client->playing()) { // what the command line asked for
@@ -1275,6 +1294,7 @@ void OceanGame::onUpdate(float dt) {
             std::filesystem::path path = *m_options.screenshotPath;
             if (count > 1)
                 path.replace_filename(path.stem().string() + "_" + std::to_string(since / interval) + path.extension().string());
+            ocean::log::info("Picture at {:.1f} s on the sea clock", m_clock);
             requestScreenshot(path);
         }
         if (since == (count - 1) * interval + 3) requestQuit();
@@ -1375,11 +1395,12 @@ void OceanGame::onRender(const ocean::FrameContext& frame) {
     for (size_t k = 0; k < ocean::kPropKindCount; ++k) {
         const auto kind = static_cast<ocean::PropKind>(k);
         const auto animals = m_fauna->instances(kind);
-        const auto ships = m_boatView.instances(kind), things = m_itemView.instances(kind), shots = m_shotView.instances(kind);
+        const auto ships = m_boatView.instances(kind), things = m_itemView.instances(kind), shots = m_shotView.instances(kind), swimmers = m_seaLife.instances(kind);
         m_instances.assign(animals.begin(), animals.end());
         m_instances.insert(m_instances.end(), ships.begin(), ships.end());
         m_instances.insert(m_instances.end(), things.begin(), things.end());
         m_instances.insert(m_instances.end(), shots.begin(), shots.end());
+        m_instances.insert(m_instances.end(), swimmers.begin(), swimmers.end());
         m_renderer->props().setDynamic(frame.frameIndex, kind, m_instances, k < ocean::kWorldKindCount ? ~size_t{0} : m_itemView.shadowCasters(kind));
     }
     std::vector<ocean::PointLight> lamps = m_boatView.lights();
@@ -1405,6 +1426,7 @@ void OceanGame::onRender(const ocean::FrameContext& frame) {
         const double age = water.time - s.time;
         water.splashes[i] = {s.position, age < 8.0 ? static_cast<float>(age) : -1.0f, s.strength};
     }
+    for (size_t i = 0; i < std::min(water.spouts.size(), m_seaLife.spouts().size()); ++i) water.spouts[i] = m_seaLife.spouts()[i];
     water.seaLevel = m_world->seaLevel() + (water.fluidActive ? m_ocean->seaLevelOffset() : 0.0f);
     water.domainMin = m_ocean->solver().domain().min;
     water.domainMax = m_ocean->solver().domain().max;
