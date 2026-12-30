@@ -156,7 +156,7 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
 Menu::Action Menu::drawTitle(Ui& ui, const Info& info) {
     Action action = Action::None;
     Signpost post(ui, 5, true);
-    post.sign("Ocean");
+    post.sign("Fairwinds");
     if (post.button("Host a game")) open(Page::Worlds);
     if (post.button("Join a server")) open(Page::Join);
     if (post.button("Your sailor")) m_after = Action::None, open(Page::Look);
@@ -186,7 +186,7 @@ Menu::Action Menu::drawLook(Ui& ui) {
 Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
     Action action = Action::None;
     Signpost post(ui, 4, true);
-    post.sign("Ocean");
+    post.sign("Fairwinds");
     if (post.button("Back to the game")) action = Action::Resume;
     if (post.button("Settings")) open(Page::Settings);
     if (post.button(info.saved ? "Save and leave" : info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;

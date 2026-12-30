@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Status page of the Ocean game server: the machine's load and the game's own numbers.
+"""Status page of the Fairwinds game server: the machine's load and the game's own numbers.
 
 Needs nothing but Python. Reads files only; it cannot change anything.
 """

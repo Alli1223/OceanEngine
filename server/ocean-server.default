@@ -1,5 +1,5 @@
-# Options of the Ocean game server. After a change: sudo systemctl restart ocean-server
-# All of them: ocean_server --help
+# Options of the Fairwinds game server. After a change: sudo systemctl restart ocean-server
+# All of them: fairwinds_server --help
 OCEAN_SERVER_ARGS="--port 27500"
 # Example:
 # OCEAN_SERVER_ARGS="--port 27500 --seed 1234 --ship galleon-80s --weather clear"

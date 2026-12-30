@@ -7,7 +7,7 @@ on:
   workflow_call: # release.yml
 
 env:
-  PACKAGE: ocean-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+  PACKAGE: fairwinds-${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: linux
-          path: ocean-*.tar.gz
+          path: fairwinds-*.tar.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -81,7 +81,7 @@ jobs:
       # Players have what comes with Windows and vulkan-1.dll from their graphics driver, and nothing of MSYS2.
       - name: Check which DLLs the programs need
         run: |
-          for program in ocean ocean_server; do
+          for program in fairwinds fairwinds_server; do
             needed=$(objdump -p build/release/bin/$program.exe | sed -n 's/.*DLL Name: //p')
             echo "$program.exe:" $needed
             for dll in $needed; do
@@ -100,6 +100,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows
-          path: ocean-*.zip
+          path: fairwinds-*.zip
           if-no-files-found: error
           retention-days: 14

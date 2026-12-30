@@ -1,5 +1,5 @@
 [Unit]
-Description=Ocean game server status page
+Description=Fairwinds game server status page
 Documentation=https://github.com/Alli1223/OceanEngine
 After=network.target
 

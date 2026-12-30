@@ -13,7 +13,7 @@ struct GLFWwindow;
 namespace ocean {
 
 struct WindowDesc {
-    std::string title = "Ocean";
+    std::string title = "Fairwinds";
     int width = 1600;
     int height = 900;
 };

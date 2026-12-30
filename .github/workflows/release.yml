@@ -30,6 +30,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          options=(--verify-tag --title "Ocean $TAG" --generate-notes)
+          options=(--verify-tag --title "Fairwinds $TAG" --generate-notes)
           [[ $TAG == *-* ]] && options+=(--prerelease)
           gh release create "$TAG" packages/* "${options[@]}"

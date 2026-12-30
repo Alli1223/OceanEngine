@@ -13,7 +13,7 @@ class Window;
 namespace ocean::rhi {
 
 struct DeviceDesc {
-    std::string appName = "Ocean";
+    std::string appName = "Fairwinds";
     bool enableValidation = false;
 };
 
