@@ -19,7 +19,7 @@ void printUsage() {
                      "             [--quality low|medium|high] [--render-scale 0.25-1] [--no-vsync]\n"
                      "             [--join HOST[:PORT] | --host | --saved WORLD | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--standing N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--weapon NAME[:aim|fire|load]] [--muster rest|aim|fire|load[:SHARE[:DEGREES]]] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--salvo SECONDS] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--save-file PATH] [--save-interval SECONDS]   (with --server or --host)\n"
-                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
+                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon|great-britain] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
 

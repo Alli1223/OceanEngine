@@ -116,7 +116,7 @@ struct Village {
         if (size.pier == PierKind::Hooked) arm(-1.0f, rng.rangeInt(2, 4)); // on the side where no big ship lies
         if (!grand) return;
         for (const float side : {-1.0f, 1.0f}) arm(side, 5);
-        ctx.layout.head = Berth{{end.x, kDeck, end.y}, sea, along, half + 5.0f * kSection}; // behind the arms a ship is hard to get out
+        ctx.layout.head = Berth{{end.x, kDeck, end.y}, sea, along, half + 5.0f * kSection, 0.0f, true}; // behind the arms a ship is hard to get out
         const glm::vec2 gate = on(0.6f, 0.0f);
         ctx.place(PropKind::PierGate, {gate.x, kDeck, gate.y}, yaw);
         for (const float side : {-1.0f, 1.0f}) ctx.light({gate.x + along.x * side * 3.0f, kDeck + 3.0f, gate.y + along.y * side * 3.0f}, {.radius = 11.0f, .intensity = 3.0f});

@@ -55,7 +55,7 @@ float snapped(float yaw) { return std::round(yaw / kTurn) * kTurn; }
 
 
 Fitting rounded(Fitting f) {
-    f.position = glm::round(glm::clamp(f.position, -32.0f, 32.0f) * 1000.0f) / 1000.0f;
+    f.position = glm::round(glm::clamp(f.position, glm::vec3(-32.0f, -32.0f, -kFittingReach), glm::vec3(32.0f, 32.0f, kFittingReach)) * 1000.0f) / 1000.0f;
     const float turns = f.yaw / glm::two_pi<float>();
     f.yaw = std::round((turns - std::floor(turns)) * 65536.0f) / 65536.0f * glm::two_pi<float>();
     return f;

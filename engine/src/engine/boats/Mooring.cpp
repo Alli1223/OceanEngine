@@ -109,7 +109,9 @@ void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& co
     BoatState b;
     b.id = boat.id;
     b.type = boat.type;
-    b.position = {berth.edge.x + berth.out.x * off, 0.0f, berth.edge.z + berth.out.y * off};
+    // The berths beside a pier are as long as a galleon: a longer ship keeps her stern out of the shallows
+    const float further = berth.across ? 0.0f : std::max(boatModel(boat.type).halfLength - 27.0f, 0.0f);
+    b.position = {berth.edge.x + berth.out.x * off + berth.sea.x * further, 0.0f, berth.edge.z + berth.out.y * off + berth.sea.y * further};
     b.rotation = glm::angleAxis(std::atan2(berth.out.y, -berth.out.x), glm::vec3(0, 1, 0));
     tieAlongside(b, 1.0f, colliders);
     boat = b;

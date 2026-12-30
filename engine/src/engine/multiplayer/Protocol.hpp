@@ -40,7 +40,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f64; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f65; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 8;
@@ -274,8 +274,8 @@ template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     number(p.pull);
 }
 
-template <class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
-    auto count = static_cast<uint8_t>(std::min(list.size(), limit));
+template <class Count = uint8_t, class S, class T> void serializeList(S& s, std::vector<T>& list, size_t limit) {
+    auto count = static_cast<Count>(std::min(list.size(), limit));
     s.value(count);
     if constexpr (S::kReading) {
         if (count > limit) return s.fail();
@@ -449,9 +449,13 @@ template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536t
     }
     s.value(m.worth);
     for (int i = 0; i < 3; ++i) {
-        auto mm = static_cast<int16_t>(std::lround(m.position[i] * 1000.0f));
-        s.value(mm);
-        if constexpr (S::kReading) m.position[i] = static_cast<float>(mm) / 1000.0f;
+        const auto along = [&]<class Number>(Number mm) {
+            s.value(mm);
+            if constexpr (S::kReading) m.position[i] = static_cast<float>(mm) / 1000.0f;
+        };
+        const auto mm = std::lround(m.position[i] * 1000.0f);
+        if (i == 2) along(static_cast<int32_t>(mm)); // some ships are long
+        else along(static_cast<int16_t>(mm));
     }
     auto turn = static_cast<uint16_t>(std::lround(m.yaw / 6.28318531f * 65536.0f));
     s.value(turn);
@@ -460,7 +464,7 @@ template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536t
 template <class S> void serialize(S& s, FittedBoat& m) {
     s.value(m.boat);
     s.value(m.revision);
-    serializeList(s, m.fittings, kMaxFittings);
+    serializeList<uint16_t>(s, m.fittings, kMaxFittings);
 }
 
 template <class S> void serialize(S& s, SeaChart& m) {
