@@ -65,7 +65,10 @@ BoatType greatBritain() {
     for (const DeckBox& d : kSkylights) onDeck(d);
     onDeck(kHatch), onDeck(kCowHouse);
     for (const float z : kBoats)
-        for (const float side : {1.0f, -1.0f}) addPost(b, {side * kBoatX, kMain, z}, 0.95f, {0.62f * kBoatScale, 1.7f * kBoatScale});
+        for (const float side : {1.0f, -1.0f})
+            if (!working(z)) addPost(b, {side * kBoatX, kMain, z}, 0.95f, {0.62f * kBoatScale, 1.7f * kBoatScale});
+    for (const float z : kWorkingBoats)
+        for (const float side : {1.0f, -1.0f}) b.davits.push_back({{side * kBoatX, kMain + kChocks, z}, side * (b.hull.halfWidth(z, kMain) - 0.30f)});
     addPost(b, {0.0f, kMain, kWheelZ}, 1.2f, {0.35f, 0.15f});
     addPost(b, {0.0f, kMain, kCapstanZ}, 1.0f, {0.42f, 0.42f});
     addPost(b, {0.0f, kMain, kPumpZ}, 0.9f, {0.2f, 0.24f});
@@ -131,7 +134,10 @@ BoatType greatBritain() {
         }
     }
     for (const float z : kBoats)
-        for (const float side : {1.0f, -1.0f}) b.parts.push_back({K::Rowboat, M::Fixed, {side * kBoatX, kMain + 0.12f, z}, 0, 0.0f, kBoatScale});
+        for (const float side : {1.0f, -1.0f})
+            if (!working(z)) b.parts.push_back({K::RowboatHull, M::Fixed, {side * kBoatX, kMain + kChocks, z}});
+    for (uint32_t i = 0; i < b.davits.size(); ++i)
+        for (const float dz : {-kDavitZ, kDavitZ}) b.parts.push_back({K::Davit, M::Davit, {b.davits[i].post, kMain, b.davits[i].stowed.z + dz}, i});
     addCompass(b, kMain, kWheelZ);
     addBell(b, {1.7f, kMain, -39.6f});
 

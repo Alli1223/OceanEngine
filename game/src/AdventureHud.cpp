@@ -209,6 +209,13 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             text = who + std::format(" {} {} {}", me ? "buy" : "buys", ammo.bundle, ammo.name);
             break;
         }
+        case EventKind::BoughtBoat: text = who + (me ? " buy " : " buys ") + "another rowing boat: she is with the ship"; break;
+        case EventKind::BoughtRefit: text = std::format("{}: every rowing boat of yours has it", refitType(static_cast<Refit>(std::min<size_t>(e.value, kRefitCount - 1))).name); break;
+        case EventKind::NewLook: {
+            const size_t part = std::min<size_t>(e.value >> 4, kLookParts - 1);
+            text = std::format("{}: {}", partName(static_cast<LookPart>(part)), uncapital(choices(static_cast<LookPart>(part))[std::min<size_t>(e.value & 15, choices(static_cast<LookPart>(part)).size() - 1)].name));
+            break;
+        }
         case EventKind::AmmoFull: text = me ? "There is no room for more in the chest" : ""; break;
         case EventKind::TargetHit: text = e.value >= 10 ? (me ? "Bullseye! 10 points" : who + " hits the bullseye!") : me ? std::format("{} points", e.value) : ""; break;
         case EventKind::Gathered: {

@@ -138,6 +138,7 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         wanted = glm::angleAxis(self.useYaw, up) * useEye(u);
         if (self.boat && u.kind == Furniture::Hammock && client.sea()) wanted += glm::angleAxis(self.useYaw, up) * glm::vec3(1.9f * std::sin(hammockSwing(self.position, self.useYaw, client.viewTime()).angle), 0.0f, 0.0f);
     }
+    if (const BoatState* small = self.boat && self.station >= 0 ? findBoat(client.boats(), self.boat) : nullptr; small && small->spec().tender) wanted = up * 1.15f; // sitting at the oars
     eyes += (wanted - eyes) * (1.0f - std::exp(-9.0f * dt));
     glm::vec3 eye = pose.position + eyes;
     if (const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr) {
@@ -278,6 +279,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             lines = {ready ? "Click  fire!" : self.acting ? std::format("{}...", loadingStep(gun.load)) : "Hold click  load the gun", "A / D  train it     W / S  raise and lower     F  let go"};
             break;
         }
+        case StationKind::Oars: lines = {"W  row     S  back     A / D  turn", "F  let go of the oars"}; break;
         case StationKind::Anchor:
             lines = {boat->cable <= 0.0f ? "Anchor up" : boat->dropping ? "Anchor away!" : std::format("{}, {:.0f} m of cable out", boat->holding ? "At anchor" : "Anchor hanging", static_cast<double>(boat->cable)),
                      boat->cable <= 0.0f ? "S  drop the anchor     F  let go" : "W  raise the anchor     F  let go"};
@@ -287,7 +289,11 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         const int s = reachableStation(self, *boat);
         const size_t tied = linesTied(*boat);
         const bool pier = client.pierWithinReach();
-        if (const auto rope = client.mooring()) {
+        if (const auto small = client.tender()) {
+            using Kind = TenderAction::Kind;
+            const char* what = small->kind == Kind::Tie ? "make the rowing boat fast to the ship" : small->kind == Kind::CastOff ? "cast off the rowing boat" : small->kind == Kind::Lower ? "lower the rowing boat" : small->kind == Kind::ClimbDown ? "climb down into the rowing boat" : small->kind == Kind::Bring ? "bring the rowing boat to the ladder" : "hoist the rowing boat";
+            lines = {std::format("F  {}", what)};
+        } else if (const auto rope = client.mooring()) {
             lines = {rope->castOff ? "F  cast off the line" : "F  throw a line to the pier"};
         } else if (rigging >= 0) {
             const bool aloft = self.position.y > boat->spec().ladders[static_cast<size_t>(rigging)].top - 0.5f;
@@ -297,7 +303,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             lines = {"F  ring the bell"};
         } else if (s >= 0) {
             const StationKind kind = boat->spec().stations[static_cast<size_t>(s)].kind;
-            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : kind == StationKind::Cannon ? "man the gun" : "man the capstan (anchor)";
+            const char* what = kind == StationKind::Helm ? "take the helm" : kind == StationKind::Sail ? "handle the sail" : kind == StationKind::Pump ? "man the pump" : kind == StationKind::Cannon ? "man the gun" : kind == StationKind::Oars ? "take the oars" : "man the capstan (anchor)";
             lines = {client.stationTaken(self.boat, s) ? "Somebody is already on it" : std::format("F  {}", what)};
         }
         const float speed = glm::dot(boat->velocity, boat->rotation * glm::vec3(0, 0, 1));
@@ -305,6 +311,10 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (tied > 0) state = std::format("Moored with {} line{}{}", tied, tied == 1 ? "" : "s", boat->holding ? ", and at anchor: raise it to come alongside" : "");
         else if (pier) state = boat->holding ? "At anchor     Throw a line to the pier from a cleat on the rail" : "Throw a line to the pier from a cleat on the rail";
         else if (boat->holding && speed < 1.0f) state = "At anchor";
+        if (boat->spec().tender) {
+            const BoatState* ship = findBoat(client.boats(), boat->tow.ship ? boat->tow.ship : boat->hang.ship);
+            state = !ship ? std::string("The rope is in the bow     H  back to the ship") : boat->hang.ship ? std::format("Hanging in the davits of the {}", ship->spec().name) : std::format("On a rope from the {}     It is made fast in the bow", ship->spec().name);
+        }
         if (isTrader(boat->id)) state = std::format("{}     H  back to your ship", traderReport(client, *boat)[1]);
         if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
         if (self.tool == Tool::Bucket) {
@@ -336,7 +346,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             else lines = {fits ? "F  stow it here     Click  throw it" : "F  let it down     Click  throw it", turn.empty() ? turn : turn.substr(5)};
             break;
         }
-        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : person && person->role == TownRole::Weaponsmith ? std::string("F  weapons, upgrades and ammunition") : std::format("F  see what {} sells", name)}; break;
+        case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : person && person->role == TownRole::Weaponsmith ? std::string("F  weapons, upgrades and ammunition") : person && person->role == TownRole::HarbourMaster ? std::string("F  rowing boats, and a new look for the ship") : std::format("F  see what {} sells", name)}; break;
         case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
         case Interaction::Kind::Talk:
         case Interaction::Kind::Give:

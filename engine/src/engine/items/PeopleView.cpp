@@ -1,5 +1,6 @@
 #include "engine/items/PeopleView.hpp"
 
+#include "engine/boats/Tender.hpp"
 #include "engine/combat/Weapons.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/items/Uses.hpp"
@@ -155,6 +156,11 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             }
             break;
         case StationKind::Sail: act.hands = Ropes; break;
+        case StationKind::Oars:
+            act.stance = Stance::Sit, act.hands = LapHands;
+            act.position += act.frame * vec3(0.0f, 0.36f - kSeat, 0.0f);
+            for (size_t side = 0; side < 2; ++side) act.hold[side] = boat->toWorld(oarPose(boat->spec(), boat->strokes[s.index], s.index, side, 1.0f).handle());
+            break;
         case StationKind::Anchor: act.hands = Capstan; break;
         case StationKind::Cannon: act.hands = p.acting && boat->guns[s.index].load < 1.0f ? Ropes : None; break;
         case StationKind::Pump:

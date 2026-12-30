@@ -8,9 +8,14 @@
 namespace ocean {
 
 const std::vector<BoatType>& boatTypes() {
-    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon(), greatBritain()};
+    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon(), greatBritain(), rowboat()};
     return types;
 }
+std::span<const BoatType> shipTypes() {
+    static const auto count = static_cast<size_t>(std::ranges::count(boatTypes(), false, &BoatType::tender));
+    return std::span(boatTypes()).first(count);
+}
+uint16_t tenderType() { return static_cast<uint16_t>(shipTypes().size()); }
 
 HullSection HullShape::at(float z) const {
     const size_t n = sections.size();

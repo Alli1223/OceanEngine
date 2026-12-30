@@ -30,6 +30,7 @@ Outfit outfitOf(TownRole role) {
     case TownRole::Merchant: return Outfit::Merchant;
     case TownRole::Barber: return Outfit::Barber;
     case TownRole::Weaponsmith: return Outfit::Smith;
+    case TownRole::HarbourMaster: return Outfit::Harbour;
     case TownRole::TreasureTrader: break;
     }
     return Outfit::Trader;

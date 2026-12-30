@@ -377,6 +377,10 @@ bool GameClient::stationTaken(uint16_t boat, int station) const {
     return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
 }
 
+std::optional<TenderAction> GameClient::tender() const {
+    const auto action = reachableTender(m_state, m_boats);
+    return action && yieldsToMooring(*action, m_state) && mooring() ? std::nullopt : action;
+}
 std::optional<MooringAction> GameClient::mooring() const {
     return m_sim && !m_state.use && !m_state.lineOut ? reachableMooring(m_state, m_boats, *m_sim->colliders) : std::nullopt;
 }
@@ -396,7 +400,7 @@ std::optional<Interaction> GameClient::interaction() const {
             if (p.id != m_id && p.state.use) seats.push_back({p.state.boat, p.state.position});
     const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats);
     const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
-    const bool gear = !m_state.carrying && (mooring() || (boat && (reachableStation(m_state, *boat) >= 0 || reachableBell(state, *boat))));
+    const bool gear = !m_state.carrying && (tender() || mooring() || (boat && (reachableStation(m_state, *boat) >= 0 || reachableBell(state, *boat))));
     return what && gear && what->aim < 0.9f ? std::nullopt : what;
 }
 std::optional<FindSpot> GameClient::find(uint16_t target) const {
@@ -421,7 +425,7 @@ const Fitting* GameClient::fitting(uint16_t id) const {
 std::optional<Placement> GameClient::placement() const {
     const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 && !m_state.use ? findBoat(m_boats, m_state.boat) : nullptr;
     const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
-    if (!boat || ship == m_fitted.end()) return std::nullopt;
+    if (!boat || ship == m_fitted.end() || boat->spec().tender) return std::nullopt; // no room for furniture
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;

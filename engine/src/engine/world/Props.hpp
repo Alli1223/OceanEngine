@@ -33,7 +33,7 @@ enum class PropKind : uint16_t {
     LogCabin, LogCabinInside, Farmhouse, FarmhouseInside, CaptainsHouse, CaptainsHouseInside, Longhouse, LonghouseInside,
     WhiteHouse, WhiteHouseInside, BeachHouse, BeachHouseInside, TallHut, TallHutInside, Bookshop, BookshopInside,
     Smithy, SmithyInside, Windmill, WindmillInside, WeaversHouse, WeaversHouseInside, NetLoft, NetLoftInside,
-    TradingPost, TradingPostInside, BarberShop, BarberShopInside, BarberHut, BarberHutInside,
+    TradingPost, TradingPostInside, BarberShop, BarberShopInside, BarberHut, BarberHutInside, HarbourOffice, HarbourOfficeInside,
     FestoonPole, StringLights, BuntingLine, MarketStall, FishStall, TownBench, FlowerBed, Vegetables, SignPost, PavingStones, Laundry, WoodPile, Cart, ChimneySmoke,
     Lantern, Torch, Campfire, Well, Barrels, Fence, FishRack, Tent,
     Dock, PierDeck, PierGate, HarbourCrane, Bollard, NoticeBoard, Rowboat, Sailboat, Lighthouse, StandingStone, Statue,
@@ -47,6 +47,8 @@ enum class PropKind : uint16_t {
     BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
     JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
     GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
+    RowboatHull, Oar, Davit, BoatLantern,
+    WheelBrass, WheelIron, WheelGilded, // instead of ShipWheel (boats/Shipyard.hpp)
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,

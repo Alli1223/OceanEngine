@@ -37,6 +37,32 @@ vec3 tintPalette(float t) {
     return t < 0.25 ? a : t < 0.5 ? b : t < 0.75 ? c : d;
 }
 
+// Same order as paints() in boats/Shipyard.cpp
+const vec3 kPaints[12] = vec3[](vec3(0.70, 0.64, 0.51), vec3(0.80, 0.79, 0.75), vec3(0.46, 0.035, 0.03), vec3(0.42, 0.13, 0.05), vec3(0.74, 0.40, 0.05), vec3(0.05, 0.19, 0.07),
+                                vec3(0.03, 0.28, 0.28), vec3(0.20, 0.45, 0.68), vec3(0.025, 0.06, 0.20), vec3(0.21, 0.05, 0.24), vec3(0.75, 0.27, 0.36), vec3(0.025, 0.025, 0.03));
+
+// Dyed cloth: colour + 16 * colour of the pattern + 256 * pattern. The seams stay to be seen.
+vec3 dyed(vec3 cloth, vec3 p, int code) {
+    int base = code & 15, second = code >> 4 & 15, pattern = code >> 8 & 7;
+    float shade = clamp(dot(cloth, vec3(0.3, 0.55, 0.15)) / 0.62, 0.55, 1.15);
+    vec3 a = base == 0 ? cloth : kPaints[min(base, 11)] * shade, b = kPaints[min(second, 11)] * shade;
+    float d; // to the edge of the pattern, positive inside
+    const float kWide = 1.1;
+    if (pattern == 0) return a;
+    if (pattern == 1) d = 0.5 * kWide - abs(mod(p.x + 0.5 * kWide, 2.0 * kWide) - 0.5 * kWide);
+    else if (pattern == 2) d = 0.5 * kWide - abs(mod(p.y, 2.0 * kWide) - 0.5 * kWide);
+    else if (pattern == 3) d = 0.5 * kWide - abs(mod(0.707 * (p.x + p.y), 2.0 * kWide) - 0.5 * kWide);
+    else if (pattern == 4) {
+        vec2 q = mod(p.xy, 2.0 * kWide) - kWide;
+        d = min(abs(q.x), abs(q.y));
+        d = min(d, min(kWide - abs(q.x), kWide - abs(q.y))) * sign(q.x * q.y);
+    } else {
+        vec2 cell = floor(p.xy / 1.5);
+        d = 0.42 - length(p.xy - 1.5 * (cell + 0.5) - vec2(0.0));
+    }
+    return mix(a, b, smoothstep(-0.5, 0.5, d / max(fwidth(d), 1e-4)));
+}
+
 void main() {
     FrameData f = pc.frame.f;
     vec3 P = inWorldPos;
@@ -47,6 +73,14 @@ void main() {
 
     if (inMaterial == kMatWing && inParams.z > 0.0) albedo *= tintPalette(fract(inParams.z));
 
+    if (inMaterial == kMatSail && inParams.w >= 1.0) albedo = dyed(albedo, inLocalPos, int(inParams.w));
+    if (inParams.y <= -1.0 && (inMaterial == kMatStandard || inMaterial == kMatWood || inMaterial == kMatFish)) { // painted: what is white on a boat or a yard (w = 0), all of a flag. 16: her bottom is coppered
+        int code = int(-inParams.y + 0.5), paint = code & 15;
+        float light = dot(albedo, vec3(0.3, 0.55, 0.15));
+        bool boat = inParams.w == 0.0;
+        if (paint > 0) albedo = mix(albedo, kPaints[min(paint, 11)] * clamp(light / (boat ? 0.70 : 0.30), 0.6, 1.15), boat ? smoothstep(0.42, 0.55, light) : 1.0);
+        if (code >= 16 && light > 0.42 && inLocalPos.y < 0.12) albedo = vec3(0.50, 0.20, 0.09) * (0.8 + 0.4 * valueNoise3(inLocalPos * 9.0));
+    }
     if (inMaterial == kMatHouseWall) { // lime with a little earth in it, a different one on every house
         const vec3 kWash[7] = vec3[](vec3(1.0), vec3(1.10, 1.09, 1.10), vec3(1.05, 0.86, 0.62), vec3(1.0, 0.76, 0.66), vec3(0.78, 0.86, 0.72), vec3(0.72, 0.82, 0.90), vec3(0.86, 0.80, 0.74));
         albedo *= kWash[int(fract(inParams.y) * 6.999)];

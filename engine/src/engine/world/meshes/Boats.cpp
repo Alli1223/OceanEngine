@@ -66,22 +66,43 @@ void meshSloopHull(MeshBuilder& b) {
     b.grainWood(rest, vec3(1.0f), true);
 }
 
-void meshShipWheel(MeshBuilder& b) { // hub at the origin, turns about Z
+void meshShipWheel(MeshBuilder& b, int style) { // hub at the origin, turns about Z
     constexpr int kSpokes = 10; // with a gap where the helmsman sees the compass
     constexpr float kRadius = 0.46f;
-    std::vector<vec3> rim;
-    for (int i = 0; i <= 24; ++i) {
-        const float a = static_cast<float>(i) / 24.0f * 2.0f * kPi;
-        rim.emplace_back(std::cos(a) * kRadius, std::sin(a) * kRadius, 0.0f);
-    }
-    b.tube(rim, std::vector<float>(rim.size(), 0.035f), 6, [](int, int k) { return kOak * (k % 2 ? 1.1f : 1.4f); }, kStd, false);
+    const vec3 gold = kBrass * 1.25f, white{0.74f, 0.70f, 0.60f};
+    const vec3 rimColor = style == 1 ? vec3(0.30f, 0.09f, 0.045f) : style == 2 ? kIron * 1.4f : style == 3 ? white : kOak * 1.25f;
+    const vec3 spoke = style == 1 ? vec3(0.34f, 0.10f, 0.05f) : style == 2 ? kIron * 1.2f : style == 3 ? white : kOak * 1.3f;
+    const auto ring = [&](float radius, float z, float thick, vec3 color) {
+        std::vector<vec3> line;
+        for (int i = 0; i <= 24; ++i) {
+            const float a = static_cast<float>(i) / 24.0f * 2.0f * kPi;
+            line.emplace_back(std::cos(a) * radius, std::sin(a) * radius, z);
+        }
+        b.tube(line, std::vector<float>(line.size(), thick), 6, [&](int, int k) { return color * (k % 2 ? 0.88f : 1.12f); }, kStd, false);
+    };
+    ring(kRadius, 0.0f, style == 2 ? 0.026f : 0.035f, rimColor);
+    if (style == 1 || style == 3) // bands on both faces of the rim, and a ring half way in
+        for (const float z : {-0.032f, 0.032f}) ring(kRadius, z, 0.012f, gold);
+    if (style != 0) ring(0.24f, 0.0f, style == 2 ? 0.016f : 0.018f, style == 2 ? kIron * 1.4f : gold);
     for (int i = 0; i < kSpokes; ++i) {
         const float a = (0.25f + static_cast<float>(i) / kSpokes) * 2.0f * kPi;
         const vec3 d{std::cos(a), std::sin(a), 0};
-        rod(b, d * 0.05f, d * (kRadius + 0.17f), 0.02f, i == 0 ? 0.032f : 0.022f, i == 0 ? kBrass : kOak * 1.3f, 5); // king spoke: up = rudder amidships
+        rod(b, d * 0.05f, d * (kRadius + 0.17f), style == 2 ? 0.014f : 0.02f, i == 0 ? 0.032f : 0.022f, i == 0 ? kBrass : spoke, 5); // king spoke: up = rudder amidships
+        if (style == 3) rod(b, d * (kRadius + 0.15f), d * (kRadius + 0.19f), 0.028f, 0.018f, gold, 6);
+        if (style == 2) rod(b, d * (kRadius + 0.05f), d * (kRadius + 0.17f), 0.024f, 0.024f, kDark, 6); // grips of wood
     }
-    rod(b, {0, 0, -0.08f}, {0, 0, 0.08f}, 0.09f, 0.09f, kBrass, 8);
-    b.grainWood(0, vec3(1.0f), true);
+    rod(b, {0, 0, -0.08f}, {0, 0, 0.08f}, 0.09f, 0.09f, style == 2 ? kIron * 1.6f : style ? gold : kBrass, 8);
+    if (style < 2) b.grainWood(0, vec3(1.0f), true);
+}
+
+void meshBoatLantern(MeshBuilder& b) { // on a short staff; its foot at the origin
+    rod(b, {0, 0, 0}, {0, 0.52f, 0}, 0.018f, 0.014f, kIron);
+    b.box({0, 0.54f, 0}, {0.065f, 0.012f, 0.065f}, kIron, kStd);
+    b.box({0, 0.63f, 0}, {0.045f, 0.075f, 0.045f}, vec3(1.0f, 0.72f, 0.36f), MeshMaterial::Lamp);
+    for (const float x : {-0.055f, 0.055f})
+        for (const float z : {-0.055f, 0.055f}) rod(b, {x, 0.55f, z}, {x, 0.71f, z}, 0.006f, 0.006f, kIron, 4);
+    b.box({0, 0.72f, 0}, {0.07f, 0.012f, 0.07f}, kIron, kStd);
+    rod(b, {0, 0.73f, 0}, {0, 0.79f, 0}, 0.04f, 0.008f, kIron, 6);
 }
 
 void meshRudder(MeshBuilder& b) { // hinge at the origin

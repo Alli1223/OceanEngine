@@ -1,3 +1,4 @@
+#include "engine/boats/Tender.hpp"
 #include "engine/boats/types/GreatBritainLayout.hpp"
 #include "engine/world/meshes/Meshes.hpp"
 #include "engine/world/meshes/PlanParts.hpp"
@@ -348,13 +349,14 @@ void onDeck(Painter& b, const BoatType& type) {
     for (const float z : kBoats) // davits, chocks
         for (const float side : {1.0f, -1.0f})
             for (const float dz : {-1.9f, 1.9f}) {
-                const float rail = type.hull.at(z + dz).halfBeam - 0.22f;
+                b.box({side * kBoatX, kMain + 0.09f, z + 0.55f * dz}, {0.50f, 0.09f, 0.07f}, kTeak * 0.8f, kStd);
+                if (working(z)) continue; // those turn: meshDavit
+                const float rail = type.hull.halfWidth(z + dz, kMain) - 0.30f; // the foot must not stick out of her side
                 const vec3 foot{side * rail, kMain, z + dz};
                 b.tube({foot, foot + vec3(0, 1.7f, 0), foot + vec3(-side * 0.10f, 2.25f, 0), foot + vec3(-side * 0.50f, 2.62f, 0), {side * kBoatX, kMain + 2.66f, z + dz}}, {0.065f, 0.060f, 0.055f, 0.048f, 0.04f}, 9, [](int, int) { return kIvory; }, kStd);
                 const vec3 head{side * kBoatX, kMain + 2.64f, z + dz};
                 b.box(head - vec3(0, 0.14f, 0), {0.045f, 0.09f, 0.06f}, kTeak * 0.8f, kStd);
-                for (const float d : {-0.03f, 0.03f}) rod(b, head + vec3(d, -0.2f, 0), {side * kBoatX + d, kMain + 0.85f, z + 0.9f * dz}, 0.011f, 0.011f, kRope, 4);
-                b.box({side * kBoatX, kMain + 0.09f, z + 0.55f * dz}, {0.50f, 0.09f, 0.07f}, kTeak * 0.8f, kStd);
+                for (const float d : {-0.03f, 0.03f}) rod(b, head + vec3(d, -0.2f, 0), {side * kBoatX + d, kMain + 1.05f, z + 0.9f * dz}, 0.011f, 0.011f, kRope, 4);
             }
     // Wheel stand on its grating
     b.box({0, kMain + 0.60f, kWheelZ + 0.03f}, {0.15f, 0.60f, 0.12f}, kMahogany * 1.3f, kStd);
@@ -670,6 +672,13 @@ void meshGreatBritainInterior(MeshBuilder& builder) {
     engine(b);
     boilers(b);
     b.grainWood(first);
+}
+
+void meshDavit(MeshBuilder& builder) { // turns about its foot, the arm towards +X
+    Painter b(builder, paint());
+    b.tube({{0, 0, 0}, {0, 1.7f, 0}, {0.10f, 2.25f, 0}, {0.50f, 2.62f, 0}, {kDavitReach, kDavitHigh, 0}}, {0.065f, 0.060f, 0.055f, 0.048f, 0.04f}, 9, [](int, int) { return kIvory; }, kIronwork, true, true);
+    lathe(b, {0, 0, 0}, {{0.13f, 0.0f}, {0.12f, 0.06f}, {0.08f, 0.10f}, {0.08f, 0.30f}, {0.0f, 0.31f}}, kBlack * 2.0f, 12);
+    b.box({kDavitReach, kDavitHigh - 0.14f, 0}, {0.045f, 0.09f, 0.06f}, kTeak * 0.8f, kStd);
 }
 
 void meshGreatBritainRudder(MeshBuilder& builder) { // hinge at the origin, y as in the ship

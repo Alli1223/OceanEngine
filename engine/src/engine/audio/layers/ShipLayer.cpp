@@ -2,6 +2,7 @@
 
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
+#include "engine/boats/Tender.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
@@ -94,6 +95,21 @@ private:
         for (size_t i = 0; i < type.cleats.size(); ++i) { // mooring lines working in the cleats
             if (boat.lines[i].tied && stage.chance(0.06f + 0.5f * ship.stress)) stage.play(Sound::RopeCreak, type.cleats[i], 1.0f, 0.88f, boat.id);
             if (boat.lines[i].tied != old.lines[i].tied) stage.play(Sound::RopeTie, type.cleats[i], boat.lines[i].tied ? 1.0f : 0.7f, boat.lines[i].tied ? 1.0f : 1.12f, boat.id);
+        }
+
+        // --- Oars, the rope to a ship, and the falls
+        if (type.tender) {
+            for (size_t i = 0; i < kMaxRowers; ++i) {
+                const Stroke& s = boat.strokes[i];
+                if (s.manned && std::sin(s.phase) > 0.0f && std::sin(old.strokes[i].phase) <= 0.0f && std::abs(s.port) + std::abs(s.starboard) > 0.2f)
+                    for (size_t side = 0; side < 2; ++side) {
+                        const OarPose oar = oarPose(type, s, i, side, 1.0f);
+                        stage.play(Sound::SplashSmall, oar.lock + oar.along * kOarOut, 0.45f, side == 0 ? 1.1f : 1.2f, boat.id);
+                    }
+            }
+            if ((boat.tow.ship != 0) != (old.tow.ship != 0)) stage.play(Sound::RopeTie, type.ring, 1.0f, boat.tow.ship ? 1.0f : 1.12f, boat.id);
+            const bool working = boat.hang.ship && std::abs(boat.hang.out - old.hang.out) > 1e-4f;
+            if (stage.chance(working ? 1.6f : boat.tow.ship ? 0.04f + 0.02f * speed : 0.0f)) stage.play(Sound::RopeCreak, type.ring, 0.8f, 1.1f, boat.id);
         }
 
         // --- Sails

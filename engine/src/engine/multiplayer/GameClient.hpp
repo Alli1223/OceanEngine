@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Mooring.hpp"
+#include "engine/boats/Tender.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/net/UdpSocket.hpp"
 
@@ -73,6 +74,7 @@ public:
     const PlayerState& predicted() const { return m_state; }
     float lookYaw() const { return m_yaw; }
     float lookPitch() const { return m_pitch; }
+    std::optional<TenderAction> tender() const; // and with a rowing boat
     std::optional<MooringAction> mooring() const; // what "use" would do to a mooring line right now
     bool pierWithinReach() const;                 // from the ship they are on
     std::optional<Interaction> interaction() const; // what "use" would do with things and people nearby; nothing if it is for the ship's gear
