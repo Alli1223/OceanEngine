@@ -71,6 +71,9 @@ Appearance dress(Outfit outfit, uint32_t seed) {
     case Outfit::Barber: // whose own hair is the best advertisement
         one(F::Hair, {2, 4, 11, 13, 5}), one(F::Beard, {3, 3, 0, 4}), a[F::Hat] = 0, one(F::Top, {1, 5}), a[F::TopDye] = Linen, a[F::Over] = 1, dye(F::OverDye, {Madder, Teal, Woad}), a[F::Bottom] = 0, a[F::Shoes] = 1, a[F::Neck] = 4, dye(F::NeckDye, {Madder, Woad});
         break;
+    case Outfit::Harbour: // a long blue coat and a hat to go with it
+        one(F::Hair, {1, 2, 9, 11}), one(F::Beard, {2, 3, 5, 6}), one(F::Hat, {1, 5}), dye(F::HatDye, {Woad}), a[F::Top] = 5, a[F::TopDye] = Linen, a[F::Over] = 2, dye(F::OverDye, {Woad}), a[F::Bottom] = 1, a[F::Shoes] = 1;
+        break;
     case Outfit::Count: break;
     }
     return a;

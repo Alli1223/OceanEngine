@@ -40,10 +40,11 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f65; // changes with the message layout
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f67; // changes with the message layout
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
-inline constexpr size_t kMaxBoats = 8;
+inline constexpr size_t kMaxBoats = 24; // tenders and all
+inline constexpr size_t kMostPierBoats = 6;
 inline constexpr size_t kMaxTraders = 12;
 inline constexpr size_t kMaxNameLength = 15;
 inline constexpr size_t kConfigPartSize = 1000;
@@ -143,6 +144,24 @@ template <class S> void small(S& s, float& v, float low, float high) {
     if constexpr (S::kReading) v = low + (high - low) * static_cast<float>(byte) / 255.0f;
 }
 
+// The rest of a rowing boat. There can be many of them, so only what she has at the moment.
+template <class S> void serializeTender(S& s, BoatState& m) {
+    static_assert(kMaxRowers == 2);
+    bool towed = m.tow.ship != 0, hung = m.hang.ship != 0;
+    uint8_t flags = 0, bit = 1;
+    const std::array<bool*, 7> all{&m.lines[0].tied, &m.lines[1].tied, &m.strokes[0].manned, &m.strokes[1].manned, &towed, &hung, &m.hang.lowering};
+    for (const bool* b : all) flags = static_cast<uint8_t>(flags | (*b ? bit : 0)), bit = static_cast<uint8_t>(bit << 1);
+    s.value(flags);
+    for (size_t i = 0; i < all.size(); ++i) *all[i] = flags >> i & 1;
+    s.value(m.refit);
+    for (size_t i = 0; i < 2; ++i)
+        if (m.lines[i].tied) s.vec(m.lines[i].post), s.half(m.lines[i].length);
+    for (Stroke& k : m.strokes)
+        if (k.manned) small(s, k.port, -1.0f, 1.0f), small(s, k.starboard, -1.0f, 1.0f), s.angle(k.phase);
+    if (towed) s.value(m.tow.ship), s.value(m.tow.point), s.half(m.tow.length);
+    if (hung) s.value(m.hang.ship), s.value(m.hang.davit), s.value(m.hang.out);
+}
+
 template <class S> void serialize(S& s, BoatState& m) {
     s.value(m.id);
     s.value(m.type);
@@ -154,6 +173,7 @@ template <class S> void serialize(S& s, BoatState& m) {
     s.quat(m.rotation);
     s.halfVec(m.velocity);
     s.halfVec(m.spin);
+    if (m.spec().tender) return serializeTender(s, m);
     s.value(m.wheel);
     for (size_t i = 0; i < std::min(kMaxSails, m.spec().sails.size()); ++i) {
         s.value(m.sails[i].lowered);
@@ -374,6 +394,14 @@ template <class S> void serialize(S& s, Arsenal& m) {
     for (size_t i = 1; i < m.ammo.size(); ++i) s.value(m.ammo[i]);
 }
 
+template <class S> void serialize(S& s, Shipyard& m) {
+    for (uint8_t& v : m.look) s.value(v);
+    for (uint16_t& v : m.owned) s.value(v);
+    s.value(m.refits);
+    s.value(m.boats);
+    if constexpr (S::kReading) if (!m.sound()) m = {}, s.fail();
+}
+
 template <class S> void serializeShare(S& s, float& v) { // 0..2 in steps of a 127th
     auto n = static_cast<uint8_t>(std::clamp(std::lround(v * 127.0f), 0l, 255l));
     s.value(n);
@@ -425,6 +453,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     s.value(m.time);
     s.value(m.gold);
     serialize(s, m.arsenal);
+    serialize(s, m.yard);
     serializeList(s, m.items, kMaxItems);
     serializeList(s, m.hunts, kMaxHunts);
     serializeList(s, m.holes, kMaxHoles);

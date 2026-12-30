@@ -11,6 +11,7 @@
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
+#include "HarbourPanel.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
 #include "Keeper.hpp"
@@ -216,6 +217,7 @@ private:
     int m_gatherStep = 0;
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
+    HarbourPanel m_harbour;
     WeaponSight m_sight;
     uint8_t m_weapon = 0; // in hand, with Tool::Weapon
     std::string m_drill;  // what our player does with it by themselves (LaunchOptions::weapon)

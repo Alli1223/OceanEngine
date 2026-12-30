@@ -75,7 +75,7 @@ template <class S, class T, size_t N, class Each> void array(S& s, std::array<T,
     }
 }
 
-template <class S> void ship(S& s, BoatState& b) {
+template <class S> void ship(S& s, BoatState& b, uint32_t version) {
     s.value(b.id);
     byName(s, boatTypes(), b.type, kGoneShip);
     s.vec(b.position);
@@ -95,6 +95,11 @@ template <class S> void ship(S& s, BoatState& b) {
     s.value(b.sore);
     s.value(b.mend);
     s.value(b.bell);
+    if (version >= 7) {
+        s.value(b.home);
+        s.value(b.tow.ship), s.value(b.tow.point), s.value(b.tow.length);
+        s.value(b.hang.ship), s.value(b.hang.davit), s.value(b.hang.lowering), s.value(b.hang.turned), s.value(b.hang.out);
+    }
     if constexpr (S::kReading) {
         const float length = glm::length(b.rotation);
         if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
@@ -228,12 +233,33 @@ template <class S> void arsenal(S& s, Arsenal& a) {
     }
 }
 
+// By name, since version 8
+template <class S> void shipyard(S& s, Shipyard& y) {
+    for (size_t part = 0; part < kLookParts; ++part) { // parts are only ever added at the end
+        const auto all = choices(static_cast<LookPart>(part));
+        rows(s, all.size(), [&](size_t i) { return std::string(all[i].id); }, [&](size_t i) {
+            bool owned = i < all.size() && i > 0 && y.has(static_cast<LookPart>(part), i), on = i < all.size() && y.look[part] == i;
+            s.value(owned), s.value(on);
+            if (i >= all.size()) return;
+            if (owned && i > 0) y.owned[part] = static_cast<uint16_t>(y.owned[part] | 1u << i);
+            if (on) y.look[part] = static_cast<uint8_t>(i);
+        });
+    }
+    rows(s, kRefitCount, [](size_t i) { return std::string(refitType(static_cast<Refit>(i)).id); }, [&](size_t i) {
+        bool done = i < kRefitCount && y.has(static_cast<Refit>(i));
+        s.value(done);
+        if (done && i < kRefitCount) y.refits = static_cast<uint8_t>(y.refits | 1u << i);
+    });
+    s.value(y.boats);
+    if constexpr (S::kReading) y.boats = std::min(y.boats, kMostExtraBoats);
+}
+
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
     s.value(save.time);
     s.value(save.hours);
-    list(s, save.boats, [&](BoatState& v) { ship(s, v); });
+    list(s, save.boats, [&](BoatState& v) { ship(s, v, version); });
     if (version >= 3) s.value(save.shipChosen);
     adventure(s, save.adventure, version);
     if (version >= 5) arsenal(s, save.adventure.state.arsenal);
@@ -243,6 +269,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
         if (!save.adventure.forage) save.adventure.forage.emplace();
         forage(s, *save.adventure.forage);
     }
+    if (version >= 8) shipyard(s, save.adventure.state.yard);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

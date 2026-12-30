@@ -16,6 +16,7 @@ class SeaSurface;
 // points (Verlet integration) between cleat and bollard. Every client does this for itself.
 class RopeView {
 public:
+    static constexpr size_t kTow = 100; // in place of the cleat: the rope from a ship to a rowing boat
     static constexpr size_t kPoints = 18;
     struct Rope {
         std::array<glm::vec3, kPoints> at{}, before{};
@@ -29,6 +30,7 @@ public:
     const std::map<std::pair<uint16_t, size_t>, Rope>& ropes() const { return m_ropes; }
 
 private:
+    void follow(std::pair<uint16_t, size_t> key, bool tied, glm::vec3 cleat, glm::vec3 edge, glm::vec3 post, float length, float dt, glm::vec2 wind, const SeaSurface* sea);
     std::map<std::pair<uint16_t, size_t>, Rope> m_ropes; // by boat and cleat
 };
 

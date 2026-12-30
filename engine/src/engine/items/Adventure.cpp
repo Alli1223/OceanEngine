@@ -71,7 +71,7 @@ std::optional<Interaction> findCompany(uint8_t player, const PlayerState& state,
                 const float aim = aimAt(t.position + glm::vec3(0.0f, 1.1f, 0.0f));
                 if (glm::length(t.position - pose.position) > kTalkReach || aim < 0.45f) continue;
                 const auto target = static_cast<uint16_t>(kTownsperson | i);
-                if (t.role == TownRole::FurnitureSeller || t.role == TownRole::Barber || t.role == TownRole::Weaponsmith) {
+                if (t.role == TownRole::FurnitureSeller || t.role == TownRole::Barber || t.role == TownRole::Weaponsmith || t.role == TownRole::HarbourMaster) {
                     if (!full) return Interaction{Interaction::Kind::Browse, target, aim};
                     continue;
                 }
@@ -194,6 +194,7 @@ void Adventure::newWorld() {
     AdventureState fresh;
     fresh.gold = m_state.gold;
     fresh.arsenal = m_state.arsenal;
+    fresh.yard = m_state.yard;
     fresh.store = std::move(m_state.store);
     m_state = std::move(fresh);
     m_forage.picked.clear();
@@ -234,6 +235,7 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_state = {};
     m_state.gold = s.state.gold;
     m_state.arsenal = s.state.arsenal;
+    m_state.yard = s.state.yard;
     for (const Stored& stored : s.state.store) stow(stored.type, stored.count);
     m_errands.clear();
     m_ships.clear();
@@ -495,6 +497,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
+    if (what == Order::BuyBoat || what == Order::BuyRefit || what == Order::ChooseLook) return shipyard(id, p, what, type, boats, sim);
     if (tackleOrder(id, p, what, type, boats, sim) || forageOrder(id, p, what, type, boats, sim)) return;
     if (type >= itemTypes().size() || !itemTypes()[type].furniture()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
@@ -568,6 +571,36 @@ void Adventure::arms(uint8_t id, const PlayerState& p, Order what, uint8_t which
         if (ammo == Ammo::None || ammo >= Ammo::Count) return;
         if (own.left(ammo) >= kMostAmmo) return tell(EventKind::AmmoFull, id, which);
         if (pay(ammoType(ammo).price, EventKind::BoughtAmmo)) stock(ammo, ammoType(ammo).bundle);
+    }
+}
+
+// --- At the harbour master's. The server sees to the boats themselves (GameServer::stepTenders).
+
+void Adventure::shipyard(uint8_t id, const PlayerState& p, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    if (!nearTownsperson(p, TownRole::HarbourMaster, boats, sim)) return;
+    Shipyard& yard = m_state.yard;
+    auto pay = [&](uint16_t price) {
+        if (m_state.gold < price) return tell(EventKind::CannotAfford, id, 0), false;
+        m_state.gold -= price;
+        return true;
+    };
+    if (what == Order::BuyBoat) {
+        if (yard.boats >= kMostExtraBoats || !pay(kBoatPrice)) return;
+        ++yard.boats;
+        tell(EventKind::BoughtBoat, id);
+    } else if (what == Order::BuyRefit) {
+        if (which >= kRefitCount || yard.has(static_cast<Refit>(which)) || !pay(refitType(static_cast<Refit>(which)).price)) return;
+        yard.refits = static_cast<uint8_t>(yard.refits | 1u << which);
+        tell(EventKind::BoughtRefit, id, which);
+    } else {
+        const size_t part = which >> 4, choice = which & 15u;
+        if (part >= kLookParts || choice >= choices(static_cast<LookPart>(part)).size() || yard.look[part] == choice) return;
+        if (!yard.has(static_cast<LookPart>(part), choice)) {
+            if (!pay(choices(static_cast<LookPart>(part))[choice].price)) return;
+            yard.owned[part] = static_cast<uint16_t>(yard.owned[part] | 1u << choice);
+        }
+        yard.look[part] = static_cast<uint8_t>(choice);
+        tell(EventKind::NewLook, id, which);
     }
 }
 

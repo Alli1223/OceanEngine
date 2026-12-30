@@ -47,6 +47,9 @@ struct DeckBox {
 inline constexpr std::array kSkylights{DeckBox{-30.6f, 1.05f, 2.6f, 0.95f}, DeckBox{-7.2f, 1.6f, 3.5f, 1.10f}, DeckBox{26.6f, 0.95f, 1.6f, 0.90f}};
 inline constexpr DeckBox kHatch{22.0f, 1.6f, 1.5f, 0.45f}, kCowHouse{6.7f, 1.7f, 1.15f, 2.05f};
 inline constexpr std::array kBoats{-29.0f, -22.0f, 1.0f, 18.5f, 25.5f}; // z of the lifeboats on both sides
+inline constexpr std::array kWorkingBoats{-22.0f, 1.0f}; // of these: the rowing boats that can be lowered
+constexpr bool working(float z) { return z == kWorkingBoats[0] || z == kWorkingBoats[1]; }
+inline constexpr float kChocks = 0.51f, kDavitZ = 1.9f; // from the deck to the waterline of a boat; from her middle to the davits
 inline constexpr float kBoatX = 5.6f, kBoatScale = 1.55f;
 
 inline const Plan& plan() {

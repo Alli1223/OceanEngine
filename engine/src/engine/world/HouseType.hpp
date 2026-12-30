@@ -153,5 +153,6 @@ HouseType teaHouse();
 HouseType minka();
 HouseType barberShop();
 HouseType barberHut();
+HouseType harbourOffice();
 
 } // namespace ocean

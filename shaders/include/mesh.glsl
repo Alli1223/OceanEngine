@@ -16,7 +16,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Ve
 struct Instance {
     vec4 positionScale;
     vec4 rotation; // quaternion
-    vec4 params;   // x random, y colour / stride / wing beat strength (>= 2: floats), z lamp brightness / wing colour, w phase
+    vec4 params;   // x random, y colour / stride / wing beat strength (>= 2: floats), z lamp brightness / wing colour, w phase. Sails: w = flutter + a whole number for their colours. y < 0: painted (mesh.frag)
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
@@ -47,7 +47,7 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         p.z += sin(phase) * vtx.sway * inst.params.y;
     } else if (material == kMatSail) {
         p.y *= max(inst.params.y, 0.03);
-        p.z = p.z * inst.params.z + (0.05 * sin(t * 5.0 + p.x * 1.7 + p.y * 1.3) + 0.16 * inst.params.w * sin(t * 11.0 + p.x * 2.3 + p.y * 1.9)) * vtx.sway * inst.params.y;
+        p.z = p.z * inst.params.z + (0.05 * sin(t * 5.0 + p.x * 1.7 + p.y * 1.3) + 0.16 * fract(inst.params.w) * sin(t * 11.0 + p.x * 2.3 + p.y * 1.9)) * vtx.sway * inst.params.y;
     } else if (material == kMatTurning) {
         float a = t * 0.45 + phase, c = cos(a), s = sin(a);
         p.xy = vec2(c * p.x - s * (p.y - vtx.sway), s * p.x + c * (p.y - vtx.sway) + vtx.sway);

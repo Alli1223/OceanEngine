@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <optional>
 
 // Puts up a village: pier, houses, market, lamps. Where the streets run was decided with the island (Settlement.cpp).
 namespace ocean {
@@ -42,6 +43,8 @@ struct Village {
     };
     std::vector<Plot> plots{};
     std::vector<Townsperson> barbers{};
+    std::optional<Townsperson> master{}; // of the harbour
+    float lastGround = 0.0f; // what the house built last stands on
     float start = 0.0f; // of the pier, from the square
     glm::vec2 root{0.0f};
 
@@ -64,6 +67,18 @@ struct Village {
     // --- Pier: from the top of the beach to water deep enough for ships
     void lampOn(glm::vec2 post, glm::vec2 arm, float height = kDeck) { ctx.lantern({post.x, height, post.y}, std::atan2(-arm.y, arm.x)); }
     void bollards(glm::vec2 p, float yaw) { ctx.place(PropKind::Bollard, {p.x, kDeck, p.y}, yaw); }
+
+    // Rowing boats lie at the shallow end, where no ship can go, on the side given. on(): sections along, metres aside.
+    template <class On> void boatPlaces(const On& on, float half, float side, int shore, int count) {
+        for (float s = 1.0f; s < static_cast<float>(shore) + 1.0f && count > 0; s += 0.25f) {
+            const auto spot = [&](float ahead) { return on(s + ahead / kSection, side * (half + 1.45f)); };
+            if (std::ranges::any_of(std::array{-3.2f, 0.0f, 3.2f}, [&](float a) { return ctx.height(spot(a)) > -1.1f; })) continue;
+            const glm::vec2 post = on(s + 3.6f / kSection, side * (half - 0.23f)), p = spot(0.0f);
+            bollards(post, yawFacing(sea));
+            ctx.layout.boats.push_back({{p.x, 0.0f, p.y}, std::atan2(sea.x, sea.y), {post.x, kDeck + 0.36f, post.y}});
+            --count, s += 1.75f; // 8 m to the next
+        }
+    }
 
     void pier() {
         constexpr float kDeep = -4.8f; // a galleon draws 3.3 m
@@ -102,6 +117,7 @@ struct Village {
         ctx.layout.berths.push_back(*ctx.layout.berth);
         ctx.layout.piers.push_back({{root.x, kDeck, root.y}, sea, kSection * last, half});
 
+        boatPlaces(on, half, -1.0f, shore, 2);
         // Arms at its head
         auto arm = [&](float side, int length) {
             const glm::vec2 from = end - sea * 1.25f + along * (side * half), way = along * side;
@@ -158,6 +174,7 @@ struct Village {
             if (i >= shore - 2)
                 for (const float side : {1.0f, -1.0f}) bollards(on(static_cast<float>(i) + 0.88f, side * (kHalf - 0.23f)), yaw);
         }
+        boatPlaces(on, kHalf, -outer, shore, 1);
         const auto last = static_cast<float>(sections);
         for (const float side : {-1.0f, 1.0f}) lampOn(on(last, side * (kHalf - 0.15f)) - sea * 0.25f, -along * side);
         const glm::vec2 berth = on(static_cast<float>(shore) + 0.5f * kBerth, outer * kHalf);
@@ -166,7 +183,8 @@ struct Village {
     }
 
     // --- Houses
-    bool build(const HouseType& type, glm::vec2 p, float yaw) {
+    // way: where its path leads, instead of the nearest street. shore: down on the beach
+    bool build(const HouseType& type, glm::vec2 p, float yaw, std::optional<glm::vec2> way = std::nullopt, bool shore = false) {
         const float footprint = type.footprint();
         const glm::vec2 front = facing(yaw), side{front.y, -front.x};
         // It stands level: on the highest corner, with its foundations reaching down to the lowest.
@@ -176,8 +194,9 @@ struct Village {
                 const float h = ctx.height(p + side * (x * type.half.x) + front * (z * type.half.y));
                 low = std::min(low, h), high = std::max(high, h);
             }
-        if (low < 1.35f || high - low > 0.85f) return false;
+        if (low < (shore ? 0.80f : 1.35f) || high - low > (shore ? 1.25f : 0.85f)) return false;
         const float ground = std::max(high - 0.3f * type.floor, ctx.height(p) - 0.1f);
+        lastGround = ground;
         plots.push_back({p, footprint});
         const glm::vec2 door = ctx.house(type, {p.x, ground, p.y}, yaw);
         for (const Furnishing& f : type.furniture) // a barber stands behind their chair
@@ -187,7 +206,7 @@ struct Village {
             }
 
         // A path to the street or the square
-        const glm::vec2 home = is.streetCount ? toStreet(door) : square + glm::normalize(door - square) * 8.0f, step = home - door;
+        const glm::vec2 home = way ? *way : is.streetCount ? toStreet(door) : square + glm::normalize(door - square) * 8.0f, step = home - door;
         const float far = glm::length(step);
         for (float s = 0.5f; s < far; s += 1.55f) {
             const glm::vec2 q = door + step * (s / far);
@@ -218,6 +237,42 @@ struct Village {
                 ctx.light({q.x, ctx.height(q) + 2.05f, q.y}, {.color = {1.0f, 0.5f, 0.17f}, .radius = 10.0f, .intensity = 6.0f, .flicker = 1.0f});
         }
         return true;
+    }
+
+    // --- The harbour master's office, on the beach beside the pier, and a paved way from there up to the square
+    void harbour() {
+        if (size.pier == PierKind::Plain) return; // only in towns
+        const HouseType& type = *houseType(PropKind::HarbourOffice);
+        const float half = size.pier == PierKind::Grand ? 3.75f : 1.25f, inland = start - 1.0f;
+        const auto on = [&](float back, float aside) { return root - sea * back + along * aside; };
+        for (float back = 4.5f; back < std::min(inland - 12.0f - type.footprint(), 30.0f) && !master; back += 0.75f) // as near to the water as it can stand
+            for (const float side : {1.0f, -1.0f}) { // the merchant is on the other side
+                const float aside = side * (half + type.half.y + type.porch + 3.4f);
+                const glm::vec2 p = on(back, aside);
+                if (is.streetDistance(p) < type.footprint()) continue;
+                const float yaw = yawFacing(-along * side);
+                const size_t before = plots.size();
+                if (!build(type, p, yaw, on(back, side * 1.2f), true)) continue;
+                const glm::vec2 front = facing(yaw), stand = p - front * 1.55f; // behind the counter
+                master = Townsperson{TownRole::HarbourMaster, {stand.x, lastGround + type.floor, stand.y}, yaw, hashCombine(is.seed, 82)};
+                plots[before].radius = type.footprint() + 0.6f;
+                // Out in front, towards the water: a boat on the sand, and somewhere to sit and watch the ships
+                const glm::vec2 boat = p + sea * (type.half.x + 2.6f) + along * side * 1.2f, seat = p + sea * (type.half.x + 0.75f) - along * side * 1.6f;
+                if (ctx.height(boat) > 0.35f) ctx.placeOnGround(PropKind::Rowboat, boat, yawFacing(sea) + 0.4f * side, 1.0f, 0.05f), ctx.clear(boat, 2.5f);
+                ctx.placeOnGround(PropKind::TownBench, seat, yawFacing(sea));
+                const glm::vec2 cask = p - sea * (type.half.x + 0.9f) - along * side * 1.4f;
+                ctx.placeOnGround(PropKind::Barrels, cask, yaw, 0.85f);
+                const glm::vec2 lamp = on(back - type.half.x - 0.6f, side * (half + 1.0f));
+                if (ctx.height(lamp) > 0.6f) lampOn(lamp, -along * side, ctx.height(lamp) - 0.05f);
+                break;
+            }
+        if (!master) return;
+        for (float s = 0.4f; s < inland - 9.2f; s += 1.55f) // two stones wide, from the planks of the pier to the square
+            for (const float k : {-0.68f, 0.68f}) {
+                const glm::vec2 q = on(s, k);
+                ctx.placeOnGround(PropKind::PavingStones, q, yawFacing(sea) + rng.range(-0.1f, 0.1f), 1.1f, 0.0f);
+                ctx.clear(q, 1.6f);
+            }
     }
 
     void houses() {
@@ -508,10 +563,13 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style) {
     for (const float aside : v.is.quays)
         if (aside != 0.0f) v.quay(aside);
     ctx.rng = asBefore;
+    v.harbour();
+    ctx.rng = asBefore; // nor on the harbour master
     v.houses();
     v.marketSquare();
     v.streets();
     v.beach();
+    if (v.master) ctx.layout.people.push_back(*v.master);
     ctx.layout.people.insert(ctx.layout.people.end(), v.barbers.begin(), v.barbers.end());
 }
 

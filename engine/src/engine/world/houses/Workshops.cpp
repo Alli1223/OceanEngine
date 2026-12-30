@@ -287,6 +287,47 @@ HouseType barberShop() {
     return h;
 }
 
+// By the shore end of the pier, with a view of who comes in. The harbour master stands behind the
+// counter (Village.cpp).
+HouseType harbourOffice() {
+    HouseType h;
+    h.id = "harbour master's office";
+    h.outside = K::HarbourOffice;
+    h.use = HouseUse::Shop;
+    h.half = {3.6f, 2.9f};
+    h.floor = 0.55f;
+    h.storey = 2.7f;
+    h.finish = WallFinish::Clapboard;
+    h.wall = {0.58f, 0.56f, 0.49f};
+    h.trim = {0.045f, 0.10f, 0.19f};
+    h.door = {0.045f, 0.10f, 0.19f};
+    h.lining = {0.52f, 0.42f, 0.29f};
+    h.roof = {RoofShape::Hip, RoofCover::Slate, {0.13f, 0.17f, 0.21f}, 2.1f, 0.5f};
+    h.porch = 1.5f;
+    h.cupola = h.weathervane = h.shutters = h.bunting = true;
+    h.sign = HouseSign::Anchor;
+    h.addDoor(Side::Front, 0.0f, 1.25f);
+    h.addWindow(Side::Front, -2.1f, 1.3f, 0.9f, 1.15f);
+    h.addWindow(Side::Front, 2.1f, 1.3f, 0.9f, 1.15f);
+    h.addWindow(Side::Left, 0.6f, 1.5f, 0.9f, 1.15f);
+    h.addWindow(Side::Right, 0.6f, 1.5f, 0.9f, 1.15f);
+    h.addWindow(Side::Back, 0.0f, 1.1f, 1.1f, 1.0f);
+
+    h.put(F::Counter, -0.91f, -0.75f);
+    h.put(F::Counter, 0.91f, -0.75f);
+    h.against(Side::Back, -2.2f, F::Bookshelf);
+    h.against(Side::Back, 2.2f, F::WallChart);
+    h.against(Side::Left, -1.5f, F::SeaChest, 1);
+    h.against(Side::Right, -1.6f, F::TallClock);
+    h.against(Side::Left, 0.9f, F::Bench); // to wait on
+    h.against(Side::Right, 1.0f, F::Desk);
+    h.put(F::Globe, 3.0f, 2.3f);
+    h.put(F::Plant, -3.1f, 2.4f);
+    h.put(F::Rug, 0.0f, 0.95f, 0.0f, 0);
+    h.put(F::HangingLamp, 0.0f, 0.4f);
+    return h;
+}
+
 HouseType barberHut() {
     HouseType h;
     h.id = "barber's hut";

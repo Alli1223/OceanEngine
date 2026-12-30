@@ -99,6 +99,12 @@ private:
     void step();
     void stepClient(Client& client);
     void stepShots();
+    void stepTenders();
+    void bringHome(BoatState& tender);
+    void provideTenders(size_t count);
+    void stepPierBoats();
+    size_t m_tenders = 1; // that the flagship comes with
+    std::span<const BoatState> crewShips() const; // without the rowing boats, which come after them
     void knock(const Shot& shot);
     void score(const Shot& shot);
     void appointChooser();

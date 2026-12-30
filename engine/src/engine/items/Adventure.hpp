@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/boats/Shipyard.hpp"
 #include "engine/combat/Weapons.hpp"
 #include "engine/core/Hash.hpp"
 #include "engine/fishing/Fishing.hpp"
@@ -57,7 +58,8 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Caught, LineLost, Released, CookedFish, BurntFish, StillRaw, Ate, SharedMeal, ChestFull, ChestNotEmpty, BoughtTackle, SoldFish, RodsAllOut,
                                 RegardRose, FestivalCalled, FestivalPresent, Struck,
                                 BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit,
-                                Gathered, BasketFull, PageFilled, SoldFinds, AteFind, Count };
+                                Gathered, BasketFull, PageFilled, SoldFinds, AteFind,
+                                BoughtBoat, BoughtRefit, NewLook, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -77,6 +79,7 @@ struct AdventureState {
     double time = 0.0;
     uint32_t gold = 0;
     Arsenal arsenal = Arsenal::first();
+    Shipyard yard;
     std::vector<ItemState> items;
     std::vector<Hunt> hunts;
     std::vector<Hole> holes;
@@ -105,7 +108,8 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              TakeStowed,                               // the so manieth in TackleBox::larder
                              Eat,
                              BuyWeapon, BuyUpgrade, BuyAmmo,  // at the weaponsmith's: the weapon, upgradeOf(...), the Ammo
-                             SellFind, EatFind };              // from the basket: the FindKind, to sell perhaps with
+                             SellFind, EatFind,               // from the basket: the FindKind, to sell perhaps with kAllOfThem
+                             BuyBoat, BuyRefit, ChooseLook }; // at the harbour master's: nothing, the Refit, lookOf(...)
 inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
 
@@ -241,6 +245,7 @@ private:
     void trade(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     ItemState* handOver(uint8_t id, PlayerState& player, uint8_t type, uint16_t worth, const Townsperson& from);
     void arms(uint8_t id, const PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void shipyard(uint8_t id, const PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     void callOut(uint8_t id, const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim);
     void press(const Island& island, uint8_t type, int count);
     void talk(const MetVillager& to, const SimulationWorld& sim);
