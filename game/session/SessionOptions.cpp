@@ -50,7 +50,7 @@ ArgResult parseSessionArg(std::string_view arg, const std::function<std::string_
         if (!parseNumber(next(), options.traders) || options.traders < 0 || options.traders > static_cast<int>(ocean::kMaxTraders)) return ArgResult::Bad;
     } else if (arg == "--ship") {
         options.ship = next();
-        const auto& ships = ocean::boatTypes();
+        const auto ships = ocean::shipTypes();
         if (std::ranges::find(ships, options.ship, &ocean::BoatType::id) == ships.end()) return ArgResult::Bad;
     } else if (arg == "--weather") {
         const std::string_view wanted = next();
@@ -78,7 +78,7 @@ ocean::SessionConfig makeSessionConfig(const SessionOptions& options) {
         else if (name == "period") c.sea.surfPeriod = std::max(value, 2.0f);
     }
     c.sea.weather.mode = c.sea.weather.previous = options.weather;
-    const auto& ships = ocean::boatTypes();
+    const auto ships = ocean::shipTypes();
     for (size_t i = 0; i < ships.size(); ++i)
         if (ships[i].id == (options.ship.empty() ? "galleon" : options.ship)) c.ship = static_cast<uint16_t>(i);
     c.chooseShip = options.ship.empty();

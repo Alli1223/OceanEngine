@@ -26,13 +26,13 @@ void ShipPanel::follow(const GameClient* client) {
 }
 
 void ShipPanel::step(int by) {
-    const int n = static_cast<int>(boatTypes().size());
+    const int n = static_cast<int>(shipTypes().size());
     m_type = static_cast<uint16_t>((m_type + by + n) % n);
 }
 
 std::optional<ShipPanel::Wish> ShipPanel::draw(Ui& ui, uint16_t there) {
     if (!m_open) return std::nullopt;
-    const auto& ships = boatTypes();
+    const auto ships = shipTypes();
     Canvas& draw = ui.canvas;
     const glm::vec2 screen = ui.screen();
     const Ui::Scope scope(ui, "ships");

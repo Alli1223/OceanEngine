@@ -8,9 +8,14 @@
 namespace ocean {
 
 const std::vector<BoatType>& boatTypes() {
-    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon()};
+    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon(), greatBritain(), rowboat()};
     return types;
 }
+std::span<const BoatType> shipTypes() {
+    static const auto count = static_cast<size_t>(std::ranges::count(boatTypes(), false, &BoatType::tender));
+    return std::span(boatTypes()).first(count);
+}
+uint16_t tenderType() { return static_cast<uint16_t>(shipTypes().size()); }
 
 HullSection HullShape::at(float z) const {
     const size_t n = sections.size();
@@ -36,8 +41,9 @@ float HullShape::halfWidth(float z, float y) const {
 
 void addHullSolids(BoatType& type, const std::vector<DeckLevel>& decks, const std::vector<HullGate>& gates) {
     const HullShape& hull = type.hull;
-    constexpr float kSlice = 0.5f, kSkin = 0.09f;
-    const int slices = static_cast<int>(std::ceil((hull.zMax() - hull.zMin()) / kSlice));
+    constexpr float kSkin = 0.09f;
+    const float slice = hull.zMax() - hull.zMin() > 60.0f ? 1.0f : 0.5f; // the lines of a long hull are gentler
+    const int slices = static_cast<int>(std::ceil((hull.zMax() - hull.zMin()) / slice));
     const float dz = (hull.zMax() - hull.zMin()) / static_cast<float>(slices);
     for (int i = 0; i < slices; ++i) {
         const float z0 = hull.zMin() + dz * static_cast<float>(i), z1 = z0 + dz, z = 0.5f * (z0 + z1);

@@ -104,7 +104,7 @@ Good to know:
 - While nobody is there, time stands still.
 - In a new world the first player to join chooses the ship at the pier; the others see who is
   choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
-  `--ship galleon`, `galleon-80s`, `sloop`, `barge` or `junk` in the settings nobody is asked.
+  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon` or `great-britain` in the settings nobody is asked.
 - The world starts at a harbour town of 50 houses. `--world size=210` makes it a village.
 - The world is made from the settings. What the crew has changed is saved: see below.
 
@@ -170,6 +170,35 @@ anchor nearby. The host can change ships in the menu.
 | `barge` | Dutch barge: as long as the galleon, one sail for a crew of one to three, an iron hull that takes twice the knocks, a wide hold and a home aft |
 | `war-galleon` | the galleon with ten cannons, see [Cannons and shots](#cannons-and-shots) |
 | `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
+| `great-britain` | the SS Great Britain of 1843: an iron ship 98 m long, three times the galleon, with four masts and a funnel. Four decks from end to end: ten staterooms, dining and promenade saloon, library, galley, second class, steerage, baths, engine room and holds, some 500 pieces of furniture |
+
+**Rowing boats.** Each crew has one on a rope behind their ship; the SS Great Britain carries four in
+davits instead. F does all of it:
+
+- in the boat, amidships: take the oars (W / S, A / D). Two can row, and are faster for it
+- in the bow: make the rope fast to a ship nearby, cast it off, or have the boat hoisted into free davits
+- at the stern of a ship: throw a rope to a loose boat, or cast one off
+- at the gap in the rail above a ladder: bring the boat there, then climb down into her. To get back
+  aboard, walk against the ladder
+- beside a boat in her davits: lower her. She stays on a rope; beside the empty davits, hoist her again
+- jump towards a pier to pull yourself up onto it
+
+Row up onto a beach and the boat stays there. A loose boat that nobody has been near for a while returns to
+her ship.
+
+Plain rowing boats also lie at the pier of every village, for anybody to borrow: cast one off at her bollard
+and jump in. Another takes her place, and one that is left behind somewhere disappears after a while.
+
+**The harbour master.** Every town and harbour town has an office on the beach where the pier begins, on the paved way up
+to the square. For gold one gets there (F at the counter):
+
+- up to three more rowing boats, and for all of the crew's own: better oars, a coppered bottom, a deeper
+  keel, a lantern in the bow, a coat of paint
+- for the ship: another steering wheel, the colour of the sails, a pattern on them and its colour, flags, and
+  the light of her lanterns
+
+The crew shares it, on whichever ship they sail, and what has been bought once can be changed back and forth
+for nothing. Prices and choices are tables in `engine/src/engine/boats/Shipyard.cpp`.
 
 A ship is a `BoatType` in `engine/src/engine/boats/types`. One with rooms has a layout header
 beside it (`BargeLayout.hpp`): decks, walls, doors, stairs, rails and furniture, from which both

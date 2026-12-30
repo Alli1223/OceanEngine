@@ -127,7 +127,8 @@ void meshSmoke(MeshBuilder&);
 
 // Boats.cpp (the bow points along local +Z)
 void meshSloopHull(MeshBuilder&);
-void meshShipWheel(MeshBuilder&);
+void meshShipWheel(MeshBuilder&, int style = 0); // by LookPart::Wheel
+void meshBoatLantern(MeshBuilder&);
 void meshRudder(MeshBuilder&);
 void meshYard(MeshBuilder&);
 void meshSail(MeshBuilder&);
@@ -136,6 +137,19 @@ void meshAnchor(MeshBuilder&);
 void meshAnchorCable(MeshBuilder&);
 void meshShipFlag(MeshBuilder&);
 
+// Rowboat.cpp
+void meshRowboatHull(MeshBuilder&);
+void meshOar(MeshBuilder&);
+void meshDavit(MeshBuilder&); // GreatBritain.cpp
+
+// GreatBritain.cpp
+void meshGreatBritainHull(MeshBuilder&);
+void meshGreatBritainInterior(MeshBuilder&);
+void meshGreatBritainRudder(MeshBuilder&);
+void meshGreatBritainSail(MeshBuilder&, bool course);
+void meshGreatBritainBoom(MeshBuilder&);
+void meshGreatBritainFurled(MeshBuilder&);
+void meshGreatBritainSpanker(MeshBuilder&);
 // Galleon.cpp
 void meshGalleonHull(MeshBuilder&, ShipStyle, bool armed = false);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);

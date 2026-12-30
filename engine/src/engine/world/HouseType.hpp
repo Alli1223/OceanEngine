@@ -158,6 +158,7 @@ HouseType teaHouse();
 HouseType minka();
 HouseType barberShop();
 HouseType barberHut();
+HouseType harbourOffice();
 // JapaneseHouses.cpp
 HouseType paperHouse();
 HouseType machiya();

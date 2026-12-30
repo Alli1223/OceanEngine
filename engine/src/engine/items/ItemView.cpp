@@ -30,6 +30,7 @@ Outfit outfitOf(TownRole role) {
     case TownRole::Merchant: return Outfit::Merchant;
     case TownRole::Barber: return Outfit::Barber;
     case TownRole::Weaponsmith: return Outfit::Smith;
+    case TownRole::HarbourMaster: return Outfit::Harbour;
     case TownRole::TreasureTrader: break;
     }
     return Outfit::Trader;
@@ -104,10 +105,19 @@ void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatSt
     };
     for (const FittedBoat& ship : ships) {
         const BoatState* boat = findBoat(boats, ship.boat);
-        if (!boat || glm::length(boat->position - eye.position) > 90.0f) continue;
+        if (!boat || glm::length(boat->position - eye.position) > boatModel(boat->type).halfLength + 74.0f) continue;
         rods.clear();
         for (size_t i = kRodCount; i-- > 0;) rods.insert(rods.end(), rack[i], static_cast<RodKind>(i));
-        for (const Fitting& f : ship.fittings) put(f.spec(), *boat, f.position, f.yaw, static_cast<float>(f.id), f.worth);
+        const bool great = boatModel(boat->type).halfLength > 30.0f; // with furniture by the hundred on several decks
+        const glm::vec3 local = boat->toLocal(eye.position);
+        for (const Fitting& f : ship.fittings) {
+            if (great) { // what is on another deck, or seen through a porthole, is only seen from near by
+                const bool below = std::ranges::any_of(boat->spec().rooms, [&](const Room& r) { return f.position.y > r.yMin - 0.1f && f.position.y < r.yMax; });
+                const float up = local.y - f.position.y, reach = !below ? 90.0f : up > -0.2f && up < 2.4f && !overTheSide(boat->spec(), local, 0.0f) ? 45.0f : 14.0f;
+                if (glm::length(glm::vec2(local.x - f.position.x, local.z - f.position.z)) > reach) continue;
+            }
+            put(f.spec(), *boat, f.position, f.yaw, static_cast<float>(f.id), f.worth);
+        }
     }
     rods.clear();
     if (held)
@@ -127,7 +137,7 @@ void ItemView::chart(const SeaChart& chart, std::span<const FittedBoat> ships, s
     if (m_coastsOf != &world) m_coasts.clear(), m_coastsOf = &world;
     for (const FittedBoat& ship : ships) {
         const BoatState* boat = findBoat(boats, ship.boat);
-        if (!boat || glm::length(boat->position - eye.position) > 40.0f) continue;
+        if (!boat || glm::length(boat->position - eye.position) > boatModel(boat->type).halfLength + 25.0f) continue;
         for (const Fitting& f : ship.fittings) {
             const auto sheet = f.spec().furniture() ? chartSheet(kPieces[static_cast<size_t>(f.spec().piece)].kind) : std::nullopt;
             if (!sheet) continue;

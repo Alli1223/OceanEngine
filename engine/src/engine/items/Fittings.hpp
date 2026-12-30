@@ -18,7 +18,9 @@ namespace ocean {
 
 struct BoatState;
 
-inline constexpr size_t kMaxFittings = 96; // per ship: they fit in one packet
+inline constexpr size_t kMaxFittings = 640; // per ship. A big one comes furnished with hundreds
+
+inline constexpr float kFittingReach = 120.0f; // fore and aft of the middle of the ship
 
 struct Fitting {
     uint16_t id = 0; // shares its numbers with ItemState

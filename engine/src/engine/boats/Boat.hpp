@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/BoatType.hpp"
+#include "engine/boats/Shipyard.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec3.hpp>
@@ -8,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -33,6 +35,28 @@ struct MooringLine {
     float length = 0.0f;  // of rope between it and the cleat; the crew takes up the slack
 };
 
+// Of one rower, with an oar on either side
+struct Stroke {
+    float port = 0.0f, starboard = 0.0f; // how hard they pull, 1 = ahead, -1 = astern
+    float phase = 0.0f;                  // radians: the blade is in the water during the first half
+    bool manned = false;
+    float idle = 0.0f;                   // seconds since somebody last had them in hand; server only
+};
+// A rowing boat on a ship's rope, or in her davits (boats/Tender.hpp)
+struct TowRope {
+    uint16_t ship = 0; // 0 = none
+    uint8_t point = 0; // tiePoints()
+    float length = 0.0f;
+};
+struct Hanging {
+    uint16_t ship = 0; // 0 = she is in the water
+    uint8_t davit = 0;
+    bool lowering = false, turned = false; // turned: stern first
+    float out = 0.0f;  // metres of the way from the deck to the water
+    glm::vec3 slip{0.0f}; // how far she is from where she should hang, in the ship; server only
+    glm::quat askew{1.0f, 0.0f, 0.0f, 0.0f};
+};
+
 // What a trading ship of the islanders is about (traffic/TradeFleet.hpp).
 enum class TradeTask : uint8_t { Unloading, Clearing, Stocking, Loading, Ready, Leaving, Sailing, Waiting, Entering, Count };
 struct Trading {
@@ -44,8 +68,10 @@ struct Trading {
     int16_t cellX = 0, cellZ = 0; // the island she is bound for, or lies at
     bool alongside() const { return task <= TradeTask::Ready; }
 };
+inline constexpr uint16_t kFirstPierBoat = 0x80; // rowing boats that lie at the piers, for anybody to borrow
 inline constexpr uint16_t kFirstTrader = 0x100; // ids below are the crew's own ships
 constexpr bool isTrader(uint16_t boat) { return boat >= kFirstTrader; }
+constexpr bool isPierBoat(uint16_t boat) { return boat >= kFirstPierBoat && boat < kFirstTrader; }
 
 inline constexpr uint8_t kPatched = 4; // BoatState::leaks: 0 = sound, 1..3 = a hole of that size
 struct Blow {
@@ -76,6 +102,16 @@ struct BoatState {
     float pump = 0.0f;  // radians its handle has worked
 
     std::array<GunState, kMaxGuns> guns{}; // one per BoatType::guns
+
+    // Of a tender
+    std::array<Stroke, kMaxRowers> strokes{};
+    TowRope tow;
+    Hanging hang;
+    uint8_t refit = 0;      // what has been done to her (Shipyard.hpp)
+    uint16_t home = 0;      // the ship she belongs to; server only, like the rest
+    float aground = 0.0f;   // seconds she has lain on the beach
+    float stray = 0.0f;     // seconds that nobody has been near her
+    glm::vec3 strain{0.0f}; // what the rope has pulled at her with since the ship was last told, N s
 
     // Only the server needs these (boats/Damage.hpp)
     Blow blow;                       // the hardest since the last look at the damage
@@ -114,6 +150,7 @@ struct BoatModel {
     float volume = 1.0f;     // m^3 up to the rim
     float halfLength = 1.0f, halfBeam = 1.0f;
     float lowest = 0.0f; // y of the keel
+    float draught = 1.0f; // mean, at rest; at most 1
 };
 const BoatModel& boatModel(uint16_t type);
 
@@ -123,10 +160,18 @@ bool overTheSide(const BoatType& type, glm::vec3 local, float margin);
 // Rough world-space boxes around a hull, for other boats to bump into.
 void appendHullBoxes(const BoatState& boat, std::vector<Solid>& out);
 
+// The other end of a rope that pulls at BoatType::ring.
+struct TowLine {
+    glm::vec3 post{0.0f}, velocity{0.0f};
+    float length = 0.0f;
+    std::optional<glm::vec3> haul; // she is not pulled straight there, but walked along by way of this point
+};
+
 struct BoatEnvironment {
     const SeaSurface& sea; // at the time of the step
     const WorldGenerator& world;
     std::span<const Solid> solids; // docks and the like nearby
+    const TowLine* tow = nullptr;
 };
 // Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);
@@ -143,6 +188,7 @@ SailTrim sailTrim(const BoatState& boat, size_t sail, glm::vec2 wind);
 
 // A person working a station. axes: x = right, y = forward, -1..1.
 // Helm: x turns the wheel. Sail: y raises (+) and lowers (-), x swings the yard.
+// Oars: y rows ahead (+) or astern (-), x turns her.
 // Cannon: x trains it, y raises (+) and lowers (-) the muzzle. Loading and firing: boats/Gunnery.hpp.
 // Anchor: y heaves in (+) or, with the anchor up, lets it go (-).
 void operateStation(BoatState& boat, const StationSpec& station, glm::vec2 axes, float dt);

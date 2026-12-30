@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ inline constexpr size_t kMaxSails = 4;
 inline constexpr size_t kMaxLines = 4; // mooring lines
 inline constexpr size_t kMaxLeaks = 8;
 inline constexpr size_t kMaxGuns = 12;
+inline constexpr size_t kMaxRowers = 2;
 
 struct HullSection {
     float z;
@@ -58,12 +60,18 @@ struct SailSpec {
     glm::vec3 sheet{0.0f};
 };
 
-enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump, Cannon };
+enum class StationKind : uint8_t { Helm, Sail, Anchor, Pump, Cannon, Oars };
 struct StationSpec {
     StationKind kind = StationKind::Helm;
     glm::vec3 stand{0.0f}; // feet of the person using it
     float facing = 0.0f;   // yaw, 0 = towards the bow
-    uint32_t index = 0;    // which sail or gun
+    uint32_t index = 0;    // which sail, gun or rower
+};
+
+// A pair of davits, which hold a rowing boat (boats/Tender.hpp).
+struct DavitSpec {
+    glm::vec3 stowed{0.0f}; // of the boat on deck
+    float post = 0.0f;      // x of what they turn on, at the rail
 };
 
 struct LadderSpec {
@@ -86,12 +94,12 @@ struct CrowsNest {
 
 // Visible pieces and what moves them. Those of a boom are modelled along +X, the foot of the sail at y = 0:
 // Boom only swings, BoomSail is hoisted from there, BoomFurled is the bundle that is left on it.
-enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Boom, BoomSail, BoomFurled, Gun, GunCarriage };
+enum class PartMotion : uint8_t { Fixed, Wheel, Rudder, Yard, SailCloth, Capstan, Anchor, Flag, Pump, Compass, Course, Bell, Boom, BoomSail, BoomFurled, Gun, GunCarriage, Oar, Davit };
 struct PartSpec {
     PropKind mesh;
     PartMotion motion = PartMotion::Fixed;
     glm::vec3 pivot{0.0f};
-    uint32_t index = 0; // which sail or gun
+    uint32_t index = 0; // which sail, gun, davit, or oar: 2 * rower + side
     float yaw = 0.0f, scale = 1.0f;
     float tilt = 0.0f; // towards the stern, for things to be read from the helm
 };
@@ -152,6 +160,10 @@ struct BoatType {
     float trimBonus = 0.18f;    // extra drive from a sail that is set just right (sailTrim)
     float heel = 0.12f;         // sideways push of the wind relative to the drive
     float toughness = 1.0f;     // how much harder a blow has to be to hole her; iron is tougher than oak
+
+    bool tender = false;        // a rowing boat that belongs to a ship: nobody chooses her to go to sea in
+    glm::vec3 ring{0.0f};       // of a tender: where her rope is made fast
+    std::vector<DavitSpec> davits;
 
     std::vector<SailSpec> sails;
     glm::vec3 hawse{0.0f};      // where the anchor cable leaves the hull
@@ -237,7 +249,11 @@ BoatType galleon(ShipStyle style = ShipStyle::Wooden);
 BoatType barge();
 BoatType junk();
 BoatType warGalleon();
-// Every boat type in the game. The index is what goes over the network.
+BoatType greatBritain();
+BoatType rowboat();
+// Every boat type in the game, tenders last. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();
+std::span<const BoatType> shipTypes(); // without the tenders
+uint16_t tenderType();
 
 } // namespace ocean
