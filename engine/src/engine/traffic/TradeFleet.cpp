@@ -135,9 +135,18 @@ void TradeFleet::lookAround(const Surroundings& around) {
     }
 }
 
+// Does no ship lie moored across the way in and out? A very long one at the end of the pier does.
+bool TradeFleet::laneClear(const Harbour& h, int berth, uint16_t type, const Surroundings& around) const {
+    const Berth& b = h.berths[static_cast<size_t>(berth)];
+    const Place place = placeAt(b, type);
+    const Outline lane{place.abreast, place.gate + b.sea * 18.0f, boatModel(type).halfBeam};
+    return std::ranges::none_of(around.boats, [&](const BoatState& o) { return linesTied(o) > 0 && gap(lane, outline(o)) < 1.5f; });
+}
+
 bool TradeFleet::berthFree(const Harbour& h, int berth, uint16_t type, const Surroundings& around, uint16_t self) const {
     const Port port{h.cellX, h.cellZ};
     if (std::ranges::any_of(m_traders, [&](const Trader& t) { return t.boat.id != self && t.port == port && t.berth == berth; })) return false;
+    if (!laneClear(h, berth, type, around)) return false;
     const Place place = placeAt(h.berths[static_cast<size_t>(berth)], type);
     return std::ranges::none_of(around.boats, [&](const BoatState& b) { return gap(outline(place.at, place.heading, type), outline(b)) < 1.5f; });
 }
@@ -400,7 +409,7 @@ void TradeFleet::think(Trader& t, const Surroundings& around, float dt) {
     case TradeTask::Ready:
         if (!t.voyage || (t.voyage->done && t.voyage->way.empty())) { // nowhere to go, or no way there
             if (t.clock > 3.0f) t.clock = 0.0f, chooseVoyage(t, h->mouth, around);
-        } else if (t.voyage->done && !busy(t.port, t.boat.id)) leave(t, *h);
+        } else if (t.voyage->done && !busy(t.port, t.boat.id) && laneClear(*h, t.berth, t.boat.type, around)) leave(t, *h);
         break;
     case TradeTask::Leaving:
         if (t.legs.size() < 2) t.berth = -1, t.inHarbour = t.legs.size() == 1; // clear of the piers: the place is free

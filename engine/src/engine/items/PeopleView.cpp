@@ -6,6 +6,7 @@
 #include "engine/items/Uses.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/world/WorldGenerator.hpp"
+#include "engine/world/WorldColliders.hpp"
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -110,7 +111,7 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             const LadderSpec& l = boat->spec().ladders[p.ladder % boat->spec().ladders.size()];
             act.heading = std::atan2(l.inward.x, l.inward.y);
             if (l.rigging) act.frame = act.frame * turn(act.heading, kY) * turn(std::atan(glm::length(l.lean)), kX) * turn(-act.heading, kY);
-        }
+        } else if (const auto ladder = sim.colliders->ladder({p.position.x, p.position.z}, 1.5f)) act.heading = std::atan2(-ladder->out.x, -ladder->out.y); // of a pier
     } else if (p.station >= 0) act.velocity = vec3(0.0f);
     else if (!p.grounded) act.stance = Stance::Air;
 

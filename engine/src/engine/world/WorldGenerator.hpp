@@ -81,6 +81,7 @@ struct Island {
     glm::vec2 bay{0.0f};
     float bayRadius = 0.0f;
     std::array<float, 2> quays{}; // SettlementType::quays, those there is room for
+    bool quayWall = false;        // a large harbour with a wall of stone round the bay, instead of a beach
 
     // A volcano (TerrainShape::crater)
     glm::vec2 crater{0.0f};    // the middle of it
@@ -91,7 +92,9 @@ struct Island {
 
     float townDistance(glm::vec2 p) const;   // to the level ground of the village, < 0 on it
     float streetDistance(glm::vec2 p) const; // to the edge of the nearest street, < 0 on it
+    float bayDistance(glm::vec2 p) const;    // to the shore of the bay, < 0 on the water
     const SettlementType& town() const;
+    bool largeHarbour() const;
     bool giant() const { return radius > 480.0f; }
 
     // Beyond this distance from the centre the island no longer affects the terrain.

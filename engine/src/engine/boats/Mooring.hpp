@@ -24,7 +24,7 @@ struct MooringAction {
     bool castOff = false; // otherwise: tie it to
     glm::vec3 post{0.0f};
 };
-std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders);
+std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders, bool chosen = false); // chosen: even if a station is nearer
 void applyMooring(BoatState& boat, const MooringAction& action);
 
 size_t linesTied(const BoatState& boat);
@@ -40,6 +40,7 @@ struct Berth {
     float arm = 0.0f;          // how far the pier's arm reaches out there, past her side
     bool across = false;       // at the very end of it: deep water both ways
 };
+bool fits(uint16_t type, const Berth& berth); // short enough to lie clear of the arm
 // Port side to the pier, all lines on that side made fast, anchor up.
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders);
 // All lines on one side, to whatever bollards they reach. side: 1 = port, -1 = starboard.

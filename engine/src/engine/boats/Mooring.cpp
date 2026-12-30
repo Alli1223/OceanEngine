@@ -41,7 +41,7 @@ std::optional<glm::vec3> postFor(const BoatState& boat, size_t line, const World
 
 } // namespace
 
-std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders) {
+std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders, bool chosen) {
     if (player.mode != PlayerMode::Walk || player.station >= 0) return std::nullopt;
     if (player.boat) { // at the rail
         const BoatState* boat = findBoat(boats, player.boat);
@@ -54,7 +54,7 @@ std::optional<MooringAction> reachableMooring(const PlayerState& player, std::sp
             if (above > 0.0f && above < 2.0f && distance < nearest) nearest = distance, line = i;
         }
         if (line == cleats.size()) return std::nullopt;
-        if (const int s = reachableStation(player, *boat); s >= 0 && flatDistance(boat->spec().stations[static_cast<size_t>(s)].stand, player.position) < nearest) return std::nullopt;
+        if (const int s = reachableStation(player, *boat); !chosen && s >= 0 && flatDistance(boat->spec().stations[static_cast<size_t>(s)].stand, player.position) < nearest) return std::nullopt;
         MooringAction a{boat->id, static_cast<uint8_t>(line), boat->lines[line].tied, boat->lines[line].post};
         if (!a.castOff) {
             const auto post = postFor(*boat, line, colliders);
@@ -104,14 +104,22 @@ bool pierWithinReach(const BoatState& boat, const WorldColliders& colliders) {
     return false;
 }
 
+namespace {
+// The berths beside a pier are as long as a galleon: a longer ship keeps her stern out of the shallows
+float further(uint16_t type, const Berth& berth) { return berth.across ? 0.0f : std::max(boatModel(type).halfLength - 27.0f, 0.0f); }
+} // namespace
+
+bool fits(uint16_t type, const Berth& berth) {
+    return berth.arm <= 0.0f || further(type, berth) + boatModel(type).halfLength < berth.head - 3.5f;
+}
+
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders) {
     const float off = boatModel(boat.type).halfBeam + 0.3f;
     BoatState b;
     b.id = boat.id;
     b.type = boat.type;
-    // The berths beside a pier are as long as a galleon: a longer ship keeps her stern out of the shallows
-    const float further = berth.across ? 0.0f : std::max(boatModel(boat.type).halfLength - 27.0f, 0.0f);
-    b.position = {berth.edge.x + berth.out.x * off + berth.sea.x * further, 0.0f, berth.edge.z + berth.out.y * off + berth.sea.y * further};
+    const float ahead = further(boat.type, berth);
+    b.position = {berth.edge.x + berth.out.x * off + berth.sea.x * ahead, 0.0f, berth.edge.z + berth.out.y * off + berth.sea.y * ahead};
     b.rotation = glm::angleAxis(std::atan2(berth.out.y, -berth.out.x), glm::vec3(0, 1, 0));
     tieAlongside(b, 1.0f, colliders);
     boat = b;

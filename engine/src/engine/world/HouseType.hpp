@@ -152,6 +152,7 @@ HouseType smithy();
 HouseType windmill();
 HouseType weaversHouse();
 HouseType netLoft();
+HouseType warehouse();
 HouseType tradingPost();
 HouseType basaltHouse();
 HouseType teaHouse();

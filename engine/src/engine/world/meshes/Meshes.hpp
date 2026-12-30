@@ -95,6 +95,15 @@ void meshDock(MeshBuilder&);
 void meshPierDeck(MeshBuilder&);
 void meshPierGate(MeshBuilder&);
 void meshHarbourCrane(MeshBuilder&);
+// Harbour.cpp
+void meshQuayWall(MeshBuilder&);
+void meshQuayStairs(MeshBuilder&);
+void meshQuayCrane(MeshBuilder&);
+void meshCargoStack(MeshBuilder&);
+void meshNetRack(MeshBuilder&);
+void meshAnchorPile(MeshBuilder&);
+void meshHarbourBeacon(MeshBuilder&);
+void meshPierLadder(MeshBuilder&);
 void meshBollard(MeshBuilder&);
 void meshCleat(MeshBuilder&);
 void meshGangplank(MeshBuilder&);

@@ -94,6 +94,7 @@ WorldSave GameServer::save() const {
 void GameServer::unpack(WorldSave save) {
     const bool same = save.world == encodeWorld(m_config.world);
     std::map<uint16_t, uint16_t> now; // her number then and now
+    std::vector<uint16_t> moved;      // ships that lie somewhere else than then
     provideTenders(m_tenders + save.adventure.state.yard.boats);
     if (same)
         for (BoatState& boat : m_boats) {
@@ -106,6 +107,20 @@ void GameServer::unpack(WorldSave save) {
             resumed.type = boat.type; // perhaps in another style
             boat = resumed;
             m_sim->prefetch(boat.position, true);
+            // Tied to a bollard that is no longer there? The piers are not where they were when this was saved, and she may lie right in one.
+            std::vector<glm::vec3> posts;
+            const bool adrift = std::ranges::any_of(boat.lines, [&](const MooringLine& l) {
+                posts.clear();
+                if (l.tied) m_sim->colliders->gatherPosts({l.post.x, l.post.z}, 0.5f, posts);
+                return l.tied && posts.empty();
+            });
+            if (BoatState there = boat; adrift && dock(there)) {
+                boat.position = there.position, boat.rotation = there.rotation, boat.lines = there.lines;
+                boat.velocity = boat.spin = glm::vec3(0.0f);
+                boat.cable = 0.0f, boat.dropping = boat.holding = false;
+                m_sim->prefetch(boat.position, true);
+                moved.push_back(boat.id);
+            }
         }
     if (same) { // the rowing boats, in their order
         auto before = save.boats.begin();
@@ -128,12 +143,13 @@ void GameServer::unpack(WorldSave save) {
             now[before++->id] = boat.id;
             boat = resumed;
             if ((tied && resumed.tow.point >= tiePoints(ship->type).size()) || (hung && resumed.hang.davit >= ship->spec().davits.size())) boat.tow = {}, boat.hang = {}, bringHome(boat);
+            else if (tied && std::ranges::contains(moved, ship->id)) bringHome(boat); // the rope would not reach
             m_sim->prefetch(boat.position, true);
         }
         for (BoatState boat : save.boats) { // and those that were borrowed
             if (!isPierBoat(boat.id) || !boat.spec().tender || m_boats.size() >= kMaxBoats || findBoat(m_boats, boat.id)) continue;
             if (boat.hang.ship && (!known(boat.hang.ship) || boat.hang.davit >= findBoat(m_boats, boat.hang.ship)->spec().davits.size() || !davitFree(m_boats, *findBoat(m_boats, boat.hang.ship), boat.hang.davit))) continue;
-            if (boat.tow.ship && (!known(boat.tow.ship) || boat.tow.point >= tiePoints(findBoat(m_boats, boat.tow.ship)->type).size())) boat.tow = {};
+            if (boat.tow.ship && (!known(boat.tow.ship) || boat.tow.point >= tiePoints(findBoat(m_boats, boat.tow.ship)->type).size() || std::ranges::contains(moved, boat.tow.ship))) boat.tow = {};
             now[boat.id] = boat.id;
             m_boats.push_back(boat);
         }
@@ -204,6 +220,7 @@ bool GameServer::dock(BoatState& boat) const {
         std::vector<Berth> berths = layout->berths;
         if (layout->head) berths.insert(berths.begin(), *layout->head);
         for (const Berth& berth : berths) {
+            if (!fits(boat.type, berth)) continue;
             m_sim->prefetch(berth.edge, true);
             BoatState moored = boat;
             moorAlongside(moored, berth, *m_sim->colliders);
@@ -632,8 +649,9 @@ void GameServer::stepClient(Client& c) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
                                     }, &m_adventure.state().arsenal};
-        const auto mooring = (in.buttons & buttons::Use) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders) : std::nullopt;
-        auto tender = (in.buttons & buttons::Use) ? reachableTender(c.state, seen) : std::nullopt;
+        const bool chosen = in.target != static_cast<uint16_t>(Gear::Any);
+        const auto mooring = usesGear(in, Gear::Mooring) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders, chosen) : std::nullopt;
+        auto tender = usesGear(in, Gear::Tender) ? reachableTender(c.state, seen, chosen) : std::nullopt;
         if (tender && mooring && yieldsToMooring(*tender, c.state)) tender.reset();
         const BoatState* frame = findBoat(seen, c.state.boat);
         if ((in.buttons & buttons::Return) && (!frame || isTrader(frame->id) || frame->spec().tender) && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
@@ -649,7 +667,7 @@ void GameServer::stepClient(Client& c) {
         else if (mooring)
             for (BoatState& boat : m_boats)
                 if (boat.id == mooring->boat) applyMooring(boat, *mooring);
-        if ((in.buttons & buttons::Use) && free && !mooring && !tender)
+        if (usesGear(in, Gear::Bell) && free && !mooring && !tender)
             for (BoatState& boat : m_boats)
                 if (reachableBell(c.state, boat)) {
                     ++boat.bell;

@@ -102,6 +102,7 @@ private:
     void lookAround(const Surroundings& around);
     const Harbour* harbour(Port port) const;
     std::vector<Port> usable() const; // nearest to the crew first
+    bool laneClear(const Harbour& h, int berth, uint16_t type, const Surroundings& around) const;
     bool berthFree(const Harbour& h, int berth, uint16_t type, const Surroundings& around, uint16_t self) const;
     std::optional<int> freeBerth(const Harbour& h, uint16_t type, const Surroundings& around, uint16_t self) const;
     bool busy(Port port, uint16_t self) const;

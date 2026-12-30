@@ -214,7 +214,7 @@ const BoatState* tenderBeside(std::span<const BoatState> boats, glm::vec3 at, fl
     return best;
 }
 
-std::optional<TenderAction> reachableTender(const PlayerState& p, std::span<const BoatState> boats) {
+std::optional<TenderAction> reachableTender(const PlayerState& p, std::span<const BoatState> boats, bool chosen) {
     using Kind = TenderAction::Kind;
     if (p.mode != PlayerMode::Walk || p.station >= 0 || p.use || p.lineOut || p.carrying || !p.boat) return std::nullopt;
     const BoatState* on = findBoat(boats, p.boat);
@@ -266,7 +266,7 @@ std::optional<TenderAction> reachableTender(const PlayerState& p, std::span<cons
 
     const auto& ties = tiePoints(on->type);
     const int station = reachableStation(p, *on);
-    const float gear = station >= 0 ? glm::length(flat(type.stations[static_cast<size_t>(station)].stand - p.position)) : 1e9f;
+    const float gear = station >= 0 && !chosen ? glm::length(flat(type.stations[static_cast<size_t>(station)].stand - p.position)) : 1e9f;
     const auto loose = [&](size_t point) -> const BoatState* { // one that lies within a throw
         const BoatState* best = nullptr;
         float nearest = kThrow;

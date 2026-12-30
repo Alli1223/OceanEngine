@@ -181,13 +181,20 @@ davits instead. F does all of it:
 - at the gap in the rail above a ladder: bring the boat there, then climb down into her. To get back
   aboard, walk against the ladder
 - beside a boat in her davits: lower her. She stays on a rope; beside the empty davits, hoist her again
-- jump towards a pier to pull yourself up onto it
+- jump towards a pier to pull yourself up onto it (from the water, swim at one of the ladders on its sides)
 
 Row up onto a beach and the boat stays there. A loose boat that nobody has been near for a while returns to
 her ship.
 
 Plain rowing boats also lie at the pier of every village, for anybody to borrow: cast one off at her bollard
 and jump in. Another takes her place, and one that is left behind somewhere disappears after a while.
+
+**Large harbours.** A harbour town lies on a wide bay: the main pier reaches far out for the largest ships, the side
+piers stand well apart for the smaller ones. Warehouses, net lofts and boat sheds line the shore, with cranes, cargo and
+nets. Some of these harbours, always the one at home, have a stone quay right round the bay, with steps out of the water and a light
+at either end; the others have a beach with landing stages. Laid out in `world/Village.cpp` (`survey`, `quayWall`,
+`landings`, `stored`), measures in `world/Quay.hpp`, meshes in `world/meshes/Harbour.cpp`. To look:
+`ocean --watch place:quay_crane@24,9,60` or `place:pier_gate@230,90,20`.
 
 **The harbour master.** Every town and harbour town has an office on the beach where the pier begins, on the paved way up
 to the square. For gold one gets there (F at the counter):
@@ -260,6 +267,9 @@ Players choose their look when they first host or join, and later under "Your sa
 menu or at a barber's in a village. It is kept in `menu.conf`, and the server tells the others.
 
 ### Using furniture
+
+Where several things can be done with F in one place, such as a chest at a merchant's feet, a list shows them
+all: the mouse wheel chooses, F does it. To see it: `ocean --host --show options`.
 
 Look at a piece of furniture and press F to sit, sleep, bathe, play or eat, aboard and in the
 houses. F or Space gets up again; V switches between your own eyes and the view from outside.

@@ -112,7 +112,7 @@ const std::vector<SettlementType>& settlementTypes() {
         {"hamlet",             {4, 6},   0.32f, {0.0f, 260.0f},    {0.5f, 0.5f, 0.0f, 0.0f, 0.0f},  PierKind::Plain,  48.0f, 17.0f, {0.0f, 0.05f},   1, 0.35f, false, 26.0f, 12, {}},
         {"village",            {7, 14},  0.45f, {115.0f, 480.0f},  {0.4f, 0.25f, 0.25f, 0.1f, 0.1f}, PierKind::Plain, 48.0f, 17.0f, {0.0f, 0.05f},   3, 0.85f, false, 24.0f, 16, {24.0f, 0.0f}},
         {"town",               {16, 30}, 0.60f, {200.0f, 480.0f},  {0.0f, 0.1f, 0.3f, 0.3f, 0.3f},  PierKind::Hooked, 58.0f, 20.0f, {0.015f, 0.055f}, 5, 1.0f, true, 21.0f, 28, {28.0f, 0.0f}},
-        {"harbour town",       {36, 50}, 1.00f, {480.0f, 1.0e6f},  {0.0f, 0.0f, 0.0f, 0.5f, 0.5f},  PierKind::Grand,  92.0f, 42.0f, {0.03f, 0.06f},  6, 1.0f, true, 19.0f, 44, {48.0f, -48.0f}},
+        {"harbour town",       {36, 50}, 1.00f, {480.0f, 1.0e6f},  {0.0f, 0.0f, 0.0f, 0.5f, 0.5f},  PierKind::Grand,  138.0f, 66.0f, {0.03f, 0.06f}, 6, 1.0f, true, 19.0f, 44, {88.0f, -88.0f}},
     };
     return list;
 }
@@ -132,6 +132,10 @@ void planSettlement(Island& is, const WorldParams& params) {
     if (is.plan == StreetPlan::Ring && is.houses > 14) is.plan = StreetPlan::Terraces;
     is.rise = rng.range(type.rise.min, type.rise.max);
     is.channel = type.channel;
+    if (is.largeHarbour()) {
+        is.beachWidth = std::clamp(is.beachWidth, 18.0f, 20.0f); // the quay is made for a beach like that
+        is.quayWall = (is.cellX == 0 && is.cellZ == 0) || Rng(hashCombine(is.seed, 92)).chance(0.6f);
+    }
 
     const auto n = static_cast<float>(is.houses);
     const bool ring = is.plan == StreetPlan::Ring;
@@ -173,6 +177,13 @@ float Island::townDistance(glm::vec2 p) const {
     const glm::vec2 q = glm::abs(glm::vec2(glm::dot(d, glm::vec2(-villageDir.y, villageDir.x)), glm::dot(d, villageDir))) - townHalf;
     return glm::length(glm::max(q, 0.0f)) + std::min(std::max(q.x, q.y), 0.0f) - townRound;
 }
+
+float Island::bayDistance(glm::vec2 p) const {
+    const glm::vec2 d = p - bay;
+    return glm::length(d - villageDir * std::clamp(glm::dot(d, villageDir), 0.0f, radius)) - bayRadius;
+}
+
+bool Island::largeHarbour() const { return village && town().pier == PierKind::Grand; }
 
 float Island::streetDistance(glm::vec2 p) const {
     float nearest = 1e9f;

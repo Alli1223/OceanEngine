@@ -389,8 +389,9 @@ bool GameClient::pierWithinReach() const {
     return boat && !isTrader(boat->id) && ocean::pierWithinReach(*boat, *m_sim->colliders);
 }
 
-std::optional<Interaction> GameClient::interaction() const {
-    if (!m_sim || m_state.lineOut) return std::nullopt;
+GameClient::Options GameClient::options() const {
+    Options o;
+    if (!m_sim || m_state.lineOut) return o;
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
@@ -398,10 +399,44 @@ std::optional<Interaction> GameClient::interaction() const {
     if (!m_received.empty())
         for (const PlayerSnapshot& p : m_received.back().players)
             if (p.id != m_id && p.state.use) seats.push_back({p.state.boat, p.state.position});
-    const auto what = findInteraction(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats);
-    const BoatState* boat = m_state.boat ? findBoat(m_boats, m_state.boat) : nullptr;
-    const bool gear = !m_state.carrying && (tender() || mooring() || (boat && (reachableStation(m_state, *boat) >= 0 || reachableBell(state, *boat))));
-    return what && gear && what->aim < 0.9f ? std::nullopt : what;
+    const auto things = stacked(findInteractions(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats));
+    for (const Interaction& what : things) o.list.push_back({what});
+
+    // The ship's gear
+    Gear first = Gear::Any;
+    if (!state.carrying && !state.use && state.station < 0 && state.mode == PlayerMode::Walk) {
+        const BoatState* boat = state.boat ? findBoat(m_boats, state.boat) : nullptr;
+        const int station = boat ? reachableStation(state, *boat) : -1;
+        const bool rigging = boat && reachableRigging(state, *boat) >= 0, bell = boat && reachableBell(state, *boat);
+        first = tender() ? Gear::Tender : mooring() ? Gear::Mooring : rigging ? Gear::Rigging : bell ? Gear::Bell : station >= 0 ? Gear::Station : Gear::Any;
+        const auto offer = [&](Gear gear, bool there) {
+            if (there) o.list.push_back({std::nullopt, gear});
+        };
+        offer(Gear::Tender, reachableTender(state, m_boats, true).has_value());
+        offer(Gear::Mooring, reachableMooring(state, m_boats, *m_sim->colliders, true).has_value());
+        offer(Gear::Rigging, rigging);
+        offer(Gear::Bell, bell);
+        offer(Gear::Station, station >= 0 && (first == Gear::Station || !stationTaken(state.boat, station)));
+    }
+    if (o.list.empty()) return o;
+    // Gear comes before a thing they hardly look at, but for the rigging
+    const bool gear = first != Gear::Any && (things.empty() || (first != Gear::Rigging && things.front().aim < 0.9f));
+    const uint32_t usual = gear ? static_cast<uint32_t>(first) : o.list.front().key();
+    std::ranges::sort(o.list, {}, &Option::key);
+    const auto at = [&](uint32_t key) { return std::ranges::find(o.list, key, &Option::key); };
+    const auto it = m_choice && at(*m_choice) != o.list.end() ? at(*m_choice) : at(usual);
+    o.chosen = it != o.list.end() ? static_cast<size_t>(it - o.list.begin()) : 0;
+    return o;
+}
+void GameClient::choose(int step) {
+    const Options o = options();
+    if (o.list.size() < 2 || step == 0) return;
+    const auto last = static_cast<int>(o.list.size()) - 1;
+    m_choice = o.list[static_cast<size_t>(std::clamp(static_cast<int>(o.chosen) + step, 0, last))].key();
+}
+std::optional<Interaction> GameClient::interaction() const {
+    const Options o = options();
+    return o.list.empty() ? std::nullopt : o.list[o.chosen].what;
 }
 std::optional<FindSpot> GameClient::find(uint16_t target) const {
     if (!m_sim) return std::nullopt;
@@ -505,7 +540,7 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     in.weapon = c.weapon;
     in.turn = static_cast<uint8_t>(m_turn);
     in.target = m_target;
-    if (m_order && !(in.buttons & buttons::Grab)) {
+    if (m_order && !(in.buttons & (buttons::Grab | buttons::Use))) {
         in.buttons |= buttons::Order;
         in.target = std::exchange(m_order, uint16_t{0});
         in.mark = m_mark;
@@ -608,9 +643,12 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     m_turn = ((controls.turn % kTurnSteps) + kTurnSteps) % kTurnSteps;
     if (controls.order) m_order = controls.order, m_mark = controls.mark;
     uint16_t use = 0;
+    const Options all = m_choice || controls.use ? options() : Options{};
+    if (m_choice && !std::ranges::contains(all.list, *m_choice, &Option::key)) m_choice.reset(); // it is out of reach
     if (controls.use) { // on the ship's gear, or on something lying or standing about?
         use = buttons::Use;
-        if (const auto what = interaction()) {
+        m_target = static_cast<uint16_t>(all.list.empty() ? Gear::Any : all.list[all.chosen].gear);
+        if (const auto what = all.list.empty() ? std::nullopt : all.list[all.chosen].what) {
             use = buttons::Grab;
             m_target = what->target;
             m_still = what->kind == Interaction::Kind::Use || what->kind == Interaction::Kind::Cook; // the keys that brought them here must not take them away again
