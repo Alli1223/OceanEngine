@@ -66,6 +66,17 @@ void check(bool ok, const std::string& what) {
     std::printf("  %s %s\n", ok ? "ok  " : "FAIL", what.c_str());
     if (!ok) ++failures;
 }
+
+// Waits for the next hundredth of a second, on average exactly: a sleep takes longer than it says, on Windows above
+// all. Clients who are told that less time has passed than really has show the world ever later.
+void nextStep() {
+    using Clock = std::chrono::steady_clock;
+    thread_local Clock::time_point next{};
+    const auto now = Clock::now();
+    next += std::chrono::milliseconds(10);
+    if (now - next > std::chrono::milliseconds(50) || next - now > std::chrono::milliseconds(10)) next = now + std::chrono::milliseconds(10); // something else came between
+    std::this_thread::sleep_until(next);
+}
 double d(float v) { return static_cast<double>(v); }
 
 // One boat in the open sea (no islands) unless a config says otherwise.
@@ -503,7 +514,7 @@ void sharedTraders() {
         using Clock = std::chrono::steady_clock;
         const auto start = Clock::now();
         for (auto last = start; last - start < std::chrono::duration<double>(seconds);) { // by the clock: a sleep takes longer on some systems
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
             const auto now = Clock::now();
             for (auto& cl : clients) cl.update(std::chrono::duration<float>(now - last).count(), {});
             last = now;
@@ -543,12 +554,12 @@ void sharedTraders() {
     check(clients[0].predicted().boat == ship && way > 10.0f && clients[0].stats().corrections - corrected < 3, "and sail along");
     PlayerControls helm;
     helm.use = true;
-    clients[0].update(0.0102f, helm);
+    clients[0].update(0.01f, helm);
     run(0.5);
     check(clients[0].predicted().station < 0, "her crew does not let go of the wheel");
     PlayerControls home;
     home.returnAboard = true;
-    clients[0].update(0.0102f, home);
+    clients[0].update(0.01f, home);
     run(1.0);
     check(clients[0].predicted().boat != 0 && !isTrader(clients[0].predicted().boat), "and go back to their own ship");
     SessionConfig none = server.config();
@@ -1095,7 +1106,7 @@ void rowboatTow() {
             client.connect({0x7f000001, server.port()}, "Tester");
             float longest = 0.0f, fastest = 0.0f, tilt = 0.0f, stern = 1e9f;
             for (int i = 0; i < 3500; ++i) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                nextStep();
                 client.update(0.01f, {});
                 if (i % 5 != 0 || i < 300) continue;
                 const auto boats = server.boatsAt(server.time());
@@ -1160,12 +1171,12 @@ void rowboatErrands() {
     JobSystem jobs{2};
     GameClient client(jobs);
     client.connect({0x7f000001, server.port()}, "Tester");
-    for (int i = 0; i < 200; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10)), client.update(0.01f, {});
+    for (int i = 0; i < 200; ++i) nextStep(), client.update(0.01f, {});
     server.modifyBoats([](std::vector<BoatState>& boats) {
         boats[1].tow = {}, boats[1].stray = 1e3f;
         boats[1].position += glm::vec3(600.0f, 0.0f, 0.0f);
     });
-    for (int i = 0; i < 50; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10)), client.update(0.01f, {});
+    for (int i = 0; i < 50; ++i) nextStep(), client.update(0.01f, {});
     const auto boats = server.boatsAt(server.time());
     check(client.playing() && boats[1].tow.ship == boats[0].id && glm::length(boats[1].position - boats[0].position) < 60.0f, "a stray comes home");
 
@@ -1329,7 +1340,7 @@ void rowboatDavits() {
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, controls);
             controls.use = false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(2.0f);
@@ -1529,9 +1540,9 @@ void bell() {
         PlayerControls controls;
         auto run = [&](double seconds) {
             for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                clients[0].update(0.0102f, controls);
-                clients[1].update(0.0102f, {});
+                nextStep();
+                clients[0].update(0.01f, controls);
+                clients[1].update(0.01f, {});
                 controls.use = false;
                 controls.look = {};
             }
@@ -1571,9 +1582,9 @@ void sharedLookout() {
     PlayerControls controls;
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, controls);
-            clients[1].update(0.0102f, {});
+            nextStep();
+            clients[0].update(0.01f, controls);
+            clients[1].update(0.01f, {});
             controls.order = 0;
             controls.look = {};
         }
@@ -1907,7 +1918,7 @@ void restart() {
     auto run = [&](float seconds) {
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, {});
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(9.0f);
@@ -1942,7 +1953,7 @@ void freshRestart() {
     auto run = [&](float seconds) {
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, {});
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(3.0f); // not long: the clock goes back by less than anybody would notice
@@ -2011,7 +2022,7 @@ void docked() {
         auto run = [&](float seconds) {
             for (float t = 0; t < seconds; t += 0.01f) {
                 client.update(0.01f, {});
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                nextStep();
             }
         };
         run(4.0f);
@@ -2039,7 +2050,7 @@ void fleet() {
     auto run = [&](float seconds) {
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, {});
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(8.0f);
@@ -2105,7 +2116,7 @@ void tieUp() {
             mate.update(0.01f, {});
             controls.use = false;
             controls.look = {}; // a turn is made once, not again with every step
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(5.0f);
@@ -2428,7 +2439,7 @@ void hostileInput() {
         while (std::chrono::steady_clock::now() < end) {
             client.update(0.01f, {});
             each();
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(8.0f, [] {});
@@ -2488,7 +2499,7 @@ void fullServer() {
                 s->hello(s->token);
                 s->listen(0.0f);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(1.0f);
@@ -2537,7 +2548,7 @@ void packetSizes() {
                 if (i > 200 && h.type == MessageType::Snapshot) ++snapshots, inOne += packet->second.size() <= kMaxPacketSize;
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        nextStep();
     }
     std::printf("  largest snapshot sent whole %zu; biggest %zu bytes, %zu of %zu snapshots in one piece, %zu parts\n", typical, biggest, inOne, snapshots, parts);
     check(biggest <= kMaxPacketSize && parts > 0, "big messages come in parts that fit");
@@ -2712,7 +2723,7 @@ void savedWorld() {
     auto run = [&](float seconds) {
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, {});
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
         }
     };
     run(3.0f);
@@ -2845,7 +2856,7 @@ void savedWorldsList() {
         GameClient client(jobs);
         client.connect({0x7f000001, server.port()}, "Tester");
         const auto run = [&](auto&& until) {
-            for (int i = 0; i < 1500 && !until(); ++i) client.update(0.01f, {}), std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            for (int i = 0; i < 1500 && !until(); ++i) client.update(0.01f, {}), nextStep();
         };
         run([&] { return client.playing() && client.choosing() == client.id(); });
         client.chooseShip(sloop, true);
@@ -2934,7 +2945,7 @@ void dedicated() {
         client.connect({0x7f000001, options.port}, "Tester");
         for (float t = 0; t < seconds; t += 0.01f) {
             client.update(0.01f, {});
-            wait(0.01f);
+            nextStep();
         }
         return client.playing() ? client.adventure().gold : 0u;
     };
@@ -2991,7 +3002,7 @@ void pauseWhenEmpty() {
         client.connect({0x7f000001, server.port()}, "Tester");
         for (int i = 0; i < 800; ++i) {
             client.update(0.01f, {});
-            wait(0.01f);
+            nextStep();
         }
         check(client.playing() && client.predicted().boat == 1 && server.time() > 4.0, "it runs while somebody plays");
     }
@@ -3013,7 +3024,7 @@ void pauseWhenEmpty() {
     again.connect({0x7f000001, server.port()}, "Tester");
     for (int i = 0; i < 600; ++i) {
         again.update(0.01f, {});
-        wait(0.01f);
+        nextStep();
     }
     check(again.playing() && server.time() > left, "and goes on when they are back");
 }
@@ -3429,9 +3440,9 @@ void sharedItems() {
     PlayerControls controls;
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, controls);
-            clients[1].update(0.0102f, {});
+            nextStep();
+            clients[0].update(0.01f, controls);
+            clients[1].update(0.01f, {});
             controls.use = false;
         }
     };
@@ -3461,7 +3472,7 @@ void sharedItems() {
     controls.act = true;
     run(0.1);
     controls.act = false;
-    run(1.5);
+    run(3.0); // until it has slid to a stop
     check(!clients[0].predicted().carrying && chest(clients[1]).id != 0 && chest(clients[1]).holder == 0, "and throws it");
     const ItemState mine = chest(clients[0]), theirs = chest(clients[1]);
     check(mine.id == theirs.id && mine.boat == theirs.boat && glm::length(mine.position - theirs.position) < 0.15f, "both see it lying in the same place");
@@ -3765,9 +3776,9 @@ void sharedFurniture() {
     controls.tool = Tool::Hammer;
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, controls);
-            clients[1].update(0.0102f, {});
+            nextStep();
+            clients[0].update(0.01f, controls);
+            clients[1].update(0.01f, {});
             controls.use = false;
             controls.look = {};
             controls.order = 0;
@@ -4095,9 +4106,9 @@ void sharedChart() {
     PlayerControls controls;
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, controls);
-            clients[1].update(0.0102f, {});
+            nextStep();
+            clients[0].update(0.01f, controls);
+            clients[1].update(0.01f, {});
             controls.order = 0;
         }
     };
@@ -4144,8 +4155,8 @@ void sharedTalk() {
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (auto& cl : clients) cl.update(0.0102f, {});
+            nextStep();
+            for (auto& cl : clients) cl.update(0.01f, {});
         }
     };
     run(3.0);
@@ -4597,9 +4608,9 @@ void sharedTrade() {
     PlayerControls controls;
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            clients[0].update(0.0102f, controls);
-            clients[1].update(0.0102f, {});
+            nextStep();
+            clients[0].update(0.01f, controls);
+            clients[1].update(0.01f, {});
             controls.use = false;
             controls.order = 0;
         }
@@ -4996,8 +5007,8 @@ void barber() {
     for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {.latency = 0.02f, .jitter = 0.0f, .loss = 0.1f});
     auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (auto& cl : clients) cl.update(0.0102f, {});
+            nextStep();
+            for (auto& cl : clients) cl.update(0.01f, {});
         }
     };
     run(3.0);
@@ -6123,8 +6134,8 @@ void sharedFishing() {
     std::array<PlayerControls, 2> controls;
     auto run = [&](double seconds, const std::function<bool()>& until = {}) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {}, controls[k].order = 0;
+            nextStep();
+            for (size_t k = 0; k < 2; ++k) clients[k].update(0.01f, controls[k]), controls[k].use = false, controls[k].look = {}, controls[k].order = 0;
             if (until && until()) return true;
         }
         return false;
@@ -6765,8 +6776,8 @@ void sharedForaging() {
     std::array<PlayerControls, 2> controls;
     auto run = [&](double seconds, const std::function<bool()>& until = {}) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            for (size_t k = 0; k < 2; ++k) clients[k].update(0.0102f, controls[k]), controls[k].use = false, controls[k].look = {}, controls[k].order = 0;
+            nextStep();
+            for (size_t k = 0; k < 2; ++k) clients[k].update(0.01f, controls[k]), controls[k].use = false, controls[k].look = {}, controls[k].order = 0;
             if (until && until()) return true;
         }
         return false;
@@ -6825,7 +6836,7 @@ void chosenShip() {
     const auto run = [&](float seconds, const std::function<bool()>& until = {}) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0f); ++i) {
             for (size_t k = 0; k < here; ++k) clients[k].update(0.01f, {});
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            nextStep();
             if (until && until()) return true;
         }
         return false;
@@ -6871,7 +6882,7 @@ void chosenShip() {
             for (int i = 0; i < static_cast<int>(seconds * 100.0f); ++i) {
                 if (first) first->update(0.01f, {});
                 second.update(0.01f, {});
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                nextStep();
                 if (until()) return true;
             }
             return false;
@@ -7228,8 +7239,8 @@ void optionsInOnePlace() {
     PlayerControls controls;
     const auto run = [&](double seconds) {
         for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            client.update(0.0102f, controls);
+            nextStep();
+            client.update(0.01f, controls);
             controls.use = false, controls.look = {};
         }
     };
