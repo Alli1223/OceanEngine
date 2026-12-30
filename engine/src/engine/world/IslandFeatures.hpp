@@ -62,5 +62,6 @@ void buildKoiPond(LayoutContext& ctx);
 void buildRockPools(LayoutContext& ctx);
 void buildTorii(LayoutContext& ctx);
 void buildPagoda(LayoutContext& ctx);
+void buildRicePaddies(LayoutContext& ctx); // RicePaddies.cpp
 
 } // namespace ocean

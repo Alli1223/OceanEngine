@@ -28,6 +28,8 @@ enum class Furniture : uint8_t {
     ChartTable, ChartStand,
     // For fishing (fishing/Fishing.hpp)
     RodRack, FishChest, FishingStep,
+    // Of Japanese houses
+    Futon, Irori, Tansu, HangingScroll, Andon, Bonsai,
 };
 struct Furnishing {
     Furniture kind;
@@ -105,6 +107,11 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::RodRack: return {0.62f, 1.00f, 0.17f};
     case F::FishChest: return {0.46f, 0.62f, 0.29f};
     case F::FishingStep: return {0.75f, 0.34f, 0.42f}; // low enough to walk onto
+    case F::Futon: return {0.80f, 0.20f, 1.05f};
+    case F::Irori: return {0.55f, 0.07f, 0.55f};
+    case F::Tansu: return {0.58f, 1.12f, 0.24f};
+    case F::Andon: return {0.15f, 0.75f, 0.15f};
+    case F::Bonsai: return {0.25f, 0.95f, 0.18f};
     default: return {0.0f, 0.0f, 0.0f};
     }
 }
@@ -127,6 +134,8 @@ inline std::optional<FurnitureLight> furnitureLight(Furniture kind) {
     case Furniture::ChartStand: return FurnitureLight{{0.0f, 1.32f, -0.26f}, {1.0f, 0.72f, 0.42f}, 2.6f, 0.24f, 0.15f, 6.5f};
     case Furniture::TableLantern: return FurnitureLight{{0.0f, 0.20f, 0.0f}, {1.0f, 0.70f, 0.42f}, 4.0f, 0.30f, 0.2f, 6.5f};
     case Furniture::Aquarium: return FurnitureLight{{0.0f, 1.0f, 0.45f}, {0.45f, 0.85f, 0.95f}, 3.0f, 0.16f, 0.05f, 6.5f};
+    case Furniture::Irori: return FurnitureLight{{0.0f, 0.45f, 0.0f}, {1.0f, 0.46f, 0.18f}, 5.0f, 0.42f, 0.9f, 8.0f};
+    case Furniture::Andon: return FurnitureLight{{0.0f, 0.82f, 0.0f}, {1.0f, 0.70f, 0.42f}, 4.5f, 0.34f, 0.12f, 6.5f};
     default: return std::nullopt;
     }
 }
@@ -253,7 +262,7 @@ constexpr size_t pieceIndex(Furniture kind, int variant) {
 inline Mount furnitureMount(Furniture kind) {
     using F = Furniture;
     switch (kind) {
-    case F::Painting: case F::WallShelf: case F::WallNet: case F::SpiceRack: case F::WallChart: return Mount::Wall;
+    case F::Painting: case F::WallShelf: case F::WallNet: case F::SpiceRack: case F::WallChart: case F::HangingScroll: return Mount::Wall;
     case F::HangingLamp: return Mount::Ceiling;
     default: return Mount::Floor;
     }
@@ -289,6 +298,6 @@ inline glm::vec3 furnitureExtent(Furniture kind, int variant) {
 }
 
 // Colours of a house's furniture (meshes/Decor.cpp).
-enum class HousePaint : uint8_t { Cottage, Island };
+enum class HousePaint : uint8_t { Cottage, Island, Japan };
 
 } // namespace ocean

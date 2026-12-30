@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/world/HouseType.hpp"
+#include "engine/world/RicePaddy.hpp"
 #include "engine/world/RockPool.hpp"
 #include "engine/world/VillageLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -37,9 +38,12 @@ Solid propSolid(PropKind kind) {
     case K::PierDeck: return {{0.0f, -2.75f, 0.0f}, {3.75f, 2.75f, 2.0f}};
     case K::HarbourCrane: return {{0.0f, 1.6f, 0.0f}, {0.62f, 1.6f, 0.62f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
+    case K::BambooPole: return {{0.0f, 1.2f, 0.0f}, {0.20f, 1.2f, 0.20f}};
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
     case K::MarketStall:
-    case K::FishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
+    case K::FishStall:
+    case K::WoodenStall:
+    case K::WoodenFishStall: return {{0.0f, 0.6f, 0.05f}, {1.25f, 0.7f, 0.65f}};
     case K::WeaponStall: return {{0.0f, 0.95f, -0.10f}, {1.25f, 1.0f, 0.55f}};
     case K::ArcheryTarget: return {{0.0f, 1.07f, 0.0f}, {0.60f, 0.62f, 0.13f}};
     case K::TrainingDummy: return {{0.0f, 0.95f, 0.0f}, {0.24f, 0.95f, 0.20f}};
@@ -50,6 +54,8 @@ Solid propSolid(PropKind kind) {
     case K::WoodPile: return {{0.0f, 0.6f, 0.0f}, {1.05f, 0.75f, 0.30f}};
     case K::Cart: return {{0.0f, 0.6f, 0.0f}, {0.92f, 0.6f, 0.95f}};
     case K::Well: return {{0.0f, 0.4f, 0.0f}, {0.95f, 0.5f, 0.95f}};
+    case K::RoofedWell: return {{0.0f, 0.4f, 0.0f}, {1.05f, 0.5f, 0.95f}};
+    case K::Scarecrow: return {{0.0f, 0.8f, 0.0f}, {0.15f, 0.9f, 0.12f}};
     case K::Barrels: return {{0.25f, 0.45f, -0.3f}, {0.7f, 0.5f, 0.85f}};
     case K::Fence: return {{0.0f, 0.4f, 0.0f}, {1.6f, 0.6f, 0.08f}};
     case K::Basalt: return {{0.1f, 0.9f, 0.0f}, {0.95f, 1.2f, 0.95f}};
@@ -70,6 +76,7 @@ Solid propSolid(PropKind kind) {
     case K::Rock1: return {{0.0f, 0.1f, 0.0f}, {0.95f, 0.45f, 0.6f}};
     case K::Boulder: return {{0.0f, 0.4f, 0.0f}, {1.4f, 1.5f, 1.2f}};
     case K::Kapok:
+    case K::Cedar:
     case K::Oak: return trunk(0.4f);
     case K::Palm0:
     case K::Palm1:
@@ -78,10 +85,12 @@ Solid propSolid(PropKind kind) {
     case K::Beech:
     case K::Maple:
     case K::CherryTree:
+    case K::WeepingCherry:
     case K::Pine:
     case K::Spruce: return trunk(0.25f);
     case K::Mangrove:
     case K::Birch:
+    case K::RedMaple:
     case K::Fir:
     case K::DeadTree: return trunk(0.16f);
     default: return {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
@@ -95,11 +104,13 @@ float thicket(PropKind kind) { // how far its leaves reach, near the ground
     switch (kind) {
     case PropKind::Bush0:
     case PropKind::Bush1:
+    case PropKind::Hydrangea:
     case PropKind::FlowerBush: return 1.25f;
     case PropKind::Spruce:
     case PropKind::Fir: return 1.9f;
     case PropKind::Agave: return 0.8f;
     case PropKind::Bamboo:
+    case PropKind::TallBamboo:
     case PropKind::Mangrove: return 1.2f;
     case PropKind::Reeds: return 0.5f;
     default: return 0.0f;
@@ -119,6 +130,26 @@ std::vector<Solid> poolSolids(size_t size) { // a rim to step on, a lower step a
         };
         ring(0.18f, kPoolRim - 0.04f, 0.20f), ring(0.72f, 0.21f, 0.30f);
         ring(-0.28f * edge, poolBed(size, a, 0.72f), 0.13f * edge);
+    }
+    return all;
+}
+std::vector<Solid> paddySolids() { // four banks and the mud between them
+    constexpr float kMiddle = 0.5f * (kPaddyBank + kPaddyFoot), kDeep = 0.5f * (kPaddyBank - kPaddyFoot);
+    std::vector<Solid> all{{{0.0f, 0.5f * (kPaddyMud + kPaddyFoot), 0.0f}, {kPaddyHalf.x, 0.5f * (kPaddyMud - kPaddyFoot), kPaddyHalf.y}}};
+    for (const float s : {-1.0f, 1.0f}) {
+        all.push_back({{s * kPaddyHalf.x, kMiddle, 0.0f}, {kPaddyCrest, kDeep, kPaddyHalf.y + kPaddyCrest}});
+        all.push_back({{0.0f, kMiddle, s * kPaddyHalf.y}, {kPaddyHalf.x + kPaddyCrest, kDeep, kPaddyCrest}});
+    }
+    return all;
+}
+std::vector<Solid> bridgeSolids() { // slabs along the arch (meshArchedBridge), and its rails
+    std::vector<Solid> all;
+    constexpr float kHalf = 4.1f, kRise = 0.95f;
+    constexpr int kSlabs = 24;
+    for (int i = 0; i < kSlabs; ++i) {
+        const float half = kHalf / kSlabs, z = -kHalf + half * (2.0f * static_cast<float>(i) + 1.0f), top = 0.10f + kRise * (1.0f - z * z / (kHalf * kHalf));
+        all.push_back({{0.0f, top - 0.12f, z}, {0.80f, 0.12f, half}});
+        for (const float s : {-1.0f, 1.0f}) all.push_back({{0.80f * s, top + 0.35f, z}, {0.05f, 0.45f, half}});
     }
     return all;
 }
@@ -194,7 +225,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
@@ -202,7 +233,7 @@ struct WorldColliders::Shared {
                     if (const float r = thicket(kind); r > 0.0f) chunk->thickets.push_back({position.x, position.z, r * scale});
                     if (house) chunk->houses.push_back({house, position, yaw});
                     for (const Solid& shape : shapes) {
-                        if (shape.half.x <= 0.0f || (!house && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost)) continue; // saplings
+                        if (shape.half.x <= 0.0f || (!house && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost && kind != PropKind::ArchedBridge)) continue; // saplings
                         const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
                         chunk->solids.push_back({position + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw + shape.yaw});
                     }

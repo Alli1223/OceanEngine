@@ -151,7 +151,19 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
             if (density <= 0.0f) continue;
             const float margin = layer.group == FloraGroup::Rock ? 4.0f : layer.group == FloraGroup::Tree ? 1.5f : 0.0f; // big things keep clear
             const uint32_t seed = hashCombine(params.seed, hashName(layer.name));
-            const Noise2D patches(hashCombine(seed, 77));
+            // Where its patches are, 0 to 1
+            struct Patches {
+                Noise2D noise;
+                float size, rarity;
+                float at(glm::vec2 p) const { return smoothstep(-0.05f + rarity, 0.2f + rarity, noise.fbm(p / size, 2)); }
+            };
+            auto patchesOf = [&](const FloraLayer& l) { return Patches{Noise2D(hashCombine(hashCombine(params.seed, hashName(l.name)), 77)), l.patchSize, l.rarity}; };
+            auto named = [&](const std::string& name) { return std::ranges::find(type.flora, name, &FloraLayer::name); };
+            const auto host = layer.within.empty() ? type.flora.end() : named(layer.within);
+            const Patches patches = patchesOf(host == type.flora.end() ? layer : *host);
+            std::vector<Patches> elsewhere;
+            for (const std::string& name : layer.outside)
+                if (const auto other = named(name); other != type.flora.end()) elsewhere.push_back(patchesOf(*other));
             float totalWeight = 0.0f;
             for (const FloraVariant& v : layer.variants) totalWeight += v.weight;
 
@@ -166,9 +178,9 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
                 if (home.craterRadius > 0.0f && layer.group != FloraGroup::Marine && world.lava(home, p) > -1.6f) return;
                 float probability = density;
                 if (layer.patchiness > 0.0f) {
-                    const float patch = smoothstep(-0.05f, 0.2f, patches.fbm(p / layer.patchSize, 2));
-                    probability *= 1.0f - layer.patchiness * (1.0f - patch);
+                    probability *= 1.0f - layer.patchiness * (1.0f - patches.at(p));
                 }
+                for (const Patches& other : elsewhere) probability *= 1.0f - other.at(p);
                 if (roll >= probability) return;
                 if (layer.habitat != Habitat::Anywhere)
                     probability *= habitatDensity(layer.habitat, layer.habitat == Habitat::Steep ? 0.0f : world.forest(home, p), n.y);

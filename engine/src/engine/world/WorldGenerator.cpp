@@ -395,8 +395,9 @@ glm::vec3 WorldGenerator::normal(const Island& is, glm::vec2 p, float eps) const
 }
 
 float WorldGenerator::forest(const Island& is, glm::vec2 p) const {
-    const float cover = kIslandCovers[static_cast<size_t>(is.cover)].forest;
-    if (cover <= 0.0f) return 0.0f;
+    const float usual = kIslandCovers[static_cast<size_t>(is.cover)].forest;
+    if (usual <= 0.0f) return 0.0f;
+    const float cover = usual + (1.0f - usual) * m_params.types[is.type].woods;
     const float n = 0.5f + 1.25f * m_forestNoise.fbm(p * 0.013f, 3);
     const float trees = smoothstep(1.0f - cover - 0.1f, 1.0f - cover + 0.1f, n);
     // People have cleared the land around their village.

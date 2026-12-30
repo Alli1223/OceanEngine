@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u, kMatPoolBed = 19u, kMatTender = 20u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u, kMatPoolBed = 19u, kMatTender = 20u, kMatPaper = 21u, kMatLantern = 22u;
 const float kPoolWater = 0.37; // world/RockPool.hpp
 
 layout(push_constant) uniform Push {

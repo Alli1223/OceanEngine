@@ -131,7 +131,7 @@ struct Village {
         for (const float side : {-1.0f, 1.0f})
             for (float s = 1.5f; s + 4.0f < last; s += 4.0f) {
                 const glm::vec2 a = on(s, side * (half - 0.15f)), b = on(s + 4.0f, side * (half - 0.15f));
-                ctx.strung(static_cast<int>(s) % 8 == 1 ? PropKind::StringLights : PropKind::BuntingLine, {a.x, kDeck + 2.3f, a.y}, {b.x, kDeck + 2.3f, b.y});
+                ctx.strung(style.strings[static_cast<int>(s) % 8 == 1 ? 0 : 1], {a.x, kDeck + 2.3f, a.y}, {b.x, kDeck + 2.3f, b.y});
             }
     }
 
@@ -373,17 +373,17 @@ struct Village {
             std::array<glm::vec3, kPoles> hook{};
             for (int i = 0; i < kPoles; ++i) {
                 const glm::vec2 p = around(seaAngle + kTwoPi * (static_cast<float>(i) + 0.5f) / kPoles, 8.9f);
-                ctx.placeOnGround(PropKind::FestoonPole, p, 0.0f, 1.0f, 0.0f);
+                ctx.placeOnGround(style.pole, p, 0.0f, 1.0f, 0.0f);
                 hook[static_cast<size_t>(i)] = {p.x, ctx.height(p) + 3.25f, p.y};
             }
             for (size_t i = 0; i < kPoles; ++i) {
                 const glm::vec3 a = hook[i], b = hook[(i + 1) % kPoles];
-                ctx.strung(i % 2 ? PropKind::BuntingLine : PropKind::StringLights, a, b);
+                ctx.strung(style.strings[i % 2], a, b);
                 if (i < kPoles / 2) { // and across the middle
                     const glm::vec3 far = hook[i + kPoles / 2], top = 0.5f * (a + far) + glm::vec3(0.0f, 0.35f, 0.0f);
                     if (style.centrepiece == PropKind::Campfire) continue; // not over an open fire
-                    ctx.strung(PropKind::StringLights, a, top);
-                    ctx.strung(PropKind::StringLights, far, top);
+                    ctx.strung(style.strings[0], a, top);
+                    ctx.strung(style.strings[0], far, top);
                 }
                 if (i % 2 == 0) {
                     const glm::vec3 lamp = 0.5f * (a + b) - glm::vec3(0.0f, 0.6f, 0.0f);
@@ -401,13 +401,13 @@ struct Village {
 
     // --- A well under strings of lights, further into the town
     void littleSquare(glm::vec2 at, float width) {
-        ctx.placeOnGround(PropKind::Well, at, rng.range(0.0f, kTwoPi));
+        ctx.placeOnGround(style.centrepiece == PropKind::Campfire ? PropKind::Well : style.centrepiece, at, rng.range(0.0f, kTwoPi));
         const float turn = rng.range(0.0f, kTwoPi), r = 0.5f * width - 0.8f;
         std::array<glm::vec3, 4> hook{};
         for (size_t i = 0; i < 4; ++i) {
             const float a = turn + 0.25f * kTwoPi * static_cast<float>(i);
             const glm::vec2 p = at + glm::vec2(std::cos(a), std::sin(a)) * r, seat = at + glm::vec2(std::cos(a + 0.785f), std::sin(a + 0.785f)) * (r - 2.2f);
-            ctx.placeOnGround(PropKind::FestoonPole, p, 0.0f, 1.0f, 0.0f);
+            ctx.placeOnGround(style.pole, p, 0.0f, 1.0f, 0.0f);
             hook[i] = {p.x, ctx.height(p) + 3.25f, p.y};
             if (i < 3) ctx.placeOnGround(PropKind::TownBench, seat, yawFacing(at - seat));
             else if (!style.market.empty()) {
@@ -415,7 +415,7 @@ struct Village {
                 ctx.light({seat.x, ctx.height(seat) + 1.9f, seat.y}, {.radius = 6.5f, .intensity = 1.6f});
             }
         }
-        for (size_t i = 0; i < 4; ++i) ctx.strung(i % 2 ? PropKind::StringLights : PropKind::BuntingLine, hook[i], hook[(i + 1) % 4]);
+        for (size_t i = 0; i < 4; ++i) ctx.strung(style.strings[1 - i % 2], hook[i], hook[(i + 1) % 4]);
         ctx.light({at.x, ctx.height(at) + 3.0f, at.y}, {.color = {1.0f, 0.60f, 0.27f}, .radius = 13.0f, .intensity = 4.5f, .flicker = 0.05f});
         ctx.clear(at, 0.5f * width);
     }
@@ -471,6 +471,12 @@ struct Village {
     // --- The way down to the pier, and the beach
     void beach() {
         const float dockYaw = yawFacing(sea);
+        if (style.gate != PropKind::Count) { // one walks up through it
+            const glm::vec2 p = square + sea * std::clamp(0.55f * start, 12.5f, 22.0f);
+            float low = ctx.height(p);
+            for (const float side : {-1.7f, 1.7f}) low = std::min(low, ctx.height(p + along * side));
+            if (!taken(p, 2.5f)) ctx.place(style.gate, {p.x, low, p.y}, dockYaw, 1.15f), ctx.clear(p, 3.0f);
+        }
         for (float s = 17.0f; s < start - 2.0f; s += 9.0f) {
             const glm::vec2 p = square + sea * s + along * 2.3f;
             ctx.lantern({p.x, ctx.height(p) - 0.05f, p.y}, std::atan2(along.y, -along.x));

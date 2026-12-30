@@ -1,5 +1,6 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include "engine/world/RicePaddy.hpp"
 #include "engine/boats/Damage.hpp"
 #include <DedicatedServer.hpp>
 #include <Keeper.hpp>
@@ -5195,7 +5196,7 @@ void sharedWeapons() {
     const uint32_t corrections = clients[0].stats().corrections;
     fires("pistol", 0.2, 0.8);
     std::printf("  a pistol: %zu shots seen, flung at %.1f m/s, %d balls left, %u corrections\n", seen.size(), d(flung), clients[1].adventure().arsenal.left(Ammo::Ball), clients[0].stats().corrections - corrections);
-    check(seen.size() == 1 && effects.size() == 2, "the other sees it go off");
+    check(seen.size() == 1 && effects.contains(PropKind::GunSmoke), "the other sees it go off");
     check(most == 1, "whoever fires sees one shot, not theirs and the server's");
     check(flung > 2.0f, "and is sent flying");
     check(clients[1].adventure().arsenal.left(Ammo::Ball) == kMostAmmo - 1 && clients[0].stats().corrections - corrections <= 1, "one ball less for the crew, and it went as predicted");
@@ -5213,6 +5214,7 @@ void sharedWeapons() {
     hands[1].tool = Tool::Weapon, hands[1].weapon = 0, hands[1].aim = true;
     place(1.5f);
     fires("cutlass", 0.2, 0.8);
+    check(effects.contains(PropKind::GunFlash), "and a flash"); // of 0.09 s: a lost packet can hide any one of them
     std::printf("  a cutlass: flung at %.1f m/s, on guard at %.1f m/s\n", d(cut), d(flung));
     check(cut > 1.5f && flung < 0.5f * cut, "a stroke, and one that is parried");
 }
@@ -5703,7 +5705,7 @@ void rockPools() {
         const IslandLayout layout = layoutIsland(world, i);
         const bool home = world.type(i).id == "temperate";
         temperate += home, with += home && !layout.rockPools.empty(), elsewhere += !home && !layout.rockPools.empty();
-        for (const PlacedProp& p : layout.props) waters += propDef(p.kind).water;
+        for (const PlacedProp& p : layout.props) waters += propDef(p.kind).water && p.kind != PropKind::PaddyWater;
         for (const RockPool& pool : layout.rockPools) {
             ++pools;
             drowned += pool.foot.y < 0.2f;
@@ -5862,6 +5864,8 @@ void catching() {
 }
 
 // The volcanic, the snowy and the cherry blossom islands: their ground, what stands on it and what it does.
+glm::quat asQuat(const glm::vec4& r) { return {r.w, r.x, r.y, r.z}; }
+
 void farIslands() {
     JobSystem jobs{2};
     for (int type = 2; type <= 4; ++type) {
@@ -5870,18 +5874,31 @@ void farIslands() {
         const WorldGenerator world(c.world);
         std::vector<Island> islands;
         world.islandsInBox(glm::vec2(-9000.0f), glm::vec2(9000.0f), islands);
-        int looked = 0, smoking = 0, springs = 0, floes = 0, ponds = 0, streamsUp = 0, inTown = 0, wet = 0;
+        int looked = 0, smoking = 0, springs = 0, floes = 0, ponds = 0, streamsUp = 0, inTown = 0, wet = 0, withRice = 0, fields = 0, buried = 0, hollow = 0, flooded = 0;
         for (const Island& i : islands) {
             if (i.type != static_cast<uint32_t>(type) || looked == 24) continue;
             ++looked;
             const IslandLayout layout = layoutIsland(world, i);
             ponds += !layout.ponds.empty();
+            const int before = fields;
             for (const PlacedProp& p : layout.props) {
+                flooded += p.kind == PropKind::PaddyWater;
+                if (p.kind == PropKind::PaddyYoung || p.kind == PropKind::PaddyLush) {
+                    ++fields;
+                    const glm::vec3 o{p.instance.positionScale};
+                    for (const float x : {-0.9f, 0.0f, 0.9f})
+                        for (const float z : {-0.9f, 0.0f, 0.9f}) {
+                            const glm::vec3 q = o + asQuat(p.instance.rotation) * glm::vec3(x * kPaddyHalf.x, 0.0f, z * kPaddyHalf.y);
+                            const float ground = world.height(i, {q.x, q.z}) - o.y;
+                            buried += ground > kPaddyMud + 0.12f, hollow += ground < kPaddyFoot;
+                        }
+                }
                 smoking += p.kind == PropKind::CraterSmoke, springs += p.kind == PropKind::HotSpring;
                 const glm::vec3 at{p.instance.positionScale};
                 if (p.kind == PropKind::HotSpring || p.kind == PropKind::KoiPond)
                     for (int k = 0; k < 12; ++k) wet += world.height(i, glm::vec2(at.x, at.z) + 1.9f * glm::vec2(std::cos(0.52f * static_cast<float>(k)), std::sin(0.52f * static_cast<float>(k)))) > at.y + 0.2f;
             }
+            withRice += fields > before;
             if (i.craterRadius <= 0.0f) continue;
             check(world.lava(i, i.crater) > 0.0f && std::abs(world.height(i, i.crater) - i.lavaLevel) < 0.6f, "the crater holds lava, level");
             float rim = 1e9f;
@@ -5922,7 +5939,10 @@ void farIslands() {
             }
         check(burnt == 0, "nothing grows in lava");
         std::printf("  %s: %d islands, %d smokes, %d springs, %d ponds, streams climb %d times\n", world.params().types[static_cast<size_t>(type)].id.c_str(), looked, smoking, springs, ponds, streamsUp);
+        std::printf("  rice on %d of them: %d fields, %d corners under the ground, %d above it\n", withRice, fields, buried, hollow);
         check(looked >= 3, "there are some");
+        check((withRice > 0) == (type == 4) && withRice < looked, "rice on some of the cherry islands");
+        check(buried == 0 && hollow == 0 && flooded == fields, "the fields lie on the ground, under water");
         check(wet == 0, "no ground sticks out of a pool");
         check(inTown == 0, "no lava in town");
         check(streamsUp <= looked, "lava runs downhill");
@@ -5990,6 +6010,63 @@ void farIslands() {
     }
     std::printf("  %d places in hot springs\n", baths);
     check(baths >= 4, "the hot springs can be bathed in");
+}
+
+// The village of a cherry island: its people have work in houses of paper, and one can cross the koi pond.
+void paperVillage() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.world.homeType = 4;
+    c.world.villageHouses = {20, 24};
+    Tank t(c);
+    const Island home = *t.sim.world->islandInCell(0, 0);
+    const auto town = t.sim.colliders->layout(home);
+    const auto life = t.sim.colliders->life(home, true);
+    std::map<std::string, int> jobs;
+    int asleep = 0, inWalls = 0, looked = 0;
+    std::vector<Solid> solids;
+    for (size_t i = 0; i < life->people.size(); ++i) {
+        ++jobs[life->people[i].job().name];
+        bool slept = false;
+        for (double time = 0.0; time < 24.0 * 60.0; time += 1.0) {
+            const VillagerPose p = life->pose(i, time, c.clock());
+            slept |= p.lying, ++looked;
+            if (!p.walking || p.position.y < 0.3f) continue;
+            solids.clear();
+            t.sim.colliders->gather({p.position.x, p.position.z}, 0.5f, solids);
+            for (const Solid& s : solids) {
+                const glm::vec2 q = glm::abs(s.toLocal({p.position.x, p.position.z}));
+                if (s.top() < p.position.y + 0.50f || s.bottom() > p.position.y + 1.3f || q.x > s.half.x - 0.02f || q.y > s.half.z - 0.02f) continue;
+                ++inWalls;
+                break;
+            }
+        }
+        asleep += slept;
+    }
+    for (const auto& [name, count] : jobs) std::printf("  %d x %s\n", count, name.c_str());
+    std::printf("  %zu people, %d of them sleep lying down, %d times in the way of furniture\n", life->people.size(), asleep, inWalls);
+    check(life->people.size() >= 12 && jobs.size() >= 6, "many trades in the village");
+    check(asleep * 10 >= static_cast<int>(life->people.size()) * 8, "they sleep on the mats");
+    check(inWalls * 200 < looked, "nobody walks through walls"); // as in villagers()
+
+    const auto bridge = std::ranges::find(town->props, PropKind::ArchedBridge, &PlacedProp::kind);
+    if (bridge == town->props.end()) return check(false, "a bridge over the pond");
+    const glm::vec3 at{bridge->instance.positionScale}, way = asQuat(bridge->instance.rotation) * glm::vec3(0, 0, 1);
+    t.sim.prefetch(at, true);
+    const std::vector<BoatState> none;
+    const PlayerEnvironment env{none, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}};
+    PlayerState p;
+    p.position = at - way * 5.2f;
+    p.position.y = t.sim.world->height(glm::vec2(p.position.x, p.position.z)) + 0.1f;
+    float highest = 0.0f;
+    for (int i = 0; i < 420 && glm::dot(p.position - at, way) < 4.6f; ++i) {
+        PlayerInput in;
+        in.yaw = std::atan2(way.x, way.z), in.moveY = 1.0f;
+        stepPlayer(p, in, env, kPlayerStep);
+        highest = std::max(highest, p.position.y - at.y);
+    }
+    std::printf("  over the bridge: %.2f m up, %.1f m past the middle\n", d(highest), d(glm::dot(p.position - at, way)));
+    check(highest > 0.9f && highest < 1.3f && glm::dot(p.position - at, way) >= 4.6f, "one walks over the bridge");
 }
 
 void gathering() {
@@ -6330,7 +6407,7 @@ void castingOff() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"fleet", fleet}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

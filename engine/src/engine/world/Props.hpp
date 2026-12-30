@@ -65,6 +65,12 @@ enum class PropKind : uint16_t {
     BasaltHouse, BasaltHouseInside, TeaHouse, TeaHouseInside, Minka, MinkaInside,
     // Rock pools (RockPool.hpp), their water, and what one catches things with
     PoolLarge, PoolMiddling, PoolSmall, PoolWaterLarge, PoolWaterMiddling, PoolWaterSmall, BugNet,
+    // The Japanese islands: their woods, houses, streets and rice
+    WeepingCherry, RedMaple, Cedar, TallBamboo, Hydrangea,
+    PaperHouse, PaperHouseInside, Machiya, MachiyaInside, Ryokan, RyokanInside, SilkHouse, SilkHouseInside,
+    ScrollShop, ScrollShopInside, MerchantHouse, MerchantHouseInside, HairHouse, HairHouseInside,
+    LanternLine, BambooPole, WoodenStall, WoodenFishStall, RoofedWell, ZenGarden, ArchedBridge,
+    PaddyYoung, PaddyLush, PaddyWater, Scarecrow, Crane,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

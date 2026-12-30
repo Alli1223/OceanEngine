@@ -59,6 +59,7 @@ void main() {
         vec3 paint = kPaint[int(fract(inParams.y * 7.0) * 6.999)];
         albedo = paint * clamp(shade / 0.15, 0.6, 1.2);
     }
+    if (inMaterial == kMatPaper) albedo *= 0.95 + 0.07 * valueNoise3(P * vec3(23.0, 9.0, 23.0)); // fibres
     if (inMaterial == kMatWood) albedo = woodGrain(albedo, inLocalPos, inGrain);
     if (inMaterial == kMatBilge) { // like the sea outside: dark, with drifting lines of foam
         float t = f.cameraPos.w;
@@ -67,7 +68,7 @@ void main() {
     }
 
     if (inParams.x >= kInPool) { // light that the ripples gather, and a wet edge
-        float depth = inMaterial == kMatPoolBed ? (inGrain > 0.5 ? kPoolWater - inLocalPos.y : -1.0) : inMaterial == kMatTender ? kPoolWater - inLocalPos.y : 0.15;
+        float depth = inMaterial == kMatPoolBed ? (inGrain > 0.5 ? kPoolWater - inLocalPos.y : -1.0) : inMaterial == kMatTender || inMaterial == kMatFoliage ? kPoolWater - inLocalPos.y : 0.15;
         if (inMaterial == kMatPoolBed && inGrain > 0.02) albedo *= mix(0.50, 1.0, smoothstep(0.015, 0.075, -depth + 0.02 * (valueNoise3(P * 9.0) - 0.5)));
         if (depth > 0.0) {
             float t = f.cameraPos.w, footprint = length(fwidth(P.xz));
@@ -101,6 +102,13 @@ void main() {
 
     vec3 color = litSurface(pc.frame, f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, inMaterial == kMatMetal ? 0.32 : 0.08, inMaterial == kMatMetal ? 24.0 : 40.0, 0.0);
     if (inMaterial == kMatTender) color += inColor * inGrain * inGrain * f.moonDir.w * (0.24 + 0.10 * sin(1.3 * f.cameraPos.w + 5.0 * P.x + 3.0 * P.z));
+    if (inMaterial == kMatPaper) { // thin: from outside the lamps shine through by night, from inside the day
+        bool inside = houseRoom(P, f) != 0;
+        float pool = 0.62 + 0.55 * valueNoise3(P * 0.9 + 7.0 * fract(inParams.x));
+        if (inside) color += albedo * (0.22 * mainLight(f) * max(f.lightDir.y, 0.0) + 0.75 * ambientLight(vec3(0.0, 1.0, 0.0), f)) * (1.0 - f.moonDir.w);
+        else color += albedo * vec3(1.0, 0.44, 0.13) * 0.36 * pool * f.moonDir.w;
+    }
+    if (inMaterial == kMatLantern) color = mix(color, inColor * vec3(0.42, 0.29, 0.20), 0.94 * f.moonDir.w * inParams.z); // its own lamp hangs inside: do not light it again
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
     outColor = vec4(color, 1.0);
 }

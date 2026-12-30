@@ -59,6 +59,22 @@ void meshTorii(MeshBuilder&);
 void meshPagoda(MeshBuilder&);
 void meshKoiPond(MeshBuilder&);
 void meshKoi(MeshBuilder&);
+// Japan.cpp
+void meshWeepingCherry(MeshBuilder&, int lod); // Vegetation.cpp, and the next four
+void meshRedMaple(MeshBuilder&, int lod);
+void meshCedar(MeshBuilder&, int lod);
+void meshTallBamboo(MeshBuilder&, int lod);
+void meshHydrangea(MeshBuilder&, int lod);
+void meshLanternLine(MeshBuilder&);
+void meshBambooPole(MeshBuilder&);
+void meshWoodenStall(MeshBuilder&, int variant);
+void meshRoofedWell(MeshBuilder&);
+void meshZenGarden(MeshBuilder&);
+void meshArchedBridge(MeshBuilder&);
+void meshPaddy(MeshBuilder&, int variant, int lod); // RicePaddy.hpp
+void meshPaddyWater(MeshBuilder&);
+void meshScarecrow(MeshBuilder&);
+void meshCrane(MeshBuilder&);
 void meshObsidianCrate(MeshBuilder&);
 void meshPepperCrate(MeshBuilder&);
 void meshFurBale(MeshBuilder&);

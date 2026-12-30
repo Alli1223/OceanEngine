@@ -42,14 +42,15 @@ void ItemView::decorate(const Island& island, const IslandLayout& layout, const 
         const float a = glm::two_pi<float>() * static_cast<float>(i) / 3.0f;
         m_lights.push_back({.position = middle + 5.0f * glm::vec3(std::cos(a), 0.0f, std::sin(a)), .radius = 11.0f, .color = {1.0f, 0.62f, 0.30f}, .intensity = 3.4f, .flicker = 0.06f, .seed = 0.3f * static_cast<float>(i)});
     }
-    const auto permanent = [&](const PlacedProp& p) { return p.kind == PropKind::FestoonPole && glm::length(glm::vec2(p.instance.positionScale.x, p.instance.positionScale.z) - island.square) < 10.0f; };
+    const VillageStyle& style = world.type(island).village;
+    const auto permanent = [&](const PlacedProp& p) { return p.kind == style.pole && glm::length(glm::vec2(p.instance.positionScale.x, p.instance.positionScale.z) - island.square) < 10.0f; };
     if (std::ranges::any_of(layout.props, permanent)) return;
     std::array<glm::vec3, kPoles> hook{};
     for (int i = 0; i < kPoles; ++i) {
         const float a = std::atan2(island.villageDir.y, island.villageDir.x) + glm::two_pi<float>() * (static_cast<float>(i) + 0.5f) / kPoles;
         const glm::vec2 p = island.square + 9.4f * glm::vec2(std::cos(a), std::sin(a));
         const glm::vec3 foot{p.x, world.height(p), p.y};
-        add(PropKind::FestoonPole, foot, turn(0.0f, kY), kPlain);
+        add(style.pole, foot, turn(0.0f, kY), kPlain);
         hook[static_cast<size_t>(i)] = foot + glm::vec3(0.0f, 3.25f, 0.0f);
     }
     const auto string = [&](PropKind kind, glm::vec3 from, glm::vec3 to) { // they are 8 m long, along +Z
@@ -59,11 +60,11 @@ void ItemView::decorate(const Island& island, const IslandLayout& layout, const 
     };
     const bool fire = std::ranges::any_of(layout.props, [&](const PlacedProp& p) { return p.kind == PropKind::Campfire && glm::length(glm::vec2(p.instance.positionScale.x, p.instance.positionScale.z) - island.square) < 3.0f; });
     for (size_t i = 0; i < kPoles; ++i) {
-        string(i % 2 ? PropKind::BuntingLine : PropKind::StringLights, hook[i], hook[(i + 1) % kPoles]);
+        string(style.strings[i % 2], hook[i], hook[(i + 1) % kPoles]);
         if (fire || i >= kPoles / 2) continue; // not over an open fire
         const glm::vec3 far = hook[i + kPoles / 2], top = 0.5f * (hook[i] + far) + glm::vec3(0.0f, 0.35f, 0.0f);
-        string(i % 2 ? PropKind::StringLights : PropKind::BuntingLine, hook[i], top);
-        string(i % 2 ? PropKind::StringLights : PropKind::BuntingLine, far, top);
+        string(style.strings[1 - i % 2], hook[i], top);
+        string(style.strings[1 - i % 2], far, top);
     }
 }
 

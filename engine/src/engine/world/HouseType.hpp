@@ -26,9 +26,9 @@ namespace ocean {
 
 // House space: y = 0 is the ground, the front faces +Z.
 enum class Side : uint8_t { Front, Back, Left, Right }; // +Z, -Z, -X, +X
-enum class WallFinish : uint8_t { Planks, Clapboard, Timbered, Stone, Bamboo, Logs, Shakes, Plaster };
+enum class WallFinish : uint8_t { Planks, Clapboard, Timbered, Stone, Bamboo, Logs, Shakes, Plaster, Paper };
 enum class RoofShape : uint8_t { GableX, GableZ, Hip }; // the axis the ridge runs along
-enum class RoofCover : uint8_t { Thatch, Shingles, Slate, Tiles, Turf };
+enum class RoofCover : uint8_t { Thatch, Shingles, Slate, Tiles, Turf, Kawara };
 enum class HouseSign : uint8_t { None, Mug, Bread, Anchor, Fish, Book, Horseshoe, Wheat, Spool, Pole };
 enum class HouseUse : uint8_t { Home, Inn, Shop, Bakery, Workshop }; // what people do there (VillageLife.cpp)
 
@@ -52,6 +52,8 @@ struct HouseRoof {
     RoofCover cover = RoofCover::Shingles;
     glm::vec3 color{0.30f, 0.17f, 0.09f};
     float rise = 2.2f, overhang = 0.45f;
+    float curve = 0.0f; // Kawara: how far the corners turn up...
+    bool hipped = false; // ...and whether the gables stand on a hip (irimoya)
 };
 
 struct HouseType {
@@ -68,6 +70,9 @@ struct HouseType {
     HousePaint paint = HousePaint::Cottage;
     HouseRoof roof;
     float porch = 0.0f; // depth of a roofed veranda along the front
+    bool engawa = false, tatami = false; // the veranda has no railing; mats on the floor
+    float skirt = 0.0f;                  // depth of a roof all round between the storeys
+    glm::vec3 noren{0.0f};               // colour of the cloth over the door; black = there is none
     bool shutters = false, flowerBoxes = false, ivy = false, bunting = false, awning = false;
     // Ornaments, all of them out of reach
     std::vector<float> dormers; // along the front of a GableX roof
@@ -153,5 +158,13 @@ HouseType teaHouse();
 HouseType minka();
 HouseType barberShop();
 HouseType barberHut();
+// JapaneseHouses.cpp
+HouseType paperHouse();
+HouseType machiya();
+HouseType ryokan();
+HouseType silkHouse();
+HouseType scrollShop();
+HouseType merchantHouse();
+HouseType hairHouse();
 
 } // namespace ocean
