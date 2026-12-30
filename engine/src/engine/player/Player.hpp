@@ -43,9 +43,13 @@ struct PlayerInput {
     uint8_t tool = 0;    // Tool the player wants in their hands
     uint8_t weapon = 0;  // which one, if that is a weapon: index into weapons() (combat/Weapons.hpp)
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
-    uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village
+    uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village; for Use: Gear
     glm::vec2 mark{0.0f}; // with an Order about the chart: where
 };
+
+// With Use, PlayerInput::target can say what for, if several things are in reach. Any: what comes first.
+enum class Gear : uint16_t { Any, Tender, Mooring, Rigging, Bell, Station };
+inline bool usesGear(const PlayerInput& in, Gear gear) { return (in.buttons & buttons::Use) && (in.target == static_cast<uint16_t>(Gear::Any) || in.target == static_cast<uint16_t>(gear)); }
 
 inline constexpr uint16_t kTownsperson = 0x8000;
 inline constexpr uint16_t kVillager = 0xc000; // the same for those who go about their day

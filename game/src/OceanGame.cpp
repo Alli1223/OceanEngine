@@ -414,6 +414,19 @@ void OceanGame::showAtOnce() {
         m_practice = t.centre;
         return;
     }
+    if (page == "options" && m_showStep == 1) { // things at the merchant's feet, and eyes on them
+        const auto layout = m_client->colliders()->layoutSoon(m_homeIsland);
+        const auto t = layout ? std::ranges::find(layout->people, ocean::TownRole::Merchant, &ocean::Townsperson::role) : std::vector<ocean::Townsperson>::const_iterator{};
+        if (!layout || t == layout->people.end() || self.boat || glm::length(self.position - t->position) > 3.0f) return;
+        m_showStep = 3;
+        const glm::vec3 to = glm::normalize(self.position - t->position), side{to.z, 0.0f, -to.x};
+        m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
+            a.spawn(ocean::itemType("captain-chest"), t->position + 0.6f * to + 0.35f * side + glm::vec3(0.0f, 0.3f, 0.0f), 0, 350);
+            a.spawn(ocean::itemType("rum-keg"), t->position + 0.6f * to - 0.45f * side + glm::vec3(0.0f, 0.3f, 0.0f));
+        });
+        m_lookAtOnce = glm::vec2(std::atan2(-to.x, -to.z), -0.35f);
+        return;
+    }
     const auto role = page == "shop" ? ocean::TownRole::FurnitureSeller : page == "barber" ? ocean::TownRole::Barber : page.starts_with("weapon") ? ocean::TownRole::Weaponsmith : page.starts_with("harbour") ? ocean::TownRole::HarbourMaster : ocean::TownRole::Merchant;
     if (m_showStep == 0) {
         const auto layout = m_client->colliders() ? m_client->colliders()->layoutSoon(m_homeIsland) : nullptr;
@@ -653,10 +666,14 @@ void OceanGame::updatePlayer(float dt) {
                             m_order = ocean::orderFor(ocean::Order::ChooseBobber, static_cast<uint8_t>(k));
                             break;
                         }
+            // The wheel goes through what there is to do here, if that is more than one thing
+            const bool glass = self->acting && self->tool == ocean::Tool::Spyglass, several = m_captured && !glass && m_client->options().list.size() > 1;
+            const int wheel = static_cast<int>(input().scrollDelta());
+            if (several) m_client->choose(-wheel);
             if (m_captured && self->tool == ocean::Tool::Weapon)
-                if (const int way = (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0) - static_cast<int>(input().scrollDelta())) nextWeapon(way);
+                if (const int way = (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0) - (several ? 0 : wheel)) nextWeapon(way);
             if (m_captured && self->carrying && self->boat) {
-                m_turn += static_cast<int>(input().scrollDelta()) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
+                m_turn += (several ? 0 : wheel) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
                 if (!fish && input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
@@ -721,6 +738,7 @@ void OceanGame::updatePlayer(float dt) {
             if (gun) controls.act = m_postStep > 28 && (m_postStep - 28) % 600 < 560; // fires, and loads again
             else if (m_postStep > 60) controls.move = {m_postStep / 90 % 2 ? 1.0f : -0.4f, 1.0f}; // and at work there
         }
+        if (const auto way = std::exchange(m_lookAtOnce, std::nullopt); way && m_client->playing()) controls.look = {std::remainder(way->x - m_client->lookYaw(), glm::two_pi<float>()), way->y - m_client->lookPitch()};
         if (m_client->playing()) m_useView.update(*m_client, m_viewMode, controls, dt);
         if (!m_options.use.empty() && hosting() && m_client->playing()) startUsing(controls);
         if (!m_options.gather.empty() && hosting() && m_client->playing() && m_client->simulation() && m_client->forage().revision > 0) goGathering(controls);

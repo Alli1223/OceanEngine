@@ -31,6 +31,13 @@ struct PlayerControls {
     glm::vec2 mark{0.0f}; // that goes with it
 };
 
+// One of the things that "use" would do here
+struct Option {
+    std::optional<Interaction> what; // with something or somebody...
+    Gear gear = Gear::Any;           // ...or else with this of the ship's
+    uint32_t key() const { return what ? 1u << 24 | static_cast<uint32_t>(what->kind) << 16 | what->target : static_cast<uint32_t>(gear); }
+};
+
 // One player's connection. Shows the world a few hundredths of a second in the
 // past, where snapshots exist on both sides: boats, the sea under them and other
 // people are then all taken from the same instant of the server's simulation.
@@ -77,6 +84,14 @@ public:
     std::optional<TenderAction> tender() const; // and with a rowing boat
     std::optional<MooringAction> mooring() const; // what "use" would do to a mooring line right now
     bool pierWithinReach() const;                 // from the ship they are on
+    // All that "use" could do where they stand, in an order that does not change while they look about,
+    // and which of them it is to be: the one they look at, until they choose another.
+    struct Options {
+        std::vector<Option> list;
+        size_t chosen = 0;
+    };
+    Options options() const;
+    void choose(int step); // that many further down the list
     std::optional<Interaction> interaction() const; // what "use" would do with things and people nearby; nothing if it is for the ship's gear
     // Things, maps and gold. Items are shown at the same moment as the boats.
     const AdventureState& adventure() const { return m_adventure; }
@@ -205,7 +220,8 @@ private:
     float m_accumulator = 0.0f;
     float m_yaw = 0.0f, m_pitch = 0.0f;
     bool m_still = false; // sat down with a movement key held: it does nothing until it is let go
-    uint16_t m_target = 0;   // goes with buttons::Grab
+    uint16_t m_target = 0;   // goes with buttons::Grab, or a Gear with buttons::Use
+    std::optional<uint32_t> m_choice; // Option::key() of what they picked from the list
     uint16_t m_oneShot = 0; // buttons waiting for the next step
     glm::vec3 m_error{0.0f}; // of the shown position, fading out after a correction
     Stats m_stats;

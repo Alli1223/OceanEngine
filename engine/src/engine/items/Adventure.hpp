@@ -123,8 +123,13 @@ struct Interaction {
     enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
+    glm::vec3 at{0.0f};  // where it is, in the world
 };
 std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
+// Everything within reach that it could be, that one first.
+std::vector<Interaction> findInteractions(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
+// Of those, the ones in the same place as the first: a chest at somebody's feet. The rest is chosen by looking at it.
+std::vector<Interaction> stacked(std::vector<Interaction> all);
 // The person an interaction is about
 std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim);
 // ... or the villager, who may be on the move

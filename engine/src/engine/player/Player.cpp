@@ -251,7 +251,8 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             }
             return;
         }
-        const auto tender = (in.buttons & buttons::Use) && !p.lineOut ? reachableTender(p, env.boats) : std::nullopt; // the server sees to all but the climbing
+        const bool chosen = in.target != static_cast<uint16_t>(Gear::Any); // of several things in reach
+        const auto tender = usesGear(in, Gear::Tender) && !p.lineOut ? reachableTender(p, env.boats, chosen) : std::nullopt; // the server sees to all but the climbing
         if (tender && tender->kind == TenderAction::Kind::ClimbDown) {
             const LadderSpec& l = boat.spec().ladders[tender->point];
             p.mode = PlayerMode::Climb;
@@ -261,15 +262,15 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             p.grounded = false;
             return;
         }
-        if ((in.buttons & buttons::Use) && !p.lineOut && !tender && !reachableMooring(p, env.boats, env.colliders)) { // the server sees to the lines
-            if (const int r = reachableRigging(p, boat); r >= 0) {
+        if ((in.buttons & buttons::Use) && !p.lineOut && !tender && !(usesGear(in, Gear::Mooring) && reachableMooring(p, env.boats, env.colliders, chosen))) { // the server sees to the lines
+            if (const int r = usesGear(in, Gear::Rigging) ? reachableRigging(p, boat) : -1; r >= 0) {
                 p.mode = PlayerMode::Climb;
                 p.ladder = static_cast<uint8_t>(r);
                 p.velocity = glm::vec3(0.0f);
                 p.grounded = false;
                 return;
             }
-            const int s = reachableBell(p, boat) ? -1 : reachableStation(p, boat); // the server rings it
+            const int s = !usesGear(in, Gear::Station) || (!chosen && reachableBell(p, boat)) ? -1 : reachableStation(p, boat); // the server rings it
             if (s >= 0 && !(env.stationTaken && env.stationTaken(p.boat, s))) {
                 p.station = static_cast<int8_t>(s);
                 return;

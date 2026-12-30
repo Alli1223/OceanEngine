@@ -231,6 +231,7 @@ private:
     LookEditor::Spot m_mirror;     // where one stands meanwhile
     uint16_t m_order = 0; // for the server, with the next step
     glm::vec2 m_mark{0.0f};
+    std::optional<glm::vec2> m_lookAtOnce; // yaw and pitch, for pictures
     int m_turn = 0;       // of what is about to be put down
     uint8_t m_carried = 0;
     bool m_panelOpen = false; // and the mouse is free for it

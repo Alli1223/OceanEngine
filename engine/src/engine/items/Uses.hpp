@@ -63,6 +63,8 @@ struct UsePlace {
 // What they look at, within reach and free. Client and server ask the same question.
 // clock: sea time, for the villagers who may be there first.
 std::optional<UsePlace> findUse(const PlayerState& player, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking = false);
+// All they could use there, that one first. Of two chairs only the better one.
+std::vector<UsePlace> findUses(const PlayerState& player, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking = false);
 // Has a villager come to sit, or sleep, where this player is?
 bool villagerAt(glm::vec3 place, const SimulationWorld& sim);
 

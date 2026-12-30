@@ -133,8 +133,8 @@ vec3 useEye(const FurnitureUse& u) {
     }
 }
 
-std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking) {
-    if (p.use || (p.carrying != 0) != cooking || p.station >= 0 || p.mode != PlayerMode::Walk) return std::nullopt;
+std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking) {
+    if (p.use || (p.carrying != 0) != cooking || p.station >= 0 || p.mode != PlayerMode::Walk) return {};
     Gaze gaze{p.position + vec3(0.0f, kEyeHeight, 0.0f), {std::cos(p.pitch) * std::sin(p.yaw), std::sin(p.pitch), std::cos(p.pitch) * std::cos(p.yaw)}};
     std::vector<Piece> pieces;
     std::vector<Solid> world;
@@ -143,7 +143,7 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
     if (p.boat) {
         const BoatState* boat = findBoat(boats, p.boat);
         const auto ship = std::ranges::find(ships, p.boat, &FittedBoat::boat);
-        if (!boat || ship == ships.end()) return std::nullopt;
+        if (!boat || ship == ships.end()) return {};
         gaze = gazeAboard(p, *boat);
         solids = boat->solids();
         for (const Fitting& f : ship->fittings)
@@ -154,7 +154,7 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
     } else {
         const auto island = sim.world->nearestIsland({p.position.x, p.position.z}, 100.0f);
         const auto village = island ? sim.colliders->layoutIfReady(*island) : nullptr; // camps have a fire too
-        if (!village) return std::nullopt;
+        if (!village) return {};
         for (const PlacedProp& prop : village->props) {
             const vec3 at{prop.instance.positionScale};
             if (glm::length(glm::vec2(at.x - p.position.x, at.z - p.position.z)) > 14.0f) continue;
@@ -167,7 +167,7 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
             for (const Furnishing& f : house->furniture)
                 if (const vec3 there = at + turned(f.at, yaw); near(there, 3.6f)) pieces.push_back({f.kind, PropKind::Count, there, yaw + f.yaw, furnitureExtent(f.kind, f.variant), f.variant});
         }
-        if (pieces.empty()) return std::nullopt;
+        if (pieces.empty()) return {};
         sim.colliders->gather({p.position.x, p.position.z}, 4.0f, world);
         solids = world;
     }
@@ -190,11 +190,13 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
             if (wall && wall->distance < away - std::hypot(piece.size.x, piece.size.z) - 0.25f) continue; // on the other side of something
             found.push_back({{static_cast<uint8_t>(i), piece.at + turned(u.at, yaw), std::remainder(yaw + u.yaw, glm::two_pi<float>()), aim}, &u, aim - 0.04f * away});
         }
-    if (found.empty()) return std::nullopt;
+    if (found.empty()) return {};
     std::ranges::stable_sort(found, std::ranges::greater{}, &Candidate::score);
     const std::vector<vec3> villagers = p.boat ? std::vector<vec3>{} : villagersNear(p.position, sim);
+    std::vector<UsePlace> free;
     for (const Candidate& c : found) {
         const vec3 at = c.place.position;
+        if (std::ranges::contains(free, c.place.use, &UsePlace::use)) continue;
         if (std::ranges::any_of(taken, [&](const Seat& s) { return s.boat == p.boat && same(s.position, at); })) continue;
         if (std::ranges::any_of(villagers, [&](vec3 v) { return same(v, at); })) continue;
         if (c.use->stance == Stance::Foot || c.use->stool) { // is there room for them?
@@ -203,9 +205,14 @@ std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat
             resolveSolids(solids, {.radius = 0.24f}, body);
             if (glm::length(glm::vec2(body.position.x - before.x, body.position.z - before.z)) > 0.12f) continue;
         }
-        return c.place;
+        free.push_back(c.place);
     }
-    return std::nullopt;
+    return free;
+}
+
+std::optional<UsePlace> findUse(const PlayerState& p, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Seat> taken, bool cooking) {
+    const auto all = findUses(p, ships, boats, sim, taken, cooking);
+    return all.empty() ? std::nullopt : std::optional(all.front());
 }
 
 bool villagerAt(vec3 place, const SimulationWorld& sim) {

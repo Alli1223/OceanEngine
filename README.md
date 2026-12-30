@@ -268,6 +268,9 @@ menu or at a barber's in a village. It is kept in `menu.conf`, and the server te
 
 ### Using furniture
 
+Where several things can be done with F in one place, such as a chest at a merchant's feet, a list shows them
+all: the mouse wheel chooses, F does it. To see it: `ocean --host --show options`.
+
 Look at a piece of furniture and press F to sit, sleep, bathe, play or eat, aboard and in the
 houses. F or Space gets up again; V switches between your own eyes and the view from outside.
 To make something usable, add a row to `items/Uses.cpp`; its sound goes in

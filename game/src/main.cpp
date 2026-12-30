@@ -106,7 +106,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--fish") {
             options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship"};
+            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship", "options"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
         } else if (arg == "--salvo") {

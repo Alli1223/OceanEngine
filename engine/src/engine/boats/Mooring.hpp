@@ -24,7 +24,7 @@ struct MooringAction {
     bool castOff = false; // otherwise: tie it to
     glm::vec3 post{0.0f};
 };
-std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders);
+std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders, bool chosen = false); // chosen: even if a station is nearer
 void applyMooring(BoatState& boat, const MooringAction& action);
 
 size_t linesTied(const BoatState& boat);

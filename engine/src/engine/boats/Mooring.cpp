@@ -41,7 +41,7 @@ std::optional<glm::vec3> postFor(const BoatState& boat, size_t line, const World
 
 } // namespace
 
-std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders) {
+std::optional<MooringAction> reachableMooring(const PlayerState& player, std::span<const BoatState> boats, const WorldColliders& colliders, bool chosen) {
     if (player.mode != PlayerMode::Walk || player.station >= 0) return std::nullopt;
     if (player.boat) { // at the rail
         const BoatState* boat = findBoat(boats, player.boat);
@@ -54,7 +54,7 @@ std::optional<MooringAction> reachableMooring(const PlayerState& player, std::sp
             if (above > 0.0f && above < 2.0f && distance < nearest) nearest = distance, line = i;
         }
         if (line == cleats.size()) return std::nullopt;
-        if (const int s = reachableStation(player, *boat); s >= 0 && flatDistance(boat->spec().stations[static_cast<size_t>(s)].stand, player.position) < nearest) return std::nullopt;
+        if (const int s = reachableStation(player, *boat); !chosen && s >= 0 && flatDistance(boat->spec().stations[static_cast<size_t>(s)].stand, player.position) < nearest) return std::nullopt;
         MooringAction a{boat->id, static_cast<uint8_t>(line), boat->lines[line].tied, boat->lines[line].post};
         if (!a.castOff) {
             const auto post = postFor(*boat, line, colliders);

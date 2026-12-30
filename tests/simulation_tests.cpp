@@ -7126,10 +7126,103 @@ void castingOff() {
     }
 }
 
+// Several things in one place: all are offered, and the one that is chosen is the one that is done.
+void optionsInOnePlace() {
+    {
+        SessionConfig c;
+        c.world.homeVillage = true;
+        Tank t(c);
+        const auto town = t.sim.colliders->layout(*t.sim.world->islandInCell(0, 0));
+        const auto who = std::ranges::find(town->people, TownRole::Weaponsmith, &Townsperson::role);
+        if (who == town->people.end()) return check(false, "there is a weaponsmith");
+        const std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+        Adventure a(5);
+        const glm::vec3 to{std::sin(who->yaw), 0.0f, std::cos(who->yaw)};
+        PlayerState p;
+        p.position = who->position + 1.5f * to;
+        p.yaw = std::atan2(-to.x, -to.z), p.pitch = -0.3f, p.grounded = true;
+        const uint16_t chest = a.spawn(itemType("captain-chest"), who->position + 0.4f * to, 0, 350)->id, far = a.spawn(itemType("rum-keg"), p.position + 6.0f * to)->id;
+        const auto all = stacked(findInteractions(1, p, a.state().items, a.ships(), boats, t.sim));
+        const auto usual = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+        for (const Interaction& i : all) std::printf("  kind %d, target %x, aim %.2f\n", static_cast<int>(i.kind), i.target, d(i.aim));
+        check(all.size() == 2 && usual && usual->kind == Interaction::Kind::Browse && all[0].target == usual->target, "the weaponsmith comes first, as ever");
+        check(std::ranges::contains(all, chest, &Interaction::target), "and the chest at their feet is offered too");
+        PlayerInput in;
+        in.buttons = buttons::Grab, in.yaw = p.yaw, in.pitch = p.pitch;
+        in.target = far;
+        a.act(1, p, in, boats, t.sim);
+        check(!p.carrying, "what is out of reach cannot be chosen");
+        in.target = chest;
+        a.act(1, p, in, boats, t.sim);
+        check(p.carrying == itemType("captain-chest") + 1, "the chest can");
+    }
+    // Over the network, at the helm: two things on deck, and the wheel
+    SessionConfig c;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.03f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{2};
+    GameClient client(jobs);
+    client.connect({0x7f000001, server.port()}, "Tester");
+    PlayerControls controls;
+    const auto run = [&](double seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            client.update(0.0102f, controls);
+            controls.use = false, controls.look = {};
+        }
+    };
+    run(3.0);
+    if (!client.playing()) return check(false, "somebody plays");
+    const StationSpec& helm = client.boats().front().spec().stations.front();
+    server.movePlayer(client.id(), helm.stand);
+    const glm::vec3 back = helm.stand - glm::vec3(0.0f, 0.0f, 0.9f);
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld&) {
+        a.spawn(itemType("captain-chest"), back + glm::vec3(0.35f, 0.05f, 0.0f), boats.front().id, 99);
+        a.spawn(itemType("rum-keg"), back + glm::vec3(-0.35f, 0.05f, 0.0f), boats.front().id);
+    });
+    controls.look = {std::remainder(glm::pi<float>() - client.lookYaw(), glm::two_pi<float>()), -0.8f - client.lookPitch()};
+    run(1.0);
+    const auto has = [&](const GameClient::Options& o, uint8_t type) {
+        return std::ranges::find_if(o.list, [&](const Option& x) { return x.what && client.item(x.what->target) && client.item(x.what->target)->type == type; }) - o.list.begin();
+    };
+    const auto pick = [&](ptrdiff_t wanted) { client.choose(static_cast<int>(wanted) - static_cast<int>(client.options().chosen)); };
+    const auto o = client.options();
+    for (const Option& x : o.list) std::printf("  option %x\n", x.key());
+    const auto wheel = std::ranges::find(o.list, Gear::Station, &Option::gear) - o.list.begin(), keg = has(o, itemType("rum-keg")), n = std::ssize(o.list);
+    if (n < 3 || wheel == n || keg == n || has(o, itemType("captain-chest")) == n) return check(false, "the helm, a chest and a keg");
+    check(true, "the helm, a chest and a keg");
+    pick(keg);
+    controls.look = {0.05f, 0.03f};
+    run(0.2);
+    check(client.interaction() && client.item(client.interaction()->target)->type == itemType("rum-keg"), "what is chosen stays chosen while they look about");
+    client.choose(-100);
+    check(client.options().chosen == 0, "the list has a beginning");
+    client.choose(100);
+    check(client.options().chosen + 1 == client.options().list.size(), "and an end");
+    pick(wheel);
+    check(!client.interaction(), "the helm is no thing");
+    const uint32_t before = client.stats().corrections;
+    controls.use = true;
+    run(0.5);
+    check(client.predicted().station == 0 && client.options().list.empty(), "they take the helm");
+    controls.use = true;
+    run(0.5);
+    check(client.predicted().station < 0, "and let go of it again");
+    const auto again = client.options();
+    pick(has(again, itemType("rum-keg")));
+    controls.use = true;
+    run(0.6);
+    check(client.predicted().carrying == itemType("rum-keg") + 1, "and pick up the keg, not the chest");
+    std::printf("  %u corrections\n", client.stats().corrections - before);
+    check(client.stats().corrections - before < 4, "as predicted");
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"options", optionsInOnePlace}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
