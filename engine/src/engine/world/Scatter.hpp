@@ -53,6 +53,7 @@ struct IslandLayout {
     std::vector<BoatPlace> boats;
     std::vector<Pier> piers; // the main one first, then its arms
     std::vector<Townsperson> people;
+    size_t stores = 0; // warehouses and the like round a large harbour, besides the houses of the town
     struct Target { // to practise on
         glm::vec3 centre;
         float yaw; // it faces

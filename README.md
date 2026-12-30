@@ -189,6 +189,13 @@ her ship.
 Plain rowing boats also lie at the pier of every village, for anybody to borrow: cast one off at her bollard
 and jump in. Another takes her place, and one that is left behind somewhere disappears after a while.
 
+**Large harbours.** A harbour town lies on a wide bay: the main pier reaches far out for the largest ships, the side
+piers stand well apart for the smaller ones. Warehouses, net lofts and boat sheds line the shore, with cranes, cargo and
+nets. Some of these harbours, always the one at home, have a stone quay right round the bay, with steps out of the water and a light
+at either end; the others have a beach with landing stages. Laid out in `world/Village.cpp` (`survey`, `quayWall`,
+`landings`, `stored`), measures in `world/Quay.hpp`, meshes in `world/meshes/Harbour.cpp`. To look:
+`ocean --watch place:quay_crane@24,9,60` or `place:pier_gate@230,90,20`.
+
 **The harbour master.** Every town and harbour town has an office on the beach where the pier begins, on the paved way up
 to the square. For gold one gets there (F at the counter):
 

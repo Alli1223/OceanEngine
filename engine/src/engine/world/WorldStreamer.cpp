@@ -209,7 +209,7 @@ void WorldStreamer::runJob(ChunkKey key, int lod, bool wantScatter, uint64_t gen
 
     if (wantScatter) {
         auto scatter = std::make_shared<ChunkScatter>();
-        if (mesh.maxHeight > -10.0f) {
+        if (!islands.empty()) { // however deep it is there: piers reach a long way out
             std::vector<std::shared_ptr<const IslandLayout>> layouts;
             for (const Island& is : islands) layouts.push_back(layoutFor(is));
             scatterChunk(*m_world, hf, origin, cs, islands, layouts, *scatter);

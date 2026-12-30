@@ -207,6 +207,48 @@ HouseType netLoft() {
     return h;
 }
 
+// Along the quay of a large harbour, its gable to the water: goods go in at the wide door, or up on the hoist
+HouseType warehouse() {
+    HouseType h;
+    h.id = "warehouse";
+    h.outside = K::Warehouse;
+    h.use = HouseUse::Workshop;
+    h.half = {4.2f, 5.2f};
+    h.floor = 0.25f;
+    h.storeys = 2;
+    h.storey = 2.6f;
+    h.finish = WallFinish::Stone;
+    h.wall = {0.40f, 0.33f, 0.25f};
+    h.trim = {0.17f, 0.10f, 0.06f};
+    h.lining = {0.42f, 0.30f, 0.19f};
+    h.door = {0.24f, 0.07f, 0.045f};
+    h.roof = {RoofShape::GableZ, RoofCover::Slate, {0.15f, 0.17f, 0.20f}, 3.3f, 0.4f};
+    h.sign = HouseSign::Anchor;
+    h.shutters = h.hoist = true;
+    h.addDoor(Side::Front, 0.0f, 1.9f);
+    for (const float x : {-2.7f, 2.7f}) h.addWindow(Side::Front, x, 1.0f, 1.1f, 0.9f);
+    h.addWindow(Side::Front, 0.0f, 1.4f, 0.4f, 1.6f, 1); // where the goods are swung in
+    for (const Side side : {Side::Left, Side::Right}) h.addWindow(side, 1.6f, 1.0f, 1.2f, 0.8f), h.addWindow(side, 0.8f, 1.0f, 1.0f, 0.9f, 1);
+    h.stairs = HouseStairs{.foot = 1.4f, .z = -4.50f};
+
+    h.put(F::Counter, 2.9f, 2.2f, -kQuarter); // where the clerk writes down what comes and goes
+    for (const float z : {-2.4f, -1.6f, -0.8f}) h.put(F::Crate, -3.6f, z, 0.05f * z), h.put(F::Barrel, 3.6f, z);
+    for (const float z : {-2.0f, -1.2f}) h.put(F::Crate, -2.8f, z, -0.08f), h.put(F::Sacks, 2.7f, z, -kQuarter);
+    h.put(F::Barrel, -3.55f, 4.5f);
+    h.put(F::Barrel, -2.85f, 4.55f);
+    h.put(F::Sacks, -3.45f, 0.2f, kQuarter);
+    h.against(Side::Right, 3.9f, F::SeaChest, 1);
+    h.put(F::Cat, -1.2f, 2.6f, 0.8f, 1);
+    h.put(F::HangingLamp, 0.0f, 1.2f);
+    // The loft
+    for (const float z : {-1.2f, -0.3f, 0.6f}) h.put(F::Crate, 3.4f, z, 0.04f, 0, 1), h.put(F::Sacks, -3.4f, z, kQuarter, 0, 1);
+    h.put(F::Barrel, 3.4f, 3.6f, 0.0f, 0, 1);
+    h.put(F::Barrel, 2.6f, 4.2f, 0.0f, 0, 1);
+    h.against(Side::Left, 3.2f, F::WallNet, 0, 1);
+    h.put(F::HangingLamp, 0.0f, 0.8f, 0.0f, 0, 1);
+    return h;
+}
+
 HouseType tradingPost() {
     HouseType h;
     h.id = "trading post";

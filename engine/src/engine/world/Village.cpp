@@ -1,5 +1,6 @@
 #include "engine/world/HouseType.hpp"
 #include "engine/world/IslandFeatures.hpp"
+#include "engine/world/Quay.hpp"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -16,6 +17,10 @@ namespace {
 
 constexpr float kTwoPi = glm::two_pi<float>();
 constexpr float kDeck = 1.15f, kSection = 4.0f; // of a pier
+constexpr float kDeep = -4.8f;       // enough for ships: a galleon draws 3.3 m
+constexpr int kBerth = 8;            // sections beside a pier for a ship
+constexpr int kArm = 7;              // sections, each way at the head of a grand pier
+constexpr float kPastQuays = 32.0f;  // metres from the ends of the other piers out to that head
 
 glm::vec2 facing(float yaw) { return {std::sin(yaw), std::cos(yaw)}; }
 
@@ -42,11 +47,20 @@ struct Village {
         float radius;
     };
     std::vector<Plot> plots{};
+    std::vector<glm::vec2> doors{}; // where people come out
     std::vector<Townsperson> barbers{};
     std::optional<Townsperson> master{}; // of the harbour
     float lastGround = 0.0f; // what the house built last stands on
     float start = 0.0f; // of the pier, from the square
     glm::vec2 root{0.0f};
+    size_t stores = 0; // houses along the harbour, on top of those of the town
+
+    // The shore of a large harbour, every kQuayPiece metres from one headland to the other
+    struct Shore {
+        glm::vec2 at, back; // on the water's edge; and inland
+        float far;          // along it from the middle of the bay
+    };
+    std::vector<Shore> coast{};
 
     bool taken(glm::vec2 p, float radius) const {
         return std::ranges::any_of(plots, [&](const Plot& q) { return glm::length(p - q.centre) < q.radius + radius; });
@@ -64,6 +78,190 @@ struct Village {
         return best;
     }
 
+    // --- The shore of a large harbour
+    void survey() {
+        if (!is.largeHarbour()) return;
+        const float r = is.bayRadius, quarter = 0.5f * glm::pi<float>() * r;
+        const auto line = [&](float u) { // the bay as it was planned: half a circle, then straight out to sea
+            const float a = std::clamp(u, -quarter, quarter) / r;
+            const glm::vec2 back = -sea * std::cos(a) + along * std::sin(a);
+            return Shore{is.bay + back * r + sea * (std::abs(u) - std::min(std::abs(u), quarter)), back, u};
+        };
+        const auto edge = [&](const Shore& s) -> std::optional<float> { // how far inland of that the water really ends
+            for (float o = -16.0f; o < 18.0f; o += 0.25f)
+                if (ctx.height(s.at + s.back * o) > 0.02f) {
+                    if (ctx.height(s.at + s.back * (o + 9.0f)) < 0.85f || ctx.height(s.at + s.back * (o + 20.0f)) < 1.0f) return std::nullopt; // only a spit
+                    return o;
+                }
+            return std::nullopt;
+        };
+        std::vector<Shore> sides[2];
+        for (const size_t k : {size_t{0}, size_t{1}}) {
+            std::vector<float> in;
+            for (int i = 0; kQuayPiece * static_cast<float>(i) < quarter + 60.0f; ++i) {
+                const auto o = edge(line((k ? 1.0f : -1.0f) * kQuayPiece * static_cast<float>(i)));
+                if (!o || (!in.empty() && std::abs(*o - in.back()) > 2.5f)) break;
+                in.push_back(*o);
+            }
+            for (int pass = 0; pass < 14; ++pass)
+                for (size_t i = 1; i + 1 < in.size(); ++i) in[i] = 0.25f * in[i - 1] + 0.5f * in[i] + 0.25f * in[i + 1];
+            std::vector<glm::vec2> edges;
+            for (size_t i = 0; i < in.size(); ++i) {
+                const Shore s = line((k ? 1.0f : -1.0f) * kQuayPiece * static_cast<float>(i));
+                edges.push_back(s.at + s.back * in[i]);
+            }
+            float gone = 0.0f; // since the last one: they are evenly spaced along the shore as it really runs
+            for (size_t i = 0; i + 1 < edges.size(); ++i) {
+                const float length = glm::length(edges[i + 1] - edges[i]);
+                for (; gone < length; gone += kQuayPiece) {
+                    const float far = (k ? 1.0f : -1.0f) * kQuayPiece * static_cast<float>(sides[k].size());
+                    sides[k].push_back({glm::mix(edges[i], edges[i + 1], gone / length), line(far).back, far});
+                }
+                gone -= length;
+            }
+        }
+        for (size_t i = sides[0].size(); i-- > 1;) coast.push_back(sides[0][i]);
+        coast.insert(coast.end(), sides[1].begin(), sides[1].end());
+        const std::vector<Shore> planned = coast;
+        for (size_t i = 0; i < coast.size(); ++i) { // square to the shore as it runs
+            const glm::vec2 way = planned[std::min(i + 1, coast.size() - 1)].at - planned[i ? i - 1 : 0].at;
+            if (glm::length(way) < 0.1f) continue;
+            const glm::vec2 back = glm::normalize(glm::vec2(-way.y, way.x));
+            coast[i].back = glm::dot(back, planned[i].back) < 0.0f ? -back : back;
+        }
+    }
+    bool walled() const { return is.quayWall && coast.size() >= 45; } // where the bay runs into another there is too little shore for one
+    bool onQuay(glm::vec2 p, float margin = 0.0f) const {
+        return walled() && std::ranges::any_of(coast, [&](const Shore& s) {
+            const glm::vec2 d = p - s.at;
+            const float in = glm::dot(d, s.back), side = d.x * s.back.y - d.y * s.back.x;
+            return std::abs(side) < 0.55f * kQuayPiece + margin && in > -kQuayFace - margin && in < kQuayDepth - kQuayFace + margin;
+        });
+    }
+    float ground(glm::vec2 p) const { return onQuay(p) ? std::max(ctx.height(p), kQuayTop) : ctx.height(p); }
+    void setDown(PropKind kind, glm::vec2 p, float yaw, float scale = 1.0f) { ctx.place(kind, {p.x, ground(p) - 0.02f, p.y}, yaw, scale), ctx.clear(p, 2.2f); }
+    float toPier(glm::vec2 p) const { // from the nearest pier, and from the way on to it
+        float nearest = 1e9f;
+        for (const IslandLayout::Pier& q : ctx.layout.piers) {
+            const glm::vec2 d = p - glm::vec2(q.root.x, q.root.z);
+            nearest = std::min(nearest, glm::length(d - q.way * std::clamp(glm::dot(d, q.way), -6.0f, q.length)) - q.half);
+        }
+        return nearest;
+    }
+    float toBoat(glm::vec2 p) const { // from the nearest rowing boat
+        float nearest = 1e9f;
+        for (const IslandLayout::BoatPlace& b : ctx.layout.boats) nearest = std::min(nearest, glm::length(p - glm::vec2(b.position.x, b.position.z)));
+        return nearest;
+    }
+
+    bool byDoor(glm::vec2 p) const {
+        return std::ranges::any_of(doors, [&](glm::vec2 d) { return glm::length(p - d) < 3.4f; });
+    }
+
+    // A wall of stone all round, with a way along the top, steps down to the water and cranes
+    void quayWall() {
+        const auto deck = [&](PropKind kind, const Shore& s, float in, float yaw, float scale = 1.0f) { // in: from the face of the wall
+            const glm::vec2 p = s.at + s.back * (in - kQuayFace);
+            ctx.place(kind, {p.x, kQuayTop, p.y}, yaw, scale);
+            return p;
+        };
+        for (size_t i = 0; i < coast.size(); ++i) {
+            const Shore& s = coast[i];
+            const float out = yawFacing(-s.back);
+            const glm::vec2 face = s.at - s.back * kQuayFace;
+            ctx.place(PropKind::QuayWall, {face.x, kQuayTop + (i % 2 ? 0.012f : 0.0f), face.y}, out);
+            ctx.clear(s.at + s.back * 2.5f, 9.0f);
+            if (i == 0 || i + 1 == coast.size()) {
+                const glm::vec2 p = deck(PropKind::HarbourBeacon, s, 2.6f, yawFacing(s.back));
+                ctx.light({p.x, kQuayTop + 4.3f, p.y}, {.radius = 22.0f, .intensity = 7.0f, .flicker = 0.03f});
+                continue;
+            }
+            const float pier = toPier(face), boat = toBoat(face);
+            const size_t turn = i % 10;
+            if (turn == 2 && pier > 5.0f && boat > 5.5f) {
+                deck(PropKind::QuayStairs, s, 0.0f, out);
+                continue; // nothing in the way up
+            }
+            if (turn == 6 && pier > 8.0f && boat > 7.0f) {
+                deck(PropKind::QuayCrane, s, 1.9f, out);
+                const glm::vec2 side{-s.back.y, s.back.x};
+                if (const glm::vec2 p = s.at + s.back * 5.4f + side * 1.8f; !byDoor(p)) setDown(PropKind::CargoStack, p, out + rng.range(-0.2f, 0.2f));
+                continue;
+            }
+            if (pier < 2.5f) continue;
+            if (i % 2) deck(PropKind::Bollard, s, 0.45f, out);
+            if (i % 4 == 0) {
+                const glm::vec2 p = s.at + s.back * (0.8f - kQuayFace);
+                lampOn(p, s.back, kQuayTop);
+            }
+            if (pier < 5.0f || byDoor(s.at + s.back * 6.2f)) continue;
+            switch (turn) { // along the back, out of the way
+            case 0: deck(PropKind::NetRack, s, 9.4f, out); break;
+            case 3: deck(PropKind::TownBench, s, 9.6f, out); break;
+            case 4: deck(PropKind::AnchorPile, s, 9.0f, out + rng.range(-0.6f, 0.6f)); break;
+            case 8: deck(rng.chance(0.5f) ? PropKind::Cart : PropKind::Barrels, s, 9.0f, out + rng.range(-0.3f, 0.3f)); break;
+            default: break;
+            }
+        }
+    }
+
+    // Or a beach, with landing stages that a crane stands on
+    void landings() {
+        float last = -1e9f;
+        for (size_t i = 2; i + 2 < coast.size(); ++i) {
+            const Shore& s = coast[i];
+            const float out = yawFacing(-s.back);
+            const auto on = [&](float in) { return s.at + s.back * in; };
+            if (s.far - last > 34.0f && toPier(s.at) > 20.0f && toPier(on(-10.0f)) > 20.0f) {
+                last = s.far;
+                for (int k = 0; k < 4; ++k) {
+                    const glm::vec2 p = on(5.5f - kSection * static_cast<float>(k));
+                    ctx.place(PropKind::PierDeck, {p.x, kDeck, p.y}, out), ctx.clear(p, 5.5f);
+                }
+                const glm::vec2 side{-s.back.y, s.back.x}, crane = on(-6.2f), cargo = on(-0.5f) + side * 2.2f;
+                ctx.place(PropKind::QuayCrane, {crane.x, kDeck, crane.y}, out);
+                ctx.place(PropKind::CargoStack, {cargo.x, kDeck, cargo.y}, out + 0.5f * glm::pi<float>());
+                for (const float k : {-1.0f, 1.0f}) {
+                    bollards(on(-8.0f) + side * (3.4f * k), out);
+                    lampOn(on(-2.4f) + side * (3.5f * k), -side * k);
+                }
+                setDown(PropKind::AnchorPile, on(6.6f) + side * 6.0f, out + 0.7f);
+                setDown(PropKind::Rowboat, on(4.6f) - side * 6.5f, out + 0.4f);
+                continue;
+            }
+            if (s.far - last < 9.0f || toPier(s.at) < 9.0f || byDoor(on(7.8f))) continue;
+            if (i % 5 == 1) setDown(PropKind::NetRack, on(7.6f), out);
+            if (i % 5 == 3) setDown(rng.chance(0.5f) ? PropKind::CargoStack : PropKind::Barrels, on(8.0f), out + rng.range(-0.4f, 0.4f));
+        }
+    }
+
+    // Warehouses, net lofts and boat sheds, side by side along the shore
+    void stored() {
+        static constexpr std::array kinds{PropKind::Warehouse, PropKind::Warehouse, PropKind::NetLoft, PropKind::Warehouse, PropKind::BoatShed};
+        const size_t before = plots.size();
+        for (const float side : {-1.0f, 1.0f}) {
+            size_t turn = side > 0.0f ? 0 : 1;
+            int built = 0;
+            float next = 20.0f;
+            for (float u = next; built < 6 && u < 150.0f; u += 1.0f) {
+                if (u < next) continue;
+                const auto near = std::ranges::min_element(coast, {}, [&](const Shore& s) { return std::abs(s.far - side * u); });
+                if (near == coast.end() || std::abs(near->far - side * u) > 0.6f * kQuayPiece) break;
+                const HouseType& type = *houseType(kinds[turn % kinds.size()]);
+                const glm::vec2 way{near->back.y, -near->back.x};
+                const float slip = side * u - near->far, front = type.half.y + type.porch + 1.3f * type.floor;
+                const glm::vec2 p = near->at + way * (glm::dot(way, along) < 0.0f ? -slip : slip) + near->back * (kQuayDepth - kQuayFace + 1.6f + front);
+                if (toPier(p) < type.half.x + 3.0f || taken(p, type.footprint() - 0.6f) || glm::length(p - square) < 11.5f + type.footprint()) continue;
+                bool free = true; // of the streets
+                for (const float x : {-1.0f, -0.5f, 0.0f, 0.5f, 1.0f})
+                    for (const float z : {-1.0f, -0.4f, 0.3f, 1.0f}) free = free && is.streetDistance(p + way * (x * (type.half.x + 0.7f)) + near->back * (z * (type.half.y + 0.5f))) > 0.35f;
+                if (!free || !build(type, p, yawFacing(-near->back), p - near->back * (front + 1.0f), true)) continue;
+                ++built, ++turn, next = u + type.footprint();
+            }
+        }
+        ctx.layout.stores = stores = plots.size() - before;
+    }
+
     // --- Pier: from the top of the beach to water deep enough for ships
     void lampOn(glm::vec2 post, glm::vec2 arm, float height = kDeck) { ctx.lantern({post.x, height, post.y}, std::atan2(-arm.y, arm.x)); }
     void bollards(glm::vec2 p, float yaw) { ctx.place(PropKind::Bollard, {p.x, kDeck, p.y}, yaw); }
@@ -72,7 +270,7 @@ struct Village {
     template <class On> void boatPlaces(const On& on, float half, float side, int shore, int count) {
         for (float s = 1.0f; s < static_cast<float>(shore) + 1.0f && count > 0; s += 0.25f) {
             const auto spot = [&](float ahead) { return on(s + ahead / kSection, side * (half + 1.45f)); };
-            if (std::ranges::any_of(std::array{-3.2f, 0.0f, 3.2f}, [&](float a) { return ctx.height(spot(a)) > -1.1f; })) continue;
+            if (std::ranges::any_of(std::array{-3.2f, 0.0f, 3.2f}, [&](float a) { return ctx.height(spot(a)) > -1.1f || onQuay(spot(a), 1.0f); })) continue;
             const glm::vec2 post = on(s + 3.6f / kSection, side * (half - 0.23f)), p = spot(0.0f);
             bollards(post, yawFacing(sea));
             ctx.layout.boats.push_back({{p.x, 0.0f, p.y}, std::atan2(sea.x, sea.y), {post.x, kDeck + 0.36f, post.y}});
@@ -80,9 +278,25 @@ struct Village {
         }
     }
 
+    // Where another pier stands, if there is deep water for a ship on its outer side
+    struct Quay {
+        glm::vec2 foot;
+        int shore, sections;
+        float reach; // how far out it ends, from the square
+    };
+    std::optional<Quay> quayAt(float aside) const {
+        const float outer = aside < 0.0f ? -1.0f : 1.0f;
+        float from = 0.0f;
+        while (from < 140.0f && ctx.height(square + along * aside + sea * from) > 0.95f) from += 0.5f;
+        const glm::vec2 foot = square + along * aside + sea * (from - 1.0f);
+        auto deep = [&](int s) { return std::ranges::all_of(std::array{2.0f, 6.0f, 11.0f}, [&](float side) { return ctx.height(foot + sea * (kSection * static_cast<float>(s)) + along * (outer * side)) < kDeep; }); };
+        int shore = 3;
+        while (shore < 24 && !(deep(shore) && deep(shore + kBerth / 2) && deep(shore + kBerth))) ++shore;
+        if (shore == 24) return std::nullopt; // no use to anybody
+        return Quay{foot, shore, shore + kBerth, from - 1.0f + kSection * static_cast<float>(shore + kBerth)};
+    }
+
     void pier() {
-        constexpr float kDeep = -4.8f; // a galleon draws 3.3 m
-        constexpr int kBerth = 8;      // sections
         const bool grand = size.pier == PierKind::Grand;
         const float half = grand ? 3.75f : 1.25f;
         while (start < 90.0f && ctx.height(square + sea * start) > 0.95f) start += 0.5f;
@@ -93,7 +307,10 @@ struct Village {
         };
         int shore = 4;
         while (shore < 20 && !deep(kSection * static_cast<float>(shore))) ++shore;
-        const int sections = shore + kBerth + (grand ? 3 : 0);
+        int sections = shore + kBerth + (grand ? 3 : 0);
+        if (grand) // its head lies well outside the other piers: the biggest ships are longer than the way between those
+            for (const float aside : is.quays)
+                if (const auto other = aside != 0.0f ? quayAt(aside) : std::nullopt) sections = std::max(sections, static_cast<int>(std::ceil((other->reach + kPastQuays - start + 1.0f) / kSection)));
         const float yaw = yawFacing(sea);
         auto on = [&](float s, float side) { return root + sea * (kSection * s) + along * side; };
         for (int i = 0; i < sections; ++i) {
@@ -113,7 +330,7 @@ struct Village {
         for (int i = shore - 2; i < shore + kBerth; ++i)
             for (const float side : {1.0f, -1.0f}) bollards(on(static_cast<float>(i) + 0.88f, side * (half - 0.23f)), yaw);
         const glm::vec2 berth = on(static_cast<float>(shore) + 0.5f * kBerth, half);
-        ctx.layout.berth = Berth{{berth.x, kDeck, berth.y}, along, sea, kSection * (last - static_cast<float>(shore) - 0.5f * kBerth), grand ? 20.0f : 0.0f};
+        ctx.layout.berth = Berth{{berth.x, kDeck, berth.y}, along, sea, kSection * (last - static_cast<float>(shore) - 0.5f * kBerth), grand ? kSection * kArm : 0.0f};
         ctx.layout.berths.push_back(*ctx.layout.berth);
         ctx.layout.piers.push_back({{root.x, kDeck, root.y}, sea, kSection * last, half});
 
@@ -131,8 +348,8 @@ struct Village {
         };
         if (size.pier == PierKind::Hooked) arm(-1.0f, rng.rangeInt(2, 4)); // on the side where no big ship lies
         if (!grand) return;
-        for (const float side : {-1.0f, 1.0f}) arm(side, 5);
-        ctx.layout.head = Berth{{end.x, kDeck, end.y}, sea, along, half + 5.0f * kSection, 0.0f, true}; // behind the arms a ship is hard to get out
+        for (const float side : {-1.0f, 1.0f}) arm(side, kArm);
+        ctx.layout.head = Berth{{end.x, kDeck, end.y}, sea, along, half + kSection * kArm, 0.0f, true}; // behind the arms a ship is hard to get out
         const glm::vec2 gate = on(0.6f, 0.0f);
         ctx.place(PropKind::PierGate, {gate.x, kDeck, gate.y}, yaw);
         for (const float side : {-1.0f, 1.0f}) ctx.light({gate.x + along.x * side * 3.0f, kDeck + 3.0f, gate.y + along.y * side * 3.0f}, {.radius = 11.0f, .intensity = 3.0f});
@@ -153,18 +370,12 @@ struct Village {
 
     // --- Another pier, plain and straight, with room for a ship on its outer side
     void quay(float aside) {
-        constexpr float kDeep = -4.8f, kHalf = 1.25f;
-        constexpr int kBerth = 8;
+        const auto plan = quayAt(aside);
+        if (!plan) return;
+        constexpr float kHalf = 1.25f;
         const float outer = aside < 0.0f ? -1.0f : 1.0f;
-        float from = 0.0f;
-        while (from < 140.0f && ctx.height(square + along * aside + sea * from) > 0.95f) from += 0.5f;
-        const glm::vec2 foot = square + along * aside + sea * (from - 1.0f);
-        auto on = [&](float s, float side) { return foot + sea * (kSection * s) + along * side; };
-        auto deep = [&](int s) { return std::ranges::all_of(std::array{2.0f, 6.0f, 11.0f}, [&](float side) { return ctx.height(on(static_cast<float>(s), outer * side)) < kDeep; }); };
-        int shore = 3;
-        while (shore < 24 && !(deep(shore) && deep(shore + kBerth / 2) && deep(shore + kBerth))) ++shore;
-        if (shore == 24) return; // no use to anybody
-        const int sections = shore + kBerth;
+        const auto [foot, shore, sections, reach] = *plan;
+        auto on = [&, foot = foot](float s, float side) { return foot + sea * (kSection * s) + along * side; };
         const float yaw = yawFacing(sea);
         for (int i = 0; i < sections; ++i) {
             const glm::vec2 p = on(static_cast<float>(i) + 0.5f, 0.0f);
@@ -199,6 +410,7 @@ struct Village {
         lastGround = ground;
         plots.push_back({p, footprint});
         const glm::vec2 door = ctx.house(type, {p.x, ground, p.y}, yaw);
+        doors.push_back(door);
         for (const Furnishing& f : type.furniture) // a barber stands behind their chair
             if (f.kind == Furniture::BarberChair) {
                 const glm::vec2 local = glm::vec2(f.at.x, f.at.z) - 0.70f * facing(f.yaw), at = p + side * local.x + front * local.y;
@@ -217,7 +429,7 @@ struct Village {
         const float wall = type.half.y + type.porch, doorAt = type.mainDoor().at;
         for (const float s : {-1.0f, 1.0f}) {
             const float reach = s * type.half.x - doorAt; // room between the steps and the corner
-            if (!style.gardens.empty() && std::abs(reach) > 2.3f && rng.chance(0.8f)) {
+            if (!style.gardens.empty() && !(shore && type.use == HouseUse::Workshop) && std::abs(reach) > 2.3f && rng.chance(0.8f)) {
                 const PropKind kind = style.gardens[static_cast<size_t>(rng.rangeInt(0, static_cast<int>(style.gardens.size()) - 1))];
                 const bool bed = kind == PropKind::FlowerBed;
                 const glm::vec2 q = p + side * (s * type.half.x - s * (bed ? 0.9f : 0.6f)) + front * (wall + (bed ? 0.62f : 1.7f));
@@ -258,12 +470,12 @@ struct Village {
                 plots[before].radius = type.footprint() + 0.6f;
                 // Out in front, towards the water: a boat on the sand, and somewhere to sit and watch the ships
                 const glm::vec2 boat = p + sea * (type.half.x + 2.6f) + along * side * 1.2f, seat = p + sea * (type.half.x + 0.75f) - along * side * 1.6f;
-                if (ctx.height(boat) > 0.35f) ctx.placeOnGround(PropKind::Rowboat, boat, yawFacing(sea) + 0.4f * side, 1.0f, 0.05f), ctx.clear(boat, 2.5f);
-                ctx.placeOnGround(PropKind::TownBench, seat, yawFacing(sea));
+                if (ctx.height(boat) > 0.35f && !onQuay(boat, 1.5f)) ctx.placeOnGround(PropKind::Rowboat, boat, yawFacing(sea) + 0.4f * side, 1.0f, 0.05f), ctx.clear(boat, 2.5f);
+                setDown(PropKind::TownBench, seat, yawFacing(sea));
                 const glm::vec2 cask = p - sea * (type.half.x + 0.9f) - along * side * 1.4f;
                 ctx.placeOnGround(PropKind::Barrels, cask, yaw, 0.85f);
                 const glm::vec2 lamp = on(back - type.half.x - 0.6f, side * (half + 1.0f));
-                if (ctx.height(lamp) > 0.6f) lampOn(lamp, -along * side, ctx.height(lamp) - 0.05f);
+                if (ground(lamp) > 0.6f) lampOn(lamp, -along * side, ground(lamp) - 0.05f);
                 break;
             }
         if (!master) return;
@@ -279,9 +491,9 @@ struct Village {
         // Which house comes next: a tavern and a shop first, in a town more of them later on
         size_t landmark = 0, turn = 0;
         std::array<PropKind, 3> lately{PropKind::Count, PropKind::Count, PropKind::Count};
-        const auto wanted = static_cast<size_t>(is.houses);
+        const size_t wanted = static_cast<size_t>(is.houses) + stores;
         auto next = [&]() -> const HouseType* {
-            const bool special = landmark < style.landmarks.size() ? landmark * 2 < wanted : !style.landmarks.empty() && plots.size() >= 8 * landmark;
+            const bool special = landmark < style.landmarks.size() ? landmark * 2 < wanted - stores : !style.landmarks.empty() && plots.size() - stores >= 8 * landmark;
             PropKind kind = PropKind::Count;
             if (special) kind = style.landmarks[landmark++ % style.landmarks.size()];
             else
@@ -418,10 +630,10 @@ struct Village {
         const glm::vec2 post = around(seaAngle + 0.36f, 8.2f);
         ctx.placeOnGround(PropKind::SignPost, post, dockYaw);
         { // The merchant, at the landward end of the pier: nobody carries a crate further than they must
-            const glm::vec2 board = root - sea * 2.6f - along * 3.1f, stand = root - sea * 1.7f - along * 2.0f, face = glm::normalize(1.2f * along - sea);
+            const glm::vec2 board = root - sea * 2.6f - along * 3.1f, spot = root - sea * 1.7f - along * 2.0f, face = glm::normalize(1.2f * along - sea);
             ctx.placeOnGround(PropKind::NoticeBoard, board, yawFacing(along));
-            ctx.clear(stand, 2.6f);
-            ctx.layout.people.push_back({TownRole::Merchant, {stand.x, std::max(ctx.height(stand), 0.0f), stand.y}, yawFacing(face), hashCombine(is.seed, 79)});
+            ctx.clear(spot, 2.6f);
+            ctx.layout.people.push_back({TownRole::Merchant, {spot.x, std::max(ground(spot), 0.0f), spot.y}, yawFacing(face), hashCombine(is.seed, 79)});
         }
         if (festoons) {
             constexpr int kPoles = 6;
@@ -543,7 +755,7 @@ struct Village {
             if (h < 0.9f || h > 1.6f) continue;
             ctx.lantern({p.x, h - 0.05f, p.y}, std::atan2(-sea.y, sea.x));
         }
-        if (style.beachedBoat)
+        if (style.beachedBoat && !walled())
             for (float s : {13.0f, -13.0f}) {
                 glm::vec2 p = square + along * s;
                 for (int step = 0; step < 120 && ctx.height(p) > 1.0f; ++step) p += sea * 0.75f;
@@ -564,13 +776,19 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style) {
     else ctx.placeOnGround(style.centrepiece, v.square, v.rng.range(0.0f, kTwoPi));
     if (style.campfire) ctx.campfire(v.square + v.along * 5.5f);
     ctx.clear(v.square, 8.5f);
+    v.survey();
     v.pier();
     const Rng asBefore = ctx.rng; // the rest of the village does not depend on how many piers there are
     for (const float aside : v.is.quays)
         if (aside != 0.0f) v.quay(aside);
     ctx.rng = asBefore;
     v.harbour();
-    ctx.rng = asBefore; // nor on the harbour master
+    if (!v.coast.empty()) {
+        v.stored();
+        if (v.walled()) v.quayWall();
+        else v.landings();
+    }
+    ctx.rng = asBefore; // nor on the harbour master and what lies round the harbour
     v.houses();
     v.marketSquare();
     v.streets();

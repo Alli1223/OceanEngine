@@ -104,14 +104,22 @@ bool pierWithinReach(const BoatState& boat, const WorldColliders& colliders) {
     return false;
 }
 
+namespace {
+// The berths beside a pier are as long as a galleon: a longer ship keeps her stern out of the shallows
+float further(uint16_t type, const Berth& berth) { return berth.across ? 0.0f : std::max(boatModel(type).halfLength - 27.0f, 0.0f); }
+} // namespace
+
+bool fits(uint16_t type, const Berth& berth) {
+    return berth.arm <= 0.0f || further(type, berth) + boatModel(type).halfLength < berth.head - 3.5f;
+}
+
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders) {
     const float off = boatModel(boat.type).halfBeam + 0.3f;
     BoatState b;
     b.id = boat.id;
     b.type = boat.type;
-    // The berths beside a pier are as long as a galleon: a longer ship keeps her stern out of the shallows
-    const float further = berth.across ? 0.0f : std::max(boatModel(boat.type).halfLength - 27.0f, 0.0f);
-    b.position = {berth.edge.x + berth.out.x * off + berth.sea.x * further, 0.0f, berth.edge.z + berth.out.y * off + berth.sea.y * further};
+    const float ahead = further(boat.type, berth);
+    b.position = {berth.edge.x + berth.out.x * off + berth.sea.x * ahead, 0.0f, berth.edge.z + berth.out.y * off + berth.sea.y * ahead};
     b.rotation = glm::angleAxis(std::atan2(berth.out.y, -berth.out.x), glm::vec3(0, 1, 0));
     tieAlongside(b, 1.0f, colliders);
     boat = b;

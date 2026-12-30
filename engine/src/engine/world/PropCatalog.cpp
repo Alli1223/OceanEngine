@@ -327,6 +327,14 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::PaddyWater, "water of a rice paddy", 900, 0, 0, 0, [](B& b, int) { meshPaddyWater(b); }, true, false, true},
     {K::Scarecrow, "scarecrow", 350, 90, 0, 0, [](B& b, int) { meshScarecrow(b); }},
     {K::Crane, "crane", 350, 70, 0, 0, [](B& b, int) { meshCrane(b); }},
+    houseOutside<K::Warehouse>("warehouse"), houseInside<K::WarehouseInside>("inside of the warehouse"),
+    {K::QuayWall, "quay wall", 1500, 200, 0, 0, [](B& b, int) { meshQuayWall(b); }},
+    {K::QuayStairs, "quay stairs", 700, 120, 0, 0, [](B& b, int) { meshQuayStairs(b); }},
+    {K::QuayCrane, "quay crane", 1500, 300, 0, 0, [](B& b, int) { meshQuayCrane(b); }},
+    {K::CargoStack, "cargo", 400, 80, 0, 0, [](B& b, int) { meshCargoStack(b); }},
+    {K::NetRack, "nets", 400, 80, 0, 0, [](B& b, int) { meshNetRack(b); }},
+    {K::AnchorPile, "anchor and chain", 350, 60, 0, 0, [](B& b, int) { meshAnchorPile(b); }},
+    {K::HarbourBeacon, "harbour light", 1800, 300, 0, 0, [](B& b, int) { meshHarbourBeacon(b); }},
 }};
 // clang-format on
 

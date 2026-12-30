@@ -188,6 +188,10 @@ struct Settling {
             case K::Laundry:
             case K::Cart:
             case K::Rowboat: if (inTown || p.kind == K::Rowboat) add(D::Tend, local(0.0f, p.kind == K::Cart ? 1.5f : p.kind == K::Rowboat ? 0.0f : 0.85f) + (p.kind == K::Rowboat ? glm::vec3(c, 0.0f, -s) * 1.1f : glm::vec3(0.0f)), p.kind == K::Rowboat ? yaw - 0.5f * kHalfTurn : yaw + kHalfTurn, 0.9f, {}, -1, -1, p.kind); break;
+            case K::QuayCrane: add(D::Tend, local(1.35f, -1.3f), yaw - 0.5f * kHalfTurn, 0.8f, {}, -1, -1, p.kind); break;
+            case K::CargoStack: add(D::Tend, local(0.1f, 1.35f), yaw + kHalfTurn, 0.9f, {}, -1, -1, p.kind); break;
+            case K::NetRack: add(D::Tend, local(0.4f, 0.75f), yaw + kHalfTurn, 0.9f, {}, -1, -1, p.kind); break;
+            case K::HarbourBeacon: add(D::Look, local(0.0f, -2.2f), yaw + kHalfTurn, 1.0f); break;
             case K::SignPost: add(D::Look, local(0.5f, 0.8f), yaw, 0.8f); break;
             case K::Lighthouse: add(D::Look, local(0.6f, 3.4f), yaw, 1.0f); break;
             default: break;

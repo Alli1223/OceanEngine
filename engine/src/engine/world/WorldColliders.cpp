@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/world/HouseType.hpp"
+#include "engine/world/Quay.hpp"
 #include "engine/world/RicePaddy.hpp"
 #include "engine/world/RockPool.hpp"
 #include "engine/world/VillageLife.hpp"
@@ -37,6 +38,12 @@ Solid propSolid(PropKind kind) {
     case K::Dock: return {{0.0f, -2.75f, 0.0f}, {1.25f, 2.75f, 2.0f}};
     case K::PierDeck: return {{0.0f, -2.75f, 0.0f}, {3.75f, 2.75f, 2.0f}};
     case K::HarbourCrane: return {{0.0f, 1.6f, 0.0f}, {0.62f, 1.6f, 0.62f}};
+    case K::QuayWall: return {{0.0f, -3.5f, -5.5f}, {2.13f, 3.5f, 5.5f}};
+    case K::QuayCrane: return {{0.0f, 1.8f, -0.75f}, {0.85f, 2.0f, 1.85f}};
+    case K::CargoStack: return {{0.0f, 0.55f, 0.0f}, {1.45f, 0.6f, 0.85f}};
+    case K::NetRack: return {{0.0f, 0.9f, 0.0f}, {1.75f, 1.0f, 0.16f}};
+    case K::AnchorPile: return {{0.0f, 0.35f, 0.0f}, {0.95f, 0.4f, 0.65f}};
+    case K::HarbourBeacon: return {{0.0f, 2.2f, 0.0f}, {1.0f, 2.6f, 1.0f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
     case K::BambooPole: return {{0.0f, 1.2f, 0.0f}, {0.20f, 1.2f, 0.20f}};
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
@@ -142,6 +149,14 @@ std::vector<Solid> paddySolids() { // four banks and the mud between them
     }
     return all;
 }
+std::vector<Solid> quayStairSolids() { // down along the wall into the water (meshQuayStairs)
+    std::vector<Solid> all;
+    for (int i = 0; i < kQuaySteps; ++i) {
+        const float top = -kQuayRise * static_cast<float>(i + 1);
+        all.push_back({{quayStep(i), 0.5f * (top - 7.0f), 0.5f * kQuayStairs}, {0.5f * kQuayRun, 0.5f * (top + 7.0f), 0.5f * kQuayStairs}});
+    }
+    return all;
+}
 std::vector<Solid> bridgeSolids() { // slabs along the arch (meshArchedBridge), and its rails
     std::vector<Solid> all;
     constexpr float kHalf = 4.1f, kRise = 0.95f;
@@ -225,7 +240,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);

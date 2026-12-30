@@ -461,7 +461,8 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     }
 
     const float stick = p.grounded && p.mode == PlayerMode::Walk ? 0.35f : 0.0f; // follow the ground downhill
-    p.grounded = body.velocity.y <= 0.0f && body.position.y <= ground + stick;
+    const bool foothold = p.mode == PlayerMode::Swim && body.position.y < ground; // steps out of the water, on a rising wave as well
+    p.grounded = (body.velocity.y <= 0.0f || foothold) && body.position.y <= ground + stick;
     if (p.grounded) {
         body.position.y = ground;
         body.velocity.y = 0.0f;

@@ -325,6 +325,7 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
         if (is.village) {
             const float away = is.townDistance(p);
             wild = smoothstep(-2.0f, 42.0f, away);
+            if (is.largeHarbour()) wild *= smoothstep(26.0f, 62.0f, is.bayDistance(p)); // room for quays and warehouses all round the bay
             // It climbs gently from behind the square, with a hump here and there.
             const float inland = std::min(glm::dot(is.square - p, is.villageDir) - 15.0f, 2.0f * is.townHalf.y + 10.0f);
             if (inland > 0.0f && away < 70.0f)
@@ -366,18 +367,24 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
     float h = -wp.shelfDepth * shelf * (0.85f + 0.3f * m_noise(p * 0.03f));
     h -= 0.012f * u;
     h += 0.15f * m_detailNoise(p * 0.35f) * (1.0f - shelf); // sand ripples
+    const float dredged = is.largeHarbour() ? -7.7f : -5.9f;
+    float inBay = 0.0f; // of a large harbour: an even bed for its piers, and deep water all along the wall if it has one
+    if (is.largeHarbour()) {
+        inBay = (1.0f - smoothstep(6.0f, 20.0f, is.bayDistance(p))) * (1.0f - smoothstep(45.0f, 110.0f, glm::dot(p - is.bay, is.villageDir)));
+        if (is.quayWall) h += (std::min(h, dredged) - h) * inBay * smoothstep(0.0f, 11.0f, u);
+    }
     if (is.village) { // a channel for ships, deep enough for a galleon, through the bay to the pier
         const float aside = segmentDistance(p, is.bay - is.villageDir * std::max(is.bayRadius * 0.35f, is.bayRadius - 31.0f), is.bay + is.villageDir * R);
-        h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(is.channel, is.channel + 13.0f, aside)) * smoothstep(0.0f, 11.0f, u);
+        h += (std::min(h, dredged) - h) * (1.0f - smoothstep(is.channel, is.channel + 13.0f, aside)) * smoothstep(0.0f, 11.0f, u);
         for (const float quay : is.quays) { // and one along the outer side of every other pier
             if (quay == 0.0f) continue;
             const float lane = quay + std::copysign(8.0f, quay), inland = std::sqrt(std::max(is.bayRadius * is.bayRadius - lane * lane, 0.0f)) - 31.0f;
             const glm::vec2 from = is.bay + glm::vec2(-is.villageDir.y, is.villageDir.x) * lane;
             const float off = segmentDistance(p, from - is.villageDir * inland, from + is.villageDir * R);
-            h += (std::min(h, -5.9f) - h) * (1.0f - smoothstep(15.0f, 28.0f, off)) * smoothstep(0.0f, 11.0f, u);
+            h += (std::min(h, dredged) - h) * (1.0f - smoothstep(15.0f, 28.0f, off)) * smoothstep(0.0f, 11.0f, u);
         }
     }
-    const float floorMix = smoothstep(wp.shelfWidth, wp.shelfWidth + wp.slopeWidth, u);
+    const float floorMix = smoothstep(wp.shelfWidth, wp.shelfWidth + wp.slopeWidth, u) * (1.0f - inBay);
     return h + (seabed(p) - h) * floorMix;
 }
 
