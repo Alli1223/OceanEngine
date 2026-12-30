@@ -472,8 +472,10 @@ std::optional<Placement> GameClient::placement() const {
 
 void GameClient::learnOf(Shot shot) {
     const auto known = std::ranges::find_if(m_shots, [&](const Shot& s) { return s.id == shot.id && s.fired == shot.fired; });
-    if (known == m_shots.end()) m_shots.push_back(shot);
-    else if (known->end == ShotEnd::Flying) *known = shot; // otherwise an old packet has overtaken a new one
+    if (known == m_shots.end()) {
+        if (!shot.salvo || shot.shooter != m_id) shot.heard = m_viewTime; // our own have been shown already
+        m_shots.push_back(shot);
+    } else if (known->end == ShotEnd::Flying) shot.heard = known->heard, *known = shot; // otherwise an old packet has overtaken a new one
 }
 
 void GameClient::updateShots() {

@@ -1076,8 +1076,8 @@ void rowboatAboard() {
 
 // Behind a ship under full sail, with a real server
 void rowboatTow() {
+    std::mutex mutex; // outlives the threads
     std::vector<std::jthread> threads;
-    std::mutex mutex;
     for (const std::string_view id : {"sloop", "galleon", "great-britain"})
         threads.emplace_back([&, id] {
             SessionConfig c = openSea(1.0f);
@@ -1116,8 +1116,8 @@ void rowboatTow() {
 
 // Hauled round from the stern to the ladder of a ship at anchor; left behind; and up onto a pier.
 void rowboatErrands() {
+    std::mutex mutex; // outlives the threads
     std::vector<std::jthread> threads;
-    std::mutex mutex;
     for (const std::string_view id : {"sloop", "galleon", "barge", "junk", "war-galleon", "great-britain"})
         threads.emplace_back([&, id] {
             SessionConfig c = openSea(0.7f);
@@ -1247,8 +1247,14 @@ void harbourTrade() {
     JobSystem jobs{2};
     GameClient client(jobs);
     client.connect({0x7f000001, server.port()}, "Tester");
+    auto last = std::chrono::steady_clock::now();
     auto run = [&](float seconds, PlayerControls controls = {}) {
-        for (float t = 0.0f; t < seconds; t += 0.01f) client.update(0.01f, controls), controls.order = 0, controls.use = false, std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        while (last < until) { // a sleep takes longer than it says: told less than has passed, the client would show things ever later
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            const auto now = std::chrono::steady_clock::now();
+            client.update(std::chrono::duration<float>(now - std::exchange(last, now)).count(), controls), controls.order = 0, controls.use = false;
+        }
     };
     run(4.0f);
     if (!client.playing()) return check(false, "aboard");
@@ -5683,7 +5689,7 @@ void sharedWeapons() {
     SessionConfig c = openSea(0.2f);
     c.ship = shipType("galleon");
     GameServer server(c);
-    server.setConditions({.latency = 0.04f, .jitter = 0.01f, .loss = 0.05f});
+    server.setConditions({.latency = 0.12f, .jitter = 0.01f, .loss = 0.05f});
     if (!server.start(0)) return check(false, "server starts");
     JobSystem jobs{3};
     std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
@@ -5740,7 +5746,7 @@ void sharedWeapons() {
     const uint32_t corrections = clients[0].stats().corrections;
     fires("pistol", 0.2, 0.8);
     std::printf("  a pistol: %zu shots seen, flung at %.1f m/s, %d balls left, %u corrections\n", seen.size(), d(flung), clients[1].adventure().arsenal.left(Ammo::Ball), clients[0].stats().corrections - corrections);
-    check(seen.size() == 1 && effects.contains(PropKind::GunSmoke), "the other sees it go off");
+    check(seen.size() == 1 && effects.contains(PropKind::GunSmoke) && effects.contains(PropKind::GunFlash), "the other sees it go off, however late they hear of it");
     check(most == 1, "whoever fires sees one shot, not theirs and the server's");
     check(flung > 2.0f, "and is sent flying");
     check(clients[1].adventure().arsenal.left(Ammo::Ball) == kMostAmmo - 1 && clients[0].stats().corrections - corrections <= 1, "one ball less for the crew, and it went as predicted");
@@ -5749,16 +5755,17 @@ void sharedWeapons() {
     std::printf("  an arrow: flung at %.1f m/s\n", d(flung));
     check(seen.size() == before + 1 && flung > 1.5f, "an arrow does it, too");
     place(4.0f);
+    effects.clear();
     fires("blunderbuss", 0.2, 0.8);
     std::printf("  a blunderbuss: %zu shots, flung at %.1f m/s\n", seen.size() - before, d(flung));
     check(seen.size() == before + weapons()[Armed::weaponType("blunderbuss")].pellets && flung > 4.0f, "a whole charge");
+    check(effects.contains(PropKind::GunFlash), "and a flash");
     place(1.5f);
     fires("cutlass", 0.2, 0.8);
     const float cut = flung;
     hands[1].tool = Tool::Weapon, hands[1].weapon = 0, hands[1].aim = true;
     place(1.5f);
     fires("cutlass", 0.2, 0.8);
-    check(effects.contains(PropKind::GunFlash), "and a flash"); // of 0.09 s: a lost packet can hide any one of them
     std::printf("  a cutlass: flung at %.1f m/s, on guard at %.1f m/s\n", d(cut), d(flung));
     check(cut > 1.5f && flung < 0.5f * cut, "a stroke, and one that is parried");
 }
