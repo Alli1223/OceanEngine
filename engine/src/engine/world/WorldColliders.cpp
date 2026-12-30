@@ -176,6 +176,7 @@ struct WorldColliders::Shared {
     struct Chunk {
         std::vector<Solid> solids;
         std::vector<glm::vec3> posts, thickets;
+        std::vector<Ladder> ladders;
         struct House {
             const HouseType* type;
             glm::vec3 origin;
@@ -245,6 +246,7 @@ struct WorldColliders::Shared {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
                     if (kind == PropKind::Bollard) chunk->posts.push_back(position + glm::vec3(0.0f, 0.36f * scale, 0.0f));
+                    if (kind == PropKind::PierLadder) chunk->ladders.push_back({position, {std::sin(yaw), std::cos(yaw)}});
                     if (const float r = thicket(kind); r > 0.0f) chunk->thickets.push_back({position.x, position.z, r * scale});
                     if (house) chunk->houses.push_back({house, position, yaw});
                     for (const Solid& shape : shapes) {
@@ -379,6 +381,18 @@ void WorldColliders::gatherRoofs(glm::vec2 p, float radius, const std::function<
             if (const Shared::Chunk* chunk = m_shared->find(x, z))
                 for (const Shared::Chunk::House& h : chunk->houses)
                     if (glm::length(p - glm::vec2(h.origin.x, h.origin.z)) < radius + glm::length(h.type->half)) found(*h.type, h.origin, h.yaw);
+}
+
+std::optional<WorldColliders::Ladder> WorldColliders::ladder(glm::vec2 p, float radius) const {
+    const glm::ivec2 lo = glm::ivec2(glm::floor((p - radius) / kChunk)), hi = glm::ivec2(glm::floor((p + radius) / kChunk));
+    std::optional<Ladder> best;
+    std::scoped_lock lock(m_shared->mutex);
+    for (int z = lo.y; z <= hi.y; ++z)
+        for (int x = lo.x; x <= hi.x; ++x)
+            if (const Shared::Chunk* chunk = m_shared->find(x, z))
+                for (const Ladder& l : chunk->ladders)
+                    if (const float d = glm::length(p - glm::vec2(l.top.x, l.top.z)); d < radius) radius = d, best = l;
+    return best;
 }
 
 void WorldColliders::gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const {

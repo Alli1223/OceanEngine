@@ -335,6 +335,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::NetRack, "nets", 400, 80, 0, 0, [](B& b, int) { meshNetRack(b); }},
     {K::AnchorPile, "anchor and chain", 350, 60, 0, 0, [](B& b, int) { meshAnchorPile(b); }},
     {K::HarbourBeacon, "harbour light", 1800, 300, 0, 0, [](B& b, int) { meshHarbourBeacon(b); }},
+    {K::PierLadder, "pier ladder", 500, 80, 0, 0, [](B& b, int) { meshPierLadder(b); }},
 }};
 // clang-format on
 

@@ -393,6 +393,24 @@ struct Village {
         ctx.layout.piers.push_back({{foot.x, kDeck, foot.y}, sea, kSection * last, kHalf});
     }
 
+    // Ladders on the sides of every pier, for whoever falls in. On the arms only behind: ships lie in front.
+    void ladders() {
+        const std::vector<IslandLayout::Pier> piers = ctx.layout.piers;
+        for (const IslandLayout::Pier& pier : piers) {
+            const bool arm = glm::dot(pier.way, sea) < 0.5f;
+            const glm::vec2 foot{pier.root.x, pier.root.z}, across{-pier.way.y, pier.way.x};
+            for (const float side : {-1.0f, 1.0f}) {
+                const glm::vec2 out = across * side;
+                if (arm && glm::dot(out, sea) > 0.0f) continue;
+                for (float s = (arm ? 1.2f : 2.2f) * kSection; s < pier.length - 1.0f; s += (arm ? 3.0f : 4.0f) * kSection) { // between the piles, bollards and benches
+                    const glm::vec2 p = foot + pier.way * s + out * pier.half, water = p + out * 0.6f;
+                    if (ctx.height(water) > -1.0f || onQuay(water, 0.3f) || toBoat(water) < 3.2f) continue;
+                    ctx.place(PropKind::PierLadder, {p.x, pier.root.y, p.y}, yawFacing(out));
+                }
+            }
+        }
+    }
+
     // --- Houses
     // way: where its path leads, instead of the nearest street. shore: down on the beach
     bool build(const HouseType& type, glm::vec2 p, float yaw, std::optional<glm::vec2> way = std::nullopt, bool shore = false) {
@@ -793,6 +811,7 @@ void buildVillage(LayoutContext& ctx, const VillageStyle& style) {
     v.marketSquare();
     v.streets();
     v.beach();
+    v.ladders();
     if (v.master) ctx.layout.people.push_back(*v.master);
     ctx.layout.people.insert(ctx.layout.people.end(), v.barbers.begin(), v.barbers.end());
 }

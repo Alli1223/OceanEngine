@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ocean {
@@ -31,6 +32,12 @@ public:
     void gather(glm::vec2 p, float radius, std::vector<Solid>& out) const;
     // Where ropes can be tied: the necks of the bollards in a circle.
     void gatherPosts(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const;
+    // The ladder on the side of a pier that is nearest, within the radius.
+    struct Ladder {
+        glm::vec3 top; // on the edge of the deck
+        glm::vec2 out; // over the water
+    };
+    std::optional<Ladder> ladder(glm::vec2 p, float radius) const;
     // Bushes, and trees with leaves down to the ground: x, z and radius. One can walk through them, but sees nothing in there.
     void gatherThickets(glm::vec2 p, float radius, std::vector<glm::vec3>& out) const;
     // Houses with a corner in the circle: position of the origin and yaw.

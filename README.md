@@ -181,7 +181,7 @@ davits instead. F does all of it:
 - at the gap in the rail above a ladder: bring the boat there, then climb down into her. To get back
   aboard, walk against the ladder
 - beside a boat in her davits: lower her. She stays on a rope; beside the empty davits, hoist her again
-- jump towards a pier to pull yourself up onto it
+- jump towards a pier to pull yourself up onto it (from the water, swim at one of the ladders on its sides)
 
 Row up onto a beach and the boat stays there. A loose boat that nobody has been near for a while returns to
 her ship.

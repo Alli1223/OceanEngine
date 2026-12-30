@@ -7126,6 +7126,59 @@ void castingOff() {
     }
 }
 
+// Whoever falls off a pier swims to a ladder and is back on the deck.
+void pierLadders() {
+    int piers = 0, bare = 0, tried = 0, up = 0, small = 0;
+    for (const float radius : {620.0f, 210.0f}) {
+        SessionConfig c = game::makeSessionConfig({.seed = 1337});
+        c.world.homeRadius = radius, c.world.homeHouses = 0;
+        Tank t(c);
+        std::vector<Island> villages = villagesAround(*t.sim.world, t.sim.world->islandInCell(0, 0)->square);
+        for (const Island& is : villages) {
+            const auto layout = t.sim.colliders->layout(is);
+            std::vector<PlacedProp> ladders;
+            for (const PlacedProp& p : layout->props)
+                if (p.kind == PropKind::PierLadder) ladders.push_back(p);
+            for (const IslandLayout::Pier& pier : layout->piers) {
+                const auto own = std::ranges::count_if(ladders, [&](const PlacedProp& l) {
+                    const glm::vec2 d = glm::vec2(l.instance.positionScale.x - pier.root.x, l.instance.positionScale.z - pier.root.z);
+                    const float s = glm::dot(d, pier.way);
+                    return s > 0.0f && s < pier.length && std::abs(std::abs(d.x * pier.way.y - d.y * pier.way.x) - pier.half) < 0.05f;
+                });
+                ++piers, bare += own == 0;
+                if (own == 0) std::printf("  %s: a pier of %.0f m without a ladder\n", is.town().name, d(pier.length));
+            }
+            if (is.id() != t.sim.world->islandInCell(0, 0)->id() && small++ > 3) continue;
+            for (const PlacedProp& prop : ladders) {
+                ++tried;
+                const glm::vec3 at{prop.instance.positionScale};
+                const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
+                const glm::vec3 out{std::sin(yaw), 0.0f, std::cos(yaw)};
+                t.sim.prefetch(at, true);
+                PlayerState p;
+                p.position = at + 2.6f * out - glm::vec3(0.0f, at.y + 1.38f, 0.0f);
+                p.mode = PlayerMode::Swim;
+                PlayerInput in;
+                in.moveY = 1.0f, in.yaw = p.yaw = std::atan2(-out.x, -out.z);
+                bool climbed = false;
+                float took = 0.0f;
+                for (; took < 10.0f && !(climbed && p.mode == PlayerMode::Walk); took += kPlayerStep) {
+                    stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+                    climbed = climbed || p.mode == PlayerMode::Climb;
+                }
+                in.moveY = 0.0f;
+                for (float s = 0.0f; s < 0.5f; s += kPlayerStep) stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+                const bool good = climbed && p.grounded && std::abs(p.position.y - at.y) < 0.12f && glm::dot(p.position - at, out) < -0.2f;
+                up += good;
+                if (!good) std::printf("  %s: failed after %.1f s, %.2f m out, height %.2f m, mode %d, climbed %d\n", is.town().name, d(took), d(glm::dot(p.position - at, out)), d(p.position.y), static_cast<int>(p.mode), climbed);
+            }
+        }
+    }
+    std::printf("  %d piers, %d without a ladder; %d of %d ladders lead up on deck\n", piers, bare, up, tried);
+    check(piers > 12 && bare == 0, "every pier has a ladder");
+    check(tried > 20 && up == tried, "up every one of them");
+}
+
 // Several things in one place: all are offered, and the one that is chosen is the one that is done.
 void optionsInOnePlace() {
     {
@@ -7222,7 +7275,7 @@ void optionsInOnePlace() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"options", optionsInOnePlace}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"options", optionsInOnePlace}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

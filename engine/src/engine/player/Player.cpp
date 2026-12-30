@@ -96,6 +96,41 @@ void accelerate(PlayerState& p, glm::vec3 wish, float rate, float dt) {
     p.velocity += change * (1.0f - std::exp(-rate * dt));
 }
 
+// Up the ladder on the side of a pier: taken hold of by swimming at it. As on a ship, one climbs unless told to go down.
+bool climbPier(PlayerState& p, const PlayerInput& in, glm::vec3 wish, float depth, const PlayerEnvironment& env, float dt) {
+    const bool holding = p.mode == PlayerMode::Climb;
+    if (!holding && p.mode != PlayerMode::Swim && depth < 0.4f) return false;
+    if (!holding && glm::length(wish) < 0.1f) return false;
+    const auto ladder = env.colliders.ladder({p.position.x, p.position.z}, 1.3f);
+    if (!ladder) return false;
+    constexpr float kHold = 0.34f; // the body, from the edge of the deck
+    const glm::vec3 out{ladder->out.x, 0.0f, ladder->out.y}, d = p.position - ladder->top;
+    const float away = glm::dot(d, out), aside = std::abs(d.x * out.z - d.z * out.x);
+    if (away < 0.0f || aside > 0.7f || d.y < -4.0f || d.y > 0.1f) return false; // in the trough of a wave the hands still reach it
+    if (!holding && glm::dot(wish, -out) < 0.3f) return false;
+    p.grounded = false;
+    if (holding && (in.buttons & buttons::Jump)) { // lets go
+        p.mode = PlayerMode::Swim;
+        p.velocity = 1.5f * out;
+        return false;
+    }
+    const float up = in.moveY < -0.1f && holding ? -kClimb : kClimb;
+    p.mode = PlayerMode::Climb;
+    p.velocity = {0.0f, up, 0.0f};
+    const glm::vec3 to = ladder->top + out * kHold - p.position;
+    const glm::vec3 sideways{to.x, 0.0f, to.z};
+    p.position += sideways * std::min(1.0f, 4.5f * dt / std::max(glm::length(sideways), 1e-3f));
+    p.position.y += up * dt;
+    if (up < 0.0f && depth > kFloatDepth + 0.2f) p.mode = PlayerMode::Swim; // back in the water
+    if (p.position.y >= ladder->top.y + 0.03f) {
+        p.position = ladder->top - 0.45f * out + glm::vec3(0.0f, 0.01f, 0.0f);
+        p.velocity = glm::vec3(0.0f);
+        p.mode = PlayerMode::Walk;
+        p.grounded = true;
+    }
+    return true;
+}
+
 } // namespace
 
 const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id) {
@@ -391,6 +426,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     const glm::vec2 xz{p.position.x, p.position.z};
     const SeaSample water = env.sea.sample(xz);
     const float depth = water.height - p.position.y; // of the feet
+    if (climbPier(p, in, wish, depth, env, dt)) return;
     if (p.mode == PlayerMode::Climb) p.mode = PlayerMode::Walk;
     if (p.mode == PlayerMode::Swim ? depth < 1.0f : depth > kFloatDepth - 0.1f) p.mode = p.mode == PlayerMode::Swim ? PlayerMode::Walk : PlayerMode::Swim;
 

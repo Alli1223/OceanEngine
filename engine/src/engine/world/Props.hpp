@@ -76,6 +76,7 @@ enum class PropKind : uint16_t {
     PaddyYoung, PaddyLush, PaddyWater, Scarecrow, Crane,
     // Large harbours
     Warehouse, WarehouseInside, QuayWall, QuayStairs, QuayCrane, CargoStack, NetRack, AnchorPile, HarbourBeacon,
+    PierLadder, // on the side of every pier
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

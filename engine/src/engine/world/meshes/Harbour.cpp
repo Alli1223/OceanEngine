@@ -200,6 +200,19 @@ void meshAnchorPile(MeshBuilder& builder) { // an old anchor lying on its chain
     }
 }
 
+void meshPierLadder(MeshBuilder& builder) { // hangs on the edge of a deck at y = 0, down into the water
+    Harbour b(builder);
+    for (const float x : {-0.27f, 0.27f}) {
+        b.tube({{x, -2.75f, 0.13f}, {x, 0.02f, 0.13f}, {x, 0.62f, 0.10f}, {x, 0.78f, -0.04f}, {x, 0.74f, -0.22f}, {x, 0.0f, -0.26f}}, {0.042f, 0.042f, 0.036f, 0.034f, 0.034f, 0.036f}, 8,
+               [&](int i, int) { return i ? kTimber * 1.1f : glm::mix(kTimber, kWeed, 0.7f); }, kStd);
+        for (const float y : {-0.10f, -1.55f}) b.box({x, y, 0.06f}, {0.055f, 0.035f, 0.10f}, kIron, kStd);
+    }
+    for (int i = 0; i < 9; ++i) {
+        const float y = -0.14f - 0.30f * static_cast<float>(i);
+        rod(b, {-0.31f, y, 0.13f}, {0.31f, y, 0.13f}, 0.030f, 0.030f, y < -1.2f ? glm::mix(kTimber, kWeed, 0.6f) : kTimber * 1.25f, 7);
+    }
+}
+
 void meshHarbourBeacon(MeshBuilder& builder) { // at the ends of the quay, to find the way in by night
     Harbour b(builder);
     lathe(b, {0, -0.4f, 0}, {{1.30f, 0.0f}, {1.30f, 0.62f}, {1.05f, 0.72f}, {0.94f, 2.0f}}, kStone * 1.05f, 18);
