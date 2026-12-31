@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/world/RockPool.hpp"
+#include "engine/world/Undersea.hpp"
 #include "engine/boats/Mooring.hpp"
 
 #include "engine/world/Heightfield.hpp"
@@ -62,6 +63,7 @@ struct IslandLayout {
     std::vector<glm::vec4> hives; // of bees: on the ground, and which way they face
     std::vector<glm::vec3> ponds; // with koi in them: the middle of the water
     std::vector<RockPool> rockPools;
+    std::vector<SunkenSite> sunken;
     std::vector<PlacedProp> props;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here

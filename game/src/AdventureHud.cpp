@@ -56,6 +56,7 @@ const MapPicture& AdventureHud::picture(const GameClient& client, const Hunt& hu
         for (float r = 1.7f * m.island.radius; r > m.reach; r -= 5.0f)
             if (world.height(m.island, m.island.center + r * glm::vec2(std::cos(a), std::sin(a))) > 0.0f) m.reach = r;
     }
+    m.reach = std::max(m.reach, glm::length(hunt.spot - m.island.center)); // that may be at the bottom of the sea
     m.reach *= 1.1f;
     std::array<float, kColumns + 1> h{};
     for (int row = 0; row < kRows; ++row) {
@@ -126,6 +127,8 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::MapInBottle: text = who + (me ? " find" : " finds") + " a treasure map in the bottle!  (3 to read it)"; break;
         case EventKind::MapFromTrader: text = who + (me ? " are" : " is") + " given an old treasure map  (3 to read it)"; break;
         case EventKind::TreasureFound: text = who + (me ? " dig up " : " digs up ") + itemTypes()[std::min<size_t>(e.value, 2)].name + "!"; break;
+        case EventKind::Salvaged: text = who + (me ? " find " : " finds ") + itemTypes()[std::min<size_t>(e.value, 2)].name + " at the bottom of the sea!"; break;
+        case EventKind::Fainted: text = who + (me ? " run" : " runs") + " out of breath: the crew has pulled " + (me ? "you" : "them") + " out"; break;
         case EventKind::NothingHere: text = me ? "Nothing here but worms" : ""; break;
         case EventKind::Sold: text = who + std::format(" {} the treasure for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::TooManyMaps: text = me ? "Follow one of your maps first: you have enough" : ""; break;
@@ -210,7 +213,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             break;
         }
         case EventKind::BoughtBoat: text = who + (me ? " buy " : " buys ") + "another rowing boat: she is with the ship"; break;
-        case EventKind::BoughtRefit: text = std::format("{}: every rowing boat of yours has it", refitType(static_cast<Refit>(std::min<size_t>(e.value, kRefitCount - 1))).name); break;
+        case EventKind::BoughtRefit: text = std::format("{}: {}", refitType(static_cast<Refit>(std::min<size_t>(e.value, kRefitCount - 1))).name, e.value == static_cast<uint16_t>(Refit::Helmets) ? "everybody puts one on to dive" : "every rowing boat of yours has it"); break;
         case EventKind::NewLook: {
             const size_t part = std::min<size_t>(e.value >> 4, kLookParts - 1);
             text = std::format("{}: {}", partName(static_cast<LookPart>(part)), uncapital(choices(static_cast<LookPart>(part))[std::min<size_t>(e.value & 15, choices(static_cast<LookPart>(part)).size() - 1)].name));
@@ -373,7 +376,7 @@ void AdventureHud::drawMap(Ui& ui, const GameClient& client, const Hunt& hunt, s
 
     // Words
     draw.text({lo.x + 0.5f * size, lo.y + 0.42f * head}, m.name, {.size = 32.0f, .color = kInk, .face = Face::Title, .align = 0.5f});
-    const std::string where = there ? "You are at this island: dig at the X" : std::format("{} to the {}", distanceText(away), compassPoint(bearing(m.island.center - here)));
+    const std::string where = there ? std::string(client.world()->height(hunt.spot) < -2.0f ? "You are at this island: the X is out in the water, dive there" : "You are at this island: dig at the X") : std::format("{} to the {}", distanceText(away), compassPoint(bearing(m.island.center - here)));
     hudText(draw, {lo.x + 0.5f * size, lo.y + 0.80f * head}, fade(kInk, 0.85f), std::string(kTierNames[hunt.tier % kTierNames.size()]) + ".  " + where, 0.86f, 0.5f, false);
     if (pages > 1) prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages), {.size = 17.0f});
     else prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, "1  put it away", {.size = 17.0f});

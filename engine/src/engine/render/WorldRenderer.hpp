@@ -121,6 +121,7 @@ struct WaterState {
     double time = 0.0;          // sea clock, seconds
     float surfPeriod = 7.0f;    // seconds between breakers
     float surfHeight = 1.0f;    // breaker height before shoaling, metres
+    glm::vec3 seaHere{-1e4f, 0.0f, 0.0f}; // height of the sea at the camera, and its slope
     std::array<glm::vec4, 8> spouts = [] { std::array<glm::vec4, 8> none; none.fill({0, 0, -1, 0}); return none; }(); // breath and splashes of whales (frame.glsl)
     std::array<glm::vec4, 4> splashes{glm::vec4(0, 0, -1, 0), glm::vec4(0, 0, -1, 0), glm::vec4(0, 0, -1, 0),
                                       glm::vec4(0, 0, -1, 0)}; // xy = position, z = age, w = strength

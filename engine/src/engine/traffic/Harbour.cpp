@@ -1,6 +1,7 @@
 #include "engine/traffic/Harbour.hpp"
 
 #include "engine/world/Scatter.hpp"
+#include "engine/world/Undersea.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/geometric.hpp>
@@ -85,7 +86,13 @@ std::optional<Harbour> surveyHarbour(const WorldGenerator& world, const Island& 
 }
 
 std::vector<glm::vec2> planRoute(const WorldGenerator& world, glm::vec2 from, glm::vec2 to, std::span<const Shoal> shoals) {
-    Chart chart{world, shoals};
+    std::vector<Shoal> all(shoals.begin(), shoals.end()); // and the hollow rocks: the terrain knows nothing of them
+    std::vector<Island> islands;
+    world.islandsInBox(glm::min(from, to) - 700.0f, glm::max(from, to) + 700.0f, islands);
+    for (const Island& island : islands)
+        for (const SunkenSite& s : sunkenSites(world, island))
+            if (s.kind == SunkenSite::Kind::Cave) all.push_back({{s.position.x, s.position.z}, kCaveReach + 8.0f});
+    Chart chart{world, all};
     const auto start = chart.nearestOpen(from), goal = chart.nearestOpen(to);
     if (!start || !goal) return {};
 

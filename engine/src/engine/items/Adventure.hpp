@@ -59,7 +59,8 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 RegardRose, FestivalCalled, FestivalPresent, Struck,
                                 BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit,
                                 Gathered, BasketFull, PageFilled, SoldFinds, AteFind,
-                                BoughtBoat, BoughtRefit, NewLook, Count };
+                                BoughtBoat, BoughtRefit, NewLook,
+                                Salvaged, Fainted, Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -120,7 +121,7 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage } kind;
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
     glm::vec3 at{0.0f};  // where it is, in the world
@@ -144,6 +145,9 @@ std::optional<MetVillager> villagerFor(uint16_t target, glm::vec3 near, const Si
 // The rack of rods, or the chest of fish, that somebody stands at: null if there is none.
 const Fitting* rackInReach(const PlayerState& state, std::span<const FittedBoat> ships);
 const Fitting* chestInReach(const PlayerState& state, std::span<const FittedBoat> ships, uint16_t chest); // Fitting::worth
+// The sunken chest within reach, if it is still there: where, and whose number.
+const SunkenSite* chestBelow(const SimulationWorld& sim, const IslandLayout& layout, glm::vec3 feet);
+std::shared_ptr<const IslandLayout> seabedAround(glm::vec3 p, const SimulationWorld& sim); // of the island nearest to it, if it has been loaded
 // Is somebody with this job close enough to talk to?
 bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const BoatState> boats, const SimulationWorld& sim);
 // The village somebody is in, if it has been loaded.
@@ -207,6 +211,7 @@ public:
     void earn(uint32_t gold) { m_state.gold += gold; }
     void spend(Ammo ammo); // one of them
     void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools
+    void fitRefit(Refit refit) { m_state.yard.refits = static_cast<uint8_t>(m_state.yard.refits | 1u << static_cast<unsigned>(refit)); } // likewise
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
@@ -281,6 +286,7 @@ private:
     void startle(const FindSpot& spot, SimulationWorld& sim);
     uint32_t m_looks = 0;
     void stepForaging(std::span<const Person> people, SimulationWorld& sim, float dt);
+    void salvage(uint8_t id, PlayerState& player, uint16_t target, SimulationWorld& sim);
     void showPicked(SimulationWorld& sim) const; // to everybody who asks what there is
     void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);
     void keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);

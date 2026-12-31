@@ -68,7 +68,7 @@ void main() {
     if (depth <= 0.0) ambient += mainLight(f) * 0.06; // sunlight scattered back by the surroundings
     if (depth > 0.0) {
         sun *= underwaterLight(P, depth, f);
-        ambient *= underwaterAmbient(depth, f);
+        ambient = ambient * underwaterAmbient(depth, f) + underwaterGlow(depth, f);
     }
     vec3 lamps = celLamps(pointLightsDiffuse(P, N, f, 0.0), f);
     vec3 color = albedo * (sun + ambient + lamps);

@@ -7214,6 +7214,215 @@ void pierLadders() {
     check(tried > 20 && up == tried, "up every one of them");
 }
 
+// Wrecks and hollow rocks: where they lie, and that the ways of ships are clear of them.
+void sunkenPlaces() {
+    int islands = 0, wrecks = 0, caves = 0, badDepth = 0, inTheWay = 0, differ = 0, homes = 0, twins = 0;
+    for (const uint32_t seed : {1337u, 7u, 90210u, 4242u}) {
+        const SessionConfig c = game::makeSessionConfig({.seed = seed});
+        const WorldGenerator world(c.world), again(c.world);
+        std::vector<Island> all;
+        world.islandsInBox({-6000.0f, -6000.0f}, {6000.0f, 6000.0f}, all);
+        std::set<uint32_t> keys;
+        for (const Island& island : all) {
+            const auto sites = sunkenSites(world, island), same = sunkenSites(again, island);
+            ++islands;
+            if (island.cellX == 0 && island.cellZ == 0) homes += sites.size() == 2;
+            differ += sites.size() != same.size();
+            for (size_t i = 0; i < sites.size(); ++i) {
+                const SunkenSite& s = sites[i];
+                const bool wreck = s.kind == SunkenSite::Kind::Wreck;
+                differ += i < same.size() && (same[i].position != s.position || same[i].key != s.key || same[i].yaw != s.yaw);
+                (wreck ? wrecks : caves)++;
+                twins += !keys.insert(s.key).second || s.key == 0;
+                const glm::vec2 p{s.position.x, s.position.z};
+                badDepth += wreck ? world.height(p) > -7.5f || world.height(p) < -13.0f : world.height(p) > -4.0f || world.height(p) < cave::kFoot + 0.8f;
+                if (!island.village) continue;
+                const glm::vec2 way = p - island.bay;
+                const float out = glm::dot(way, island.villageDir), aside = std::abs(way.x * island.villageDir.y - way.y * island.villageDir.x);
+                inTheWay += out > 0.0f && aside < island.channel + 30.0f;
+            }
+        }
+    }
+    std::printf("  %d islands: %d wrecks, %d hollow rocks; %d of 4 homes have both\n", islands, wrecks, caves, homes);
+    check(wrecks * 4 > islands && caves * 6 > islands, "there is plenty to dive for");
+    check(homes == 4, "and one of each near the start");
+    check(badDepth == 0 && inTheWay == 0, "as deep as they should be, and not where ships go");
+    check(differ == 0 && twins == 0, "everybody finds the same, and no two chests are taken for one");
+}
+
+// In, to the chest, and out again; and what happens to those who stay too long.
+void diving() {
+    const SessionConfig c = game::makeSessionConfig({.seed = 1337});
+    Tank t(c);
+    Adventure a(5);
+    std::vector<Island> all;
+    t.sim.world->islandsInBox({-4000.0f, -4000.0f}, {4000.0f, 4000.0f}, all);
+    std::array<int, 2> tried{}, good{};
+    float longest = 0.0f;
+    bool refilled = true;
+    std::vector<BoatState> boats{makeBoat(1, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    const PlayerEnvironment env{boats, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}};
+    for (const Island& island : all) {
+        const auto layout = t.sim.colliders->layout(island);
+        for (const SunkenSite& site : layout->sunken) {
+            const auto k = static_cast<size_t>(site.kind);
+            if (tried[k] >= 9) continue;
+            ++tried[k];
+            t.sim.prefetch(site.position, true);
+            const auto in = wayIn(site.kind);
+            std::vector<glm::vec3> way(in.begin(), in.end());
+            PlayerState p;
+            p.position = site.toWorld(way.front());
+            p.position.y = -1.38f;
+            p.mode = PlayerMode::Swim;
+            float held = 0.0f, least = kLungs, took = 0.0f;
+            const auto swim = [&](glm::vec3 to, float close) {
+                for (float s = 0.0f; s < 25.0f; s += kPlayerStep) {
+                    const glm::vec3 d = to - p.position;
+                    const bool wades = p.mode != PlayerMode::Swim || (!p.under && d.y > -0.3f); // the waves say how high
+                    if (glm::length(wades ? glm::vec3(d.x, 0.0f, d.z) : d) < close) return true;
+                    PlayerInput i;
+                    i.yaw = p.yaw = std::atan2(d.x, d.z);
+                    i.pitch = p.pitch = std::clamp(std::atan2(d.y, std::hypot(d.x, d.z)), -1.4f, 1.4f);
+                    i.moveY = 1.0f;
+                    if (!p.under && d.y < -0.2f) i.buttons = buttons::Dive;
+                    stepPlayer(p, i, env, kPlayerStep);
+                    took += kPlayerStep, held = p.under ? held + kPlayerStep : 0.0f, least = std::min(least, p.air);
+                }
+                return false;
+            };
+            bool there = true;
+            for (size_t i = 1; i < way.size() && there; ++i) there = swim(site.toWorld(way[i]), 0.5f);
+            // Look at the chest, and take it
+            bool taken = false, floats = false;
+            if (there) {
+                const glm::vec3 look = site.chest() + glm::vec3(0.0f, 0.3f, 0.0f) - p.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+                p.yaw = std::atan2(look.x, look.z), p.pitch = std::atan2(look.y, std::hypot(look.x, look.z));
+                const auto can = findInteractions(1, p, a.state().items, a.ships(), boats, t.sim);
+                const auto it = std::ranges::find(can, Interaction::Kind::Salvage, &Interaction::kind);
+                if (it != can.end()) {
+                    PlayerInput i;
+                    i.yaw = p.yaw, i.pitch = p.pitch, i.buttons = buttons::Grab, i.target = it->target;
+                    a.act(1, p, i, boats, t.sim);
+                    taken = p.carrying && std::ranges::contains(a.forage().salvaged, site.key) && a.state().items.back().worth >= 40;
+                    const auto after = findInteractions(1, p, a.state().items, a.ships(), boats, t.sim);
+                    taken = taken && std::ranges::find(after, Interaction::Kind::Salvage, &Interaction::kind) == after.end();
+                }
+            }
+            if (site.kind == SunkenSite::Kind::Cave) {
+                const float before = p.air;
+                for (int i = 0; i < 600; ++i) stepPlayer(p, {}, env, kPlayerStep);
+                refilled = refilled && p.air >= std::max(before, 0.95f * kLungs) && p.grounded;
+            }
+            bool out = there;
+            for (size_t i = way.size() - 1; i-- > 0 && out;) out = swim(site.toWorld(way[i]), 0.6f);
+            PlayerInput rise;
+            rise.buttons = buttons::Jump;
+            for (int i = 0; i < 900 && p.under; ++i) stepPlayer(p, rise, env, kPlayerStep), least = std::min(least, p.air);
+            floats = p.mode == PlayerMode::Swim && !p.under;
+            longest = std::max(longest, kLungs - least);
+            const bool all_ = there && taken && out && floats && least > 5.0f;
+            good[k] += all_;
+            if (!all_) std::printf("  %s at %.0f, %.0f: there %d, taken %d, out %d, afloat %d, %.0f s of air left, at %.1f %.1f %.1f\n", k ? "cave" : "wreck", d(site.position.x), d(site.position.z), there, taken, out, floats, d(least), d(p.position.x - site.position.x), d(p.position.y), d(p.position.z - site.position.z));
+            a.drop(1, p, boats, t.sim);
+        }
+    }
+    std::printf("  %d of %d wrecks and %d of %d caves; the longest dive took %.0f s\n", good[0], tried[0], good[1], tried[1], d(longest));
+    check(tried[0] >= 5 && good[0] == tried[0], "every wreck can be emptied in one breath");
+    check(tried[1] >= 3 && good[1] == tried[1], "and every cave");
+    check(refilled, "there is air in the caves");
+
+    // Held down until it runs out
+    for (const float lungs : {kLungs, kHelmetLungs}) {
+        glm::vec2 sea{4000.0f, 4000.0f};
+        while (t.sim.world->height(sea) > -20.0f) sea.x += 50.0f;
+        t.sim.prefetch({sea.x, 0.0f, sea.y}, true);
+        std::vector<BoatState> ship{makeBoat(1, 1, {sea.x - 60.0f, 0.0f, sea.y}, 0.0f)};
+        const PlayerEnvironment deep{ship, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}, nullptr, lungs};
+        PlayerState p;
+        p.position = {sea.x, -1.38f, sea.y}, p.mode = PlayerMode::Swim, p.air = lungs;
+        PlayerInput down;
+        down.buttons = buttons::Dive;
+        float s = 0.0f, lowest = 0.0f;
+        for (; s < 400.0f && p.air > 0.0f; s += kPlayerStep) stepPlayer(p, down, deep, kPlayerStep), lowest = std::min(lowest, p.position.y);
+        check(std::abs(s - lungs) < 2.5f && lowest < -10.0f, "a breath lasts as long as it should");
+        const float then = p.position.y;
+        for (int i = 0; i < 120; ++i) stepPlayer(p, down, deep, kPlayerStep);
+        check(p.position.y > then + 1.0f, "without one they are carried up");
+        for (int i = 0; i < 600 && !p.boat; ++i) p.position.y = -12.0f, stepPlayer(p, down, deep, kPlayerStep); // something holds them
+        check(p.boat == 1 && p.mode == PlayerMode::Walk && p.air > 0.0f, "and if that is too far, the crew comes for them");
+        for (int i = 0; i < 400; ++i) stepPlayer(p, {}, deep, kPlayerStep);
+        check(p.air > lungs - 0.1f, "on deck they get their breath back");
+    }
+}
+
+// What has been brought up stays up: for everybody, after a restart; and there are maps to it.
+void salvage() {
+    WorldSave w, back;
+    w.adventure = Adventure(3).save();
+    w.adventure.forage.emplace();
+    w.adventure.forage->salvaged = {11u, 0xfedcba98u};
+    check(decodeWorldSave(encodeWorldSave(w), back) == LoadResult::Loaded && back.adventure.forage && back.adventure.forage->salvaged == w.adventure.forage->salvaged, "the file knows which chests are gone");
+    check(decodeWorldSave(encodeWorldSave(w, 8), back) == LoadResult::Loaded && back.adventure.forage->salvaged.empty(), "older files are still read");
+    Adventure same(4), other(4);
+    same.restore(w.adventure, true), other.restore(w.adventure, false);
+    check(same.forage().salvaged.size() == 2 && other.forage().salvaged.empty(), "another world has its own");
+
+    SessionConfig c;
+    c.world.homeVillage = true;
+    c.docked = true;
+    c.ship = 1;
+    GameServer server(c);
+    server.setConditions({.latency = 0.03f, .jitter = 0.01f, .loss = 0.04f});
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    std::array<GameClient, 2> clients{GameClient(jobs), GameClient(jobs)};
+    for (auto& cl : clients) cl.connect({0x7f000001, server.port()}, "Tester", {});
+    std::array<PlayerControls, 2> controls;
+    auto run = [&](double seconds, const std::function<bool()>& until = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            nextStep();
+            for (size_t k = 0; k < 2; ++k) clients[k].update(0.01f, controls[k]), controls[k].use = false, controls[k].look = {};
+            if (until && until()) return true;
+        }
+        return false;
+    };
+    if (!run(20.0, [&] { return clients[0].playing() && clients[1].playing() && clients[0].simulation() && clients[1].forage().revision > 0; })) return check(false, "both get in");
+    const Island home = *clients[0].world()->islandInCell(0, 0);
+    std::optional<SunkenSite> wreck;
+    for (const SunkenSite& s : sunkenSites(*clients[0].world(), home))
+        if (s.kind == SunkenSite::Kind::Wreck) wreck = s;
+    if (!wreck) return check(false, "there is a wreck at home");
+    int maps = 0;
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld& sim) {
+        for (int i = 0; i < 40 && maps == 0; ++i) {
+            AdventureSave s = a.save();
+            s.state.hunts.clear();
+            a.restore(s, true);
+            a.giveMap(0, clients[0].id(), home.center, sim);
+            for (const Hunt& h : a.state().hunts) maps += sim.world->height(h.spot) < -3.0f;
+        }
+    });
+    check(maps > 0, "some maps lead to the bottom of the sea");
+    const glm::vec3 beside = wreck->toWorld(wayIn(wreck->kind).back());
+    server.movePlayer(clients[0].id(), beside, uint16_t{0});
+    const auto sees = [&] { return clients[0].interaction() && clients[0].interaction()->kind == Interaction::Kind::Salvage; };
+    controls[0].dive = true;
+    check(run(20.0, [&] {
+        const glm::vec3 to = wreck->chest() + glm::vec3(0.0f, 0.3f, 0.0f) - clients[0].predicted().position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+        controls[0].look = {std::remainder(std::atan2(to.x, to.z) - clients[0].lookYaw(), glm::two_pi<float>()), std::atan2(to.y, std::hypot(to.x, to.z)) - clients[0].lookPitch()};
+        return sees();
+    }), "the diver sees the chest");
+    const float air = clients[0].predicted().air;
+    run(1.0);
+    check(clients[0].predicted().under && clients[0].predicted().air < air - 0.5f, "and feels it");
+    controls[0].use = true;
+    check(run(4.0, [&] { return std::ranges::all_of(clients, [&](const GameClient& cl) { return std::ranges::contains(cl.forage().salvaged, wreck->key) && std::ranges::contains(cl.simulation()->salvaged, wreck->key); }); }), "it is gone for both");
+    check(run(3.0, [&] { return clients[0].predicted().carrying != 0; }) && !sees(), "and in their arms");
+    controls[0].dive = false, controls[0].jump = true;
+    check(run(20.0, [&] { return !clients[0].predicted().under; }) && clients[0].predicted().carrying, "they bring it up");
+}
+
 // Whales, orcas and dolphins of the open sea; turtles and rays by the tropical islands.
 void seaLife() {
     std::array<int, static_cast<size_t>(SeaCreature::Count)> pods{};
@@ -7430,7 +7639,7 @@ void optionsInOnePlace() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"options", optionsInOnePlace}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

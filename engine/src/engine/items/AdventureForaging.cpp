@@ -15,6 +15,7 @@ namespace ocean {
 void Adventure::showPicked(SimulationWorld& sim) const {
     sim.picked.clear();
     for (const Picked& p : m_forage.picked) sim.picked.push_back(p.key);
+    sim.salvaged = m_forage.salvaged;
 }
 
 void Adventure::gather(uint8_t id, const PlayerState& p, uint16_t target, SimulationWorld& sim) {

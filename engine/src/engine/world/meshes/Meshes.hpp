@@ -108,6 +108,10 @@ void meshPierLadder(MeshBuilder&);
 void meshHumpback(MeshBuilder&);
 void meshOrca(MeshBuilder&);
 void meshManta(MeshBuilder&);
+// Sunken.cpp
+void meshWreck(MeshBuilder&);
+void meshSeaCave(MeshBuilder&);
+void meshDivingHelmet(MeshBuilder&);
 void meshBollard(MeshBuilder&);
 void meshCleat(MeshBuilder&);
 void meshGangplank(MeshBuilder&);

@@ -54,6 +54,18 @@ std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationW
     return island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
 }
 
+std::shared_ptr<const IslandLayout> seabedAround(glm::vec3 p, const SimulationWorld& sim) {
+    const auto island = sim.world->nearestIsland(flat(p), 260.0f);
+    return island ? sim.colliders->layoutIfReady(*island) : nullptr;
+}
+const SunkenSite* chestBelow(const SimulationWorld& sim, const IslandLayout& layout, glm::vec3 feet) {
+    for (const SunkenSite& site : layout.sunken) {
+        const glm::vec3 to = site.chest() - feet;
+        if (glm::length(flat(to)) < 2.3f && to.y > -1.6f && to.y < 2.2f && !std::ranges::contains(sim.salvaged, site.key)) return &site;
+    }
+    return nullptr;
+}
+
 namespace {
 // With things that lie about and with people, what comes first at the front
 std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries, std::span<const Chat> chats, std::span<const uint32_t> taken) {
@@ -116,6 +128,12 @@ std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, s
     }
 
     std::vector<std::pair<float, Interaction>> loose; // with how well it suits
+    if (!state.boat && !full)
+        if (const auto layout = seabedAround(pose.position, sim))
+            if (const SunkenSite* site = chestBelow(sim, *layout, pose.position)) {
+                const glm::vec3 p = site->chest() + glm::vec3(0.0f, 0.3f, 0.0f);
+                if (const float aim = aimAt(p); aim > 0.2f) loose.push_back({aim, {Kind::Salvage, static_cast<uint16_t>(site->key & 0x7fffu), aim, p}});
+            }
     for (const ItemState& item : items) {
         if (item.holder) continue;
         const glm::vec3 p = worldPosition(item, boats) + glm::vec3(0.0f, 0.5f * item.spec().height, 0.0f), d = p - pose.position;
@@ -234,6 +252,7 @@ void Adventure::newWorld() {
     fresh.store = std::move(m_state.store);
     m_state = std::move(fresh);
     m_forage.picked.clear();
+    m_forage.salvaged.clear();
     ++m_forage.revision;
     m_chart = {.revision = m_chart.revision + 1, .islands = {}, .course = {}};
     m_hands.clear();
@@ -296,7 +315,8 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_forage = s.forage.value_or(ForageBox{});
     m_forage.revision += kRevisionsPerRestart;
     keepLast(m_forage.picked, kMaxPicked);
-    if (!sameWorld) m_forage.picked.clear();
+    keepLast(m_forage.salvaged, kMaxSalvaged);
+    if (!sameWorld) m_forage.picked.clear(), m_forage.salvaged.clear();
     if (!s.tackle) // her furniture was left without these, so they wait in the store
         for (const char* id : {"rod-rack", "fish-chest", "fishing-step"}) stow(itemType(id));
     const auto lostFish = [&] { // of chests that are no more
@@ -966,6 +986,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 break;
             case Interaction::Kind::Stow: stowFish(id, p, in.target); break;
             case Interaction::Kind::Gather: gather(id, p, in.target, sim); break;
+            case Interaction::Kind::Salvage: salvage(id, p, in.target, sim); break;
             case Interaction::Kind::OpenChest:
             case Interaction::Kind::Cook:
             case Interaction::Kind::Browse:
@@ -1080,6 +1101,24 @@ void Adventure::strike(uint8_t id, const PlayerState& p, const SimulationWorld& 
     m_state.hunts.erase(hunt);
 }
 
+void Adventure::salvage(uint8_t id, PlayerState& p, uint16_t target, SimulationWorld& sim) {
+    const auto layout = seabedAround(p.position, sim);
+    const SunkenSite* site = layout ? chestBelow(sim, *layout, p.position) : nullptr;
+    if (!site || (site->key & 0x7fffu) != target || p.carrying) return;
+    const Tier& tier = kTiers[site->tier % kTiers.size()];
+    ItemState* chest = spawn(itemType(tier.chest), site->chest(), 0, static_cast<uint16_t>(m_rng.rangeInt(tier.least, tier.most)));
+    if (!chest) return;
+    chest->holder = id;
+    p.carrying = static_cast<uint8_t>(chest->type + 1);
+    p.tool = Tool::Hands;
+    m_forage.salvaged.push_back(site->key);
+    keepLast(m_forage.salvaged, kMaxSalvaged);
+    ++m_forage.revision;
+    showPicked(sim);
+    tell(EventKind::Salvaged, id, site->tier);
+    std::erase_if(m_state.hunts, [&](const Hunt& h) { return glm::length(h.spot - flat(site->chest())) < 1.0f; });
+}
+
 // Open, level ground that somebody can stand on and dig in.
 Adventure::Search Adventure::treasureSpot(const Island& island, SimulationWorld& sim, Rng& rng, bool wait, glm::vec2& spot) const {
     const auto layout = wait ? sim.colliders->layout(island) : sim.colliders->layoutSoon(island);
@@ -1137,11 +1176,19 @@ Adventure::Search Adventure::seekMap(const Errand& e, SimulationWorld& sim, bool
     if (!e.here && first < islands.size()) std::swap(islands[first], islands[std::min(first + static_cast<size_t>(rng.rangeInt(0, static_cast<int>(range) - 1)), islands.size() - 1)]);
     for (size_t i = first; i < std::min(first + 6, islands.size()); ++i) {
         glm::vec2 spot{0.0f};
-        const Search found = treasureSpot(islands[i], sim, rng, wait, spot);
+        uint8_t tier = e.tier;
+        Search found = Search::Nothing;
+        if (Rng dice(hashCombine(m_nextHunt, islands[i].seed)); !e.here && dice.chance(0.35f)) { // some lies at the bottom of the sea
+            const auto layout = wait ? sim.colliders->layout(islands[i]) : sim.colliders->layoutSoon(islands[i]);
+            if (!layout) return Search::Loading;
+            for (const SunkenSite& site : layout->sunken)
+                if (!std::ranges::contains(m_forage.salvaged, site.key)) spot = flat(site.chest()), tier = site.tier, found = Search::Found;
+        }
+        if (found != Search::Found) found = treasureSpot(islands[i], sim, rng, wait, spot);
         if (found == Search::Loading) return found;
         if (found == Search::Nothing) continue;
         const uint16_t id = m_nextHunt++;
-        m_state.hunts.push_back({id, static_cast<int16_t>(islands[i].cellX), static_cast<int16_t>(islands[i].cellZ), spot, e.tier});
+        m_state.hunts.push_back({id, static_cast<int16_t>(islands[i].cellX), static_cast<int16_t>(islands[i].cellZ), spot, tier});
         m_chart.learn(islands[i], Known::Heard);
         tell(e.here ? EventKind::MapInBottle : EventKind::MapFromTrader, e.player, id);
         return Search::Found;

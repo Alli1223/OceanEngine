@@ -116,6 +116,8 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::WhaleBlow, "whale breathing out", G::Wildlife, -17, 5, false, 22, 650, 0.25f, sounds::whaleBlow},
     {S::WhaleSong, "whale song", G::Wildlife, -22, 7, false, 90, 1400, 0.9f, sounds::whaleSong},
     {S::DolphinCall, "dolphin", G::Wildlife, -26, 9, false, 7, 170, 0.3f, sounds::dolphinCall},
+    {S::Gasp, "coming up for air", G::People, -23, 4, false, 2, 45, 0.2f, sounds::gasp},
+    {S::Bubbles, "bubbles", G::People, -29, 5, false, 2, 30, 0.1f, sounds::breathBubbles},
 }};
 constexpr bool inOrder() {
     for (size_t i = 0; i < kSounds.size(); ++i)
