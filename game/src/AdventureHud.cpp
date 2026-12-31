@@ -7,6 +7,7 @@
 #include "Widgets.hpp"
 #include "Wayfinding.hpp"
 
+#include <engine/items/Pet.hpp>
 #include <engine/homestead/Office.hpp>
 #include <engine/core/Hash.hpp>
 #include <engine/world/HouseType.hpp>
@@ -273,6 +274,26 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             text = who + std::format(" harvest{} the {}: {}{}", me ? "" : "s", crop.name, (e.value >> 8) & 0x7f, e.value & kIntoTheYard ? ", carted to the yard" : " to carry");
             break;
         }
+        case EventKind::Tended: {
+            const LivestockType& kind = livestock()[std::min<size_t>(e.value & 0xff, livestock().size() - 1)];
+            const int count = (e.value >> 8) & 0x7f;
+            text = who + std::format(" {}{}: {}{}{}", kind.verb.substr(0, kind.verb.find(' ')), (me ? "" : "s") + (kind.together ? std::string(" the eggs") : " the " + kind.name), count == 1 ? "" : std::format("{} times ", count), itemTypes()[itemType(kind.item)].name, e.value & kIntoTheYard ? ", carted to the yard" : " to carry");
+            break;
+        }
+        case EventKind::BeastBought:
+        case EventKind::BeastBorn:
+            for (const Homestead& h : client.homesteads())
+                if (const Beast* b = h.beast(e.value)) text = e.kind == EventKind::BeastBorn ? std::format("A young {} is born on your island: {}", b->spec().name, b->name()) : std::format("{} the {} moves in", b->name(), b->spec().name);
+            break;
+        case EventKind::BeastSold: text = std::format("The {} goes to a good home", livestock()[std::min<size_t>(e.value, livestock().size() - 1)].name); break;
+        case EventKind::PenFed: text = me ? "They all come running" : ""; break;
+        case EventKind::PetStroked:
+        case EventKind::PetComes:
+        case EventKind::PetStays:
+            if (const ItemState* pet = client.item(e.value); pet && pet->spec().pet && me)
+                text = itemName(pet->type, pet->worth) + (e.kind == EventKind::PetComes ? " comes along" : e.kind == EventKind::PetStays ? " will wait here" : pet->spec().pet->dog ? " wags all over" : " purrs");
+            break;
+        case EventKind::BeastStroked: break;
         case EventKind::WagonLoaded: text = e.value ? who + std::format(" load{} {} {} into the wagon", me ? "" : "s", e.value, e.value == 1 ? "thing" : "things") : ""; break;
         case EventKind::WagonEmptied: text = who + std::format(" unload{} the wagon: {} into the {}", me ? "" : "s", e.value & 0xff, e.value & kIntoTheYard ? "yard" : "ship's store"); break;
         case EventKind::WagonBought: text = who + std::format(" order{} {}: it waits in front of the yard", me ? "" : "s", e.value < itemTypes().size() ? itemTypes()[e.value].name : "a wagon"); break;

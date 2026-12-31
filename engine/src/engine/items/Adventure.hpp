@@ -68,6 +68,8 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 HandLearned, HandWish, SharesPaid, Mutiny, Peace, HandAshore, HandBack,
                                 TreeFelled, RockBroken, IslandClaimed, TooMuchLand, CannotBuild, ShipUnloaded, YardSold, YardBought, Harvested, WagonLoaded, WagonEmptied, WagonBought, OfficeRebuilt,
                                 Crafted, SettlerCame, SettlerLeft, // the recipe; Settler::id
+                                Tended, BeastStroked, BeastBought, BeastSold, BeastBorn, PenFed, // the kind and how many << 8, as with Harvested; Beast::id; likewise; the kind; Beast::id
+                                PetStroked, PetComes, PetStays, // ItemState::id
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -139,7 +141,12 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              Craft,            // the recipe; extra: the house or bench; height: how many more, or < 0 for always. 0: just get to work there
                              StopCraft,        // likewise: no more of these
                              GiveTrade,        // the SettlerTrade; extra: Settler::id
-                             SendAway };       // extra: Settler::id
+                             SendAway,         // extra: Settler::id
+                             Tend,             // 1: take what it gives, 0: stroke it; extra: Beast::id
+                             FeedPen,          // 1: what they carry, 0: out of the yard; extra: the pen
+                             BuyBeast,         // the kind; extra: the pen
+                             SellBeast,        // extra: Beast::id
+                             StrokePet, CallPet }; // extra: ItemState::id. CallPet: to come along, or to stay
 
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
@@ -154,11 +161,14 @@ struct Interaction {
     enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Plans, StockBoard, Yard, Office, Sow, Harvest,
                                Load, LoadUp, TakeFrom, // into a wagon: what they carry; what lies about, while they push it; and out again
                                Craft, // at a workplace on one's own island: target as with Use
+                               Beast, Tend, Pen, Feed, // on one's own island: stroke it (Beast::id), take what it gives, look after the pen (Built::id), and feed them what they carry
+                               Pet, CallPet,              // ItemState::id
                                Hand, Settler } kind; // Hand, Settler: target is the id of one of them, only the client asks
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
     glm::vec3 at{0.0f};  // where it is, in the world
 };
+std::optional<glm::vec2> sniffedOut(const ItemState& pet, std::span<const Hunt> hunts); // the treasure a dog knows about
 std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
 // Everything within reach that it could be, that one first.
 std::vector<Interaction> findInteractions(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
@@ -324,6 +334,15 @@ private:
     // Fishing (AdventureFishing.cpp)
     bool angle(uint8_t id, PlayerState& player, const PlayerInput& input, Hands& hands, std::span<const BoatState> boats); // true: their hands are busy with it
     bool tackleOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    // Pets (AdventurePets.cpp)
+    struct Trotting {
+        glm::vec2 at{0.0f};
+        float stuck = 0.0f, behind = 0.0f, hop = 0.0f; // seconds
+        bool runs = false;
+    };
+    std::map<uint16_t, Trotting> m_pets;
+    bool petOrder(uint8_t id, PlayerState& player, Order what, uint16_t which, std::span<const BoatState> boats);
+    void walkPet(ItemState& pet, std::span<const Person> people, std::span<const BoatState> boats, const ItemEnvironment& env, float dt);
     void stowFish(uint8_t id, PlayerState& player, uint16_t fitting);
     void takeOffTheFire(uint8_t id, PlayerState& player, float done);
     void eat(uint8_t id, PlayerState& player, std::span<const BoatState> boats);

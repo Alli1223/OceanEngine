@@ -94,6 +94,7 @@ void ItemView::homesteads(const SimulationWorld& sim, const Eye& eye, double tim
                     else add(grown >= 1.0f ? crop.ripe : crop.grown, field->position + q * at, facing, {tint, 0.0f, 1.0f, 0.0f}, size * glm::mix(0.30f, 1.0f, std::sqrt((t - 0.16f) / 0.84f)));
                 }
         }
+        beasts(h, sim, eye, time);
         if (h.pieces.size() > 1 && glm::length(h.pieces[1].position - eye.position) < 260.0f)
             for (const YardPile& pile : yardPiles(h))
                 for (const glm::vec4& p : pile.places) add(itemTypes()[pile.type].mesh, glm::vec3(p), turn(p.w, kY));

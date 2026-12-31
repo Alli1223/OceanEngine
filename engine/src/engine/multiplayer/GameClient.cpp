@@ -544,7 +544,7 @@ const Fitting* GameClient::fitting(uint16_t id) const {
 std::optional<Placement> GameClient::placement() const {
     const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 && !m_state.use ? findBoat(m_boats, m_state.boat) : nullptr;
     const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
-    if (!boat || ship == m_fitted.end() || boat->spec().tender || itemTypes()[m_state.carrying - 1u].wagon) return std::nullopt; // no room for furniture
+    if (!boat || ship == m_fitted.end() || boat->spec().tender || itemTypes()[m_state.carrying - 1u].wagon || itemTypes()[m_state.carrying - 1u].pet) return std::nullopt; // no room for furniture
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
@@ -757,7 +757,10 @@ void GameClient::update(float dt, const PlayerControls& controls) {
             if (what->kind == Interaction::Kind::Yard) use = 0, m_order = orderFor(Order::Deposit, 0);
             if (what->kind == Interaction::Kind::Harvest) use = 0, m_order = orderFor(Order::Harvest, 0), m_extra = what->target;
             if (what->kind == Interaction::Kind::TakeFrom) use = 0, m_order = orderFor(Order::TakeFromWagon, 0), m_extra = what->target;
-            if (what->kind == Interaction::Kind::Sow || what->kind == Interaction::Kind::Craft || what->kind == Interaction::Kind::Settler) use = 0; // that takes a choice
+            const auto order = [&](Interaction::Kind kind, Order that, uint8_t which) { if (what->kind == kind) use = 0, m_order = orderFor(that, which), m_extra = what->target; };
+            order(Interaction::Kind::Beast, Order::Tend, 0), order(Interaction::Kind::Tend, Order::Tend, 1), order(Interaction::Kind::Feed, Order::FeedPen, 1);
+            order(Interaction::Kind::Pet, Order::StrokePet, 0), order(Interaction::Kind::CallPet, Order::CallPet, 0);
+            if (what->kind == Interaction::Kind::Pen || what->kind == Interaction::Kind::Sow || what->kind == Interaction::Kind::Craft || what->kind == Interaction::Kind::Settler) use = 0; // that takes a choice
             m_still = what->kind == Interaction::Kind::Use || what->kind == Interaction::Kind::Cook; // the keys that brought them here must not take them away again
         }
     }

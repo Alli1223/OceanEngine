@@ -41,6 +41,7 @@ const SettlerTradeInfo& settlerTrade(SettlerTrade trade) {
         {"porter", "porter", "Brings to the yard what lies about, and wheels the wagons home.", "Somebody who leaves things lying", Outfit::Harbour},
         {"cook", "cook", "Mills, bakes and cooks what is ordered, or else enough for all.", "A stove, and a mill for flour", Outfit::Cook},
         {"crafter", "crafter", "Works through the orders at saw bench, anvil and loom.", "A workshop, and orders for it", Outfit::Weaver},
+        {"herder", "herder", "Feeds the animals, and brings in eggs, milk and wool.", "A pen with animals, and feed in the yard", Outfit::Farmer},
     }};
     return all[std::min(static_cast<size_t>(trade), kSettlerTrades - 1)];
 }
@@ -68,6 +69,9 @@ const ChoreInfo& choreInfo(Chore chore) {
         {"wheeling a wagon to the yard", Tool::Hands, Motion::None, true},
         {"at work", Tool::Hands, Motion::None, true},
         {"on the way to the pier, with their things packed", Tool::Hands, Motion::Wave},
+        {"fetching something for the animals", Tool::Hands, Motion::Rummage, true},
+        {"feeding the animals", Tool::Hands, Motion::Rummage, true},
+        {"seeing to the animals", Tool::Hands, Motion::Rummage, true},
     }};
     return all[std::min(static_cast<size_t>(chore), all.size() - 1)];
 }

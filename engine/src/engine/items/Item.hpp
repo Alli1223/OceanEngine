@@ -35,6 +35,7 @@ struct ItemState {
     glm::vec3 velocity{0.0f};
     float yaw = 0.0f;
     std::vector<Loaded> load; // of a wagon, the latest last
+    uint8_t follows = 0;      // a pet: the player it runs after
 
     const ItemType& spec() const { return itemTypes()[type]; }
 };

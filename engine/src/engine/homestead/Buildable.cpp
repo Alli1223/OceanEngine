@@ -1,6 +1,7 @@
 #include "engine/homestead/Buildable.hpp"
 
 #include "engine/homestead/HarbourPlan.hpp"
+#include "engine/homestead/Livestock.hpp"
 #include "engine/homestead/Office.hpp"
 #include "engine/world/HouseType.hpp"
 
@@ -91,6 +92,10 @@ std::vector<Buildable> handmade() {
          .build = just(K::Cart, 1.8f)},
         {.id = "well", .name = "well", .about = "Cold, clear water: fill the watering can here.", .group = G::Farm, .footing = F::Level, .half = {1.3f, 1.1f}, .height = 2.9f, .cost = {{"timber", 1}, {"stone", 2}}, .build = just(K::Well, 2.0f), .water = true},
         {.id = "scarecrow", .name = "scarecrow", .about = "The gulls are not impressed.", .group = G::Farm, .footing = F::Ground, .half = {0.4f, 0.3f}, .height = 1.7f, .cost = {{"timber", 1}}, .build = just(K::Scarecrow, 0.8f)},
+        {.id = "hen-run", .name = "hen run", .about = "A house on legs, with nests: room for five hens. Buy them at the trough.", .group = G::Farm, .footing = F::Level, .half = {2.8f, 2.6f}, .height = 1.95f, .cost = {{"timber", 6}}, .gold = 15,
+         .build = just(K::HenRun, 4.0f), .pen = penType("hen-run")},
+        {.id = "paddock", .name = "paddock", .about = "A fence and a shelter for four: goats, sheep and cows. Buy them at the trough.", .group = G::Farm, .footing = F::Level, .half = {4.4f, 3.8f}, .height = 2.5f, .cost = {{"timber", 12}, {"stone", 2}}, .gold = 30,
+         .build = just(K::Paddock, 6.0f), .pen = penType("paddock")},
         {.id = "vegetable-patch", .name = "fruit and vegetables", .about = "Looks after itself: a crate now and then.", .group = G::Farm, .footing = F::Level, .half = {1.6f, 1.2f}, .height = 1.6f, .cost = {{"timber", 1}}, .gold = 15,
          .build = just(K::Vegetables, 2.2f), .produce = Produce{"fruit-crate", 900.0f}},
         {.id = "beehive", .name = "beehive", .about = "Bees make honey, whoever they work for.", .group = G::Farm, .footing = F::Ground, .half = {0.4f, 0.5f}, .height = 1.0f, .cost = {{"timber", 1}}, .gold = 30,

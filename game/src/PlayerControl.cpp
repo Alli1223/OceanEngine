@@ -301,6 +301,25 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
         else lines = {"F  put it in the yard     Click  throw it"};
         break;
     case Interaction::Kind::Sow: lines = {"F  sow something in this field"}; break;
+    case Interaction::Kind::Beast:
+    case Interaction::Kind::Tend:
+        if (const Homestead* land = client.homestead())
+            if (const Beast* b = land->beast(what.target)) {
+                if (what.kind == Interaction::Kind::Tend) lines = {b->spec().together ? std::string("F  gather the eggs") : std::format("F  {} {}", b->spec().verb, b->name())};
+                else lines = {std::format("{}, {}{}", b->name(), b->young(client.viewTime()) ? "a young " : "a ", b->spec().name) + (b->fedAt(client.viewTime()) <= 0.0f ? "     Hungry" : ""), "F  stroke it"};
+            }
+        break;
+    case Interaction::Kind::Pen:
+        if (const Homestead* land = client.homestead())
+            if (const Built* pen = land->find(what.target)) lines = {capital(pen->spec().name), beastsIn(*land, pen->id).empty() ? "F  buy animals for it" : hungry(*land, pen->id, client.viewTime()) ? "F  feed them, buy and sell" : "F  see how they are"};
+        break;
+    case Interaction::Kind::Feed: lines = {std::format("F  give them {}     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, 0) : "it")}; break;
+    case Interaction::Kind::Pet:
+        if (item && item->spec().pet) lines = {std::format("{}, {}", itemName(item->type, item->worth), item->spec().name), "F  stroke"};
+        break;
+    case Interaction::Kind::CallPet:
+        if (item) lines = {item->follows == client.id() ? std::format("F  tell {} to stay here", itemName(item->type, item->worth)) : std::format("F  call {} to come along", itemName(item->type, item->worth))};
+        break;
     case Interaction::Kind::Craft: {
         const FurnitureUse& use = uses()[what.target & 0xffu];
         const auto bench = benchFor(use);
@@ -325,6 +344,7 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
     case Interaction::Kind::Cook: lines = {std::format("F  cook {}", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it"), "Click  throw it"}; break;
     case Interaction::Kind::PutDown:
         if (held != client.adventure().items.end() && held->spec().wagon) lines = {std::format("F  let go of the wagon{}", !self.boat ? "" : held->load.empty() ? "     X  fold it away into the ship's store" : "     X  unload it into the ship's store"), loadText(*held)};
+        else if (held != client.adventure().items.end() && held->spec().pet) lines = {std::format("F  set {} down", itemName(held->type, held->worth))};
         else lines = {"F  put it down     Click  throw it"};
         break;
     case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;

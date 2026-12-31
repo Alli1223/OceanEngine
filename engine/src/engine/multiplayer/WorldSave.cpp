@@ -346,6 +346,13 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
                 if (h.settlers.size() > kMostSettlers) s.fail();
             }
         }
+        if (version >= 16) {
+            list(s, h.beasts, [&](Beast& v) { s.value(v.id), s.value(v.pen), byName(s, livestock(), v.kind, kNoLivestock), s.value(v.slot), s.value(v.love), s.value(v.seed), s.value(v.grown), s.value(v.fed), s.value(v.since), s.value(v.born); });
+            if constexpr (S::kReading) {
+                std::erase_if(h.beasts, [&](const Beast& v) { return v.kind == kNoLivestock || !h.find(v.pen) || !penOf(*h.find(v.pen)); });
+                if (h.beasts.size() > kMostBeasts) h.beasts.resize(kMostBeasts);
+            }
+        }
     });
     list(s, m.felled, [&](FelledTree& v) {
         position(s, v.what.at), s.value(v.what.kind), s.value(v.what.scale), s.value(v.what.yaw), s.value(v.back);

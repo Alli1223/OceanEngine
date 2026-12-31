@@ -31,7 +31,7 @@ inline constexpr uint8_t kFirstSettler = 210; // numbered on from the hired hand
 inline constexpr size_t kSettlerIds = 36;
 constexpr bool isSettler(uint8_t id) { return id >= kFirstSettler && id < kFirstSettler + kSettlerIds; }
 
-enum class SettlerTrade : uint8_t { Rest, Farmer, Woodcutter, Quarryman, Fisher, Porter, Cook, Crafter, Count };
+enum class SettlerTrade : uint8_t { Rest, Farmer, Woodcutter, Quarryman, Fisher, Porter, Cook, Crafter, Herder, Count };
 inline constexpr size_t kSettlerTrades = static_cast<size_t>(SettlerTrade::Count);
 struct SettlerTradeInfo {
     const char *id, *name; // "woodcutter"
@@ -41,7 +41,7 @@ struct SettlerTradeInfo {
 };
 const SettlerTradeInfo& settlerTrade(SettlerTrade trade);
 
-enum class Chore : uint8_t { Idle, Arrive, Stroll, Sit, Warm, Chat, Sleep, Eat, Harvest, FillCan, Water, Sow, Chop, Quarry, Fish, Fetch, Carry, TakeWagon, Haul, Craft, Leave, Count };
+enum class Chore : uint8_t { Idle, Arrive, Stroll, Sit, Warm, Chat, Sleep, Eat, Harvest, FillCan, Water, Sow, Chop, Quarry, Fish, Fetch, Carry, TakeWagon, Haul, Craft, Leave, TakeFeed, Feed, Tend, Count };
 struct ChoreInfo {
     const char* words; // "is ..."
     Tool tool = Tool::Hands;      // in hand, on the way as well

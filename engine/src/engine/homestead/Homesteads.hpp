@@ -72,6 +72,8 @@ public:
     uint16_t put(int cellX, int cellZ, std::string_view buildable, glm::vec2 at, float yaw); // if there is room, for nothing; 0 = no
     Obstacle office(int cellX, int cellZ, std::string_view house); // for nothing
     void plant(int cellX, int cellZ, uint16_t field, std::string_view crop, float grown, float wet); // both 0..1
+    uint16_t keep(int cellX, int cellZ, uint16_t pen, std::string_view kind, float grown, float fed, uint8_t love = 20); // an animal; 0 = no room
+    std::vector<Beast>* beasts(int cellX, int cellZ); // to set how they are, for tests
     void dig(int cellX, int cellZ, const LandStroke& stroke);
     void stock(int cellX, int cellZ, std::string_view item, int count);
     void rule(int cellX, int cellZ, std::string_view item, StockRule rule, uint16_t level);
@@ -157,6 +159,14 @@ private:
     std::optional<Wanted> pastime(Homestead& h, Folk& folk, Settler& s, Mind& mind);
     std::optional<Wanted> benchWork(Homestead& h, Folk& folk, Settler& s, std::initializer_list<Bench> benches);
     bool sheet(uint8_t id, PlayerState& player, const PlayerInput& input, std::span<const BoatState> boats, Homestead& h); // an order about jobs or villagers
+    // --- The animals (HomesteadBeasts.cpp)
+    bool herd(uint8_t id, PlayerState& player, const PlayerInput& input, Homestead& h); // an order about them
+    uint16_t addBeast(Homestead& h, const Built& pen, uint8_t kind, bool young); // 0: there is no room
+    bool feed(Homestead& h, uint16_t pen);
+    std::pair<uint8_t, int> produceOf(Homestead& h, uint16_t beast); // taken from it: which item, and how many
+    void calm(Beast& beast, const Built& pen, glm::vec3 who); // it stands still, and looks at them
+    bool multiply(Homestead& h, float dt);
+    std::map<std::pair<uint16_t, uint8_t>, float> m_courting; // seconds, by pen and kind
     void moved(Homestead& h, Settler& s) { s.revision = ++m_revision; (void)h; }
     uint8_t newcomer(Homestead& h, glm::vec3 at, SettlerTrade trade);
     std::map<Port, Folk> m_folk;

@@ -48,7 +48,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f72; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f73; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -335,6 +335,7 @@ template <class S> void serialize(S& s, ItemState& m) {
     s.halfVec(m.velocity);
     s.value(m.yaw);
     if (m.spec().wagon) serializeList<uint8_t>(s, m.load, kMostLoad);
+    if (m.spec().pet) s.value(m.follows);
 }
 template <class S> void serialize(S& s, Hunt& m) {
     s.value(m.id);
@@ -534,6 +535,24 @@ template <class S> void serialize(S& s, Job& m) {
         if (m.recipe >= recipes().size()) m = {}, s.fail();
 }
 // All of it but the pieces and the villagers
+template <class S> void serialize(S& s, Beast& m) {
+    s.value(m.id);
+    s.value(m.pen);
+    s.value(m.kind);
+    s.value(m.slot);
+    s.value(m.love);
+    s.value(m.seed);
+    s.value(m.grown);
+    s.value(m.fed);
+    s.value(m.since);
+    s.value(m.born);
+    s.value(m.calm);
+    s.value(m.stood.x);
+    s.value(m.stood.y);
+    s.value(m.faced);
+    if constexpr (S::kReading)
+        if (m.kind >= livestock().size()) m = {}, s.fail();
+}
 template <class S> void serializeYard(S& s, Homestead& m) {
     s.value(m.cellX);
     s.value(m.cellZ);
@@ -544,6 +563,7 @@ template <class S> void serializeYard(S& s, Homestead& m) {
     serializeList(s, m.stock, kMaxStockLines);
     serializeList<uint16_t>(s, m.plots, kMaxPieces);
     serializeList(s, m.jobs, kMostJobs);
+    serializeList(s, m.beasts, kMostBeasts);
 }
 template <class S> void serialize(S& s, Homestead& m) {
     serializeYard(s, m);

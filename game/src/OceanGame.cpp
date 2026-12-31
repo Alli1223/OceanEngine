@@ -2,6 +2,7 @@
 
 #include "WorldSettings.hpp"
 
+#include <engine/items/Pet.hpp>
 #include <engine/homestead/Office.hpp>
 #include <engine/homestead/Homesteads.hpp>
 #include <engine/homestead/Showcase.hpp>
@@ -631,9 +632,9 @@ void OceanGame::settlers() {
     m_holders.insert(m_holders.end(), m_settlers.begin(), m_settlers.end());
 }
 
-bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_book.isOpen() || m_weaponPanel.isOpen() || m_harbour.isOpen() || m_crewPanel.isOpen() || m_estate.isOpen() || m_office.isOpen() || m_seeds.isOpen() || m_craft.isOpen() || m_villager.isOpen() || m_build.creating(); }
+bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_book.isOpen() || m_weaponPanel.isOpen() || m_harbour.isOpen() || m_crewPanel.isOpen() || m_estate.isOpen() || m_office.isOpen() || m_seeds.isOpen() || m_livestock.isOpen() || m_craft.isOpen() || m_villager.isOpen() || m_build.creating(); }
 void OceanGame::closePanels() {
-    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_book.close(), m_weaponPanel.close(), m_harbour.close(), m_crewPanel.close(), m_estate.close(), m_office.close(), m_seeds.close(), m_craft.close(), m_villager.close(), m_build.close();
+    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_book.close(), m_weaponPanel.close(), m_harbour.close(), m_crewPanel.close(), m_estate.close(), m_office.close(), m_seeds.close(), m_livestock.close(), m_craft.close(), m_villager.close(), m_build.close();
 }
 
 void OceanGame::sitDown() {
@@ -809,6 +810,7 @@ void OceanGame::updatePlayer(float dt) {
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::StockBoard) m_estate.open();
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Office) m_office.open();
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Sow) m_seeds.open(what->target);
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Pen) m_livestock.open(what->target);
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Craft) m_craft.openAt(*m_client, static_cast<uint8_t>(what->target & 0xffu), what->at);
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Settler) m_villager.open(static_cast<uint8_t>(what->target));
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Plans) {
@@ -984,8 +986,8 @@ void OceanGame::updatePlayer(float dt) {
         } else if (e.kind == ocean::EventKind::TreasureFound || e.kind == ocean::EventKind::Salvaged || e.kind == ocean::EventKind::FestivalCalled) m_soundscape.stage().play(ocean::Sound::Discovery, at);
         else if (e.kind == ocean::EventKind::BoughtBoat || e.kind == ocean::EventKind::BoughtRefit || e.kind == ocean::EventKind::NewLook || e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::SoldFish || e.kind == ocean::EventKind::SoldFinds || e.kind == ocean::EventKind::PageFilled || e.kind == ocean::EventKind::BoughtTackle || e.kind == ocean::EventKind::FestivalPresent || e.kind == ocean::EventKind::BoughtWeapon || e.kind == ocean::EventKind::BoughtUpgrade || e.kind == ocean::EventKind::BoughtAmmo) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (e.kind == ocean::EventKind::IslandClaimed || e.kind == ocean::EventKind::OfficeRebuilt) m_soundscape.stage().play(ocean::Sound::Discovery, at);
-        else if (e.kind == ocean::EventKind::Harvested && mine) for (int i = 0; i < 4; ++i) m_soundscape.stage().play(ocean::Sound::Pluck, at, 0.8f, 0.9f + 0.06f * static_cast<float>(i), 0, 0.16f * static_cast<float>(i));
-        else if (e.kind == ocean::EventKind::YardSold || e.kind == ocean::EventKind::YardBought) m_soundscape.stage().play(ocean::Sound::Coins, at, 0.7f);
+        else if ((e.kind == ocean::EventKind::Harvested || e.kind == ocean::EventKind::Tended || e.kind == ocean::EventKind::PenFed) && mine) for (int i = 0; i < 4; ++i) m_soundscape.stage().play(ocean::Sound::Pluck, at, 0.8f, 0.9f + 0.06f * static_cast<float>(i), 0, 0.16f * static_cast<float>(i));
+        else if (e.kind == ocean::EventKind::BeastSold || e.kind == ocean::EventKind::BeastBought || e.kind == ocean::EventKind::YardSold || e.kind == ocean::EventKind::YardBought) m_soundscape.stage().play(ocean::Sound::Coins, at, 0.7f);
         else if (e.kind == ocean::EventKind::TreeFelled || e.kind == ocean::EventKind::RockBroken) {
             const auto mate = std::ranges::find(m_client->others(), e.player, &ocean::PlayerSnapshot::id);
             const glm::vec3 there = mine || mate == m_client->others().end() ? at : ocean::worldPose(mate->state, m_client->boats()).position;
@@ -1068,6 +1070,18 @@ bool OceanGame::showLand() {
             stand = l.office + l.sea * 17.0f - along * 9.0f;
             if (page == "villagers" || page == "workshops") stand = l.office + along * 4.1f + l.sea * 4.6f;
         }
+        const bool animals = page == "hens" || page == "paddock" || page == "animals" || page == "herder";
+        if (animals) m_server->modifyLand([&](ocean::Homesteads& lands, ocean::SimulationWorld&) {
+            const ocean::Homestead* h = ocean::homesteadAt(lands.lands(), island.cellX, island.cellZ);
+            if (const ocean::Built* pen = h->first(page == "hens" ? "hen-run" : "paddock")) {
+                m_showPen = *pen;
+                const glm::vec3 p = ocean::inPen(*pen, page == "hens" ? glm::vec3(1.6f, 0.0f, 4.4f) : page == "animals" ? glm::vec3(-1.6f, 0.0f, 4.7f) : glm::vec3(3.4f, 0.0f, 6.4f));
+                stand = {p.x, p.z};
+            }
+            if (page == "herder") lands.welcome(island.cellX, island.cellZ, ocean::SettlerTrade::Herder);
+        });
+        const bool pets = page == "pets" || page == "pet" || page == "dogs";
+        if (pets || page == "food" || page == "arms") stand = l.office + l.sea * 19.0f + along * 3.0f;
         if (page == "yard") stand = l.office + along * 8.6f + l.sea * 7.5f;
         if (page == "pier") stand = l.root + l.sea * 14.0f;
         if (page == "stock" || page == "rules" || page == "island" || page == "board") stand = l.office + along * 4.1f + l.sea * 4.6f;
@@ -1109,6 +1123,20 @@ bool OceanGame::showLand() {
                 x += 2.3f;
             }
         });
+        if (pets) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
+            size_t i = 0;
+            for (const auto& [id, type] : ocean::petTypes()) {
+                if (page == "pet" ? id != "pet-ginger-cat" : page == "dogs" && !type.dog) continue;
+                const float x = page == "pet" ? 0.0f : page == "dogs" ? static_cast<float>(i % 3) - 1.0f : 0.62f * (static_cast<float>(i) - 2.5f);
+                if (ocean::ItemState* pet = a.spawn(ocean::itemType(id), at(stand - l.sea * (page == "pet" ? 1.2f : 2.2f) + along * x), uint16_t{0}, static_cast<uint16_t>(5 + 7 * i))) pet->yaw = l.yaw + 0.8f - 0.33f * static_cast<float>(i), pet->follows = page == "dogs" ? me : uint8_t{0};
+                ++i;
+            }
+        });
+        if (page == "food") m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
+            float x = -0.9f;
+            for (const char* id : {"egg-basket", "milk-churn", "pancakes", "omelette"}) a.spawn(ocean::itemType(id), at(stand - l.sea * 1.3f + along * std::exchange(x, x + 0.6f)), uint16_t{0});
+        });
+        if (page == "arms") m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.hand(me, ocean::itemType("pet-ginger-cat"), 5); });
         if (page == "wagon" || page == "push")
             m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
                 if (ocean::ItemState* w = a.spawn(ocean::itemType("wagon"), at(stand + along * 1.9f))) {
@@ -1169,6 +1197,9 @@ bool OceanGame::showLand() {
         if (page == "craft" && m_showBench) lookAt(m_showBench->origin + glm::vec3(0.0f, 0.8f, 0.0f)), m_craft.open(m_showBench->piece, m_showBench->bench);
         if (page == "villagers" || page == "workshops") m_estate.open(page == "villagers" ? 3 : 2);
         if (page == "farm") lookAt(at(m_showField + along * 6.0f - l.sea * 2.0f, 0.4f));
+        if (m_showPen) lookAt(ocean::inPen(*m_showPen, page == "hens" ? glm::vec3(-0.2f, 0.5f, -0.4f) : glm::vec3(-0.6f, 0.6f, 0.0f)));
+        if (page == "animals" && m_showPen) m_livestock.open(m_showPen->id);
+        if (page == "pets" || page == "food" || page == "pet" || page == "dogs") lookAt(at(glm::vec2(m_client->predicted().position.x, m_client->predicted().position.z) - l.sea * (page == "pet" || page == "food" ? 1.3f : 2.4f), 0.35f));
         if (page == "sow" || page == "water") lookAt(at(m_showField, 0.2f));
         if (page == "water") m_tool = ocean::Tool::WateringCan;
         if (page == "wagon" || page == "push") lookAt(at(glm::vec2(m_client->predicted().position.x, m_client->predicted().position.z) + along * (page == "push" ? 4.0f : 1.9f), 0.4f));
@@ -1256,6 +1287,7 @@ void OceanGame::updateSound(float dt) {
                              .windDirection = env.windDirection,
                              .lightning = env.lightning,
                              .night = env.sky.nightFactor,
+                             .animals = m_itemView.animals(),
                              .music = music});
     }
     if (m_recorder) m_recorder->advance(dt);
@@ -1889,6 +1921,7 @@ void OceanGame::onUI() {
                 if (const auto wish = m_estate.draw(ui(), *m_client)) m_landOrder = *wish;
                 if (const auto wish = m_office.draw(ui(), *m_client)) m_landOrder = *wish;
                 if (const auto wish = m_seeds.draw(ui(), *m_client)) m_landOrder = *wish;
+                if (const auto wish = m_livestock.draw(ui(), *m_client)) m_landOrder = *wish;
                 if (const auto bench = m_estate.wantsBench()) m_estate.close(), m_craft.open(bench->first, bench->second);
                 if (const auto wish = m_craft.draw(ui(), *m_client)) m_landOrder = *wish;
                 if (const auto wish = m_villager.draw(ui(), *m_client)) m_landOrder = *wish;
@@ -2000,7 +2033,7 @@ void OceanGame::handOut(uint8_t type) {
     if (!m_server || !m_client || !m_client->playing()) return;
     const ocean::PlayerState p = m_client->predicted();
     m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
-        a.spawn(type, p.position + glm::vec3(1.3f * std::sin(m_client->lookYaw()), 0.6f, 1.3f * std::cos(m_client->lookYaw())), p.boat, ocean::itemTypes()[type].treasure ? static_cast<uint16_t>(60 + 120 * type) : uint16_t{0});
+        a.spawn(type, p.position + glm::vec3(1.3f * std::sin(m_client->lookYaw()), 0.6f, 1.3f * std::cos(m_client->lookYaw())), p.boat, ocean::itemTypes()[type].treasure || ocean::itemTypes()[type].pet ? static_cast<uint16_t>(60 + 120 * type) : uint16_t{0});
     });
 }
 

@@ -104,6 +104,16 @@ bool showHomestead(Homesteads& lands, const WorldGenerator& world, const Island&
         }
         for (const auto& [what, right, out] : {std::tuple("rain-barrel", -2.7f, -1.5f), {"scarecrow", 14.6f, -1.5f}, {"hand-cart", 6.0f, 3.2f}}) put(what, on(corner->x + right, corner->y + out), at.yaw);
     }
+    const auto pen = [&](const char* what, float right, float out, std::initializer_list<std::tuple<const char*, float, float>> who) {
+        bool there = false;
+        for (const float in : {0.0f, -9.0f, -18.0f, -27.0f})
+            for (const float aside : {0.0f, 9.0f, 18.0f, -9.0f, 27.0f}) there = there || some(what, right + std::copysign(aside, right * aside), out + in, 0.0f);
+        if (!there) return;
+        const uint16_t id = homesteadAt(lands.lands(), island.cellX, island.cellZ)->pieces.back().id;
+        for (const auto& [kind, grown, fed] : who) lands.keep(island.cellX, island.cellZ, id, kind, grown, fed);
+    };
+    pen("hen-run", -21.0f, 8.0f, {{"hen", 1.0f, 0.8f}, {"hen", 1.0f, 0.8f}, {"hen", 0.4f, 0.8f}, {"hen", 0.1f, 0.8f}});
+    pen("paddock", 24.0f, 9.0f, {{"goat", 1.0f, 0.6f}, {"sheep", 1.0f, 0.6f}, {"cow", 0.6f, 0.6f}, {"sheep", 0.1f, 0.6f}});
     const glm::vec2 door = on(-1.0f, 5.4f), way = at.root - door;
     const float far = glm::length(way);
     for (float s = 1.5f; s < far; s += 3.1f) put("stone-path", door + way * (s / far), std::atan2(way.x, way.y));

@@ -351,9 +351,15 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   tools, wool to sailcloth. Order one, several, or as many as there can be. It goes on for as long as somebody works
   there. Made things are worth more than what went in; a meal can be carried along and eaten (Z), by everybody near.
   A recipe is a row in `engine/src/engine/homestead/Recipe.cpp`.
+- **Animals.** A hen run or a paddock (in the plans under Farm); at its trough, F shows who lives there, and buys,
+  sells and feeds. Hens lay eggs into the nests, goats and cows give milk, sheep are shorn. They want wheat, vegetables
+  or what else the yard has every twenty minutes, and give more to somebody they are fond of: stroke them (F). Two
+  that are happy have a young one if there is room. A herder does all of this by day. Eggs and milk make omelettes,
+  pancakes and cheese. An animal is a row in `livestock()` (`engine/src/engine/homestead/Livestock.cpp`), and where
+  each of them walks follows from the time, so nothing is sent for it.
 - **Villagers** come over the sea when a house has a free bed, one after the other, twelve at most. They sleep at
   night, eat from the yard (rather a meal than raw carrots) and work by day: farmer, woodcutter, quarry worker, fisher,
-  porter, cook, crafter. F on one of them is a word with them and another trade; the stock board lists all of them, and
+  porter, cook, crafter, herder. F on one of them is a word with them and another trade; the stock board lists all of them, and
   the orders at every workshop. With food, a bed and a pretty village they are happier, and quicker. A farmer pays for
   the seed when sowing again. Who they are is in `engine/src/engine/homestead/Settler.cpp`, what they do next in
   `HomesteadPeople.cpp`: the server plans one errand after the other, and everybody works out from the errand and the
@@ -364,7 +370,14 @@ The crew can have three islands. They are saved with the world, and everybody on
 What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
 cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every
 house in `houseTypes()` and every piece of floor furniture that is for sale gets its row by itself. Pictures:
-`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing` and others).
+`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food` and others).
+
+### Cats and dogs
+
+Merchants sell three cats and three dogs. F strokes one, calls it to come along or tells it to stay, or takes it up in
+your arms. A pet that comes along follows ashore, over fences and aboard; crews with one aboard are more cheerful, and a
+dog leads to buried treasure within thirty metres of it if you are looking for some. They are rows in `petTypes()`
+(`engine/src/engine/items/Pet.cpp`).
 
 ## The interface
 

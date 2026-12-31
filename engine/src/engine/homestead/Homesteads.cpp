@@ -170,6 +170,9 @@ void Homesteads::changed(Homestead& h, bool pieces) {
     if (pieces) {
         h.built = h.revision;
         std::erase_if(h.plots, [&](const Plot& p) { return !h.find(p.piece); });
+        for (const Beast& b : h.beasts) // somebody else has room for them
+            if (!h.find(b.pen)) m_adventure.earn(worthOf(b, m_sim->sea->time()));
+        std::erase_if(h.beasts, [&](const Beast& b) { return !h.find(b.pen); });
         std::erase_if(h.sown, [&](const auto& s) { return !h.find(s.first); });
         for (const Job& j : h.jobs)
             if (j.begun && !h.find(j.piece))
@@ -313,7 +316,7 @@ Obstacle Homesteads::rebuildOffice(Homestead& h, const Island& island, const Off
 bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats) {
     const auto what = static_cast<Order>(in.target >> 8);
     const auto which = static_cast<uint8_t>(in.target & 0xff);
-    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SendAway)) return false;
+    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SellBeast)) return false;
     if (p.boat || !m_sim) return true;
     const WorldGenerator& world = *m_sim->world;
     const auto refuse = [&](Obstacle o) { m_adventure.announce(EventKind::CannotBuild, static_cast<uint16_t>(o), id); };
@@ -335,6 +338,7 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
     if (!island) return true;
     const bool atPlans = glm::length(flat(p.position) - flat(planTable(h->pieces[0]))) < kOfficeReach;
     const bool atYard = glm::length(flat(p.position) - flat(h->pieces[1].position)) < kYardReach || glm::length(flat(p.position) - flat(h->pieces[2].position)) < kStockBoardReach + 1.5f;
+    if (what >= Order::Tend && what <= Order::SellBeast) return herd(id, p, in, *h);
     if (what >= Order::Craft && what <= Order::SendAway) return sheet(id, p, in, boats, *h);
     switch (what) {
     case Order::Build:
@@ -535,6 +539,7 @@ void Homesteads::step(std::span<const Person> people, float dt) {
             for (Plot& p : h.plots) p.settle(now), p.wet = kWetSeconds;
             more = true;
         }
+        more = multiply(h, gone) || more;
         if (more) changed(h);
     }
     std::erase_if(m_blows, [&](const auto& b) { return now - b.second.last > 60.0; });
