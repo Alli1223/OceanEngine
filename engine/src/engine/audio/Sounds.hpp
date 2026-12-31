@@ -39,6 +39,7 @@ enum class Sound : uint8_t {
     Rumble, LavaBubble, Penguin, Seal,
     // Whales and dolphins
     WhaleBlow, WhaleSong, DolphinCall,
+    Gasp, Bubbles,
     Count
 };
 inline constexpr size_t kSoundCount = static_cast<size_t>(Sound::Count);
@@ -85,6 +86,7 @@ Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int
 Clip rumble(Rng&, int), lavaBubble(Rng&, int), penguin(Rng&, int), seal(Rng&, int);
 // sounds/WhaleSounds.cpp
 Clip whaleBlow(Rng&, int), whaleSong(Rng&, int), dolphinCall(Rng&, int);
+Clip gasp(Rng&, int), breathBubbles(Rng&, int);
 } // namespace sounds
 
 } // namespace ocean

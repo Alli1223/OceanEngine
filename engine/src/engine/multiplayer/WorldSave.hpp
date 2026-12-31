@@ -19,7 +19,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 8; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell
+inline constexpr uint32_t kWorldSaveVersion = 9; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests
 
 struct WorldSave {
     std::string name; // given by the player who hosts it; servers have none

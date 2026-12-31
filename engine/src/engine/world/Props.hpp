@@ -78,6 +78,7 @@ enum class PropKind : uint16_t {
     Warehouse, WarehouseInside, QuayWall, QuayStairs, QuayCrane, CargoStack, NetRack, AnchorPile, HarbourBeacon,
     PierLadder, // on the side of every pier
     Humpback, Orca, Manta, // life of the sea (SeaLife.hpp)
+    Wreck, SeaCave, DivingHelmet, // Undersea.hpp
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

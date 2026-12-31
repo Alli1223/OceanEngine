@@ -141,7 +141,7 @@ template <class S> void tackle(S& s, TackleBox& t) {
     if constexpr (S::kReading) std::erase_if(t.larder, [](const Stowed& v) { return v.type == kGone; });
 }
 
-template <class S> void forage(S& s, ForageBox& f) {
+template <class S> void forage(S& s, ForageBox& f, uint32_t version) {
     s.value(f.revision);
     rows(s, kFindKindCount, [](size_t i) { return findType(static_cast<FindKind>(i)).id; }, [&](size_t i) {
         uint8_t spare = 0;
@@ -155,6 +155,7 @@ template <class S> void forage(S& s, ForageBox& f) {
         if (done && i < bookPages().size()) f.pages = static_cast<uint8_t>(f.pages | 1u << i);
     });
     list(s, f.picked, [&](Picked& p) { s.value(p.key), s.value(p.until); });
+    if (version >= 9) list(s, f.salvaged, [&](uint32_t& key) { s.value(key); });
 }
 
 template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
@@ -267,7 +268,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     if (version >= 6) {
         s.text(save.name, kNameLimit);
         if (!save.adventure.forage) save.adventure.forage.emplace();
-        forage(s, *save.adventure.forage);
+        forage(s, *save.adventure.forage, version);
     }
     if (version >= 8) shipyard(s, save.adventure.state.yard);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });

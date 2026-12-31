@@ -195,6 +195,7 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
             m_forage = std::move(b);
             m_sim->picked.clear();
             for (const Picked& p : m_forage.picked) m_sim->picked.push_back(p.key);
+            m_sim->salvaged = m_forage.salvaged;
         }
     } else if (h.type == MessageType::Bye) {
         m_status = Status::Lost;
@@ -523,7 +524,7 @@ void GameClient::updateAdventure() {
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
     const std::vector<BoatState> boats = m_history.at(input.viewTime);
     m_sim->sea->setTime(input.viewTime);
-    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }, &m_adventure.arsenal};
+    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }, &m_adventure.arsenal, m_adventure.yard.has(Refit::Helmets) ? kHelmetLungs : kLungs};
     stepPlayer(state, input, env, kPlayerStep);
 }
 
@@ -537,7 +538,7 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     if (glm::length(c.move) < 0.1f) m_still = false;
     in.moveX = m_still ? 0.0f : c.move.x;
     in.moveY = m_still ? 0.0f : c.move.y;
-    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | (c.aim ? buttons::Aim : 0) | m_oneShot);
+    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | (c.aim ? buttons::Aim : 0) | (c.dive ? buttons::Dive : 0) | m_oneShot);
     in.tool = static_cast<uint8_t>(c.tool);
     in.weapon = c.weapon;
     in.turn = static_cast<uint8_t>(m_turn);

@@ -106,6 +106,7 @@ private:
     std::map<uint8_t, std::vector<Swish>> m_swishes;
     std::map<uint8_t, float> m_aimed; // how far a weapon has come up to the eye
     float m_ease = 1.0f;              // of that, in this frame
+    bool m_helmets = false; // the crew has diving helmets
     bool m_arrows = false;            // are there any left?
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
     std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart

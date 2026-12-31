@@ -104,7 +104,19 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
     act.heading = p.yaw, act.pitch = p.pitch;
     act.seed = 7919u * id + 13u;
     act.talking = work.talking;
-    if (p.mode == PlayerMode::Swim) act.stance = Stance::Swim;
+    if (p.mode == PlayerMode::Swim) {
+        act.stance = Stance::Swim;
+        if (p.under) { // the body points the way they go
+            const float flat = glm::length(glm::vec2(p.velocity.x, p.velocity.z)), speed = glm::length(p.velocity);
+            const float tilt = -std::clamp(std::atan2(p.velocity.y, std::max(flat, 0.3f)), -1.25f, 1.25f) * glm::smoothstep(0.2f, 1.0f, speed);
+            const glm::quat lean = turn(p.yaw, kY) * turn(tilt, kX) * turn(-p.yaw, kY);
+            const vec3 middle{0.0f, 1.25f, 0.0f};
+            act.position += middle - lean * middle;
+            act.frame = lean;
+            act.velocity = glm::inverse(lean) * p.velocity;
+            act.pitch = 0.0f;
+        }
+    }
     else if (p.mode == PlayerMode::Climb) {
         act.stance = Stance::Climb;
         if (boat) {
@@ -123,6 +135,7 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
 
     using enum Motion;
     Appearance worn = look;
+    if (p.under) worn[Feature::Hat] = 0; // it would float away
     if (p.use) {
         const FurnitureUse& u = uses()[p.use - 1u];
         act.stance = u.stance, act.hands = u.hands, act.heading = p.useYaw, act.rooted = true, act.velocity = vec3(0.0f), act.ground = nullptr;

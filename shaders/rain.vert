@@ -31,7 +31,7 @@ void main() {
         p += (kind == 2 ? 0.8 : 0.35) * vec3(sin(w * t + a), 0.35 * sin(1.7 * w * t + 2.0 * a), cos(0.8 * w * t + 1.3 * a));
     }
     p = f.cameraPos.xyz + (fract((p - f.cameraPos.xyz) / kBox) - 0.5) * kBox;
-    if ((!drifting && heavy <= 0.0) || indoors(p, f) || houseRoom(p, f) != 0) p.y = -1e4;
+    if ((!drifting && heavy <= 0.0) || p.y < f.seaHere.x || indoors(p, f) || houseRoom(p, f) != 0) p.y = -1e4;
     gl_Position = vec4(0.0, 0.0, -1.0, 1.0);
     outAcross = vec2(0.0);
     outAlpha = outLinearDepth = 0.0;

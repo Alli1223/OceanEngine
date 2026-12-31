@@ -21,6 +21,7 @@ struct PlayerControls {
     glm::vec2 look{0.0f}; // change of yaw and pitch, radians
     glm::vec2 move{0.0f}; // right, forward
     bool jump = false, run = false;
+    bool dive = false; // held
     bool use = false, returnAboard = false, refloat = false; // pressed this frame
     bool act = false; // held: dig, or throw what is carried
     bool aim = false; // held: along the sights

@@ -112,6 +112,47 @@ vec4 sampleFog(float depth) {
     return sum / max(wsum, 1e-6);
 }
 
+// ---- Below the surface --------------------------------------------------------------------------
+// The colour of open water along a ray: light from above, dark from below and further down.
+vec3 waterGlow(vec3 dir, vec3 from, FrameData f) {
+    float deep = max(f.seaHere.x - from.y, 0.0), up = dir.y;
+    vec3 sun = mainLight(f) * max(f.lightDir.y, 0.0), light = 0.40 * sun + 0.60 * ambientLight(vec3(0, 1, 0), f);
+    float bright = 0.62 + 0.55 * smoothstep(-0.5, 0.9, up);
+    vec3 night = f.moonDir.w * vec3(0.005, 0.032, 0.050) / max(f.projParams.w, 1e-3); // never quite dark: one has to find the way
+    return (f.waterScatter.rgb * vec3(1.3, 1.25, 1.25) * light + night) * bright * exp(-vec3(0.075, 0.030, 0.022) * deep);
+}
+
+// Beams that the waves let through, wandering slowly.
+float sunBeams(vec3 dir, float reach, vec3 from, FrameData f) {
+    vec3 L = normalize(vec3(f.lightDir.x, max(f.lightDir.y, 0.35), f.lightDir.z));
+    float sum = 0.0, t = f.cameraPos.w;
+    for (int i = 0; i < 5; ++i) {
+        float s = 2.0 + 3.6 * float(i);
+        if (s > reach) break;
+        vec3 p = from + dir * s;
+        vec2 q = p.xz - L.xz / L.y * (p.y - f.seaHere.x);
+        float n = valueNoise(q * 0.55 + vec2(0.16, 0.11) * t) * valueNoise(q * 0.23 - vec2(0.05, 0.08) * t + 7.0);
+        sum += smoothstep(0.36, 0.52, n) * exp(-0.10 * max(f.seaHere.x - p.y, 0.0)) * step(p.y, f.seaHere.x);
+    }
+    return sum / 5.0;
+}
+
+// The waves from below: through them one sees out only steeply upwards, elsewhere they mirror the water.
+vec3 surfaceFromBelow(vec3 color, vec3 dir, vec3 P, float od, float foam, FrameData f, float footprint) {
+    vec3 N = normalize(textureLod(oceanNormal, inUV, 0.0).xyz);
+    float dist = length(P - f.cameraPos.xyz);
+    vec2 slope = rippleSlope(P.xz, f.cameraPos.w, dist * footprint / max(dir.y, 0.05), 0.05);
+    N = normalize(N + vec3(-slope.x, 0.0, -slope.y));
+    float c = dot(dir, N);
+    float window = smoothstep(0.62, 0.70, c), rim = smoothstep(0.56, 0.60, c) * (1.0 - smoothstep(0.70, 0.76, c));
+    vec3 light = mainLight(f) * max(f.lightDir.y, 0.0) * 0.4 + ambientLight(vec3(0, 1, 0), f) * 0.6;
+    vec3 nView = (f.view * vec4(N, 0.0)).xyz;
+    vec3 outside = refractedScene(inUV, nView.xy * vec2(1.0, -1.0) * 0.05, od, f.projParams.x) * vec3(0.72, 0.96, 0.98) + 0.05 * light * vec3(0.2, 0.9, 1.0);
+    vec3 mirrored = waterGlow(vec3(dir.x, -0.15, dir.z), P, f) * (1.0 + 0.35 * smoothstep(0.02, 0.05, dot(N.xz, normalize(f.lightDir.xz + 1e-3))));
+    vec3 result = mix(mirrored, outside, window) + 0.22 * rim * light * vec3(0.55, 0.95, 1.0);
+    return mix(result, light * vec3(0.55, 0.78, 0.80), 0.55 * foam);
+}
+
 void main() {
     FrameData f = pc.frame.f;
     vec2 texel = f.resolution.zw;
@@ -137,7 +178,21 @@ void main() {
     float planeDepth = 1e9;
     float planeWeight = 0.0;
     vec3 planeColor = color;
+    vec3 lens = camPos + rayDir * (near / rayToDepth); // where this pixel looks out from
+    bool submerged = lens.y < f.seaHere.x + dot(f.seaHere.yz, lens.xz - camPos.xz);
     float od = textureLod(oceanDepth, inUV, 0.0).r;
+    if (submerged && debugView == kViewFinal) {
+        float distance = sceneLinear / rayToDepth;
+        if (od > 0.0 && od < sceneLinear) {
+            distance = od / rayToDepth;
+            color = surfaceFromBelow(color, rayDir, camPos + rayDir * distance, od, max(textureLod(oceanNormal, inUV, 0.0).w, 0.0), f, pixelFootprint);
+        }
+        vec3 veil = waterGlow(rayDir, camPos, f);
+        veil += sunBeams(rayDir, distance, camPos, f) * mainLight(f) * max(f.lightDir.y, 0.0) * vec3(0.05, 0.16, 0.17);
+        vec3 clear = exp(-vec3(0.075, 0.046, 0.042) * max(min(distance, 1e4) - 1.0, 0.0));
+        outColor = vec4(mix(veil, color, clear), 1.0);
+        return;
+    }
     if (od > 0.0 && od < sceneLinear) {
         vec3 P = (f.invView * vec4(viewPositionFromDepth(inUV, od, f.projParams), 1.0)).xyz;
         float weight = 1.0;

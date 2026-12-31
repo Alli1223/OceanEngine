@@ -204,7 +204,7 @@ at either end; the others have a beach with landing stages. Laid out in `world/V
 to the square. For gold one gets there (F at the counter):
 
 - up to three more rowing boats, and for all of the crew's own: better oars, a coppered bottom, a deeper
-  keel, a lantern in the bow, a coat of paint
+  keel, a lantern in the bow, diving helmets, a coat of paint
 - for the ship: another steering wheel, the colour of the sails, a pattern on them and its colour, flags, and
   the light of her lanterns
 
@@ -234,6 +234,24 @@ ones. They follow from the world and the clock, so everybody sees the same and n
 - `SeaLife.cpp` has a row for every kind of the open sea; those that keep to an island are in its
   `wildlife`. `--watch whales`, `orcas` or `pod` shows the nearest; `whales@20,3,-100` from 20 m
   away, 3 m up and 100 degrees round from ahead.
+
+## Diving
+
+Left Ctrl dives. Under water one swims where one looks, Space goes up and Left Ctrl down. A breath
+lasts 45 seconds; the harbour master sells diving helmets for the crew, with which it lasts 150.
+Whoever has none left is carried up, and pulled out by the crew if that takes too long. What they
+carried floats.
+
+- Around more than half of the islands lies a wreck. Those in shallower water still show the top
+  of the mast. The chest is under what is left of the deck.
+- Hollow rocks stand off about half of the islands. The way in is under water, on the side of the
+  open sea; inside there is air, and a chest by the light of crystals.
+- Some treasure maps lead there: the X is out in the water. A chest that has been brought up is
+  gone for good, for everybody, and the saved world knows it.
+- Near the start there is always one of each. `--dive wreck` and `--dive cave` swim in by
+  themselves; with `:helmet` the crew has helmets. `--watch place:wreck@13,5,70` shows it.
+- The places follow from the world alone (`Undersea.cpp`; meshes in `Sunken.cpp`). Trading ships
+  sail round the rocks. The view from below is in `composite.frag`.
 
 ## Trading ships
 

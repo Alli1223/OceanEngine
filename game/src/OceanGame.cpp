@@ -131,7 +131,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
         if (options.name.empty()) m_options.name = m_menu.name();
         else m_menu.setName(options.name);
     }
-    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.standing > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty() || !options.rod.empty() || !options.weapon.empty() || !options.fish.empty() || options.finds || !options.gather.empty();
+    const bool scripted = options.host || options.autosail || options.atAnchor || options.shipAt || options.crew > 0 || options.treasureMap || options.gold > 0 || options.standing > 0 || options.holes > 0 || options.flood > 0.0f || options.fullStore || !options.give.empty() || !options.rod.empty() || !options.weapon.empty() || !options.fish.empty() || options.finds || !options.gather.empty() || !options.dive.empty();
     m_config.chooseShip = (m_config.chooseShip && m_interactive && !scripted) || options.show == "ship"; // pictures and tests start at once
     m_firstConfig = m_config;
     if (!options.join.empty()) join(options.join);
@@ -742,6 +742,7 @@ void OceanGame::updatePlayer(float dt) {
         if (m_client->playing()) m_useView.update(*m_client, m_viewMode, controls, dt);
         if (!m_options.use.empty() && hosting() && m_client->playing()) startUsing(controls);
         if (!m_options.gather.empty() && hosting() && m_client->playing() && m_client->simulation() && m_client->forage().revision > 0) goGathering(controls);
+        if (!m_options.dive.empty() && hosting() && m_client->playing() && m_client->simulation()) goDiving(controls);
         if (m_fishing && m_client->playing()) fishAlone(controls);
         if ((!m_drill.empty() || m_practice) && m_client->playing()) drill(controls);
         m_client->update(dt, controls);
@@ -813,7 +814,7 @@ void OceanGame::updatePlayer(float dt) {
             const auto mate = std::ranges::find(m_client->others(), e.player, &ocean::PlayerSnapshot::id);
             const glm::vec3 mouth = mine || mate == m_client->others().end() ? at : ocean::worldPose(mate->state, m_client->boats()).position + glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
             m_soundscape.stage().play(ocean::Sound::Hail, mouth, mine ? 0.8f : 1.0f, 0.92f + 0.05f * static_cast<float>(e.player % 5));
-        } else if (e.kind == ocean::EventKind::TreasureFound || e.kind == ocean::EventKind::FestivalCalled) m_soundscape.stage().play(ocean::Sound::Discovery, at);
+        } else if (e.kind == ocean::EventKind::TreasureFound || e.kind == ocean::EventKind::Salvaged || e.kind == ocean::EventKind::FestivalCalled) m_soundscape.stage().play(ocean::Sound::Discovery, at);
         else if (e.kind == ocean::EventKind::BoughtBoat || e.kind == ocean::EventKind::BoughtRefit || e.kind == ocean::EventKind::NewLook || e.kind == ocean::EventKind::Sold || e.kind == ocean::EventKind::Bought || e.kind == ocean::EventKind::SoldBack || e.kind == ocean::EventKind::SoldGoods || e.kind == ocean::EventKind::BoughtGoods || e.kind == ocean::EventKind::Delivered || e.kind == ocean::EventKind::DeliveredLate || e.kind == ocean::EventKind::WishGranted || e.kind == ocean::EventKind::SoldFish || e.kind == ocean::EventKind::SoldFinds || e.kind == ocean::EventKind::PageFilled || e.kind == ocean::EventKind::BoughtTackle || e.kind == ocean::EventKind::FestivalPresent || e.kind == ocean::EventKind::BoughtWeapon || e.kind == ocean::EventKind::BoughtUpgrade || e.kind == ocean::EventKind::BoughtAmmo) m_soundscape.stage().play(ocean::Sound::Coins, at);
         else if (mine && e.kind == ocean::EventKind::Caught) m_soundscape.stage().play(ocean::Sound::CatchTune, at, e.value & ocean::kFirstOfItsKind ? 1.2f : 0.9f);
         else if (e.kind == ocean::EventKind::Gathered) {
@@ -1273,6 +1274,7 @@ void OceanGame::onUpdate(float dt) {
             m_tool = ocean::Tool::Weapon;
             if (colon != std::string::npos) m_drill = asked.substr(colon + 1);
         }
+        if (std::exchange(m_options.helmets, false)) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.fitRefit(ocean::Refit::Helmets); });
         if (const int gold = std::exchange(m_options.gold, 0); gold > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(static_cast<uint32_t>(gold)); });
         if (const int points = std::exchange(m_options.standing, 0); points > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld& sim) { a.please(m_homeIsland, points, m_client->id(), sim); });
         if (std::exchange(m_options.treasureMap, false))
@@ -1428,6 +1430,11 @@ void OceanGame::onRender(const ocean::FrameContext& frame) {
     }
     for (size_t i = 0; i < std::min(water.spouts.size(), m_seaLife.spouts().size()); ++i) water.spouts[i] = m_seaLife.spouts()[i];
     water.seaLevel = m_world->seaLevel() + (water.fluidActive ? m_ocean->seaLevelOffset() : 0.0f);
+    if (m_client && m_client->sea()) {
+        const glm::vec2 here{view.cameraPosition.x, view.cameraPosition.z};
+        const auto at = [&](float x, float z) { return m_client->sea()->height(here + glm::vec2(x, z)); };
+        water.seaHere = {at(0, 0), (at(0.3f, 0) - at(-0.3f, 0)) / 0.6f, (at(0, 0.3f) - at(0, -0.3f)) / 0.6f};
+    }
     water.domainMin = m_ocean->solver().domain().min;
     water.domainMax = m_ocean->solver().domain().max;
     water.surfaceOffset = surfaceOffset();
@@ -1809,6 +1816,37 @@ void OceanGame::drawSettingsWindow() {
         ImGui::SliderFloat("Spray density", &rs.sprayDensity, 0.0f, 0.9f);
     }
     ImGui::End();
+}
+
+// LaunchOptions::dive: in from open water, and to the chest
+void OceanGame::goDiving(ocean::PlayerControls& controls) {
+    const ocean::PlayerState& p = m_client->predicted();
+    const ocean::SimulationWorld& sim = *m_client->simulation();
+    if (!m_diveAt) {
+        const auto layout = sim.colliders->layoutIfReady(m_homeIsland);
+        if (!layout) return void(sim.colliders->layoutSoon(m_homeIsland));
+        for (const ocean::SunkenSite& site : layout->sunken)
+            if ((site.kind == ocean::SunkenSite::Kind::Wreck) == (m_options.dive == "wreck")) m_diveAt = site;
+        if (!m_diveAt) return ocean::log::warn("There is no {} at this island", m_options.dive), m_options.dive.clear();
+    }
+    const auto way = wayIn(m_diveAt->kind);
+    const glm::vec3 begin = m_diveAt->toWorld(way.front());
+    if (p.boat) {
+        m_diveStep = 0;
+        if (++m_diveWait % 60 != 1) return;
+        const ocean::BoatState* ship = ocean::findBoat(m_client->boats(), p.boat);
+        const glm::vec3 from{begin.x, -1.4f, begin.z};
+        return m_server->movePlayer(m_client->id(), ship ? ship->toLocal(from) : from);
+    }
+    const glm::vec3 to = m_diveAt->toWorld(way[std::min(m_diveStep, way.size() - 1)]) - p.position;
+    if (glm::length(to) < 0.45f || (!p.under && to.y > -0.3f && glm::length(glm::vec2(to.x, to.z)) < 0.5f)) {
+        if (m_diveStep < way.size()) ++m_diveStep;
+    }
+    const glm::vec3 look = m_diveStep < way.size() ? to : m_diveAt->chest() + glm::vec3(0.0f, 0.2f, 0.0f) - p.position - glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
+    const float turn = std::remainder(std::atan2(look.x, look.z) - m_client->lookYaw(), glm::two_pi<float>());
+    controls.look = 0.08f * glm::vec2(turn, std::atan2(look.y, glm::length(glm::vec2(look.x, look.z))) - m_client->lookPitch());
+    if (m_diveStep < way.size() && std::abs(turn) < 0.6f) controls.move.y = 1.0f;
+    if (m_diveStep + 1 < way.size() && !p.under) controls.dive = true;
 }
 
 // LaunchOptions::gather: from one to the next, picking them up

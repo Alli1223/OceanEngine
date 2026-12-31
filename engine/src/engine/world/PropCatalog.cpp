@@ -339,6 +339,9 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Humpback, "humpback whale", 1100, 0, 0, 0, [](B& b, int) { meshHumpback(b); }},
     {K::Orca, "orca", 1000, 0, 0, 0, [](B& b, int) { meshOrca(b); }},
     {K::Manta, "manta ray", 220, 0, 0, 0, [](B& b, int) { meshManta(b); }},
+    {K::Wreck, "wreck", 420, 60, 0, 0, [](B& b, int) { meshWreck(b); }},
+    {K::SeaCave, "hollow rock", 1600, 260, 0, 0, [](B& b, int) { meshSeaCave(b); }},
+    {K::DivingHelmet, "diving helmet", 120, 40, 0, 0, [](B& b, int) { meshDivingHelmet(b); }},
 }};
 // clang-format on
 

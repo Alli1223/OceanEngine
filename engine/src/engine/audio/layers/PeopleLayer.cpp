@@ -43,7 +43,7 @@ public:
 private:
     struct Walker {
         PlayerState before;
-        float phase = 0.0f, airborne = 0.0f, falling = 0.0f, climbed = 0.0f, sinceBump = 1.0f;
+        float phase = 0.0f, airborne = 0.0f, falling = 0.0f, climbed = 0.0f, sinceBump = 1.0f, held = 0.0f;
     };
 
     static Sound under(const SoundScene& scene, const PlayerState& p, glm::vec3 feet) {
@@ -77,12 +77,19 @@ private:
         w.sinceBump += scene.dt;
         const glm::vec3 at = p.boat ? p.position : feet;
 
+        if (p.air < old.air) { // under water
+            if (std::fmod(w.held, 3.4f) < 0.5f && std::fmod(w.held + scene.dt, 3.4f) >= 0.5f) stage.play(Sound::Bubbles, feet + glm::vec3(0.0f, kEyeHeight, 0.0f), gain);
+            w.held += scene.dt;
+        } else if (p.air > old.air) {
+            if (w.held > 5.0f) stage.play(Sound::Gasp, at + glm::vec3(0.0f, kEyeHeight, 0.0f), gain * (p.air < 12.0f ? 1.25f : 0.8f));
+            w.held = 0.0f;
+        }
         if (p.mode == PlayerMode::Swim) {
             if (old.mode != PlayerMode::Swim) stage.play(w.falling > 3.0f ? Sound::SplashBig : Sound::SplashSmall, feet + glm::vec3(0.0f, 1.3f, 0.0f), std::clamp(0.35f + 0.12f * w.falling, 0.4f, 1.1f));
             w.phase += (1.1f + 0.75f * speed) * scene.dt;
             if (w.phase > glm::pi<float>()) {
                 w.phase = 0.0f;
-                stage.play(speed > 0.7f ? Sound::Swim : Sound::WaveLap, feet + glm::vec3(0.0f, 1.3f, 0.0f), gain * (speed > 0.7f ? 0.9f : 0.6f));
+                stage.play(speed > 0.7f ? Sound::Swim : Sound::WaveLap, feet + glm::vec3(0.0f, 1.3f, 0.0f), gain * (p.under ? 0.35f : speed > 0.7f ? 0.9f : 0.6f));
             }
             w.falling = 0.0f;
             return;

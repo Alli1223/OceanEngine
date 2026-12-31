@@ -25,7 +25,7 @@ struct LookChoice {
 const char* partName(LookPart part);
 std::span<const LookChoice> choices(LookPart part);
 
-enum class Refit : uint8_t { Oars, Copper, Keel, Lantern, Count }; // of all the crew's rowing boats
+enum class Refit : uint8_t { Oars, Copper, Keel, Lantern, Helmets, Count }; // of all the crew's rowing boats, and what lies ready in them
 inline constexpr size_t kRefitCount = static_cast<size_t>(Refit::Count);
 struct RefitType {
     const char *id, *name, *words;

@@ -120,6 +120,7 @@ PlayerControls readControls(const Input& input, bool captured, float sensitivity
     c.move.y = (input.keyDown(GLFW_KEY_W) ? 1.0f : 0.0f) - (input.keyDown(GLFW_KEY_S) ? 1.0f : 0.0f);
     c.jump = input.keyDown(GLFW_KEY_SPACE);
     c.run = input.keyDown(GLFW_KEY_LEFT_SHIFT);
+    c.dive = input.keyDown(GLFW_KEY_LEFT_CONTROL);
     c.use = input.keyPressed(GLFW_KEY_F) || input.keyPressed(GLFW_KEY_E);
     c.returnAboard = input.keyPressed(GLFW_KEY_H);
     c.act = input.mouseDown(GLFW_MOUSE_BUTTON_LEFT);
@@ -165,8 +166,12 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         eye = pivot - ahead * distance;
         eye.y = std::max(eye.y, world.height(glm::vec2(eye.x, eye.z)) + 0.4f);
     }
-    // The sea is not rendered from below. On deck the hull keeps it out, however high the waves around her.
-    if (client.sea() && (!self.boat || mode == ViewMode::ThirdPerson)) eye.y = std::max(eye.y, client.sea()->height({eye.x, eye.z}) + (self.boat ? 0.7f : 0.12f));
+    // Below the surface only with a diver: on deck the hull keeps the sea out, however high the waves around her.
+    if (client.sea() && (!self.boat || mode == ViewMode::ThirdPerson)) {
+        const float sea = client.sea()->height({eye.x, eye.z});
+        if (!self.under) eye.y = std::max(eye.y, sea + (self.boat ? 0.7f : 0.12f));
+        else if (mode == ViewMode::ThirdPerson && self.position.y + kEyeHeight < sea - 0.5f) eye.y = std::min(eye.y, sea - 0.25f);
+    }
     camera.lookAt(eye, eye + ahead, up);
 }
 
@@ -232,6 +237,7 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
             if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};
         break;
     case Interaction::Kind::Use: lines = {std::format("F  {}", uses()[what.target & 0xffu].verb)}; break;
+    case Interaction::Kind::Salvage: lines = {"F  take the chest", "It floats if you let go of it"}; break;
     case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
     case Interaction::Kind::Gather: {
         const auto find = client.find(what.target);
@@ -452,7 +458,14 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (isTrader(boat->id)) state = std::format("{}     H  back to your ship", traderReport(client, *boat)[1]);
         if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
     } else if (self.mode == PlayerMode::Swim) {
-        lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship"};
+        const float lungs = client.adventure().yard.has(Refit::Helmets) ? kHelmetLungs : kLungs, left = std::clamp(self.air / lungs, 0.0f, 1.0f);
+        if (left < 0.985f) {
+            const float y = size.y - 172.0f;
+            game::gauge(draw, {centre.x, y}, 130.0f, 0.0f, left, left < 0.25f ? Color(200, 70, 50) : Color(110, 186, 205));
+            prompt(ui, {centre.x, y - 26.0f}, self.air <= 0.0f ? "No breath left!" : left < 0.25f ? "Up, quickly!" : "Breath", {.size = 18.0f, .color = soft});
+        }
+        if (self.under) lines = {"Swim where you look     Space  up     Left Ctrl  down"};
+        else lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship", "Left Ctrl  dive"};
     } else if (!boat) {
         if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, "H  back to the ship", {.size = 17.0f, .color = soft});
     }

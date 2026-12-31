@@ -40,7 +40,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f6b; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f6c; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -281,6 +281,8 @@ template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     s.value(p.bobber);
     number(p.charge);
     number(p.fed);
+    s.value(p.under);
+    number(p.air);
     if (p.rod > kRodCount) p.rod = 0;
     if (p.bobber >= kBobberCount) p.bobber = 0;
     s.value(p.weapon);
@@ -444,6 +446,7 @@ template <class S> void serialize(S& s, ForageBox& m) {
     for (uint16_t& n : m.book) s.value(n);
     s.value(m.pages);
     serializeList(s, m.picked, kMaxPicked);
+    serializeList<uint16_t>(s, m.salvaged, kMaxSalvaged);
 }
 template <class S> void serialize(S& s, Swarm& m) {
     s.value(m.player);
@@ -586,6 +589,7 @@ struct SimulationWorld {
     std::unique_ptr<WorldColliders> colliders;
     std::unique_ptr<ForageMap> forage;
     std::vector<uint32_t> picked;    // FindSpot::key of what is gone for now, from the ForageBox
+    std::vector<uint32_t> salvaged;  // SunkenSite::key of the chests that have been brought up, likewise
     std::vector<Startled> startled;  // creatures that hide, from the AdventureState
     std::vector<Festival> festivals; // from the AdventureState, for everybody who asks where villagers are
 

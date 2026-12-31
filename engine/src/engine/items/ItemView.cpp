@@ -230,6 +230,7 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
     }
     for (const Hole& h : adventure.holes) add(PropKind::DugHole, h.position, lean({h.position.x, h.position.z}), {0.5f, 0.0f, 1.0f, 0.0f}, 0.4f + 0.6f * std::min(static_cast<float>(h.depth) / kDigStrokes, 1.0f));
     m_ease = 1.0f - std::exp(-13.0f * dt);
+    m_helmets = adventure.yard.has(Refit::Helmets);
     m_arrows = adventure.arsenal.left(Ammo::Arrow) > 0;
     for (const Person& person : people) {
         const auto held = std::ranges::find(adventure.items, person.id, &ItemState::holder);
@@ -318,6 +319,10 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
     netTime += dt;
     if (const bool down = p.acting && p.tool == Tool::Net; std::exchange(netDown, down) != down && down && netTime >= kNetSeconds) netTime = 0.0f;
     const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime}, boats, sim, own, dt).actor;
+    if (p.under && !own && m_helmets) {
+        const Bone& head = body.bones()[Joint::Head];
+        add(PropKind::DivingHelmet, body.world(head.position + head.rotation * glm::vec3(0.0f, 0.15f, 0.0f)), body.rotation() * head.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, 1.36f * body.scale()); // over their hair
+    }
     constexpr BodySide kRight = BodySide::Right;
     const float size = body.scale();
     if (p.use && held && held->spec().isFish()) { // on the fire

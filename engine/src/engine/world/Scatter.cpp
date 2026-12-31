@@ -107,6 +107,16 @@ IslandLayout layoutIsland(const WorldGenerator& world, const Island& island) {
     if (type.snow) // on roofs, benches and piers; not on what stands in the houses, or on smoke
         for (PlacedProp& prop : layout.props)
             if (prop.kind != PropKind::ChimneySmoke && prop.kind != PropKind::Campfire && prop.kind != PropKind::HotSpring && prop.kind != PropKind::Steam && !houseType(static_cast<PropKind>(static_cast<uint16_t>(prop.kind) - 1))) prop.instance.params.x += kSnowed;
+    layout.sunken = sunkenSites(world, island);
+    for (const SunkenSite& site : layout.sunken) {
+        const bool cave = site.kind == SunkenSite::Kind::Cave;
+        layout.props.push_back({cave ? PropKind::SeaCave : PropKind::Wreck, {glm::vec4(site.position, 1.0f), yawQuaternion(site.yaw), glm::vec4(0.5f, 0.0f, 0.0f, 0.0f)}});
+        layout.clearings.push_back({site.position.x, site.position.z, cave ? kCaveReach : 5.5f});
+        if (!cave) continue;
+        for (const glm::vec3 p : {glm::vec3(-4.0f, 1.9f, -5.1f), glm::vec3(4.4f, 1.9f, -4.6f), glm::vec3(5.4f, -2.6f, 2.1f), glm::vec3(-5.2f, -3.0f, 2.8f)}) // its crystals (meshSeaCave)
+            layout.lights.push_back({.position = site.toWorld(p), .radius = 13.0f, .color = {0.25f, 0.80f, 1.0f}, .intensity = 2.6f, .seed = 0.3f * p.x, .dayFactor = 4.2f});
+        layout.lights.push_back({.position = site.toWorld({0.0f, 4.2f, -0.8f}), .radius = 13.0f, .color = {0.80f, 0.95f, 1.0f}, .intensity = 0.6f, .dayFactor = 15.0f}); // daylight from the hole above
+    }
     return layout;
 }
 

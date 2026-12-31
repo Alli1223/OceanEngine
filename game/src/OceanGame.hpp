@@ -99,6 +99,8 @@ struct LaunchOptions : SessionOptions {
     std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
     std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
     bool finds = false;       // host: some of everything that can be gathered in the basket
+    bool helmets = false;     // host: the crew has diving helmets ("--dive wreck:helmet")
+    std::string dive;         // host: our player swims into the "wreck" or the "cave" at home
     std::string gather;       // host: our player stands in front of one of these (FindType::id), at home
     std::string weapon;       // host: every weapon with its upgrades and ammunition in the chest, and this one in hand; "musket:fire", "longbow:aim" and "pistol:load" show it at work
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
@@ -147,6 +149,7 @@ private:
     void meet();           // LaunchOptions::meet
     void showLooks(float dt); // whoever is being dressed, in front of the camera
     void goGathering(ocean::PlayerControls& controls); // LaunchOptions::gather
+    void goDiving(ocean::PlayerControls& controls);    // LaunchOptions::dive
     void showAtOnce();     // LaunchOptions::show
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -217,6 +220,9 @@ private:
     BookPanel m_book;
     std::optional<ocean::FindSpot> m_gatherAt;
     int m_gatherStep = 0;
+    std::optional<ocean::SunkenSite> m_diveAt;
+    size_t m_diveStep = 0;
+    int m_diveWait = 0;
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;

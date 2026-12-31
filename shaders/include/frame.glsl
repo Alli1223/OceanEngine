@@ -98,6 +98,7 @@ struct FrameData {
     vec4 surfParams;        // x = wave period (s), y = offshore breaker height, z = spray amount, w = time in periods
     vec4 splashes[4];       // xy = position, z = age (s, < 0 = unused), w = strength
     vec4 spouts[8];         // what whales breathe out and throw up: xy = position, z = age (s, < 0 = unused), w = size, 1 = a humpback; < 0: water it falls into
+    vec4 seaHere;           // the surface at the camera: x = height, yz = slope. Whoever is below it sees the world through water
     vec4 weatherEverywhere; // amounts common to the whole sea
     vec4 weatherHere;       // amounts at the camera
     vec4 weatherSea;        // xy = mean squared compression of ordinary and storm waves, z = choppiness, w = wind speed here

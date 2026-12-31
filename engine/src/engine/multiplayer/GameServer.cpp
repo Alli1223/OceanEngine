@@ -648,13 +648,17 @@ void GameServer::stepClient(Client& c) {
                                         return isTrader(boat) || std::ranges::any_of(m_clients, [&](const auto& e) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
                                         });
-                                    }, &m_adventure.state().arsenal};
+                                    }, &m_adventure.state().arsenal, m_adventure.state().yard.has(Refit::Helmets) ? kHelmetLungs : kLungs};
         const bool chosen = in.target != static_cast<uint16_t>(Gear::Any);
         const auto mooring = usesGear(in, Gear::Mooring) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders, chosen) : std::nullopt;
         auto tender = usesGear(in, Gear::Tender) ? reachableTender(c.state, seen, chosen) : std::nullopt;
         if (tender && mooring && yieldsToMooring(*tender, c.state)) tender.reset();
         const BoatState* frame = findBoat(seen, c.state.boat);
         if ((in.buttons & buttons::Return) && (!frame || isTrader(frame->id) || frame->spec().tender) && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure
+        if (faints(c.state) && !seen.empty() && !seen.front().awash()) {
+            if (c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim);
+            m_adventure.announce(EventKind::Fainted, 0, c.id);
+        }
         const bool free = c.state.station < 0 && !c.state.use && !c.state.lineOut && c.state.mode == PlayerMode::Walk;
         const uint8_t salvo = c.state.salvo;
         stepPlayer(c.state, in, env, kPlayerStep);
