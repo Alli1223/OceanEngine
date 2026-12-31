@@ -11,6 +11,7 @@
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
 
+#include <engine/homestead/Homesteads.hpp>
 #include <engine/boats/Damage.hpp>
 #include <engine/boats/Gunnery.hpp>
 #include <GLFW/glfw3.h>
@@ -23,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -201,6 +203,23 @@ glm::vec3 tagOver(const GameClient& client, const PlayerSnapshot& p, glm::vec3 f
 
 namespace {
 // What F does with a thing or a person, and more about it. Sometimes a name comes first.
+std::string loadText(const ItemState& wagon) { // "Timber x4, stone x2: 6 of 12"
+    if (wagon.load.empty()) return "It is empty";
+    std::map<uint8_t, int> all;
+    for (const Loaded& l : wagon.load) ++all[l.type];
+    std::string text;
+    for (const auto& [type, count] : all) {
+        std::string name = itemTypes()[type].name;
+        for (const char* article : {"a bundle of ", "a pile of ", "a load of ", "a crate of ", "a chest of ", "the ", "a ", "an "})
+            if (name.starts_with(article)) {
+                name = name.substr(std::string_view(article).size());
+                break;
+            }
+        text += std::format("{}{} x{}", text.empty() ? "" : ", ", name, count);
+    }
+    text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+    return text + std::format(": {} of {}", wagon.load.size(), wagon.spec().wagon->holds);
+}
 std::vector<std::string> describe(const GameClient& client, const Interaction& what) {
     const PlayerState& self = client.predicted();
     std::vector<std::string> lines;
@@ -209,7 +228,15 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
     const glm::vec3 here = worldPose(self, client.boats()).position;
     const auto person = townspersonFor(what.target, here, *client.simulation());
     const std::string name = person ? townspersonName(*person) : "the trader";
+    if (item && item->spec().wagon && what.kind == Interaction::Kind::PickUp) return {std::format("F  take the wagon by its handle     {}", loadText(*item))};
     switch (what.kind) {
+    case Interaction::Kind::Load: lines = {std::format("F  put {} into the wagon     {} of {}", held != client.adventure().items.end() ? itemName(held->type, 0) : "it", item ? item->load.size() : 0, item && item->spec().wagon ? item->spec().wagon->holds : 0)}; break;
+    case Interaction::Kind::LoadUp:
+        if (held != client.adventure().items.end()) lines = {std::format("F  load up what lies here: {}", std::min(aroundWagon(*held, client.adventure().items).size(), held->spec().wagon->holds - held->load.size())), loadText(*held)};
+        break;
+    case Interaction::Kind::TakeFrom:
+        if (item && !item->load.empty()) lines = {std::format("F  take {} out of the wagon", itemName(item->load.back().type, item->load.back().worth))};
+        break;
     case Interaction::Kind::PickUp: lines = {std::format("F  pick up {}", item ? itemName(item->type, item->worth) : client.fitting(what.target) && client.fitting(what.target)->spec().isFish() ? itemName(client.fitting(what.target)->type, client.fitting(what.target)->worth) : client.fitting(what.target) ? client.fitting(what.target)->spec().name : "it")}; break;
     case Interaction::Kind::Place: {
         const auto where = client.placement();
@@ -266,6 +293,28 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
     case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
     case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
     case Interaction::Kind::CrewBoard: lines = {"F  the crew: who does what"}; break;
+    case Interaction::Kind::Office: lines = {"F  the office book: order a wagon, or have the building made larger"}; break;
+    case Interaction::Kind::Plans: lines = {"F  look at the plans: build, and shape the land"}; break;
+    case Interaction::Kind::StockBoard: lines = {"Stock board", "F  what is in the yard, and what traders may have"}; break;
+    case Interaction::Kind::Yard:
+        if (held != client.adventure().items.end() && held->spec().wagon) lines = {"F  unload the wagon into the yard     Click  let go of it", loadText(*held)};
+        else lines = {"F  put it in the yard     Click  throw it"};
+        break;
+    case Interaction::Kind::Sow: lines = {"F  sow something in this field"}; break;
+    case Interaction::Kind::Craft: {
+        const FurnitureUse& use = uses()[what.target & 0xffu];
+        const auto bench = benchFor(use);
+        lines = {bench ? capital(benchInfo(*bench).name) : std::string("Workshop"), "F  make something"};
+        break;
+    }
+    case Interaction::Kind::Settler:
+        if (const Homestead* land = client.homestead())
+            if (const Settler* s = land->settler(static_cast<uint8_t>(what.target))) lines = {std::format("{}, {}", s->name, settlerDoing(*s, client.viewTime())), "F  a word with them"};
+        break;
+    case Interaction::Kind::Harvest:
+        if (const Homestead* land = client.homestead())
+            if (const Plot* plot = land->plot(what.target)) lines = {std::format("F  harvest the {}", plot->spec().name)};
+        break;
     case Interaction::Kind::JobBoard: lines = {"Job board", "F  see who is looking for a ship"}; break;
     case Interaction::Kind::Hand:
         if (const Hand* hand = client.crew().find(static_cast<uint8_t>(what.target))) lines = {std::format("{}, {}", hand->name, doingWords(hand->doing)), "F  a word with them"};
@@ -274,7 +323,10 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
         break;
     case Interaction::Kind::Stow: lines = {std::format("F  put {} away     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it")}; break;
     case Interaction::Kind::Cook: lines = {std::format("F  cook {}", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it"), "Click  throw it"}; break;
-    case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
+    case Interaction::Kind::PutDown:
+        if (held != client.adventure().items.end() && held->spec().wagon) lines = {std::format("F  let go of the wagon{}", !self.boat ? "" : held->load.empty() ? "     X  fold it away into the ship's store" : "     X  unload it into the ship's store"), loadText(*held)};
+        else lines = {"F  put it down     Click  throw it"};
+        break;
     case Interaction::Kind::AskForMap: lines = {name, std::format("F  ask {} about treasure", name)}; break;
     case Interaction::Kind::Sell:
         if (held != client.adventure().items.end() && held->spec().isFish()) {
@@ -285,8 +337,13 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
             if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell {} for {} gold", held->spec().name, quote(*client.world(), *island, held->type, client.adventure().time, client.adventure().gluts, client.adventure().standings).sell)};
             break;
         }
+        if (held != client.adventure().items.end() && held->spec().wagon) {
+            if (const auto island = client.world()->nearestIsland({here.x, here.z}, 100.0f)) lines = {name, std::format("F  sell the goods in the wagon for {} gold", loadOffer(*held, *client.simulation(), *island, client.adventure().gluts, client.adventure().standings))};
+            break;
+        }
         lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
     }
+    if ((what.kind == Interaction::Kind::PutDown || what.kind == Interaction::Kind::Place || what.kind == Interaction::Kind::Yard) && held != client.adventure().items.end() && held->spec().meal > 0.0f) lines.push_back("Z  eat it, with everybody around you");
     return lines;
 }
 // The same for the ship's gear
@@ -323,6 +380,50 @@ std::vector<std::string> describe(const GameClient& client, Gear gear) {
     return {};
 }
 std::vector<std::string> describe(const GameClient& client, const Option& option) { return option.what ? describe(client, *option.what) : describe(client, option.gear); }
+
+// How the field in front of them is doing, and what the watering can is good for just now
+void farmPrompts(const GameClient& client, std::vector<std::string>& lines) {
+    const PlayerState& self = client.predicted();
+    const bool can = self.tool == Tool::WateringCan;
+    if (self.boat || self.carrying || self.use || self.mode != PlayerMode::Walk) return;
+    const Homestead* land = client.homestead();
+    if (!land) {
+        if (can && lines.empty()) lines = {"The watering can is for the fields of an island of your own"};
+        return;
+    }
+    if (can && self.canful < kCanful && waterInReach(*land, self.position, self.yaw)) {
+        lines.insert(lines.begin(), self.acting ? "Filling it..." : "Hold click  fill the watering can");
+        return;
+    }
+    const Built* field = fieldInReach(*land, self.position, self.yaw);
+    const Plot* plot = field ? land->plot(field->id) : nullptr;
+    const double now = client.simulation() ? client.simulation()->sea->time() : client.viewTime();
+    if (!plot || plot->ripeAt(now)) {
+        if (can && lines.empty()) lines = {self.canful ? std::format("Water for {} {}", self.canful, self.canful == 1 ? "field" : "fields") : std::string("It is empty: fill it at a rain barrel or a well")};
+        return;
+    }
+    const float wet = plot->wetAt(now), left = plot->spec().seconds * (1.0f - plot->grownAt(now));
+    std::string name = plot->spec().name;
+    name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+    const auto minutes = [](float s) { return s < 60.0f ? std::string("less than a minute") : s < 90.0f ? std::string("a minute") : std::format("{:.0f} minutes", static_cast<double>(s) / 60.0); };
+    const std::string state = wet <= 0.0f ? std::format("{}, {:.0f} % grown: too dry to grow", name, std::floor(100.0 * static_cast<double>(plot->grownAt(now)))) : wet >= left ? std::format("{}: ripe in {}", name, minutes(left)) : std::format("{}: {} to go, wet for {}", name, minutes(left), minutes(wet));
+    std::string how;
+    if (wet <= 0.85f * kWetSeconds) how = !can ? (wet < left ? "=  take the watering can" : "") : self.canful == 0 ? "The can is empty: fill it at a rain barrel or a well" : self.acting ? "Watering..." : "Hold click  water them";
+    if (lines.empty()) lines = {state};
+    else lines.push_back(state);
+    if (!how.empty()) lines.push_back(how);
+}
+
+// On land, along the bottom of the screen
+std::string whereabouts(const GameClient& client) {
+    std::string text = "H  back to the ship";
+    const PlayerState& self = client.predicted();
+    if (!client.world() || self.mode != PlayerMode::Walk) return text;
+    const glm::vec2 here{self.position.x, self.position.z};
+    if (const auto island = client.world()->nearestIsland(here, 40.0f); island && claimable(*client.world(), *island) && !homesteadAt(client.homesteads(), island->cellX, island->cellZ))
+        text += client.homesteads().size() < kMaxHomesteads ? std::format("     B  make this island yours, for {} gold", claimPrice(*island)) : "";
+    return text;
+}
 
 // One line for the list: "Nan Pettigrew: goods and deliveries"
 std::string inShort(const std::vector<std::string>& lines) {
@@ -489,7 +590,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (self.under) lines = {"Swim where you look     Space  up     Left Ctrl  down"};
         else lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship", "Left Ctrl  dive"};
     } else if (!boat) {
-        if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, "H  back to the ship", {.size = 17.0f, .color = soft});
+        if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, whereabouts(client), {.size = 17.0f, .color = soft});
     }
     // Things and people come before the ship's gear when they are what is looked at
     const GameClient::Options options = client.options();
@@ -499,7 +600,13 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     } else if (self.tool == Tool::Shovel && !self.boat && self.mode == PlayerMode::Walk && lines.empty()) {
         lines = {self.acting ? "Digging..." : "Hold click to dig"};
     }
+    else if (chops(self.tool) && !self.boat && self.mode == PlayerMode::Walk && !self.carrying && lines.empty() && client.simulation()) {
+        const bool axe = self.tool == Tool::Axe;
+        const auto what = workInReach(self, *client.simulation());
+        lines = {what ? self.acting ? (axe ? "Chopping..." : "Breaking it up...") : (axe ? "Hold click  fell this tree" : "Hold click  break up this rock") : (axe ? "The axe is for trees: walk up to one" : "The pickaxe is for rocks: walk up to one")};
+    }
     const std::vector<std::string> offered = lines;
+    farmPrompts(client, lines);
     if (self.tool == Tool::Bucket && boat && self.station < 0 && !self.use && self.mode != PlayerMode::Climb) {
         if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
         else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};

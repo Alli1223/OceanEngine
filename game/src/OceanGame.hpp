@@ -7,11 +7,17 @@
 #include "FurniturePanel.hpp"
 #include "CharacterStage.hpp"
 #include "BookPanel.hpp"
+#include "BuildMode.hpp"
 #include "ChartPanel.hpp"
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
 #include "CrewPanel.hpp"
+#include "EstatePanel.hpp"
+#include "OfficePanel.hpp"
+#include "SeedPanel.hpp"
+#include "CraftPanel.hpp"
+#include "VillagerPanel.hpp"
 #include "HarbourPanel.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
@@ -229,6 +235,21 @@ private:
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
     CrewPanel m_crewPanel;
+    BuildMode m_build; // claiming an island, and creator mode
+    EstatePanel m_estate;
+    OfficePanel m_office;
+    SeedPanel m_seeds;
+    CraftPanel m_craft;
+    VillagerPanel m_villager;
+    void settlers();
+    std::vector<ocean::ItemView::Person> m_settlers;    // villagers of their own, near enough to be seen
+    std::optional<ocean::AdventureState> m_scene;       // everything there is to see, with what these have in their hands
+    bool showLand();   // LaunchOptions::show: on an island of one's own
+    int m_landWait = 0;
+    glm::vec2 m_showField{0.0f};
+    std::optional<ocean::Workplace> m_showBench;
+    uint8_t m_showWho = 0;
+    std::optional<LandOrder> m_landOrder; // what goes with m_order
     WeaponSight m_sight;
     uint8_t m_weapon = 0; // in hand, with Tool::Weapon
     std::string m_drill;  // what our player does with it by themselves (LaunchOptions::weapon)

@@ -85,6 +85,8 @@ std::vector<FurnitureUse> makeUses() {
     // Trades
     stand(F::Anvil, "hammer at the anvil", M::Forge, 0.36f, PropKind::Hammer);
     stand(F::Loom, "weave", M::Weave, 0.36f);
+    stand(F::Millstone, "turn the millstone", M::Stir, 0.30f), all.back().round = true;
+    all.push_back({std::nullopt, PropKind::SawBench, "saw boards", S::Foot, M::Rummage, {0.28f, 0.0f, 0.74f}, kBack});
     return all;
 }
 
@@ -155,12 +157,15 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
         const auto island = sim.world->nearestIsland({p.position.x, p.position.z}, 100.0f);
         const auto village = island ? sim.colliders->layoutIfReady(*island) : nullptr; // camps have a fire too
         if (!village) return {};
+        for (const IslandLayout::Furnished& f : village->furniture)
+            if (near(f.piece.at, 3.6f)) pieces.push_back({f.piece.kind, PropKind::Count, f.piece.at, f.piece.yaw, furnitureExtent(f.piece.kind, f.piece.variant), f.piece.variant});
         for (const PlacedProp& prop : village->props) {
             const vec3 at{prop.instance.positionScale};
             if (glm::length(glm::vec2(at.x - p.position.x, at.z - p.position.z)) > 14.0f) continue;
             const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
             if (prop.kind == PropKind::TownBench && near(at, 3.0f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.80f, 0.90f, 0.25f}});
             if (prop.kind == PropKind::Campfire && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.45f, 0.70f, 0.45f}});
+            if (prop.kind == PropKind::SawBench && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.98f, 0.95f, 0.30f}});
             if (prop.kind == PropKind::HotSpring && near(at, 4.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {1.9f, 0.50f, 1.9f}});
             const HouseType* house = houseType(prop.kind);
             if (!house) continue;

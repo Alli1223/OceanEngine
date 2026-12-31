@@ -8,6 +8,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <chrono>
 #include <map>
 #include <memory>
 #include <utility>
@@ -70,9 +71,10 @@ public:
 private:
     struct Region {
         std::unique_ptr<AsyncHeightfield> job;
-        std::shared_ptr<std::vector<glm::vec3>> map;
+        std::shared_ptr<std::vector<glm::vec3>> map, next; // next: being worked out
         glm::vec2 origin{0.0f};
         bool ready = false;
+        bool stale = false; // somebody has been digging there
         double lastUsed = 0.0;
     };
     struct Rest { // surface point by its undisplaced position
@@ -97,6 +99,9 @@ private:
     mutable glm::ivec2 m_weatherCell{0};
     mutable bool m_weatherValid = false;
     std::map<std::pair<int, int>, Region> m_regions;
+    void followEdits();
+    uint64_t m_editsSeen = 0;
+    std::chrono::steady_clock::time_point m_lastDug{};
 };
 
 } // namespace ocean

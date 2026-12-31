@@ -38,9 +38,28 @@ void WorldStreamer::reset(std::shared_ptr<const WorldGenerator> world) {
         m_layouts.clear();
     }
     m_world = std::move(world);
+    m_editsSeen = 0;
+}
+
+// What people have changed since the last time is made again, soonest what is nearest.
+void WorldStreamer::followEdits() {
+    const float cs = m_settings.chunkSize;
+    for (const WorldEdits::Change& c : m_world->edits().changes(m_editsSeen)) {
+        const glm::ivec2 lo = glm::ivec2(glm::floor((c.min - 1.0f) / cs)), hi = glm::ivec2(glm::floor((c.max + 1.0f) / cs));
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const auto it = m_chunks.find({x, z});
+                if (it == m_chunks.end()) continue; // not seen yet: it will be made as it is now
+                ChunkState& s = it->second;
+                s.stale = true;
+                s.staleScatter |= s.scatterDone || s.pendingLod >= 0;
+                s.classified = false; // a pier may stand where there was only sea
+            }
+    }
 }
 
 void WorldStreamer::update(glm::vec3 camera, const WorldFocus& focus) {
+    followEdits();
     const float cs = m_settings.chunkSize;
     const float ordinary = m_settings.lodDistances[3] * focus.reach;
     const bool magnified = focus.zoom > 1.0f && focus.halfAngle > 0.0f;
@@ -85,9 +104,9 @@ void WorldStreamer::update(glm::vec3 camera, const WorldFocus& focus) {
                     lod = l;
                     break;
                 }
-            const bool wantScatter = !state.scatterDone && horizontal / zoom < m_settings.scatterDistance;
+            const bool wantScatter = (!state.scatterDone || state.staleScatter) && horizontal / zoom < m_settings.scatterDistance;
             if (state.pendingLod >= 0) continue;
-            if (state.loadedLod != lod || wantScatter) requests.push_back({{x, z}, lod, wantScatter, distance});
+            if (state.loadedLod != lod || wantScatter || state.stale) requests.push_back({{x, z}, lod, wantScatter, distance});
         }
 
     // Nearest first; never more than a bounded number of jobs in flight.
@@ -95,7 +114,10 @@ void WorldStreamer::update(glm::vec3 camera, const WorldFocus& focus) {
     const uint64_t generation = m_generation.load();
     for (const Request& r : requests) {
         if (m_inFlight.load() >= m_settings.maxJobsInFlight) break;
-        m_chunks[r.key].pendingLod = r.lod;
+        ChunkState& state = m_chunks[r.key];
+        state.pendingLod = r.lod;
+        state.stale = false;
+        if (r.scatter) state.staleScatter = false;
         ++m_inFlight;
         m_jobs.submit([this, r, generation] { runJob(r.key, r.lod, r.scatter, generation); });
     }
@@ -121,11 +143,11 @@ std::shared_ptr<const IslandLayout> WorldStreamer::layoutFor(const Island& islan
     {
         std::scoped_lock lock(m_layoutMutex);
         auto it = m_layouts.find(island.id());
-        if (it != m_layouts.end()) return it->second;
+        if (it != m_layouts.end()) return withBuilt(it->second, m_world->edits().built(island.id()));
     }
     auto layout = std::make_shared<const IslandLayout>(layoutIsland(*m_world, island));
     std::scoped_lock lock(m_layoutMutex);
-    return m_layouts.emplace(island.id(), std::move(layout)).first->second;
+    return withBuilt(m_layouts.emplace(island.id(), std::move(layout)).first->second, m_world->edits().built(island.id()));
 }
 
 void WorldStreamer::runJob(ChunkKey key, int lod, bool wantScatter, uint64_t generation) {

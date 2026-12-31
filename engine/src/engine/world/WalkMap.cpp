@@ -55,7 +55,7 @@ WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
         if (liking[cell] < 0.0f) continue;
         levels.assign(1, site.ground(p));
         for (size_t i = begin; i < next; ++i)
-            if (const Solid& s = site.solids[touching[i].second]; gap(s, p) <= 0.0f) levels.push_back(s.top());
+            if (const Solid& s = site.solids[touching[i].second]; gap(s, p) <= site.toes) levels.push_back(s.top());
         std::ranges::sort(levels, std::greater{});
         float last = 1e9f;
         for (const float y : levels) {
@@ -66,7 +66,7 @@ WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
                 if (s.bottom() < y + 0.05f && s.top() > y + 0.02f && gap(s, p) <= 0.0f) blocked = true; // the floor inside a step: a way down that is none up
                 if (s.bottom() > y + kHead || s.top() < y + 0.38f) continue;
                 tight = true;
-                blocked = blocked || gap(s, p) < site.radius;
+                blocked = blocked || gap(s, p) < (s.top() < y + site.knee ? 0.02f : site.radius);
             }
             if (blocked) continue;
             last = y;

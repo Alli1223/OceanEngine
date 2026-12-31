@@ -32,6 +32,7 @@ private:
     };
     std::map<std::pair<uint64_t, uint8_t>, Bubble> m_bubbles; // by island and villager
     std::map<uint8_t, Bubble> m_crew;                         // by hired hand
+    std::map<uint8_t, double> m_said;                         // when a villager of their own last said something
     static void bubble(Ui& ui, const Bubble& bubble, glm::vec2 at, float distance, double now, double lasts);
     ocean::Rng m_rng{0x7a1cu};
 };

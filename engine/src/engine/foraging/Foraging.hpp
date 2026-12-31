@@ -67,7 +67,7 @@ private:
     };
     static bool fill(const SimulationWorld& sim, int x, int z, std::vector<FindSpot>& spots);
     std::map<std::pair<int, int>, Cell> m_cells;
-    uint64_t m_calls = 0;
+    uint64_t m_calls = 0, m_edits = 0; // WorldEdits::changes()
 };
 
 // What the crew has gathered. Seldom changes, and is sent as a message of its own.

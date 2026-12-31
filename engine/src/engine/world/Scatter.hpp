@@ -4,6 +4,7 @@
 #include "engine/world/Undersea.hpp"
 #include "engine/boats/Mooring.hpp"
 
+#include "engine/world/Furniture.hpp"
 #include "engine/world/Heightfield.hpp"
 #include "engine/world/Props.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -66,6 +67,12 @@ struct IslandLayout {
     std::vector<RockPool> rockPools;
     std::vector<SunkenSite> sunken;
     std::vector<PlacedProp> props;
+    struct Furnished { // out in the open, or in a house that somebody else furnished: not part of its mesh
+        Furnishing piece;  // `at` and yaw in the world
+        PropKind look;
+        uint16_t id;       // of the piece (homestead/Homestead.hpp)
+    };
+    std::vector<Furnished> furniture;
     std::vector<PointLight> lights;
     std::vector<glm::vec3> clearings; // xz centre + radius: no vegetation here
 };
@@ -80,7 +87,13 @@ struct ChunkScatter {
     }
 };
 
-IslandLayout layoutIsland(const WorldGenerator& world, const Island& island);
+IslandLayout layoutIsland(const WorldGenerator& world, const Island& island); // as it was made, whatever has been dug since
+// With what people have built there (WorldEdits::built()).
+std::shared_ptr<const IslandLayout> withBuilt(std::shared_ptr<const IslandLayout> made, const std::shared_ptr<const IslandLayout>& built);
+
+// Trees to fell and rocks to break: what somebody with the right tool gets out of one.
+enum class Raw : uint8_t { None, Timber, Stone };
+Raw rawOf(PropKind kind);
 
 // The island a point belongs to (nullptr if the list is empty).
 const Island* islandAt(const std::vector<Island>& islands, glm::vec2 p);

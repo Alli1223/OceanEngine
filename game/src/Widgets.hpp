@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/characters/Appearance.hpp>
 #include <engine/combat/Weapons.hpp>
 #include <engine/items/Item.hpp>
 #include <engine/items/ItemType.hpp>
@@ -41,6 +42,9 @@ void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float size, float al
 void weaponIcon(Canvas& draw, ocean::WeaponHold hold, glm::vec2 at, float size, float alpha = 1.0f);
 void gauge(Canvas& draw, glm::vec2 centre, float half, float from, float to, Color color); // filled between two shares, 0..1
 
+Color onScreen(glm::vec4 linear); // a colour of the world, such as paintsOf(), to draw with
+void portrait(Canvas& draw, glm::vec2 at, float radius, const ocean::Appearance& look, float mood); // somebody's head in a round frame, in their own colours. Happy or not: 0..1
+
 // Things to press. Names as for Ui::id().
 bool boardButton(Ui& ui, std::string_view name, const Rect& where, std::string_view label, float size = 28.0f, bool enabled = true, float angle = 0.0f);
 bool smallButton(Ui& ui, std::string_view name, const Rect& where, std::string_view label, bool enabled = true, bool priced = false); // priced: a coin after it
@@ -80,6 +84,7 @@ struct PromptLook {
 };
 void prompt(Ui& ui, glm::vec2 at, std::string_view text, const PromptLook& look = {});
 
+std::string capital(std::string words);   // "asleep" -> "Asleep"
 std::string uncapital(std::string words); // "Short bow" -> "short bow", inside a sentence
 std::string itemTitle(const ocean::ItemType& type); // "a deep sofa" -> "Deep sofa"
 

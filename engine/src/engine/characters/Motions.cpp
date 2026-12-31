@@ -317,6 +317,12 @@ std::array<Clip, static_cast<size_t>(Motion::Count)> makeClips() {
         .key(0.0f, [](C&) {})
         .key(2.0f, [](C& c) { c.left.hand.y += 0.008f, c.right.hand.y += 0.008f; }));
     all[static_cast<size_t>(Motion::Carry)].share.legs = 0.0f;
+    put(Motion::Push, all[static_cast<size_t>(Motion::Carry)]); // a wagon, by its handle
+    for (Clip::Key& k : all[static_cast<size_t>(Motion::Push)].keys) {
+        Controls& c = k.pose;
+        c.spine.x = 7.0f, c.chest.x = 5.0f, c.head.x = -9.0f;
+        c.left.hand = c.right.hand = {0.22f, 0.95f, 0.36f}, c.left.grip = c.right.grip = 1.0f, c.left.elbow = c.right.elbow = 20.0f, c.left.wrist = c.right.wrist = {-20.0f, -70.0f, 0.0f};
+    }
     put(Motion::Hug, all[static_cast<size_t>(Motion::Carry)]);
     for (Clip::Key& k : all[static_cast<size_t>(Motion::Hug)].keys) k.pose.left.hand = k.pose.right.hand = {0.27f, 0.99f, 0.30f};
 

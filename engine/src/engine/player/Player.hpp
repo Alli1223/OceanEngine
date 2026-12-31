@@ -48,7 +48,9 @@ struct PlayerInput {
     uint8_t weapon = 0;  // which one, if that is a weapon: index into weapons() (combat/Weapons.hpp)
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village; for Use: Gear
-    glm::vec2 mark{0.0f}; // with an Order about the chart: where
+    glm::vec2 mark{0.0f}; // with an Order about the chart, or an island of one's own: where
+    float height = 0.0f, angle = 0.0f; // likewise: how high, and facing where (homestead/Homesteads.cpp)
+    uint16_t extra = 0;                // likewise: which piece, or what kind of one
 };
 
 // With Use, PlayerInput::target can say what for, if several things are in reach. Any: what comes first.
@@ -75,6 +77,7 @@ struct PlayerState {
     Tool tool{};
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
+    uint8_t canful = 0;      // fields there is water for in the watering can (homestead/Crop.hpp); the server decides
     // Sitting, lying or busy at a piece of furniture: index into uses() + 1 (items/Uses.hpp). The
     // server says who gets the place; getting up again needs nobody's leave.
     uint8_t use = 0;
