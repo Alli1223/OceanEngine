@@ -43,7 +43,7 @@ Sight lookOut(glm::vec3 eye, glm::vec3 direction, bool spyglass, uint16_t aboard
         const float distance = glm::length(at - here);
         if (boat.id == aboard || distance > range || aside(at, boatModel(boat.type).halfLength, distance) > slack) continue;
         if (best.kind == SightKind::Ship && best.distance < distance) continue;
-        best = {SightKind::Ship, at, distance, distance < 0.6f * range, {}, boat.id};
+        best = {SightKind::Ship, at, distance, distance < 0.6f * range, {}, boat.id, {}};
     }
     std::vector<Island> islands;
     world.islandsInBox(here - 1.5f * range, here + 1.5f * range, islands);
@@ -51,7 +51,18 @@ Sight lookOut(glm::vec3 eye, glm::vec3 direction, bool spyglass, uint16_t aboard
         const float centre = glm::length(island.center - here), distance = std::max(centre - island.radius, 0.0f);
         if (distance > range || centre < 0.8f * island.radius || aside(island.center, 0.9f * island.radius, centre) > slack) continue;
         if (best.kind != SightKind::Spot && best.distance < distance) continue; // hidden behind something nearer
-        best = {SightKind::Land, island.center, distance, distance < 0.72f * range, island, 0};
+        best = {SightKind::Land, island.center, distance, distance < 0.72f * range, island, 0, {}};
+    }
+    // Whales, when they come up to breathe
+    const float blows = std::min(range, spyglass ? 1500.0f : 900.0f);
+    std::vector<Pod> pods;
+    podsNear(world, here, blows, pods);
+    for (const Pod& pod : pods) {
+        const glm::vec2 at = podPosition(pod, sea.time());
+        const float distance = glm::length(at - here);
+        if (pod.kind == SeaCreature::Dolphin || distance > blows || aside(at, 26.0f, distance) > slack || !podShows(pod, sea.time())) continue;
+        if (best.kind != SightKind::Spot && best.distance < distance) continue;
+        best = {SightKind::Whales, at, distance, true, {}, 0, pod};
     }
     if (best.kind != SightKind::Spot) return best;
 
@@ -61,7 +72,7 @@ Sight lookOut(glm::vec3 eye, glm::vec3 direction, bool spyglass, uint16_t aboard
         const float storm = s.amounts.x, fog = s.amounts.y, much = std::max(storm, fog), distance = glm::length(s.center - here);
         if (much < 0.4f || much <= darkest || distance < 0.75f * s.radius || distance - s.radius > 2.2f * range || aside(s.center, 0.7f * s.radius, distance) > slack) continue;
         darkest = much;
-        best = {storm >= fog ? SightKind::Storm : SightKind::Fog, s.center, std::max(distance - s.radius, 0.0f), true, {}, 0};
+        best = {storm >= fog ? SightKind::Storm : SightKind::Fog, s.center, std::max(distance - s.radius, 0.0f), true, {}, 0, {}};
     }
     return best;
 }

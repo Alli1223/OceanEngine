@@ -28,6 +28,10 @@
 #include <engine/net/UdpSocket.hpp>
 #include <engine/traffic/TradeFleet.hpp>
 #include <engine/world/Heightfield.hpp>
+#include <engine/world/DayNightCycle.hpp>
+#include <engine/world/SeaLife.hpp>
+#include <engine/world/SeaLifeView.hpp>
+#include <engine/world/Fauna.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/Volcano.hpp>
@@ -7210,6 +7214,126 @@ void pierLadders() {
     check(tried > 20 && up == tried, "up every one of them");
 }
 
+// Whales, orcas and dolphins of the open sea; turtles and rays by the tropical islands.
+void seaLife() {
+    std::array<int, static_cast<size_t>(SeaCreature::Count)> pods{};
+    int shallow = 0, jerks = 0, stuck = 0, breaches = 0, blows = 0, differ = 0, near = 0, called = 0, watched = 0;
+    float fastest = 0.0f, highest = -100.0f;
+    JobSystem jobs{2};
+    for (const uint32_t seed : {1337u, 7u, 90210u}) {
+        SessionConfig c = game::makeSessionConfig({.seed = seed});
+        c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+        SimulationWorld sim(c, jobs);
+        const WorldGenerator again(c.world);
+        std::vector<Pod> all, same;
+        podsNear(*sim.world, {0.0f, 0.0f}, 6000.0f, all), podsNear(again, {0.0f, 0.0f}, 6000.0f, same);
+        differ += all.size() != same.size();
+        std::array<bool, 2> close{};
+        for (const Pod& pod : all) {
+            ++pods[static_cast<size_t>(pod.kind)];
+            if (glm::length(pod.centre) < 2300.0f) close[pod.kind == SeaCreature::Dolphin] = true;
+            const float length = creatureLength(pod.kind);
+            for (int member = 0; member < std::min(pod.members, 3); ++member) {
+                SwimPose last = swim(pod, member, 5000.0);
+                glm::vec3 before{0.0f};
+                float top = -100.0f;
+                int leaps = 0;
+                for (int i = 1; i <= 4 * 30 * 60; i += 1) {
+                    const double t = 5000.0 + i / 30.0;
+                    const SwimPose p = swim(pod, member, t);
+                    const float v = 30.0f * glm::length(p.position - last.position);
+                    fastest = std::max(fastest, v), top = std::max(top, p.position.y), highest = std::max(highest, p.position.y);
+                    const glm::vec3 now = 30.0f * (p.position - last.position);
+                    jerks += (i > 1 && glm::length(now - before) > (pod.kind == SeaCreature::Dolphin ? 8.0f : 4.0f)) || v > 19.0f || glm::dot(p.forward, last.forward) < 0.90f || !std::isfinite(v);
+                    blows += p.blow >= 0.0f && last.blow < 0.0f;
+                    if (p.splash >= 0.0f && last.splash < 0.0f && pod.kind != SeaCreature::Dolphin) {
+                        if (!leaps++ && seed == 1337u && member == 0 && watched++ < 3) std::printf("  %s leaps at %.1f s, round %.0f, %.0f\n", creatureName(pod.kind, false), t, d(pod.centre.x), d(pod.centre.y));
+                        ++breaches;
+                    }
+                    before = now;
+                    if (i % 300 == 0) shallow += sim.world->height({p.position.x, p.position.z}) > -0.8f * length - 1.0f;
+                    last = p;
+                }
+                stuck += top < -0.7f; // never came up for air
+            }
+            if (pod.kind == SeaCreature::Dolphin) continue;
+            // Somebody on a ship 400 m away sees them, but only when they are up
+            for (double t = 5000.0; t < 5080.0; t += 1.0) {
+                sim.sea->setTime(t);
+                const glm::vec2 at = podPosition(pod, t), eye = pod.centre + (1.0f + 400.0f / pod.radius) * (at - pod.centre), way = glm::normalize(at - eye);
+                const Sight s = lookOut({eye.x, 6.0f, eye.y}, {way.x, 0.0f, way.y}, false, 0, {}, *sim.world, *sim.sea);
+                if (s.kind != SightKind::Whales) continue;
+                ++called;
+                near += !podShows(*s.pod, t);
+            }
+        }
+        check(close[0] && close[1], "whales and dolphins not far from home");
+    }
+    std::printf("  pods: %d of humpbacks, %d of orcas, %d of dolphins; %d breaths, %d leaps; at most %.1f m/s, up to %.1f m\n", pods[0], pods[1], pods[2], blows, breaches, d(fastest), d(highest));
+    check(differ == 0, "the same for everybody");
+    check(pods[0] > 5 && pods[1] > 0 && pods[2] > 5, "there are some of each");
+    std::printf("  %d too shallow, %d jerks, %d without air\n", shallow, jerks, stuck);
+    check(shallow == 0, "always in deep water");
+    check(jerks == 0 && highest < 4.5f, "they swim smoothly");
+    check(stuck == 0 && blows > 100 && breaches > 3, "all come up to breathe, and some leap");
+    check(called > 50 && near == 0, "the lookout sees them blow");
+
+    // A ship under way over deep water: dolphins come to her bow now and then, and never through her side; whales wait below until she is gone
+    const WorldGenerator open(WorldParams{});
+    std::vector<Pod> pod;
+    podsNear(open, {0.0f, 0.0f}, 6000.0f, pod);
+    const Pod whales = *std::ranges::find_if(pod, [](const Pod& p) { return p.kind == SeaCreature::Humpback; });
+    BoatState ship;
+    ship.type = 0, ship.id = 1;
+    SeaLifeView view;
+    int visits = 0, inside = 0, under = 0;
+    bool company = false;
+    for (int i = 0; i < 20 * 60 * 40; ++i) {
+        const double t = i / 20.0;
+        const glm::vec2 at = podPosition(whales, t), way = glm::normalize(podPosition(whales, t + 1.0) - at);
+        ship.rotation = glm::angleAxis(std::atan2(way.x, way.y), glm::vec3(0, 1, 0));
+        ship.position = {at.x, 0.0f, at.y}, ship.velocity = {6.0f * way.x, 0.0f, 6.0f * way.y};
+        view.update(open, nullptr, std::span(&ship, 1), ship.position + glm::vec3(0, 6, 0), t, 0.05f, 0.0f);
+        const HullShape& hull = ship.spec().hull;
+        int beside = 0;
+        for (const PropInstance& p : view.instances(PropKind::Dolphin)) {
+            const glm::vec3 local = glm::conjugate(ship.rotation) * (glm::vec3(p.positionScale) - ship.position);
+            beside += std::abs(local.x) < 15.0f && local.z > 0.0f && local.z < hull.zMax() + 6.0f;
+            inside += local.z > hull.zMin() && local.z < hull.zMax() && std::abs(local.x) < hull.at(local.z).halfBeam + 0.3f;
+        }
+        for (const PropInstance& p : view.instances(PropKind::Humpback)) {
+            const glm::vec3 local = glm::conjugate(ship.rotation) * (glm::vec3(p.positionScale) - ship.position);
+            under += std::abs(local.x) < 5.0f && local.z > hull.zMin() && local.z < hull.zMax() && p.positionScale.y > -6.0f;
+        }
+        visits += beside >= 3 && !company;
+        company = beside >= 3 || (company && beside > 0);
+    }
+    std::printf("  40 minutes under way: dolphins came %d times; %d in her hull, %d whales up beneath her\n", visits, inside, under);
+    check(visits >= 2 && visits < 40, "dolphins ride the bow wave now and then");
+    check(inside == 0 && under == 0, "nobody swims through the ship");
+
+    WorldParams tropical;
+    tropical.homeType = 0;
+    while (static_cast<size_t>(tropical.homeType) < tropical.types.size() && tropical.types[static_cast<size_t>(tropical.homeType)].id != "tropical") ++tropical.homeType;
+    const auto world = std::make_shared<const WorldGenerator>(tropical);
+    Fauna fauna(world);
+    const Island home = *world->islandInCell(0, 0);
+    SkyState sky{};
+    int turtles = 0, rays = 0, breathing = 0;
+    for (int i = 0; i < 12; ++i) {
+        const float a = 0.5236f * static_cast<float>(i);
+        const glm::vec2 at = home.center + 1.15f * home.radius * glm::vec2(std::cos(a), std::sin(a));
+        for (double t = 0.0; t < 60.0; t += 5.0) {
+            fauna.update({at.x, 2.0f, at.y}, 100.0 + t, 0.0f, sky, 0.0f);
+            const auto all = fauna.instances(PropKind::Turtle);
+            turtles = std::max(turtles, static_cast<int>(all.size())), rays = std::max(rays, static_cast<int>(fauna.instances(PropKind::Manta).size()));
+            breathing += static_cast<int>(std::ranges::count_if(all, [](const PropInstance& p) { return p.positionScale.y > -0.2f; }));
+        }
+    }
+    std::printf("  %d turtles and %d rays at once by a tropical island, %d times one at the surface\n", turtles, rays, breathing);
+    check(turtles >= 3 && breathing > 5, "turtles by the tropical islands, that come up for air");
+}
+
 // Several things in one place: all are offered, and the one that is chosen is the one that is done.
 void optionsInOnePlace() {
     {
@@ -7306,7 +7430,7 @@ void optionsInOnePlace() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"options", optionsInOnePlace}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"options", optionsInOnePlace}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

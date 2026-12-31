@@ -69,7 +69,7 @@ IslandType volcanicIsland() {
         {.name = "fireflies", .kind = K::Firefly, .behaviour = Behaviour::Hover, .active = ActiveTime::Night, .groups = {8, 16}, .groupSize = {4, 9}, .height = {1.6f, 14.0f}, .range = 5.0f, .altitude = {0.4f, 2.2f}, .viewDistance = 130.0f},
         {.name = "reef fish", .kind = K::Fish, .behaviour = Behaviour::School, .groups = {6, 11}, .groupSize = {10, 22}, .height = {-7.0f, -1.8f}, .range = 4.0f, .speed = 1.6f, .altitude = {0.7f, 1.3f},
          .scale = {0.7f, 1.4f}, .needsPlants = false, .viewDistance = 140.0f},
-        {.name = "sea turtles", .kind = K::Turtle, .behaviour = Behaviour::School, .groups = {1, 3}, .groupSize = {1, 2}, .height = {-9.0f, -2.4f}, .range = 8.0f, .speed = 0.7f, .altitude = {0.9f, 1.8f},
+        {.name = "sea turtles", .kind = K::Turtle, .behaviour = Behaviour::Breathe, .groups = {1, 3}, .groupSize = {1, 2}, .height = {-9.0f, -2.4f}, .range = 8.0f, .speed = 0.7f, .altitude = {0.9f, 1.8f},
          .scale = {0.9f, 1.4f}, .wingRate = 2.2f, .needsPlants = false, .viewDistance = 140.0f},
         {.name = "crabs", .kind = K::Crab, .behaviour = Behaviour::Walk, .groups = {10, 16}, .groupSize = {2, 6}, .height = {0.4f, 1.15f}, .range = 3.0f, .speed = 0.35f, .scale = {0.9f, 1.7f}, .sideways = true,
          .needsPlants = false, .viewDistance = 70.0f},

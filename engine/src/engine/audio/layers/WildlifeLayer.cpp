@@ -1,6 +1,7 @@
 #include "engine/audio/Soundscape.hpp"
 
 #include "engine/world/Fauna.hpp"
+#include "engine/world/SeaLifeView.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
@@ -35,6 +36,7 @@ public:
             call(scene, stage, m_sheep, PropKind::Sheep, Sound::Sheep, 5.0f + 25.0f * scene.night, 15.0f + 40.0f * scene.night, 0.5f + 0.5f * quiet, 0.8f);
             dolphins(scene, stage);
         }
+        if (scene.seaLife) seaLife(scene, stage);
         if (scene.night > 0.6f && quiet > 0.3f && scene.trees > 0.05f) {
             m_frog -= scene.dt, m_owl -= scene.dt;
             if (m_frog < 0.0f && !scene.frozen) m_frog = stage.rng().range(1.5f, 7.0f), among(scene, stage, Sound::Frog, 10.0f, 45.0f, 0.3f, quiet);
@@ -71,6 +73,21 @@ private:
             return;
         }
     }
+    void seaLife(const SoundScene& scene, Stage& stage) {
+        for (const SeaLifeView::Heard& h : scene.seaLife->heard()) {
+            if (h.deed == SeaLifeView::Deed::Blow) stage.play(Sound::WhaleBlow, h.position, std::min(0.25f + 0.75f * h.size, 1.0f), 1.0f + 0.55f * (1.0f - std::min(h.size, 1.0f)));
+            else if (h.deed == SeaLifeView::Deed::Breach) stage.play(Sound::SplashBig, h.position, 1.0f, 0.62f), stage.play(Sound::WaveBreak, h.position, 1.0f, 0.8f);
+            else if (stage.distance(h.position) < 90.0f) stage.play(Sound::SplashSmall, h.position, 0.8f, 0.85f);
+        }
+        // They sing and whistle under water; of dolphins one hears a little on deck as well
+        m_song -= scene.dt, m_whistle -= scene.dt;
+        for (const SeaLifeView::Singer& s : scene.seaLife->singers()) {
+            float& wait = s.kind == SeaCreature::Dolphin ? m_whistle : m_song;
+            if (wait > 0.0f || stage.distance(s.position) > 0.9f * soundDef(s.kind == SeaCreature::Dolphin ? Sound::DolphinCall : Sound::WhaleSong).far) continue;
+            if (s.kind == SeaCreature::Dolphin) wait = stage.rng().range(1.6f, 6.0f), stage.play(Sound::DolphinCall, s.position, scene.submerged ? 1.0f : 0.40f, stage.rng().range(0.94f, 1.08f));
+            else if (scene.submerged) wait = stage.rng().range(8.0f, 16.0f), stage.play(Sound::WhaleSong, s.position, s.kind == SeaCreature::Orca ? 0.7f : 1.0f, s.kind == SeaCreature::Orca ? 2.1f : 1.0f);
+        }
+    }
     void dolphins(const SoundScene& scene, Stage& stage) {
         m_dolphin -= scene.dt;
         if (m_dolphin > 0.0f) return;
@@ -84,7 +101,7 @@ private:
     }
 
     Loop m_crickets{Sound::Crickets}, m_cicadas{Sound::Cicadas};
-    float m_gull = 1.0f, m_parrot = 3.0f, m_songbird = 0.5f, m_penguin = 1.5f, m_seal = 3.0f, m_sheep = 4.0f, m_frog = 2.0f, m_owl = 9.0f, m_dolphin = 0.0f;
+    float m_gull = 1.0f, m_parrot = 3.0f, m_songbird = 0.5f, m_penguin = 1.5f, m_seal = 3.0f, m_sheep = 4.0f, m_frog = 2.0f, m_owl = 9.0f, m_dolphin = 0.0f, m_song = 1.0f, m_whistle = 1.0f;
     std::vector<glm::vec3> m_near; // scratch
 };
 

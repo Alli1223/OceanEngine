@@ -39,6 +39,7 @@ const Look& lookOf(SightKind kind) {
         {"Sail ho!", "A ship", Color(255, 226, 150, 240), 27.0f},
         {"Storm ahead!", "Storm", Color(255, 160, 130, 240), 110.0f},
         {"Fog bank!", "Fog", Color(205, 216, 220, 240), 50.0f},
+        {"There she blows!", "Whales", Color(160, 224, 236, 240), 7.0f},
     }};
     return looks[std::min(static_cast<size_t>(kind), looks.size() - 1)];
 }
@@ -176,6 +177,14 @@ void LookoutHud::drawGlass(Ui& ui, const GameClient& client, const FlyCamera& ca
         break;
     case SightKind::Storm: lines = {"A storm", sight.distance < 900.0f ? "Close: high waves and gales" : "High waves and gales"}; break;
     case SightKind::Fog: lines = {"A bank of fog"}; break;
+    case SightKind::Whales:
+        if (sight.pod) {
+            std::string name = creatureName(sight.pod->kind, sight.pod->members > 1);
+            if (sight.pod->members > 1) name = std::format("{} {}", sight.pod->members, name);
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            lines = {name, "Coming up to breathe"};
+        }
+        break;
     case SightKind::Spot:
     case SightKind::Count: return;
     }
