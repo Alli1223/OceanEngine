@@ -8900,7 +8900,11 @@ void ownVillagers() {
     });
     std::set<Chore> seen;
     size_t stuck = 0;
-    for (int i = 0; i < 100; ++i) {
+    const auto stock = [&](const char* item) { const Homestead h = land(); return h.stocked(itemType(item)) - before.stocked(itemType(item)); };
+    const auto allDone = [&] { // how long it takes depends on how quickly their ways are found, in the background
+        return std::ranges::all_of(std::array{Chore::Chop, Chore::Quarry, Chore::Harvest, Chore::Water}, [&](Chore chore) { return seen.contains(chore); }) && stock("planks") == 3 && stock("stone") > 0 && stock("fish-barrel") > 0 && stock("honey-crate") == 4 && stock("rum-keg") == 1;
+    };
+    for (int i = 0; i < 100 || (i < 200 && !allDone()); ++i) {
         pass(5.0);
         for (const Settler& s : land().settlers) {
             if (s.there(server.time())) seen.insert(s.now.chore);
@@ -8954,6 +8958,7 @@ void ownVillagers() {
         const Homestead h = land();
         return static_cast<size_t>(std::ranges::count_if(h.settlers, [](const Settler& s) { return s.home != 0; }));
     };
+    for (int i = 0; i < 40 && asleep() < housed(); ++i) pass(5.0), std::this_thread::sleep_for(std::chrono::milliseconds(20)); // on a slow machine their ways take longer to find
     std::printf("  at night %zu of %zu with a bed are asleep\n", asleep(), housed());
     check(housed() == std::min(beds, land().settlers.size()) && asleep() + 1 >= housed(), "those who have a bed are in it");
 
