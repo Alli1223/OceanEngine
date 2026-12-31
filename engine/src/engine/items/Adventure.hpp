@@ -60,7 +60,9 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 BoughtWeapon, BoughtUpgrade, BoughtAmmo, AmmoFull, TargetHit,
                                 Gathered, BasketFull, PageFilled, SoldFinds, AteFind,
                                 BoughtBoat, BoughtRefit, NewLook,
-                                Salvaged, Fainted, Count };
+                                Salvaged, Fainted,
+                                HandHired, HandDismissed, HandPlanked, CrewFull,
+                                HandLearned, HandWish, SharesPaid, Mutiny, Peace, HandAshore, HandBack, Count }; // the first three: Hand::id (crew/Crew.hpp)
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -111,7 +113,11 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              Eat,
                              BuyWeapon, BuyUpgrade, BuyAmmo,  // at the weaponsmith's: the weapon, upgradeOf(...), the Ammo
                              SellFind, EatFind,               // from the basket: the FindKind, to sell perhaps with kAllOfThem
-                             BuyBoat, BuyRefit, ChooseLook }; // at the harbour master's: nothing, the Refit, lookOf(...)
+                             BuyBoat, BuyRefit, ChooseLook,   // at the harbour master's: nothing, the Refit, lookOf(...)
+                             HireHand, DismissHand,           // at the job board: which applicant, which hand (Hand::id - kFirstHand)
+                             AssignHand, ScoldHand, PlankHand, PraiseHand, TakeBack, // TakeBack: a castaway
+                             ShareOut, ChooseUniform, Broadside };   // nothing, uniformOf(...), nothing
+ // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
 
@@ -121,7 +127,7 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage } kind;
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Hand } kind; // Hand: target is Hand::id, only the client asks
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
     glm::vec3 at{0.0f};  // where it is, in the world
@@ -209,6 +215,11 @@ public:
     void modifyHeld(uint8_t player, uint16_t worth); // of what they carry
     void hand(uint8_t player, uint8_t type, uint16_t worth); // puts it in their arms
     void earn(uint32_t gold) { m_state.gold += gold; }
+    bool pay(uint32_t gold) { return m_state.gold >= gold && (m_state.gold -= gold, true); }
+    void report(uint8_t id, const Sight& sight, double now); // called out to the whole crew
+    void addMark(glm::vec2 at) { if (m_chart.course.size() < kMaxCourse) m_chart.course.push_back(at), ++m_chart.revision; } // tests and tools
+    void strikeMark();                                      // the first one off the chart
+    void putBy(uint8_t id, PlayerState& player, uint16_t fitting) { stowFish(id, player, fitting); } // the fish in their arms, into that chest
     void spend(Ammo ammo); // one of them
     void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools
     void fitRefit(Refit refit) { m_state.yard.refits = static_cast<uint8_t>(m_state.yard.refits | 1u << static_cast<unsigned>(refit)); } // likewise

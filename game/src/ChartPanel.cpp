@@ -20,7 +20,7 @@ using namespace ocean;
 
 namespace {
 constexpr float kNearest = 700.0f, kWidest = 16000.0f;
-constexpr std::array<const char*, static_cast<size_t>(SightKind::Count)> kSightNames{"", "", "ship", "storm", "fog", "whales"};
+constexpr std::array<const char*, static_cast<size_t>(SightKind::Count)> kSightNames{"", "", "ship", "storm", "fog", "whales", "wreck"};
 
 void dotted(Canvas& draw, glm::vec2 a, glm::vec2 b) {
     const float length = std::hypot(b.x - a.x, b.y - a.y);

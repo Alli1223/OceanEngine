@@ -219,6 +219,49 @@ hangs from a yard. To look at one from outside, or from a spot aboard:
     fairwinds --host --ship junk --at-anchor --camera 9 --ship-angle 60
     fairwinds --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
 
+## Hired hands
+
+Every harbour town has a job board on the square, opposite the merchant (F). Four people look for a
+ship there, others every day; one pays once to hire them, and lets them go at the same board. A
+ship has room for up to eight, and they are kept with the saved world.
+
+The crew board aboard shows who does what (F). A word with somebody face to face does the same.
+
+| Task | What they do |
+|---|---|
+| Time off | wander about the ship, sit down with the others, sleep in a bunk at night |
+| Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there |
+| Sails | set the sails when the ship is free, trim them, furl them at anchor |
+| Fish and cook | catch fish, cook it and fill the fish chest, from which the crew eats |
+| Lookout | climb to the crow's nest and call out islands, ships, whales and storms |
+| Carpenter | nail planks over holes, man the pump or bail. In an emergency whoever has time off helps |
+| Gunner | load the cannons of a war galleon and fire a broadside where you look (K) |
+| Shore party | come ashore with you, gather, help to dig, and carry chests and goods aboard |
+| Trader's mate | in harbour: bring aboard what you have bought, and sell what fetches a good price there |
+
+There are eight characters, from the sunny one to the rascal. Each is good at other things, talks
+differently and gets into trouble more or less often: more when hungry or unhappy. Tell them off, and
+if that does not help there is the plank. It is only for those who have been told off or caught, and only out at sea.
+Whoever walked it washes up on the nearest beach, sorry or furious, and can be taken back there. Left
+alone, they turn up at the job boards, where the angry ones make new hands dearer.
+
+- They get better at what they do: up to five stars for each task.
+- Some are friends and some can't stand each other, which everybody's mood shows. They chat, quarrel and sulk.
+- Each has a bunk with a few things of their own. In the evening somebody plays the concertina and the others dance.
+- Now and then somebody has a wish: another kind of island, their family's village, whales, a treasure.
+- A share of the gold you earn is theirs. Pay it out at the crew board, where you also choose what they wear.
+- A crew of three or more that is unhappy for long takes the ship and sails to the nearest village. Pay
+  them, praise them and feed them to get her back.
+
+Characters, tasks and prices are tables in `engine/src/engine/crew/Crew.cpp`, what they say is in
+`CrewTalk.cpp` and what they do in `CrewMind.cpp`, `CrewWork.cpp` and `CrewLife.cpp`, on the server. To try it out:
+
+    fairwinds --host --ship galleon --hire navigate,sails,galley,lookout,relax
+    fairwinds --host --ship galleon --at-anchor --hire trouble,plank
+    fairwinds --host --ship war-galleon --at-anchor --hire gunner,gunner,carpenter
+    fairwinds --host --ship galleon --at-anchor --time 19.3 --hire relax,relax,relax
+    fairwinds --host --ship galleon --at-anchor --hire sails,relax,mutiny
+
 ## Life of the sea
 
 Humpback whales and dolphins live in the deep water between the islands, orcas near the snowy
@@ -280,7 +323,7 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `fairwinds --show PAGE` opens one screen at once: `title`, `worlds`, `join`, `connecting`, `pause`,
 `settings`, `trade`, `deliveries`, `shop`, `store`, `chart` or `ship` (the choice of a ship).
 
-`creator` and `barber` show the two places where players change how they look.
+`crew`, `crew-talk` and `jobs` show the hired hands' screens; `creator` and `barber` the two places where players change how they look.
 
 The fonts, Berkshire Swash and Overlock, are under the SIL Open Font License; the licences are
 beside them in `assets/fonts`.

@@ -40,6 +40,7 @@ const Look& lookOf(SightKind kind) {
         {"Storm ahead!", "Storm", Color(255, 160, 130, 240), 110.0f},
         {"Fog bank!", "Fog", Color(205, 216, 220, 240), 50.0f},
         {"There she blows!", "Whales", Color(160, 224, 236, 240), 7.0f},
+        {"Wreck below!", "A wreck", Color(255, 226, 150, 240), 5.0f},
     }};
     return looks[std::min(static_cast<size_t>(kind), looks.size() - 1)];
 }
@@ -185,6 +186,7 @@ void LookoutHud::drawGlass(Ui& ui, const GameClient& client, const FlyCamera& ca
             lines = {name, "Coming up to breathe"};
         }
         break;
+    case SightKind::Wreck: lines = {"A wreck", "On the bottom: dive for it"}; break;
     case SightKind::Spot:
     case SightKind::Count: return;
     }

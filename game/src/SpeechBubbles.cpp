@@ -32,6 +32,21 @@ float voiceOf(const Villager& v) { return (v.job().child ? 1.5f : 0.82f) + 0.35f
 
 std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client, float dt) {
     std::vector<Voice> voices;
+    std::erase_if(m_crew, [&](const auto& b) { return client.viewTime() > b.second.since + kSayingSeconds; });
+    std::vector<const Hand*> crew;
+    for (const Hand& h : client.crew().hands) crew.push_back(&h);
+    for (const Castaway& c : client.crew().castaways) crew.push_back(&c.hand);
+    for (const Hand* who : crew) {
+        const Hand& h = *who;
+        const auto body = std::ranges::find(client.others(), h.id, &PlayerSnapshot::id);
+        if (h.saying.until <= client.viewTime() || body == client.others().end()) continue;
+        std::string text = crewLine(h.temper, h.saying);
+        if (text.empty()) continue;
+        const auto [it, fresh] = m_crew.try_emplace(h.id);
+        if (!fresh && it->second.text == text) continue;
+        it->second = {0, std::move(text), h.id, client.viewTime()};
+        voices.push_back({worldPose(body->state, client.boats()).position + glm::vec3(0.0f, 1.4f, 0.0f), 0.80f + 0.012f * static_cast<float>(h.key % 32), h.saying.topic == CrewTopic::Sight || h.mischief == Mischief::Alarm ? 1.3f : 0.9f});
+    }
     const auto town = townAround(client);
     if (!town) {
         m_bubbles.clear();
@@ -63,7 +78,56 @@ std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client
     return voices;
 }
 
+void SpeechBubbles::bubble(Ui& ui, const Bubble& b, glm::vec2 at, float distance, double now, double lasts) {
+    Canvas& draw = ui.canvas;
+    const glm::vec2 screen = ui.screen();
+    const float age = static_cast<float>(now - b.since), left = static_cast<float>(lasts) - age;
+    const float alpha = glm::clamp(age * 8.0f, 0.0f, 1.0f) * glm::clamp(left * 3.0f, 0.0f, 1.0f) * glm::clamp(1.8f - 1.5f * distance / kReadable, 0.0f, 1.0f);
+    const size_t shown = std::min(b.text.size(), static_cast<size_t>(std::max(age, 0.0f) * 42.0f));
+    const float wrap = std::min(500.0f, 0.42f * screen.x);
+    const TextStyle style{.size = 23.0f, .color = fade(kInk, alpha), .wrap = wrap};
+    const glm::vec2 extent = draw.measure(b.text, style);
+    const glm::vec2 pad{17.0f, 11.0f};
+    glm::vec2 corner{at.x - 0.5f * extent.x - pad.x, at.y - 20.0f - extent.y - 2.0f * pad.y};
+    corner.x = std::clamp(corner.x, 12.0f, std::max(screen.x - extent.x - 2.0f * pad.x - 12.0f, 12.0f));
+    corner.y = std::clamp(corner.y, 12.0f, std::max(screen.y - extent.y - 160.0f, 12.0f));
+    const glm::vec2 end{corner.x + extent.x + 2.0f * pad.x, corner.y + extent.y + 2.0f * pad.y};
+    auto ink = [&](int r, int g, int bl, float strength = 1.0f) { return Color(r, g, bl, static_cast<int>(255.0f * alpha * strength)); };
+    draw.box({{corner.x + 3, corner.y + 4}, {end.x + 3, end.y + 4}}, ink(0, 0, 0, 0.3f), 14.0f);
+    const float tail = std::clamp(at.x, corner.x + 26.0f, end.x - 26.0f);
+    draw.box({corner, end}, ink(240, 226, 192), 14.0f, 2.5f, ink(74, 46, 24));
+    if (at.y > end.y + 4.0f) {
+        const float tip = std::min(at.y - 3.0f, end.y + 17.0f);
+        draw.triangle({tail - 11, end.y - 3}, {tail + 9, end.y - 3}, {tail - 1, tip}, ink(240, 226, 192));
+        draw.line({tail - 11, end.y - 1}, {tail - 1, tip}, ink(74, 46, 24), 2.5f);
+        draw.line({tail + 9, end.y - 1}, {tail - 1, tip}, ink(74, 46, 24), 2.5f);
+    }
+    // Broken into lines as a whole, so that words don't jump while it appears
+    const size_t rest = shown;
+    float y = corner.y + pad.y + 0.5f * draw.lineHeight(style);
+    for (const std::string_view line : draw.lines(b.text, style)) {
+        const size_t begin = static_cast<size_t>(line.data() - b.text.data());
+        if (begin >= rest) break;
+        draw.text({corner.x + pad.x, y}, line.substr(0, rest - begin), {.size = style.size, .color = style.color});
+        y += draw.lineHeight(style);
+    }
+}
+
 void SpeechBubbles::draw(Ui& ui, const GameClient& client, const FlyCamera& camera) const {
+    // The hired hands
+    {
+        const glm::vec2 screen = ui.screen();
+        const glm::mat4 viewProj = camera.projection(screen.x / screen.y) * camera.view();
+        for (const auto& [id, b] : m_crew) {
+            const auto body = std::ranges::find(client.others(), id, &PlayerSnapshot::id);
+            if (body == client.others().end()) continue;
+            const glm::vec3 top = worldPose(body->state, client.boats()).position + glm::vec3(0.0f, 2.15f, 0.0f); // above their name
+            const glm::vec4 clip = viewProj * glm::vec4(top, 1.0f);
+            const float distance = glm::length(top - camera.position());
+            if (clip.w < 0.2f || distance > kReadable) continue;
+            bubble(ui, b, {(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y}, distance, client.viewTime(), kSayingSeconds);
+        }
+    }
     const auto town = townAround(client);
     if (!town) return;
     Canvas& draw = ui.canvas;
@@ -99,36 +163,7 @@ void SpeechBubbles::draw(Ui& ui, const GameClient& client, const FlyCamera& came
         float distance = 0.0f;
         const auto at = b.who < town->life->people.size() ? above(b.who, distance) : std::nullopt;
         if (!at || distance > kReadable) continue;
-        const float age = static_cast<float>(now - b.since), left = static_cast<float>(kSpeakSeconds) - age;
-        const float alpha = glm::clamp(age * 8.0f, 0.0f, 1.0f) * glm::clamp(left * 3.0f, 0.0f, 1.0f) * glm::clamp(1.8f - 1.5f * distance / kReadable, 0.0f, 1.0f);
-        const size_t shown = std::min(b.text.size(), static_cast<size_t>(std::max(age, 0.0f) * 42.0f));
-        const float wrap = std::min(500.0f, 0.42f * screen.x);
-        const TextStyle style{.size = 23.0f, .color = fade(kInk, alpha), .wrap = wrap};
-        const glm::vec2 extent = draw.measure(b.text, style);
-        const glm::vec2 pad{17.0f, 11.0f};
-        glm::vec2 corner{at->x - 0.5f * extent.x - pad.x, at->y - 20.0f - extent.y - 2.0f * pad.y};
-        corner.x = std::clamp(corner.x, 12.0f, std::max(screen.x - extent.x - 2.0f * pad.x - 12.0f, 12.0f));
-        corner.y = std::clamp(corner.y, 12.0f, std::max(screen.y - extent.y - 160.0f, 12.0f));
-        const glm::vec2 end{corner.x + extent.x + 2.0f * pad.x, corner.y + extent.y + 2.0f * pad.y};
-        auto ink = [&](int r, int g, int bl, float strength = 1.0f) { return Color(r, g, bl, static_cast<int>(255.0f * alpha * strength)); };
-        draw.box({{corner.x + 3, corner.y + 4}, {end.x + 3, end.y + 4}}, ink(0, 0, 0, 0.3f), 14.0f);
-        const float tail = std::clamp(at->x, corner.x + 26.0f, end.x - 26.0f);
-        draw.box({corner, end}, ink(240, 226, 192), 14.0f, 2.5f, ink(74, 46, 24));
-        if (at->y > end.y + 4.0f) {
-            const float tip = std::min(at->y - 3.0f, end.y + 17.0f);
-            draw.triangle({tail - 11, end.y - 3}, {tail + 9, end.y - 3}, {tail - 1, tip}, ink(240, 226, 192));
-            draw.line({tail - 11, end.y - 1}, {tail - 1, tip}, ink(74, 46, 24), 2.5f);
-            draw.line({tail + 9, end.y - 1}, {tail - 1, tip}, ink(74, 46, 24), 2.5f);
-        }
-        // Broken into lines as a whole, so that words don't jump while it appears
-        const size_t rest = shown;
-        float y = corner.y + pad.y + 0.5f * draw.lineHeight(style);
-        for (const std::string_view line : draw.lines(b.text, style)) {
-            const size_t begin = static_cast<size_t>(line.data() - b.text.data());
-            if (begin >= rest) break;
-            draw.text({corner.x + pad.x, y}, line.substr(0, rest - begin), {.size = style.size, .color = style.color});
-            y += draw.lineHeight(style);
-        }
+        bubble(ui, b, *at, distance, now, kSpeakSeconds);
     }
 }
 

@@ -19,7 +19,7 @@ constexpr float kLeastCost = 0.7f;
 float gap(const Solid& s, glm::vec2 p) { return glm::length(glm::max(glm::abs(s.toLocal(p)) - glm::vec2(s.half.x, s.half.z), 0.0f)); }
 } // namespace
 
-WalkMap::WalkMap(const Site& site) : m_min(site.min) {
+WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
     const glm::ivec2 size = glm::ivec2(glm::ceil((site.max - site.min) / kCell));
     m_nx = std::max(size.x, 1);
     m_nz = std::max(size.y, 1);
@@ -63,9 +63,10 @@ WalkMap::WalkMap(const Site& site) : m_min(site.min) {
             bool blocked = false, tight = false;
             for (size_t i = begin; i < next && !blocked; ++i) {
                 const Solid& s = site.solids[touching[i].second];
+                if (s.bottom() < y + 0.05f && s.top() > y + 0.02f && gap(s, p) <= 0.0f) blocked = true; // the floor inside a step: a way down that is none up
                 if (s.bottom() > y + kHead || s.top() < y + 0.38f) continue;
                 tight = true;
-                blocked = gap(s, p) < kRadius;
+                blocked = blocked || gap(s, p) < site.radius;
             }
             if (blocked) continue;
             last = y;
@@ -135,7 +136,7 @@ template <class F> void WalkMap::neighbours(uint32_t node, F&& visit) const {
         if (x < 0 || z < 0 || x >= m_nx || z >= m_nz) return kNone;
         const auto cell = static_cast<size_t>(z) * static_cast<size_t>(m_nx) + static_cast<size_t>(x);
         uint32_t best = kNone;
-        float least = kClimb;
+        float least = m_climb;
         for (uint32_t i = m_first[cell]; i < m_first[cell + 1]; ++i)
             if (const float d = std::abs(m_nodes[i].height - n.height); d < least) least = d, best = i;
         return best;
@@ -158,11 +159,11 @@ bool WalkMap::straight(glm::vec3 a, glm::vec3 b, float cost) const {
     const int steps = std::max(static_cast<int>(glm::length(to - from) / 0.1f), 1);
     float y = a.y;
     for (int i = 0; i <= steps; ++i) {
-        const uint32_t n = nodeAt(glm::mix(from, to, static_cast<float>(i) / static_cast<float>(steps)), y, kClimb);
+        const uint32_t n = nodeAt(glm::mix(from, to, static_cast<float>(i) / static_cast<float>(steps)), y, m_climb);
         if (n == kNone || m_nodes[n].cost > cost + 0.01f) return false;
         y = m_nodes[n].height;
     }
-    return std::abs(y - b.y) < kClimb;
+    return std::abs(y - b.y) < m_climb;
 }
 
 std::vector<glm::vec3> WalkMap::route(glm::vec3 from, glm::vec3 to) const {

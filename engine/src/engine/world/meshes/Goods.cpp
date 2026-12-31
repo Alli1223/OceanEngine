@@ -253,4 +253,80 @@ void meshNoticeBoard(MeshBuilder& b) {
     }
 }
 
+namespace {
+
+// Somebody's face in ink on a sheet of paper, with what they ask for below it. Facing +Z.
+void portrait(MeshBuilder& b, vec3 at, float w, float h, vec3 coat) {
+    const float tilt = b.rng().range(-0.07f, 0.07f);
+    const vec3 across = glm::normalize(vec3(1, tilt, 0)), up{-across.y, across.x, 0}, ink{0.16f, 0.10f, 0.05f};
+    const auto on = [&](float x, float y, float z) { return at + across * x * w + up * y * h + vec3(0, 0, z); };
+    b.box(at, {w, h, 0.004f}, jitterColor(b.rng(), kPaper, 0.08f), kStd, across, up);
+    b.box(on(0, 0.02f, 0.005f), {0.42f * w, 0.20f * h, 0.002f}, coat, kStd, across, up); // shoulders
+    b.sphere(on(0, 0.40f, 0.004f), {0.27f * w, 0.23f * h, 0.006f}, 1, [](vec3) { return vec3(0.62f, 0.40f, 0.26f); }, kStd);
+    b.box(on(0, 0.62f, 0.009f), {0.40f * w, 0.035f * h, 0.002f}, ink, kStd, across, up); // a hat
+    b.box(on(0, 0.72f, 0.009f), {0.22f * w, 0.09f * h, 0.002f}, ink, kStd, across, up);
+    for (int k = 0; k < 3; ++k) b.box(on(k == 2 ? -0.2f : 0.0f, -0.38f - 0.17f * static_cast<float>(k), 0.005f), {(k == 2 ? 0.45f : 0.68f) * w, 0.030f * h, 0.001f}, ink, kStd, across, up);
+    b.sphere(on(0, 0.90f, 0.008f), vec3(0.012f), 1, [](vec3) { return kIron * 2.5f; }, kStd);
+}
+
+} // namespace
+
+// Who is looking for a ship: four faces under a roof, with an anchor on top. Facing +Z.
+void meshJobBoard(MeshBuilder& b) {
+    const uint32_t index = b.indexCount();
+    for (const float x : {-0.88f, 0.88f}) b.box({x, 0.85f, 0}, {0.065f, 1.25f, 0.065f}, kDark * 1.5f, kStd);
+    for (int i = 0; i < 6; ++i) b.box({0, 0.80f + 0.19f * static_cast<float>(i), 0}, {0.84f, 0.090f, 0.024f}, jitterColor(b.rng(), kPine * 0.72f, 0.12f), kStd);
+    b.box({0, 1.92f, 0.035f}, {0.62f, 0.085f, 0.022f}, {0.05f, 0.17f, 0.22f}, kStd); // the painted sign
+    for (const float s : {-1.0f, 1.0f})
+        for (int i = 0; i < 11; ++i) b.box({0.20f * static_cast<float>(i - 5), 2.18f, s * 0.17f}, {0.094f, 0.018f, 0.22f}, jitterColor(b.rng(), vec3(0.34f, 0.09f, 0.05f), 0.16f), kStd, {1, 0, 0}, {0, 1, s * 0.55f});
+    b.grainWood(index);
+    for (int i = 0; i < 7; ++i) b.box({0.15f * static_cast<float>(i - 3), 1.92f, 0.058f}, {i % 2 ? 0.045f : 0.030f, 0.040f, 0.003f}, kBrass * 1.2f, kStd); // letters, from afar
+    // An anchor on the ridge
+    b.tube({{0, 2.26f, 0}, {0, 2.74f, 0}}, {0.022f, 0.022f}, 6, [](int, int) { return kIron * 1.5f; }, kStd);
+    b.box({0, 2.66f, 0}, {0.12f, 0.018f, 0.018f}, kIron * 1.5f, kStd);
+    b.tube({{-0.19f, 2.46f, 0}, {-0.13f, 2.35f, 0}, {0, 2.30f, 0}, {0.13f, 2.35f, 0}, {0.19f, 2.46f, 0}}, {0.008f, 0.024f, 0.028f, 0.024f, 0.008f}, 6, [](int, int) { return kIron * 1.5f; }, kStd);
+    const vec3 coats[]{{0.10f, 0.22f, 0.34f}, {0.45f, 0.10f, 0.07f}, {0.14f, 0.28f, 0.12f}, {0.48f, 0.32f, 0.08f}};
+    for (int i = 0; i < 4; ++i) portrait(b, {0.41f * (static_cast<float>(i) - 1.5f), 1.30f + (i % 2 ? 0.05f : -0.04f), 0.032f}, 0.165f, 0.27f, coats[i]);
+}
+
+// Everybody's name on a wooden tag, hung under the task they have. Facing +Z.
+void meshCrewBoard(MeshBuilder& b) {
+    const uint32_t index = b.indexCount();
+    for (const float x : {-0.56f, 0.56f}) b.box({x, 0.92f, 0}, {0.045f, 0.92f, 0.045f}, kDark * 1.6f, kStd);
+    for (const float x : {-0.56f, 0.56f}) b.box({x, 0.04f, 0}, {0.055f, 0.04f, 0.17f}, kDark * 1.4f, kStd);
+    for (int i = 0; i < 5; ++i) b.box({0, 0.88f + 0.18f * static_cast<float>(i), 0}, {0.52f, 0.086f, 0.020f}, jitterColor(b.rng(), kPine * 0.85f, 0.10f), kStd);
+    b.box({0, 1.80f, 0.01f}, {0.64f, 0.055f, 0.040f}, kDark * 1.8f, kStd);
+    b.box({0, 0.75f, 0.01f}, {0.60f, 0.030f, 0.035f}, kDark * 1.8f, kStd);
+    b.grainWood(index);
+    const vec3 heads[]{{0.09f, 0.24f, 0.36f}, {0.62f, 0.56f, 0.44f}, {0.48f, 0.13f, 0.06f}, {0.50f, 0.34f, 0.07f}, {0.13f, 0.30f, 0.14f}};
+    const int tags[]{2, 3, 1, 2, 2};
+    for (int i = 0; i < 5; ++i) {
+        const float x = 0.200f * static_cast<float>(i - 2);
+        b.box({x, 1.63f, 0.024f}, {0.082f, 0.052f, 0.007f}, heads[i], kStd);
+        b.sphere({x, 1.63f, 0.030f}, {0.026f, 0.026f, 0.006f}, 1, [](vec3) { return kBrass * 1.3f; }, kStd);
+        for (int k = 0; k < 4; ++k) {
+            const float y = 1.49f - 0.165f * static_cast<float>(k);
+            b.sphere({x, y, 0.030f}, vec3(0.011f), 1, [](vec3) { return kIron * 2.2f; }, kStd); // a nail to hang it on
+            if (k >= tags[i]) continue;
+            const float tilt = b.rng().range(-0.10f, 0.10f);
+            const vec3 across = glm::normalize(vec3(1, tilt, 0)), up{-across.y, across.x, 0}, at{x, y - 0.065f, 0.032f};
+            b.box(at, {0.072f, 0.038f, 0.007f}, jitterColor(b.rng(), vec3(0.58f, 0.42f, 0.22f), 0.10f), kStd, across, up);
+            b.box(at + vec3(0, 0, 0.008f), {0.048f, 0.006f, 0.001f}, vec3(0.13f, 0.07f, 0.03f), kStd, across, up);
+        }
+    }
+}
+
+// A concertina is two of these with folds between them, as many as show (ItemView). Along X: the bellows are at -X.
+void meshConcertinaEnd(MeshBuilder& b) {
+    const vec3 wood{0.20f, 0.045f, 0.022f}, strap{0.16f, 0.075f, 0.030f};
+    b.tube({{-0.022f, 0, 0}, {-0.018f, 0, 0}, {0.016f, 0, 0}, {0.020f, 0, 0}}, {0.082f, 0.086f, 0.086f, 0.080f}, 6, [&](int ring, int) { return ring == 1 ? kBrass : wood; }, kStd, true, true);
+    b.tube({{0.018f, 0, 0}, {0.022f, 0, 0}}, {0.066f, 0.062f}, 6, [](int, int) { return kBrass * 1.2f; }, kStd, true, true);
+    for (int row = 0; row < 2; ++row)
+        for (int i = 0; i < 4; ++i) b.sphere({0.025f, 0.030f - 0.020f * static_cast<float>(i), 0.012f + 0.020f * static_cast<float>(row)}, vec3(0.006f), 1, [](vec3) { return vec3(0.75f, 0.70f, 0.58f); }, kStd); // buttons
+    b.tube({{0.018f, 0.055f, -0.035f}, {0.045f, 0.035f, -0.035f}, {0.052f, 0, -0.035f}, {0.045f, -0.035f, -0.035f}, {0.018f, -0.055f, -0.035f}}, {0.009f, 0.009f, 0.009f, 0.009f, 0.009f}, 6, [&](int, int) { return strap; }, kStd);
+}
+void meshConcertinaFold(MeshBuilder& b) {
+    b.tube({{-0.018f, 0, 0}, {0, 0, 0}, {0.018f, 0, 0}}, {0.062f, 0.080f, 0.062f}, 6, [](int ring, int) { return ring == 1 ? vec3(0.62f, 0.44f, 0.16f) : vec3(0.09f, 0.16f, 0.13f); }, kStd);
+}
+
 } // namespace ocean

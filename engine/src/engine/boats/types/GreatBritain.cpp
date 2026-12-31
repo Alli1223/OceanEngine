@@ -139,6 +139,7 @@ BoatType greatBritain() {
     for (uint32_t i = 0; i < b.davits.size(); ++i)
         for (const float dz : {-kDavitZ, kDavitZ}) b.parts.push_back({K::Davit, M::Davit, {b.davits[i].post, kMain, b.davits[i].stowed.z + dz}, i});
     addCompass(b, kMain, kWheelZ);
+    addCrewBoard(b, {0.0f, kMain, -10.95f}, 3.14159f); // abaft the engine skylight, where people come aboard
     addBell(b, {1.7f, kMain, -39.6f});
 
     b.lanterns = {{0.0f, 7.6f, -48.0f}, {2.7f, 7.1f, -47.9f}, {-2.7f, 7.1f, -47.9f}, {0.0f, 6.9f, kMizzen + 0.5f}, {0.0f, 6.9f, kMainMast + 0.6f}, {0.0f, 6.9f, kForeMast + 0.5f}, {0.0f, 6.9f, kJigger + 0.45f}};

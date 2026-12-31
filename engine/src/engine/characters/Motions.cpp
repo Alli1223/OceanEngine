@@ -674,6 +674,12 @@ std::array<Clip, static_cast<size_t>(Motion::Count)> makeClips() {
         .key(0.5f, [](C& c) { c.hips = {0.04f, -0.06f, 0.0f}, c.rightLeg.foot = {0.12f, 0.03f, 0.05f}, c.rightLeg.pitch = 15.0f; })
         .key(0.75f, [](C& c) { c.hips = {-0.02f, 0.0f, 0.0f}, c.rightLeg.foot = {0.15f, 0.0f, 0.0f}, c.leftLeg.foot = {0.11f, 0.06f, 0.0f}, c.leftLeg.pitch = 20.0f, c.pelvis.z = 0.0f, c.chest.z = 0.0f, c.chest.y = 0.0f; })
         .mirrored());
+    put(Motion::Concertina, Script("playing the concertina", 2.0f, upper, true, 0.3f) // out and in again, two beats each
+        .base([](C& c) { c.left.grip = c.right.grip = 0.7f, c.left.elbow = c.right.elbow = 34.0f, c.face.mouth = 0.35f, c.face.brows = 0.5f; })
+        .key(0.0f, [](C& c) { c.left.hand = c.right.hand = {0.13f, 1.10f, 0.31f}, c.spine.z = -3.0f, c.head.z = 5.0f, c.face.lids = 0.1f; })
+        .key(0.5f, [](C& c) { c.left.hand = {0.20f, 1.15f, 0.30f}, c.right.hand = {0.19f, 1.11f, 0.30f}, c.chest.y = 5.0f, c.head.z = 0.0f; })
+        .key(1.0f, [](C& c) { c.left.hand = {0.25f, 1.17f, 0.27f}, c.right.hand = {0.25f, 1.10f, 0.27f}, c.spine.z = 3.0f, c.head.z = -6.0f, c.face.lids = 0.8f, c.chest.y = 0.0f; })
+        .key(1.5f, [](C& c) { c.left.hand = {0.19f, 1.10f, 0.30f}, c.right.hand = {0.20f, 1.14f, 0.30f}, c.chest.y = -5.0f, c.head.z = 0.0f; }));
     put(Motion::Read, Script("reading a book", 8.0f, upper, true, 0.35f) // open on the right hand; the left one turns the page
         .base([](C& c) { c.right.hand = {0.04f, 1.10f, 0.29f}, c.right.grip = 0.35f, c.right.elbow = 10.0f, c.right.wrist = {0.0f, 80.0f, 0.0f}, c.left.hand = {0.08f, 1.10f, 0.31f}, c.left.grip = 0.3f, c.left.wrist = {0.0f, 60.0f, 0.0f}, c.left.elbow = 12.0f, c.neck.x = 9.0f, c.head.x = 13.0f, c.face.gazeY = -14.0f; })
         .key(0.0f, [](C& c) { c.head.y = 5.0f, c.face.gazeX = 5.0f; })

@@ -206,6 +206,8 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::CoursePointer,  "course pointer", 60,     0,      0,     0,     [](B& b, int) { meshCoursePointer(b); }},
     {K::Belfry,         "belfry",         250,    60,     0,     0,     [](B& b, int) { meshBelfry(b); }},
     {K::ShipBell,       "ship's bell",    250,    60,     0,     0,     [](B& b, int) { meshShipBell(b); }},
+    {K::CrewBoard,      "crew board",     200,    40,     0,     0,     [](B& b, int) { meshCrewBoard(b); }},
+    {K::JobBoard,       "job board",      250,    50,     0,     0,     [](B& b, int) { meshJobBoard(b); }},
     {K::Brace,          "brace",          200,    0,      0,     0,     [](B& b, int) { meshBrace(b); }},
     {K::ChartInk, "coast on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartInk); }},
     {K::ChartLand, "island on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartLand); }},
@@ -342,6 +344,8 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Wreck, "wreck", 420, 60, 0, 0, [](B& b, int) { meshWreck(b); }},
     {K::SeaCave, "hollow rock", 1600, 260, 0, 0, [](B& b, int) { meshSeaCave(b); }},
     {K::DivingHelmet, "diving helmet", 120, 40, 0, 0, [](B& b, int) { meshDivingHelmet(b); }},
+    {K::ConcertinaEnd, "end of a concertina", 60, 20, 0, 0, [](B& b, int) { meshConcertinaEnd(b); }},
+    {K::ConcertinaFold, "fold of a concertina", 60, 20, 0, 0, [](B& b, int) { meshConcertinaFold(b); }},
 }};
 // clang-format on
 

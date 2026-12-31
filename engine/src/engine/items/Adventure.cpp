@@ -1,5 +1,6 @@
 #include "engine/items/Adventure.hpp"
 
+#include "engine/crew/Crew.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
@@ -116,6 +117,15 @@ std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, s
                 std::ranges::stable_sort(met, std::ranges::greater{}, &Interaction::aim);
                 all.insert(all.end(), met.begin(), met.end());
             }
+    if (!full && state.mode == PlayerMode::Walk) { // a board to read
+        const bool aboard = atCrewBoard(state, boats);
+        const auto harbour = aboard || state.boat ? std::nullopt : atJobBoard(state, boats, sim);
+        if (aboard || harbour) {
+            const BoatState* under = aboard ? findBoat(boats, state.boat) : nullptr;
+            const glm::vec3 p = (under ? under->toWorld(glm::vec3(*under->spec().crewBoard)) : glm::vec3(*sim.colliders->layoutIfReady(*harbour)->jobBoard)) + glm::vec3(0.0f, 1.35f, 0.0f);
+            if (const float aim = aimAt(p); aim > 0.80f) all.push_back({aboard ? Kind::CrewBoard : Kind::JobBoard, 0, aim, p});
+        }
+    }
     const BoatState* boat = state.boat ? findBoat(boats, state.boat) : nullptr;
     const auto ship = std::ranges::find(ships, state.boat, &FittedBoat::boat);
     const Fitting* before = boat && ship != ships.end() ? fittingInView(gazeAboard(state, *boat), boat->spec(), ship->fittings) : nullptr;
@@ -492,8 +502,9 @@ uint16_t Adventure::fit(uint16_t boat, uint8_t type, glm::vec3 position, float y
 
 // To the whole crew. The same thing again only shows it for longer.
 void Adventure::callOut(uint8_t id, const PlayerState& p, std::span<const BoatState> boats, const SimulationWorld& sim) {
-    const Sight sight = lookOut(p, boats, *sim.world, *sim.sea);
-    const double now = sim.sea->time();
+    report(id, lookOut(p, boats, *sim.world, *sim.sea), sim.sea->time());
+}
+void Adventure::report(uint8_t id, const Sight& sight, double now) {
     auto same = [&](const Sighting& s) { return s.kind == sight.kind && (sight.kind == SightKind::Spot ? s.player == id : glm::length(s.position - sight.position) < 60.0f); };
     const auto before = std::ranges::find_if(m_state.sightings, same);
     Sighting s{m_nextSighting, sight.kind, id, sight.clear, sight.position, now + kSightingSeconds * (sight.kind == SightKind::Spot ? 0.25 : 1.0)};
@@ -526,6 +537,12 @@ void Adventure::draw(const PlayerState& p, Order what, uint8_t which, glm::vec2 
         if (course.empty()) return;
         course.clear();
     }
+    ++m_chart.revision;
+}
+
+void Adventure::strikeMark() {
+    if (m_chart.course.empty()) return;
+    m_chart.course.erase(m_chart.course.begin());
     ++m_chart.revision;
 }
 
@@ -988,6 +1005,9 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
             case Interaction::Kind::Gather: gather(id, p, in.target, sim); break;
             case Interaction::Kind::Salvage: salvage(id, p, in.target, sim); break;
             case Interaction::Kind::OpenChest:
+            case Interaction::Kind::JobBoard:
+            case Interaction::Kind::CrewBoard:
+            case Interaction::Kind::Hand:
             case Interaction::Kind::Cook:
             case Interaction::Kind::Browse:
             case Interaction::Kind::Chart: break; // see Order

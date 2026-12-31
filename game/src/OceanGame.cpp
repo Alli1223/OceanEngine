@@ -427,6 +427,72 @@ void OceanGame::showAtOnce() {
         m_lookAtOnce = glm::vec2(std::atan2(-to.x, -to.z), -0.35f);
         return;
     }
+    if (page == "bunk") { // of the first of the hired hands
+        const ocean::BoatState* ship = self.boat ? ocean::findBoat(m_client->boats(), self.boat) : nullptr;
+        const auto fitted = ship ? std::ranges::find(m_client->ships(), ship->id, &ocean::FittedBoat::boat) : m_client->ships().end();
+        if (fitted == m_client->ships().end() || m_client->crew().hands.empty()) return;
+        const auto bunks = ocean::bunksOf(fitted->fittings);
+        const auto bed = bunks.empty() ? fitted->fittings.end() : std::ranges::find(fitted->fittings, bunks.front().fitting, &ocean::Fitting::id);
+        if (bed == fitted->fittings.end()) return;
+        const glm::quat q = glm::angleAxis(bed->yaw, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::vec3 heels = bed->position + q * ocean::uses()[bunks.front().use].at;
+        const glm::vec3 there = heels + q * glm::angleAxis(ocean::uses()[bunks.front().use].yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(ocean::uses()[bunks.front().use].at.x > 0.5f ? -1.2f : 0.0f, 0.0f, ocean::uses()[bunks.front().use].at.x > 0.5f ? -0.3f : 1.3f);
+        if (m_showStep == 0) {
+            m_server->movePlayer(m_client->id(), {there.x, bed->position.y + 0.1f, there.z}), m_showStep = 1;
+            return;
+        }
+        if (glm::length(glm::vec2(self.position.x - there.x, self.position.z - there.z)) > 0.5f) return;
+        const glm::vec3 to = heels - self.position - glm::vec3(0.0f, ocean::kEyeHeight, 0.0f);
+        m_lookAtOnce = glm::vec2(std::atan2(to.x, to.z), std::atan2(to.y, std::hypot(to.x, to.z)));
+        m_showStep = 3;
+        return;
+    }
+    if (page.starts_with("castaway")) { // one of the hands on the beach, and the player next to them
+        const auto& stranded = m_client->crew().castaways;
+        if (stranded.empty() && !m_client->crew().hands.empty() && m_showStep == 0) {
+            const glm::vec2 out = glm::normalize(glm::vec2(self.position.x, self.position.z) + glm::vec2(0.1f)), from = m_homeIsland.center - (m_homeIsland.radius * 1.6f + 60.0f) * out;
+            glm::vec2 at = from;
+            while (glm::length(at - m_homeIsland.center) > 5.0f && m_client->world()->height(at) < 1.0f) at += out;
+            m_server->maroon(ocean::kFirstHand, {at.x, m_client->world()->height(at), at.y}, page == "castaway-talk");
+            m_showStep = 1;
+        } else if (!stranded.empty() && m_showStep == 1) {
+            const glm::vec2 b{stranded.front().beach.x, stranded.front().beach.z}, in = glm::normalize(m_homeIsland.center - b), side{-in.y, in.x}, there = b + 2.2f * side + 1.0f * in;
+            m_server->movePlayer(m_client->id(), {there.x, m_client->world()->height(there) + 0.2f, there.y}, uint16_t{0});
+            m_showStep = 2;
+        } else if (m_showStep == 2 && !stranded.empty() && glm::length(self.position - stranded.front().beach) < 4.0f) {
+            const glm::vec3 to = stranded.front().beach - self.position;
+            m_lookAtOnce = glm::vec2(std::atan2(to.x, to.z), -0.08f);
+            if (page == "castaway-talk") m_crewPanel.talkTo(stranded.front().hand.id);
+            m_showStep = 3;
+        }
+        return;
+    }
+    if (page.starts_with("crew") || page == "jobs" || page == "jobs-crew" || page == "job-board") {
+        const bool aboard = page.starts_with("crew");
+        const ocean::BoatState* ship = self.boat ? ocean::findBoat(m_client->boats(), self.boat) : nullptr;
+        const auto layout = m_client->colliders() ? m_client->colliders()->layoutSoon(m_homeIsland) : nullptr;
+        if (page == "crew-talk") { // go and find them
+            const auto hand = std::ranges::find(m_client->others(), ocean::kFirstHand, &ocean::PlayerSnapshot::id);
+            if (hand == m_client->others().end() || !ship || m_client->crew().hands.empty()) return;
+            if (m_showStep++ == 0) m_server->movePlayer(m_client->id(), hand->state.position + glm::vec3(0.3f, 0.05f, -1.7f)), m_lookAtOnce = glm::vec2(0.0f, -0.05f);
+            else if (glm::length(hand->state.position - self.position) < 4.0f) m_crewPanel.talkTo(ocean::kFirstHand), m_showStep = 3;
+            else if (m_showStep > 1) m_showStep = 0; // they have walked on
+            return;
+        }
+        if (m_showStep == 0) {
+            const std::optional<glm::vec4> board = aboard ? ship ? ship->spec().crewBoard : std::nullopt : layout ? layout->jobBoard : std::nullopt;
+            if (!board) return;
+            const glm::vec3 there = glm::vec3(*board) + 1.7f * glm::vec3(std::sin(board->w), 0.0f, std::cos(board->w)) + glm::vec3(0.0f, 0.1f, 0.0f);
+            m_server->movePlayer(m_client->id(), !aboard && ship ? ship->toLocal(there) : there);
+            m_lookAtOnce = glm::vec2(board->w + glm::pi<float>() - (!aboard && ship ? ship->heading() : 0.0f), -0.10f);
+            m_showStep = 1;
+        } else if (aboard ? ocean::atCrewBoard(self, m_client->boats()) : ocean::atJobBoard(self, m_client->boats(), *m_client->simulation()).has_value()) {
+            if (page == "crew") m_crewPanel.openBoard();
+            else if (page != "crew-board" && page != "job-board") m_crewPanel.openJobs(page == "jobs-crew" ? 1 : 0);
+            m_showStep = 3;
+        }
+        return;
+    }
     const auto role = page == "shop" ? ocean::TownRole::FurnitureSeller : page == "barber" ? ocean::TownRole::Barber : page.starts_with("weapon") ? ocean::TownRole::Weaponsmith : page.starts_with("harbour") ? ocean::TownRole::HarbourMaster : ocean::TownRole::Merchant;
     if (m_showStep == 0) {
         const auto layout = m_client->colliders() ? m_client->colliders()->layoutSoon(m_homeIsland) : nullptr;
@@ -489,6 +555,16 @@ void OceanGame::muster() {
     for (size_t i = 0, at = asked.find(':'); i < number.size() && at != std::string::npos; ++i, at = asked.find(':', at + 1)) parseNumber(asked.substr(at + 1, asked.find(':', at + 1) - at - 1), number[i]);
     const glm::vec3 ahead = m_camera.forward(), side = glm::normalize(glm::cross(ahead, glm::vec3(0.0f, 1.0f, 0.0f))), middle = m_camera.position() + 18.5f * ahead - glm::vec3(0.0f, 1.0f, 0.0f);
     m_holders.clear();
+    if (what == "band") { // somebody playing and two who dance, close by
+        for (uint8_t i = 0; i < 3; ++i) {
+            ocean::PlayerState p;
+            p.position = m_camera.position() + 6.5f * glm::normalize(glm::vec3(ahead.x, 0.0f, ahead.z)) + side * (1.3f * (static_cast<float>(i) - 1.0f)) - glm::vec3(0.0f, 1.0f, 0.0f);
+            p.yaw = std::atan2(-ahead.x, -ahead.z) + glm::radians(number[1]), p.grounded = true;
+            m_holders.push_back({static_cast<uint8_t>(200 + i), p, ocean::Appearance::random(i + 21u)});
+            m_holders.back().pose = i == 1 ? ocean::Motion::Concertina : ocean::Motion::Dance;
+        }
+        return;
+    }
     for (uint8_t i = 0; i < ocean::weapons().size(); ++i) {
         const auto kind = ocean::weapons()[i].kind;
         ocean::PlayerState p;
@@ -518,9 +594,9 @@ void OceanGame::drill(ocean::PlayerControls& controls) {
     else if (m_drill == "load") controls.act = p.handling == ocean::Handling::Ready && m_drillStep % 2 == 0;
 }
 
-bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_book.isOpen() || m_weaponPanel.isOpen() || m_harbour.isOpen(); }
+bool OceanGame::anyPanel() const { return m_furniture.isOpen() || m_trade.isOpen() || m_chart.isOpen() || m_barber.isOpen() || m_tacklePanel.isOpen() || m_book.isOpen() || m_weaponPanel.isOpen() || m_harbour.isOpen() || m_crewPanel.isOpen(); }
 void OceanGame::closePanels() {
-    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_book.close(), m_weaponPanel.close(), m_harbour.close();
+    m_furniture.open(FurniturePanel::View::Closed), m_trade.close(), m_chart.close(), m_barber.close(), m_tacklePanel.close(), m_book.close(), m_weaponPanel.close(), m_harbour.close(), m_crewPanel.close();
 }
 
 void OceanGame::sitDown() {
@@ -676,6 +752,7 @@ void OceanGame::updatePlayer(float dt) {
                 m_turn += (several ? 0 : wheel) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
                 if (!fish && input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
+            if (m_captured && input().keyPressed(GLFW_KEY_K) && self->boat && std::ranges::any_of(m_client->crew().hands, [](const ocean::Hand& h) { return h.task == ocean::CrewTask::Gunner; })) m_order = ocean::orderFor(ocean::Order::Broadside, 0);
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
             const bool wasOpen = anyPanel();
             const auto what = m_client->interaction();
@@ -684,6 +761,9 @@ void OceanGame::updatePlayer(float dt) {
                 m_chart.open();
                 if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Paper, m_camera.position() + 1.0f * m_camera.forward(), 0.9f, 0.9f);
             }
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::CrewBoard) m_crewPanel.openBoard();
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::JobBoard) m_crewPanel.openJobs();
+            else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Hand) m_crewPanel.talkTo(static_cast<uint8_t>(what->target));
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Browse) {
                 const auto person = ocean::townspersonFor(what->target, ocean::worldPose(*self, m_client->boats()).position, *m_client->simulation());
                 if (person && person->role == ocean::TownRole::Merchant) m_trade.open();
@@ -786,11 +866,17 @@ void OceanGame::updatePlayer(float dt) {
         if (const auto mine = std::ranges::find(m_client->adventure().items, m_client->id(), &ocean::ItemState::holder); mine != m_client->adventure().items.end()) held->worth = mine->worth;
         for (auto& h : m_holders) h.placing = h.id == m_client->id();
     }
+    for (const ocean::Hand& hand : m_client->crew().hands)
+        if (const auto h = std::ranges::find(m_holders, hand.id, &ocean::ItemView::Person::id); h != m_holders.end()) h->pose = ocean::poseOf(hand, m_client->viewTime()), h->talking = hand.saying.until > m_client->viewTime();
+    for (const ocean::Castaway& c : m_client->crew().castaways)
+        if (const auto h = std::ranges::find(m_holders, c.hand.id, &ocean::ItemView::Person::id); h != m_holders.end()) h->pose = ocean::poseOf(c.hand, m_client->viewTime()), h->talking = c.hand.saying.until > m_client->viewTime();
     for (auto& [id, left] : m_eating) left -= dt;
     for (auto& h : m_holders)
         if (const auto e = m_eating.find(h.id); e != m_eating.end()) h.eating = e->second > 0.0f;
     m_itemView.update(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.villagers(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
+    m_itemView.plank(m_client->crew(), m_client->others(), m_client->boats());
+    m_itemView.belongings(m_client->crew(), m_client->ships(), m_client->boats(), eye);
     m_itemView.crews(m_client->boats(), *m_client->simulation(), eye, m_clock, dt);
     m_itemView.wonders(*m_client->simulation(), eye, m_clock);
     m_itemView.forage(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock);
@@ -849,7 +935,10 @@ void OceanGame::updateSound(float dt) {
         m_client->lookAround(eye);
         m_audible.clear();
         m_audible.push_back({m_client->id(), m_client->self(), true});
-        for (const ocean::PlayerSnapshot& p : m_client->others()) m_audible.push_back({p.id, p.state, false});
+        for (const ocean::PlayerSnapshot& p : m_client->others()) {
+            const ocean::Hand* hand = m_client->crew().find(p.id);
+            m_audible.push_back({p.id, p.state, false, hand && hand->doing == ocean::CrewDoing::Playing, hand && hand->doing == ocean::CrewDoing::Dancing});
+        }
         const ocean::Environment env = environment();
         std::optional<glm::vec3> music;
         if (const auto island = m_client->world()->nearestIsland({eye.x, eye.z}, 120.0f); island && m_client->simulation()->celebrating(*island, m_clock))
@@ -1274,6 +1363,20 @@ void OceanGame::onUpdate(float dt) {
             m_tool = ocean::Tool::Weapon;
             if (colon != std::string::npos) m_drill = asked.substr(colon + 1);
         }
+        for (const std::string& what : std::exchange(m_options.hire, {}))
+            m_server->modifyCrew([&](ocean::CrewMind& crew, double time) {
+                const auto n = static_cast<uint32_t>(crew.book().hands.size());
+                constexpr std::array kNames{"Rook", "Hattie", "Tam", "Marlow", "Bess", "Cobb", "Una", "Salty"};
+                crew.hire({.key = n + 1, .name = kNames[n % kNames.size()], .look = ocean::Appearance::random(n * 77u + 9u)}, time, static_cast<ocean::Temper>((n * 3 + 4) % static_cast<uint32_t>(ocean::Temper::Count)));
+                const uint8_t id = crew.book().hands.back().id;
+                for (size_t t = 0; t < ocean::kCrewTasks; ++t)
+                    if (what == ocean::crewTask(static_cast<ocean::CrewTask>(t)).id) crew.assign(id, static_cast<ocean::CrewTask>(t));
+                if (what == "plank") crew.condemn(id);
+                if (what == "mutiny") crew.stir();
+                if (what == "uniform") crew.dress({static_cast<uint8_t>(n % 4 + 1), 12});
+                if (what == "wish") crew.longFor(id, {.kind = ocean::CrewWish::Kind::Whales, .until = 1e12}), crew.drill(id, ocean::CrewTask::Sails, 80), crew.owe(35);
+                if (what == "trouble") crew.provoke(id, ocean::Mischief::Alarm, time);
+            });
         if (std::exchange(m_options.helmets, false)) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.fitRefit(ocean::Refit::Helmets); });
         if (const int gold = std::exchange(m_options.gold, 0); gold > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(static_cast<uint32_t>(gold)); });
         if (const int points = std::exchange(m_options.standing, 0); points > 0) m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld& sim) { a.please(m_homeIsland, points, m_client->id(), sim); });
@@ -1452,7 +1555,7 @@ void OceanGame::onUI() {
         if (m_client) {
             info.full = m_client->status() == ocean::GameClient::Status::Full;
             info.answered = m_client->configGeneration() > 0;
-            info.players = m_client->others().size() + 1;
+            info.players = static_cast<size_t>(std::ranges::count_if(m_client->others(), [](const ocean::PlayerSnapshot& p) { return !ocean::isHand(p.id); })) + 1;
         }
         if (m_server) info.hostPort = m_server->port();
         if (m_keeper) info.saved = true, info.failing = m_keeper->failing();
@@ -1485,7 +1588,7 @@ void OceanGame::onUI() {
                 prompt(ui(), {0.5f * ui().screen().x, 0.3f * ui().screen().y}, (mate != m_client->others().end() ? mate->name : "Somebody") + " is choosing the ship", {.size = 24.0f});
             }
             if (m_client->playing())
-                for (const auto order : {m_furniture.draw(ui(), *m_client), m_trade.draw(ui(), *m_client), m_tacklePanel.draw(ui(), *m_client), m_book.draw(ui(), *m_client), m_weaponPanel.draw(ui(), *m_client), m_harbour.draw(ui(), *m_client)})
+                for (const auto order : {m_furniture.draw(ui(), *m_client), m_trade.draw(ui(), *m_client), m_tacklePanel.draw(ui(), *m_client), m_book.draw(ui(), *m_client), m_weaponPanel.draw(ui(), *m_client), m_harbour.draw(ui(), *m_client), m_crewPanel.draw(ui(), *m_client)})
                     if (order) m_order = *order;
             if (m_client->playing())
                 if (const auto drawn = m_chart.draw(ui(), *m_client)) m_order = drawn->order, m_mark = drawn->mark;

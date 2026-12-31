@@ -18,6 +18,7 @@ namespace ocean {
 // Every cell of a grid has a node for each level one can stand on.
 class WalkMap {
 public:
+    static constexpr float kStride = 0.3f, kRadius = 0.24f, kClimb = 0.36f;
     struct Site {
         glm::vec2 min{0.0f}, max{0.0f};
         std::function<float(glm::vec2)> ground;
@@ -25,6 +26,8 @@ public:
         std::span<const glm::vec3> paths; // xz and radius: people like to walk here
         std::span<const glm::vec3> avoid; // fires and flower beds
         glm::vec3 centre{0.0f};           // only what can be reached from here counts
+        float radius = kRadius;           // of whoever walks there
+        float climb = kClimb;             // the highest step they take; in the narrow stairs of ships a cell may skip one
     };
     explicit WalkMap(const Site& site);
 
@@ -34,10 +37,9 @@ public:
     std::vector<glm::vec3> route(glm::vec3 from, glm::vec3 to) const;
     size_t size() const { return m_nodes.size(); }
 
-    static constexpr float kStride = 0.3f, kRadius = 0.24f;
 
 private:
-    static constexpr float kCell = 0.25f, kClimb = 0.36f;
+    static constexpr float kCell = 0.25f;
     static constexpr uint32_t kNone = ~uint32_t{0};
     struct Node {
         float height;
@@ -53,6 +55,7 @@ private:
     bool straight(glm::vec3 a, glm::vec3 b, float cost) const;
 
     glm::vec2 m_min;
+    float m_climb;
     int m_nx = 0, m_nz = 0;
     std::vector<uint32_t> m_first; // of each cell, and one more
     std::vector<Node> m_nodes;

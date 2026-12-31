@@ -60,6 +60,7 @@ struct IslandLayout {
         float yaw; // it faces
     };
     std::vector<Target> targets;
+    std::optional<glm::vec4> jobBoard; // of a large harbour: its foot, and which way it faces. Who looks for a ship: crew/Crew.hpp
     std::vector<glm::vec4> hives; // of bees: on the ground, and which way they face
     std::vector<glm::vec3> ponds; // with koi in them: the middle of the water
     std::vector<RockPool> rockPools;

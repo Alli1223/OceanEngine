@@ -88,6 +88,7 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Clack, "wood on wood", G::People, -27, 5, false, 2, 28, 0.2f, sounds::clack},
     {S::Piano, "piano", G::People, -20, 1, true, 3, 75, 0.3f, sounds::piano},
     {S::Gramophone, "gramophone", G::People, -22, 1, true, 3, 60, 0.25f, sounds::gramophone},
+    {S::Concertina, "concertina", G::People, -25, 1, true, 3, 80, 0.2f, sounds::concertina},
 
     {S::RodSwish, "casting a line", G::People, -26, 4, false, 2, 35, 0.05f, sounds::rodSwish},
     {S::Plop, "bobber", G::People, -25, 5, false, 5, 60, 0.1f, sounds::plop},

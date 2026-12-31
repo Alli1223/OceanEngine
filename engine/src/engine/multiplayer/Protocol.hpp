@@ -4,6 +4,7 @@
 #include "engine/combat/Shots.hpp"
 #include "engine/combat/Weapons.hpp"
 #include "engine/characters/Appearance.hpp"
+#include "engine/crew/Crew.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/items/Uses.hpp"
@@ -32,6 +33,7 @@
 //   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
 //   server -> client  Forage     what has been gathered: the basket, the book, and where nothing is left. Likewise
+//   server -> client  Crew       the hired hands: who they are, their tasks and what they say. Likewise, and more often
 //   server -> client  Part       a piece of any of these that is too big for one packet
 //   both              Bye
 //
@@ -40,7 +42,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f6c; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f6e; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -58,7 +60,7 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -112,7 +114,7 @@ struct Snapshot {
     uint8_t you = 0;
     uint8_t choosing = 0; // the player who is picking the ship; 0 = she has been chosen
     std::vector<BoatState> boats; // the crew's own first, then the traders
-    std::vector<PlayerSnapshot> players;
+    std::vector<PlayerSnapshot> players; // and the hired hands (isHand)
 };
 
 template <class S> void serialize(S& s, MessageHeader& m) {
@@ -448,6 +450,47 @@ template <class S> void serialize(S& s, ForageBox& m) {
     serializeList(s, m.picked, kMaxPicked);
     serializeList<uint16_t>(s, m.salvaged, kMaxSalvaged);
 }
+template <class S> void serialize(S& s, Hand& m) {
+    s.value(m.id);
+    s.value(m.key);
+    s.text(m.name, kMaxNameLength);
+    s.value(m.temper);
+    serialize(s, m.look);
+    s.value(m.task);
+    s.value(m.doing);
+    s.value(m.mischief);
+    s.value(m.mood);
+    s.value(m.hunger);
+    s.value(m.strikes);
+    s.value(m.saying.topic);
+    s.value(m.saying.about);
+    s.value(m.saying.pick);
+    s.value(m.saying.until);
+    for (uint8_t& p : m.practice) s.value(p);
+    s.value(m.wish.kind);
+    s.value(m.wish.what);
+    s.value(m.wish.at.x), s.value(m.wish.at.y);
+    s.value(m.wish.until);
+    if constexpr (S::kReading)
+        if (m.wish.kind >= CrewWish::Kind::Count || !isHand(m.id) || m.temper >= Temper::Count || m.task >= CrewTask::Count || m.doing >= CrewDoing::Count || m.mischief >= Mischief::Count || m.saying.topic >= CrewTopic::Count) s.fail();
+}
+template <class S> void serialize(S& s, Castaway& m) {
+    serialize(s, m.hand);
+    s.value(m.beach.x), s.value(m.beach.y), s.value(m.beach.z);
+    s.value(m.until);
+    s.value(m.angry);
+    s.value(m.price);
+}
+template <class S> void serialize(S& s, CrewBook& m) {
+    s.value(m.revision);
+    serializeList(s, m.castaways, kMostCastaways);
+    s.value(m.uniform.style);
+    s.value(m.uniform.dye);
+    s.value(m.owed);
+    s.value(m.mutiny);
+    serializeList(s, m.hands, kMostHands);
+    serializeList<uint32_t>(s, m.gone, kMostGone);
+}
 template <class S> void serialize(S& s, Swarm& m) {
     s.value(m.player);
     s.value(m.left);
@@ -563,10 +606,10 @@ template <class S> void serialize(S& s, Snapshot& m) {
     }
     for (size_t i = 0; i < ships; ++i) serialize(s, m.boats[i]);
     for (size_t i = 0; i < traders; ++i) serializeTrader(s, m.boats[(S::kReading ? size_t{ships} : own) + i]);
-    auto players = static_cast<uint8_t>(std::min(m.players.size(), kMaxPlayers));
+    auto players = static_cast<uint8_t>(std::min(m.players.size(), kMaxPlayers + kMostBodies));
     s.value(players);
     if constexpr (S::kReading) {
-        if (players > kMaxPlayers) return s.fail();
+        if (players > kMaxPlayers + kMostBodies) return s.fail();
         m.players.resize(players);
     }
     for (size_t i = 0; i < players; ++i) serialize(s, m.players[i], m.you);

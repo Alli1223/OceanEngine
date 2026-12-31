@@ -1,6 +1,8 @@
 #include "engine/items/ItemView.hpp"
 
 #include "engine/characters/Outfits.hpp"
+#include "engine/crew/Crew.hpp"
+#include "engine/items/Uses.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/world/Scatter.hpp"
 #include "engine/world/WorldColliders.hpp"
@@ -13,6 +15,7 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 // The people on the islanders' ships, and the goods they carry aboard and ashore. All of it
@@ -106,6 +109,74 @@ std::optional<Wharf> wharfOf(const BoatState& boat, const IslandLayout& layout, 
 }
 
 } // namespace
+
+void ItemView::plank(const CrewBook& crew, std::span<const PlayerSnapshot> people, std::span<const BoatState> boats) {
+    for (const Hand& hand : crew.hands) {
+        if (hand.doing != CrewDoing::Plank) continue;
+        const BoatState* boat = boats.empty() ? nullptr : &boats.front(); // the flagship: they are hers, on the plank or already in the water
+        const auto body = std::ranges::find(people, hand.id, &PlayerSnapshot::id);
+        if (body != people.end() && body->state.boat) boat = findBoat(boats, body->state.boat);
+        const auto& place = boat ? plankOf(boat->type) : plankOf(0);
+        if (!boat || !place) continue;
+        const auto lay = [&](glm::vec3 from, glm::vec3 to) {
+            const glm::vec3 way = to - from;
+            const float length = glm::length(way);
+            const glm::vec3 z = way / length, x = glm::normalize(glm::cross(kY, z));
+            const glm::quat along = glm::quat_cast(glm::mat3(x, glm::cross(z, x), z));
+            for (int i = 0; i < static_cast<int>(std::ceil(length)); ++i) add(PropKind::Gangplank, boat->toWorld(from + z * std::min(static_cast<float>(i), std::max(length - 1.0f, 0.0f))), boat->rotation * along);
+        };
+        lay(place->deck, place->rail);
+        lay(place->rail, place->tip + 0.35f * glm::normalize(place->tip - place->rail));
+        return;
+    }
+}
+
+// Something of their own on the foot of the bed, or under the hammock
+void ItemView::belongings(const CrewBook& crew, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye) {
+    if (boats.empty() || crew.hands.empty()) return;
+    const BoatState& boat = boats.front();
+    const auto fitted = std::ranges::find(ships, boat.id, &FittedBoat::boat);
+    if (fitted == ships.end() || glm::length(boat.position - eye.position) > 120.0f) return;
+    const std::vector<Bunk> bunks = bunksOf(fitted->fittings);
+    if (bunks.empty()) return;
+    constexpr std::array<std::array<PropKind, 2>, static_cast<size_t>(Temper::Count)> kThings{{{PropKind::Basket, PropKind::Apple}, {PropKind::Mug, PropKind::Bottle}, {PropKind::OpenBook, PropKind::HandLantern}, {PropKind::Bottle, PropKind::Bucket},
+                                                                                             {PropKind::Spyglass, PropKind::Bottle}, {PropKind::HandLantern, PropKind::OpenBook}, {PropKind::CheeseBox, PropKind::Mug}, {PropKind::SilkRolls, PropKind::Mug}}};
+    for (const Hand& hand : crew.hands) {
+        const size_t slot = static_cast<size_t>(hand.id - kFirstHand);
+        if (slot >= bunks.size()) continue; // they share one
+        const auto bed = std::ranges::find(fitted->fittings, bunks[slot].fitting, &Fitting::id);
+        if (bed == fitted->fittings.end()) continue;
+        const FurnitureUse& u = uses()[bunks[slot].use];
+        const bool hammock = u.kind == Furniture::Hammock;
+        const glm::quat piece = turn(bed->yaw, kY), lies = piece * turn(u.yaw, kY);
+        const glm::vec3 heels = bed->position + piece * glm::vec3(u.at.x, hammock ? 0.0f : u.at.y, u.at.z);
+        for (size_t i = 0; i < 2; ++i) {
+            const PropKind what = kThings[static_cast<size_t>(hand.temper)][i];
+            const float size = what == PropKind::CheeseBox || what == PropKind::SilkRolls ? 0.45f : what == PropKind::Bucket ? 0.7f : 0.9f;
+            const glm::vec3 at = heels + lies * glm::vec3(i ? 0.25f : -0.25f, 0.0f, hammock ? 0.0f : -0.36f);
+            add(what, boat.toWorld(at + glm::vec3(0.0f, 0.02f, 0.0f)), boat.rotation * lies * turn(i ? 0.25f : -0.12f, kY), {0.5f, 0.0f, 0.0f, 0.0f}, size);
+        }
+    }
+}
+
+Motion poseOf(const Hand& hand, double time) {
+    const bool speaks = hand.saying.until > time;
+    const double now = time + 3.7 * hand.id;
+    switch (hand.doing) {
+    case CrewDoing::Chatting: return speaks ? Motion::Talk : Motion::Listen;
+    case CrewDoing::Quarrelling: return speaks ? Motion::Talk : std::fmod(now, 9.0) < 5.0 ? Motion::ArmsFolded : Motion::HandsOnHips;
+    case CrewDoing::Sulking: return Motion::ArmsFolded;
+    case CrewDoing::Striking: return speaks ? Motion::Talk : hand.id % 2 ? Motion::ArmsFolded : Motion::HandsOnHips;
+    case CrewDoing::Playing: return Motion::Concertina;
+    case CrewDoing::Dancing: return Motion::Dance;
+    case CrewDoing::AllSound:
+    case CrewDoing::GunsReady: return std::fmod(now, 23.0) < 8.0 ? Motion::HandsOnHips : Motion::None;
+    case CrewDoing::Castaway:
+        if (hand.mood < 20) return speaks ? Motion::Talk : std::fmod(now, 14.0) < 8.0 ? Motion::ArmsFolded : Motion::HandsOnHips;
+        return speaks ? Motion::Wave : std::fmod(now, 14.0) < 5.0 ? Motion::Wave : std::fmod(now, 14.0) < 10.0 ? Motion::Ponder : Motion::ArmsFolded;
+    default: return Motion::None;
+    }
+}
 
 void ItemView::crews(std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt) {
     for (const BoatState& boat : boats) {

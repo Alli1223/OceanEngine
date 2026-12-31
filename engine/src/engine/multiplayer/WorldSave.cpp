@@ -255,6 +255,48 @@ template <class S> void shipyard(S& s, Shipyard& y) {
     if constexpr (S::kReading) y.boats = std::min(y.boats, kMostExtraBoats);
 }
 
+// By name, since version 10
+template <class S> void hired(S& s, Hand& h, uint32_t version) {
+    s.value(h.id), s.value(h.key), s.text(h.name, kNameLimit);
+    std::string temper = temperInfo(h.temper).id, task = crewTask(h.task).id;
+    s.text(temper, kNameLimit), s.text(task, kNameLimit);
+    serialize(s, h.look);
+    s.value(h.mood), s.value(h.hunger), s.value(h.strikes);
+    if constexpr (S::kReading) {
+        h.temper = Temper::Sunny, h.task = CrewTask::Relax;
+        for (int i = 0; i < static_cast<int>(Temper::Count); ++i)
+            if (temper == temperInfo(static_cast<Temper>(i)).id) h.temper = static_cast<Temper>(i);
+        for (size_t i = 0; i < kCrewTasks; ++i)
+            if (task == crewTask(static_cast<CrewTask>(i)).id) h.task = static_cast<CrewTask>(i);
+        if (!isHand(h.id)) s.fail();
+    }
+    if (version < 11) return;
+    auto tasks = static_cast<uint8_t>(kCrewTasks);
+    s.value(tasks);
+    for (uint8_t i = 0; i < tasks; ++i) {
+        uint8_t skill = i < kCrewTasks ? h.practice[i] : uint8_t{0};
+        s.value(skill);
+        if (i < kCrewTasks) h.practice[i] = skill;
+    }
+    s.value(h.wish.kind), s.value(h.wish.what), s.value(h.wish.at.x), s.value(h.wish.at.y), s.value(h.wish.until);
+    if constexpr (S::kReading)
+        if (h.wish.kind >= CrewWish::Kind::Count) h.wish = {};
+}
+template <class S> void crew(S& s, CrewBook& book, uint32_t version) {
+    s.value(book.revision);
+    list(s, book.hands, [&](Hand& h) { hired(s, h, version); });
+    list(s, book.gone, [&](uint32_t& key) { s.value(key); });
+    if (version >= 11) {
+        list(s, book.castaways, [&](Castaway& c) { hired(s, c.hand, version), s.value(c.beach.x), s.value(c.beach.y), s.value(c.beach.z), s.value(c.until), s.value(c.angry), s.value(c.price); });
+        s.value(book.uniform.style), s.value(book.uniform.dye), s.value(book.owed);
+    }
+    if constexpr (S::kReading) {
+        if (book.hands.size() > kMostHands) book.hands.resize(kMostHands);
+        if (book.gone.size() > kMostGone) book.gone.resize(kMostGone);
+        if (book.castaways.size() > kMostCastaways) book.castaways.resize(kMostCastaways);
+    }
+}
+
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
@@ -271,6 +313,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
         forage(s, *save.adventure.forage, version);
     }
     if (version >= 8) shipyard(s, save.adventure.state.yard);
+    if (version >= 10) crew(s, save.crew, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

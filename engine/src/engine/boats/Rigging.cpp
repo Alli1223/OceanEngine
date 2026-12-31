@@ -54,6 +54,12 @@ void addBell(BoatType& type, glm::vec3 foot) {
     type.parts.push_back({PropKind::ShipBell, PartMotion::Bell, *type.bell});
 }
 
+void addCrewBoard(BoatType& type, glm::vec3 foot, float yaw) {
+    type.crewBoard = glm::vec4(foot, yaw);
+    type.solids.push_back({foot + glm::vec3(0.0f, 0.95f, 0.0f), {0.62f, 0.95f, 0.07f}, yaw});
+    type.parts.push_back({PropKind::CrewBoard, PartMotion::Fixed, foot, 0, yaw});
+}
+
 void addCannon(BoatType& type, float deck, float z, float side) {
     const float width = type.hull.halfWidth(z, deck + 0.56f);
     const auto index = static_cast<uint32_t>(type.guns.size());

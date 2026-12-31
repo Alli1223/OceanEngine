@@ -1,5 +1,6 @@
 #include "engine/items/Adventure.hpp"
 
+#include "engine/crew/Crew.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
@@ -186,7 +187,7 @@ void Adventure::stepFishing(std::span<const Person> people, std::span<const Boat
     m_rods.clear();
     for (const Person& p : people) {
         anglers.push_back({p.id, p.state});
-        if (p.state->rod) m_rods[p.id] = p.state->rod;
+        if (p.state->rod && !isHand(p.id)) m_rods[p.id] = p.state->rod; // hired hands bring their own
     }
     m_fishing.step(anglers, boats, sim, dt);
     for (const Fishing::News& n : m_fishing.news) tell(EventKind::LineLost, n.player, static_cast<uint16_t>(n.what));
@@ -195,12 +196,13 @@ void Adventure::stepFishing(std::span<const Person> people, std::span<const Boat
         if (who == people.end()) continue;
         PlayerState& p = *who->state;
         const uint16_t worth = packFish(l.weight);
-        CatchRecord& record = m_tackle.book[static_cast<size_t>(l.kind)];
+        CatchRecord spare; // what the hired hands catch is not for the book
+        CatchRecord& record = isHand(l.player) ? spare : m_tackle.book[static_cast<size_t>(l.kind)];
         const bool first = record.count == 0, best = worth > record.best;
         record.count = static_cast<uint16_t>(std::min(record.count + 1, 0xffff));
         record.best = std::max(record.best, worth);
-        ++m_tackle.revision;
-        tell(EventKind::Caught, l.player, static_cast<uint16_t>(static_cast<uint16_t>(l.kind) | (first ? kFirstOfItsKind : 0) | (best && !first ? kHeaviestYet : 0)));
+        if (!isHand(l.player)) ++m_tackle.revision;
+        if (!isHand(l.player)) tell(EventKind::Caught, l.player, static_cast<uint16_t>(static_cast<uint16_t>(l.kind) | (first ? kFirstOfItsKind : 0) | (best && !first ? kHeaviestYet : 0)));
         if (ItemState* item = spawn(fishItem(l.kind), arms(p), p.boat, worth); item && !p.carrying) {
             item->holder = l.player;
             item->yaw = p.yaw;
