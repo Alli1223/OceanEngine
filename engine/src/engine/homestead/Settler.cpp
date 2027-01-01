@@ -1,6 +1,7 @@
 #include "engine/homestead/Settler.hpp"
 
 #include "engine/homestead/Homestead.hpp"
+#include "engine/homestead/Town.hpp"
 #include "engine/items/Music.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/world/HouseType.hpp"
@@ -171,6 +172,7 @@ std::string settlerThought(const Homestead& h, const Settler& s, double time) {
     if (s.leaving) return "It was good to be here. Look after the place!";
     if (!s.home) return "I have nowhere to sleep. Is there a bed for me somewhere?";
     if (time > s.fed + 200.0) return pick({"My stomach is growling. There is nothing to eat in the yard!", "A crate of anything from the fields would do. Or bread!"}, dice);
+    if (const Story* story = storyOf(s); story && (!s.granted || dice % 3u == 0)) return s.granted ? story->thanks : story->asks;
     const bool water = std::ranges::any_of(h.pieces, [](const Built& p) { return p.spec().water; }), fields = std::ranges::any_of(h.pieces, [](const Built& p) { return p.spec().field; });
     const auto bench = [&](std::initializer_list<Bench> of) {
         return std::ranges::any_of(h.pieces, [&](const Built& p) {
@@ -203,6 +205,7 @@ std::string settlerThought(const Homestead& h, const Settler& s, double time) {
         break;
     default: break;
     }
+    if (const WishInfo* w = dice % 3u == 0 ? missing(h, dice) : nullptr) return w->words;
     switch (s.temper) {
     case Temper::Sunny: return pick({"What a morning! Every one of them, here.", "I sing to the carrots. It helps.", "I told my sister to come as well!"}, dice);
     case Temper::Grump: return pick({"It could be worse. It has been worse.", "Too many gulls on this island.", "Yes? I am working."}, dice);

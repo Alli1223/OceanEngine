@@ -136,6 +136,8 @@ HouseType stiltHouse();
 HouseType beachBar();
 HouseType boatShed();
 HouseType cottage();
+HouseType schoolhouse();
+HouseType museum();
 HouseType bakery();
 HouseType townHouse();
 HouseType tavern();

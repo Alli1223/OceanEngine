@@ -103,6 +103,7 @@ std::shared_ptr<const IslandLayout> withBuilt(std::shared_ptr<const IslandLayout
     auto both = std::make_shared<IslandLayout>(*made);
     const auto add = [](auto& to, const auto& from) { to.insert(to.end(), from.begin(), from.end()); };
     if (!both->berth) both->berth = built->berth;
+    if (built->jobBoard) both->jobBoard = built->jobBoard;
     add(both->berths, built->berths), add(both->piers, built->piers), add(both->boats, built->boats), add(both->people, built->people), add(both->hives, built->hives);
     add(both->props, built->props), add(both->lights, built->lights), add(both->clearings, built->clearings), add(both->furniture, built->furniture);
     return both;

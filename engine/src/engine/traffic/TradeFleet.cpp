@@ -177,7 +177,7 @@ std::optional<TradeFleet::Port> TradeFleet::pickPort(Port from, const Surroundin
         const Harbour* h = harbour(p);
         const size_t bound = boundFor(p);
         if (p == from || bound >= h->berths.size() + h->roads.size()) continue;
-        const float way = glm::length(h->mouth - here->mouth) / 1000.0f, business = !privatePort(p) || !around.store ? 1.0f : around.store->wanted(p).empty() && around.store->forSale(p).second == 0 ? 0.25f : 3.0f, weight = business * (bound < h->berths.size() ? 1.0f : 0.35f) / (0.4f + way * way);
+        const float way = glm::length(h->mouth - here->mouth) / 1000.0f, business = !privatePort(p) || !around.store ? 1.0f : around.store->wanted(p).empty() && around.store->forSale(p).second == 0 ? 0.25f : 3.0f * around.store->callsOn(p), weight = business * (bound < h->berths.size() ? 1.0f : 0.35f) / (0.4f + way * way);
         choice.emplace_back(p, weight);
         total += weight;
     }

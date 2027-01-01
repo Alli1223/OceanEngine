@@ -101,6 +101,7 @@ void CrewMind::hire(const Applicant& who, double time, std::optional<Temper> tem
     Hand h;
     while (hand(h.id)) ++h.id;
     h.key = who.key, h.name = who.name, h.temper = temper.value_or(who.temper), h.look = who.look;
+    h.practice.fill(who.practice);
     h.mood = static_cast<uint8_t>(100.0f * h.character().cheer);
     Mind& m = m_minds[h.id] = {};
     m.rng = Rng(hashCombine(who.key, 5));

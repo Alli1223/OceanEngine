@@ -52,6 +52,37 @@ std::optional<std::pair<Island, Landing>> nearestLanding(const WorldGenerator& w
     return std::nullopt;
 }
 
+int showPaths(Homesteads& lands, const Island& island, glm::vec2 from, float yaw) {
+    int count = 0;
+    float side = -9.0f;
+    for (const char* what : {"stepping-stones", "flagstones", "gravel-trail", "gravel-path", "plank-trail", "boardwalk"}) {
+        const float half = buildables()[buildableIndex(what)].half.y;
+        float way = yaw;
+        glm::vec2 end = from + side * glm::vec2(std::cos(yaw), -std::sin(yaw));
+        for (int i = 0; i < 9; ++i) {
+            way = yaw + 0.75f * std::sin(0.8f * static_cast<float>(i));
+            const glm::vec2 step = half * glm::vec2(std::sin(way), std::cos(way));
+            count += lands.put(island.cellX, island.cellZ, what, end + step, way) != 0;
+            end += 2.0f * step;
+        }
+        side += 3.4f;
+    }
+    return count;
+}
+
+int showQuay(Homesteads& lands, const Island& island, const Landing& at) {
+    const glm::vec2 along{at.sea.y, -at.sea.x};
+    int count = 0;
+    for (const float side : {1.0f, -1.0f})
+        for (int out = 0; out < 2; ++out)
+            for (int i = 0; i < 5; ++i) {
+                const bool steps = i == 3 && out == 1;
+                const glm::vec2 p = at.root + at.sea * (4.0f * static_cast<float>(out) + 5.0f) + along * (side * (kPierHalf + 2.0f + 4.0f * static_cast<float>(i)));
+                count += lands.put(island.cellX, island.cellZ, std::string(side > 0.0f ? "stone-quay" : "wooden-quay") + (steps ? "-steps" : ""), p, at.yaw) != 0;
+            }
+    return count;
+}
+
 bool showHomestead(Homesteads& lands, const WorldGenerator& world, const Island& island, const Landing& at, bool all) {
     if (!lands.settle(island, at.office, at.yaw)) return false;
     const auto put = [&](std::string_view what, glm::vec2 p, float yaw) { return lands.put(island.cellX, island.cellZ, what, p, yaw); };
@@ -120,6 +151,7 @@ bool showHomestead(Homesteads& lands, const WorldGenerator& world, const Island&
     for (float s = 1.5f; s < far; s += 3.1f) put("stone-path", door + way * (s / far), std::atan2(way.x, way.y));
     for (int i = 1; i < at.sections; i += 3) put("lamp-post", at.root + at.sea * (4.0f * static_cast<float>(i)) + along * 1.05f, at.yaw + glm::half_pi<float>());
     for (const auto& [item, count] : {std::pair("timber", 42), {"stone", 26}, {"iron", 7}, {"fruit-crate", 5}, {"rum-keg", 3}, {"carrot-crate", 2}, {"cabbage-crate", 2}, {"wheat-sheaf", 3}, {"sunflower-pail", 2}, {"tomato-crate", 2}, {"pumpkin-crate", 3}}) lands.stock(island.cellX, island.cellZ, item, count);
+    lands.stage(island.cellX, island.cellZ, TownStage::Village); // what stands there takes one
     return world.edits().built(island.id()) != nullptr;
 }
 

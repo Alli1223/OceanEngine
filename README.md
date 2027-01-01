@@ -402,7 +402,7 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   that are happy have a young one if there is room. A herder does all of this by day. Eggs and milk make omelettes,
   pancakes and cheese. An animal is a row in `livestock()` (`engine/src/engine/homestead/Livestock.cpp`), and where
   each of them walks follows from the time, so nothing is sent for it.
-- **Villagers** come over the sea when a house has a free bed, one after the other, twelve at most. They sleep at
+- **Villagers** come over the sea when a house has a free bed, one after the other, five in a camp and up to twenty-four in a port. They sleep at
   night, eat from the yard (rather a meal than raw carrots) and work by day: farmer, woodcutter, quarry worker, fisher,
   porter, cook, crafter, herder. F on one of them is a word with them and another trade; the stock board lists all of them, and
   the orders at every workshop. With food, a bed and a pretty village they are happier, and quicker. A farmer pays for
@@ -410,12 +410,33 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   `HomesteadPeople.cpp`: the server plans one errand after the other, and everybody works out from the errand and the
   time where they are.
 
+- **The town** grows from a camp to a hamlet, a village, a harbour town and a port. The stock board has a page for it: what
+  the next stage asks for (people, a good mood, food, goods made there, a building or two), what the villagers wish for,
+  and a button to hold the feast that makes it larger. Useful buildings wait for their stage; homes, paths, flowers,
+  lamps and furniture never do, and "Plans: everything" opens all of it at any time. Nothing is lost by being away.
+  Stages, wishes, people and prices: `engine/src/engine/homestead/Town.cpp`.
+- **What the buildings do.** A tavern has a job board with practised hands, and a round for everybody brings a rumour of
+  treasure once a day. A shipyard sells what a harbour master does and mends ships at the pier. In a school's town
+  everybody works quicker. A lighthouse brings more trading ships. Market stalls and a museum earn gold every morning.
+- **People with a story** come once something draws them there, and ask for something out of the yard (F on them).
+  Who gets it gives something back: a skill, or a plan that nobody else has.
+- **Fame.** Traders pay more for what an island has sold most of. Goods one island sells and another asks for
+  are taken across every morning.
+- **Rare plans** are found with treasure, or given by villages that trust the crew.
+- **Great works** (a great lighthouse, a cathedral) are put down for a little gold and built in three steps with what
+  anybody brings into the yard: "Give what there is" on the town's page.
+- **Paths**: stepping stones, paving, gravel, planks, each as a sparse one with grass between and as one that covers the
+  ground. Hold the button and draw: every piece goes on from the end of the last and lies as the ground does.
+- **Quays** of stone or wood are blocks of four by four metres from the sea bed up to the height of the piers. They join on
+  to each other and to piers on all sides, and the beach is cut and filled to meet them. Bollards and ladders come by
+  themselves; there are steps down to the water. Trading ships still want a pier with a berth, which can start on a quay.
+
 The crew can have three islands. They are saved with the world, and everybody on the server builds together.
 
 What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
 cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every
 house in `houseTypes()` and every piece of floor furniture that is for sale gets its row by itself. Pictures:
-`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food` and others).
+`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food`, `land-town`, `land-paths`, `land-quay`, `land-built-cathedral@2` and others).
 
 ### Cats and dogs
 

@@ -37,6 +37,7 @@ public:
     virtual Lot forSale(Port port) const = 0;                 // how many = 0: nothing
     virtual bool take(Port port, uint8_t type) = 0;           // one of them, from the ship: false if it is not wanted (any more)
     virtual bool give(Port port, uint8_t type) = 0;           // for the ship
+    virtual float callsOn(Port) const { return 1.0f; }        // how gladly ships come, 1 being as anywhere
     virtual void settleUp(Port port) = 0;                     // she is about to leave
 };
 

@@ -102,6 +102,11 @@ enum class PropKind : uint16_t {
     GoldenDog, GoldenDogSits, GoldenDogLies, GoldenDogTail,
     SpottedDog, SpottedDogSits, SpottedDogLies, SpottedDogTail,
     BlackDog, BlackDogSits, BlackDogLies, BlackDogTail,
+    // Of a town that has grown (homestead/Town.hpp). The great works: one for every step
+    Schoolhouse, SchoolhouseInside, Museum, MuseumInside, Slipway, GreatLight0, GreatLight1, GreatLight2, GreatLight3, Cathedral0, Cathedral1, Cathedral2, Cathedral3,
+    // Paths, 1.2 m of each, and what fills the corners of those that cover the ground. Blocks of a quay (Paths.cpp)
+    SteppingStones, Flagstones, FlagstoneTurn, GravelTrail, GravelPath, GravelTurn, PlankTrail, Boardwalk, BoardwalkTurn,
+    StoneQuay, StoneQuayFoot, StoneQuaySteps, WoodenQuay, WoodenQuayFoot, WoodenQuaySteps,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

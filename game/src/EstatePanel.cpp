@@ -4,6 +4,7 @@
 #include "VillagerPanel.hpp"
 
 #include <engine/homestead/Homestead.hpp>
+#include <engine/homestead/Town.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/WorldColliders.hpp>
 
@@ -35,7 +36,7 @@ std::optional<LandOrder> EstatePanel::draw(Ui& ui, const GameClient& client) {
     Rect r = panel(ui, Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(940.0f, 660.0f), ui.screen() - glm::vec2(60.0f, 90.0f))), where ? islandName(*client.world(), *where) : "The yard", 41.0f);
     Rect head = r.cutTop(44.0f);
     goldTag(draw, {head.hi.x - 4.0f, head.centre().y}, client.adventure().gold, 25.0f, kInk);
-    constexpr std::array<const char*, 5> kPages{"In the yard", "Trading ships", "Workshops", "Villagers", "The island"};
+    constexpr std::array<const char*, 6> kPages{"In the yard", "Trading ships", "Workshops", "Villagers", "The town", "The island"};
     tabs(ui, "pages", head, kPages, m_page);
     r.cutTop(8.0f);
     Rect foot = r.cutBottom(44.0f);
@@ -67,7 +68,8 @@ std::optional<LandOrder> EstatePanel::draw(Ui& ui, const GameClient& client) {
         const size_t beds = settlerBeds(*land, *client.world()).size();
         draw.text({foot.lo.x + 4.0f, foot.centre().y}, std::format("{} {}, {} {} in the houses", land->settlers.size(), land->settlers.size() == 1 ? "villager" : "villagers", beds, beds == 1 ? "bed" : "beds"), kQuiet);
         order = villagers(ui, client, *land, r);
-    } else island(ui, client, *land, r);
+    } else if (m_page == 4) order = town(ui, client, *land, r, foot);
+    else island(ui, client, *land, r);
     return order;
 }
 
@@ -135,7 +137,7 @@ std::optional<LandOrder> EstatePanel::trade(Ui& ui, const GameClient& client, co
         };
         draw.text({row.lo.x + 10.0f, y}, itemTitle(itemTypes()[type]), kPlain);
         draw.text({have, y}, std::to_string(land.stocked(type)), {.size = 21.0f, .color = kInk, .align = 1.0f});
-        goldTag(draw, {pays, y}, traderPays(type), 19.0f, kInk);
+        goldTag(draw, {pays, y}, paysHere(land, type), 19.0f, paysHere(land, type) > traderPays(type) ? Color(72, 128, 60) : kInk);
         goldTag(draw, {asks, y}, traderAsks(type), 19.0f, kInk);
         // What they may do, and up to where
         constexpr std::array<const char*, static_cast<size_t>(StockRule::Count)> kRules{"Leave it", "Sell", "Buy"};
@@ -210,6 +212,92 @@ std::optional<LandOrder> EstatePanel::villagers(Ui& ui, const GameClient& client
     return order;
 }
 
+// What it has become, and what it takes to go on
+std::optional<LandOrder> EstatePanel::town(Ui& ui, const GameClient& client, const Homestead& land, Rect r, Rect foot) {
+    Canvas& draw = ui.canvas;
+    std::optional<LandOrder> order;
+    const Color good(72, 128, 60);
+    // The stages in a row, as far as they have come
+    Rect road = r.cutTop(54.0f);
+    constexpr size_t kStages = static_cast<size_t>(TownStage::Count);
+    const float apart = road.width() / static_cast<float>(kStages);
+    const auto now = static_cast<size_t>(land.stage);
+    for (size_t i = 0; i < kStages; ++i) {
+        const glm::vec2 at{road.lo.x + (static_cast<float>(i) + 0.5f) * apart, road.lo.y + 14.0f};
+        if (i + 1 < kStages) draw.rect(at + glm::vec2(13.0f, -1.5f), at + glm::vec2(apart - 13.0f, 1.5f), fade(i < now ? kGilt : kInk, i < now ? 0.9f : 0.25f));
+        draw.circle(at, i == now ? 11.0f : 8.0f, i <= now ? kGilt : fade(kInk, 0.25f));
+        draw.text(at + glm::vec2(0.0f, 27.0f), stageInfo(static_cast<TownStage>(i)).name, {.size = i == now ? 21.0f : 18.0f, .color = i <= now ? kInk : kFaded, .align = 0.5f});
+    }
+    r.cutTop(8.0f);
+    draw.text({r.lo.x + 8.0f, r.cutTop(26.0f).centre().y}, std::format("{}  Room for {} people.", stageInfo(land.stage).about, stageInfo(land.stage).room), {.size = 18.5f, .color = kFaded});
+    r.cutTop(4.0f);
+
+    Rect right = r.cutRight(0.41f * r.width());
+    right.cutLeft(22.0f);
+    const TownStage next = after(land.stage);
+    const auto goals = goalsFor(land, next, berthsOf(land, *client.world()));
+    const auto tick = [&](glm::vec2 at, bool done) {
+        draw.circle(at, 10.0f, done ? good : fade(kInk, 0.18f));
+        if (done) draw.polyline(std::array{at + glm::vec2(-4.5f, 0.5f), at + glm::vec2(-1.2f, 4.0f), at + glm::vec2(5.0f, -4.0f)}, kCream, 2.4f);
+    };
+    draw.text({r.lo.x + 8.0f, r.cutTop(30.0f).centre().y}, next < TownStage::Count ? std::format("To become a {}", uncapital(stageInfo(next).name)) : std::string("There is no larger one anywhere on these seas."), {.size = 23.0f, .color = kInk});
+    if (!goals.empty()) {
+        const float high = std::min(44.0f, r.height() / static_cast<float>(goals.size()));
+        const bool tight = high < 41.0f; // what is done already needs no more words
+        for (const Goal& g : goals) {
+            const Rect row = r.cutTop(high);
+            tick({row.lo.x + 18.0f, row.centre().y}, g.met());
+            const bool two = !tight || !g.met();
+            const float apartBy = tight ? 0.22f * high : 9.0f;
+            draw.text({row.lo.x + 40.0f, row.centre().y - (two ? apartBy : 0.0f)}, g.text, {.size = tight ? 17.5f : 19.5f, .color = kInk});
+            if (two) draw.text({row.lo.x + 40.0f, row.centre().y + 1.1f * apartBy}, g.hint + (g.used ? ". For the feast" : ""), {.size = tight ? 13.5f : 15.5f, .color = kFaded});
+            if (g.want > 1) draw.text({row.hi.x - 6.0f, row.centre().y}, std::format("{} / {}", std::min(g.have, g.want), g.want), {.size = 19.0f, .color = g.met() ? good : kFaded, .align = 1.0f});
+            if (!tight) rule(draw, row.lo.x, row.hi.x, row.hi.y);
+            else draw.rect({row.lo.x, row.hi.y - 0.5f}, {row.hi.x, row.hi.y + 0.5f}, fade(kInk, 0.14f));
+        }
+    }
+
+    draw.text({right.lo.x, right.cutTop(30.0f).centre().y}, "What they wish for", {.size = 23.0f, .color = kInk});
+    bool any = false;
+    for (const WishInfo& w : wishes()) {
+        if (land.stage < w.since) continue;
+        any = true;
+        const Rect row = right.cutTop(42.0f);
+        tick({row.lo.x + 12.0f, row.centre().y}, w.granted(land));
+        draw.text({row.lo.x + 32.0f, row.centre().y - 9.0f}, w.name, {.size = 18.5f, .color = kInk});
+        draw.text({row.lo.x + 32.0f, row.centre().y + 10.0f}, w.about, {.size = 15.0f, .color = kFaded});
+    }
+    if (!any) draw.text({right.lo.x, right.cutTop(26.0f).centre().y}, "Something to eat, and a bed.", kQuiet);
+    for (const Work& w : land.works) { // what they are building together
+        const Built* p = land.find(w.piece);
+        if (!p || w.step >= p->spec().work.size()) continue;
+        const Ui::Scope one(ui, w.piece);
+        right.cutTop(6.0f);
+        const Rect title = right.cutTop(32.0f);
+        draw.text({title.lo.x, title.centre().y}, std::format("{}, step {} of {}", capital(p->spec().name), w.step + 1, p->spec().work.size()), {.size = 19.5f, .color = kInk});
+        std::string left;
+        bool any = false;
+        const auto& takes = p->spec().work[w.step];
+        for (size_t i = 0; i < takes.size(); ++i)
+            if (const int n = missingFor(land, w, i)) left += std::format("{}{} {}", left.empty() ? "Still wanted: " : ", ", n, itemTypes()[takes[i].type()].name), any = any || land.stocked(takes[i].type()) > 0;
+        const Rect text = right.cutTop(52.0f);
+        draw.text({text.lo.x, text.lo.y + 10.0f}, left, {.size = 15.5f, .color = kFaded, .wrap = text.width()});
+        if (smallButton(ui, "give", right.cutTop(36.0f).cutLeft(210.0f).inset(0.0f, 2.0f), "Give what there is", any, true)) order = LandOrder{.order = orderFor(Order::GiveToWork, 0), .extra = w.piece};
+    }
+    if (const auto open = newAt(next); land.works.empty() && !open.empty() && next < TownStage::Count) {
+        right.cutTop(10.0f);
+        draw.text({right.lo.x, right.cutTop(30.0f).centre().y}, "And then in the plans", {.size = 21.0f, .color = kInk});
+        std::string names;
+        for (const Buildable* b : open) names += (names.empty() ? "" : ", ") + b->name;
+        draw.text({right.lo.x, right.lo.y + 10.0f}, capital(names), {.size = 17.0f, .color = kFaded, .wrap = right.width()});
+    }
+
+    if (feasting(land, client.viewTime())) draw.text({foot.lo.x + 4.0f, foot.centre().y}, "They are celebrating!", {.size = 21.0f, .color = kGilt});
+    else if (next < TownStage::Count && smallButton(ui, "feast", foot.cutLeft(190.0f).inset(0.0f, 3.0f), "Hold the feast", readyToGrow(land, berthsOf(land, *client.world())), true)) order = LandOrder{.order = orderFor(Order::HoldFeast, 0)};
+    if (smallButton(ui, "freely", foot.cutRight(250.0f).inset(6.0f, 3.0f), land.freely ? "Plans: everything" : "Plans: as the town grows")) order = LandOrder{.order = orderFor(Order::BuildFreely, land.freely ? 0 : 1)};
+    return order;
+}
+
 void EstatePanel::island(Ui& ui, const GameClient& client, const Homestead& land, Rect r) {
     Canvas& draw = ui.canvas;
     const auto where = client.world()->islandInCell(land.cellX, land.cellZ);
@@ -230,6 +318,10 @@ void EstatePanel::island(Ui& ui, const GameClient& client, const Homestead& land
     line("Harbour", berths ? std::format("Room for {} {}", berths, berths == 1 ? "ship" : "ships") : std::string("No room for ships yet"));
     line("Houses", std::to_string(groups[static_cast<size_t>(BuildGroup::Homes)] + std::ranges::count_if(land.pieces, [](const Built& b) { return b.spec().house && b.spec().group == BuildGroup::Workshops; })));
     line("Furniture", std::to_string(groups[static_cast<size_t>(BuildGroup::Furniture)]));
+    const Fame fame = fameOf(land);
+    const int next = fame.level < 3 ? kFameFrom[static_cast<size_t>(fame.level)] : 0;
+    line(fame.level ? kFameWords[static_cast<size_t>(fame.level)] : "Known for", !fame.sold ? std::string("Nothing yet: let trading ships buy what you make") : land.stage < TownStage::Village ? std::string("Nothing yet: nobody has heard of so small a place") : std::format("{}{}", itemTypes()[fame.type].name, fame.level ? std::format(": traders pay {} in a hundred more{}", 10 * fame.level, next ? std::format(" ({} of {} sold)", fame.sold, next) : "") : std::format(", soon: {} of {} sold", fame.sold, next)));
+    line("Visitors every morning", std::format("{} gold", visitorsGold(land, static_cast<int>(std::ranges::count_if(client.forage().book, [](uint16_t n) { return n > 0; })))));
     line("Earned with trading ships", std::format("{} gold", land.earned));
     line("Spent on what they brought", std::format("{} gold", land.spent));
     for (const auto& [kind, count] : makers) {

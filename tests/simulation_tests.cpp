@@ -27,9 +27,11 @@
 #include <engine/combat/Weapons.hpp>
 #include <engine/core/JobSystem.hpp>
 #include <engine/core/Time.hpp>
+#include <engine/homestead/Town.hpp>
 #include <engine/homestead/HarbourPlan.hpp>
 #include <engine/homestead/Office.hpp>
 #include <engine/homestead/Showcase.hpp>
+#include <engine/world/Quay.hpp>
 #include <engine/items/OwnArms.hpp>
 #include <engine/items/PeopleView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
@@ -780,6 +782,14 @@ void visits() {
             t.sim.colliders->forget(); // the walls of the one before
             walkThrough(t, *t.sim.colliders->layout(found->first), false);
         }
+        for (const char* what : {"house:schoolhouse", "house:museum"}) { // only in towns of one's own
+            uint16_t id = 0;
+            for (float back = 12.0f; back < 90.0f && !id; back += 4.0f)
+                for (float side = -40.0f; side < 41.0f && !id; side += 5.0f) id = lands.put(found->first.cellX, found->first.cellZ, what, found->second.office - found->second.sea * back + glm::vec2(found->second.sea.y, -found->second.sea.x) * side, found->second.yaw);
+            check(id != 0, std::format("there is room for a {}", what));
+        }
+        t.sim.colliders->forget();
+        walkThrough(t, *t.sim.colliders->layout(found->first), false);
     }
     int visited = 0, in = 0, gone = 0;
     for (const auto& [kind, n] : seen) {
@@ -9615,6 +9625,11 @@ void crafting() {
     if (!saw.piece || !stove.piece) return check(false, "there is room for a saw bench and a bakery");
     const auto land = [&] { return server.homesteads().front(); };
     const auto stock = [&](const char* item) { return land().stocked(itemType(item)); };
+    const auto mine = [&](const Homestead& h) { // at the saw bench: somebody may have moved in, and cook for themselves
+        std::vector<Job> all;
+        std::ranges::copy_if(h.jobs, std::back_inserter(all), [&](const Job& j) { return j.piece == saw.piece; });
+        return all;
+    };
     PlayerControls order;
     const auto say = [&](Order what, const char* recipe, const Workplace& w, float count) {
         order.order = orderFor(what, recipeIndex(recipe)), order.extra = w.piece, order.height = count;
@@ -9633,28 +9648,28 @@ void crafting() {
     const auto what = c.client.interaction();
     check(what && what->kind == Interaction::Kind::Craft && (what->target & 0xffu) == saw.use, "something can be made at the saw bench");
     say(Order::Craft, "planks", stove, 1.0f);
-    check(land().jobs.empty(), "but no planks at the stove");
+    check(mine(land()).empty(), "but no planks at the stove");
     say(Order::Craft, "planks", saw, 2.0f);
-    check(land().jobs.size() == 1 && land().jobs[0].begun && stock("timber") == timber - 2, "the timber for the first ones is taken from the yard");
+    check(mine(land()).size() == 1 && mine(land())[0].begun && stock("timber") == timber - 2, "the timber for the first ones is taken from the yard");
     check(c.client.predicted().use == saw.use + 1, "and they set to work");
     server.hurry(recipes()[recipeIndex("planks")].seconds + 1.0);
     c.look(0.8);
-    check(stock("planks") == 1 && land().jobs[0].left == 1 && c.client.homestead() && c.client.homestead()->stocked(itemType("planks")) == 1, "planks in the yard, and the client knows");
-    const float halfway = land().jobs[0].doneAt(server.time());
+    check(stock("planks") == 1 && mine(land())[0].left == 1 && c.client.homestead() && c.client.homestead()->stocked(itemType("planks")) == 1, "planks in the yard, and the client knows");
+    const float halfway = mine(land())[0].doneAt(server.time());
     PlayerControls walk;
     walk.move = {0.0f, -1.0f};
     c.look(0.8, walk);
-    const float left = land().jobs[0].doneAt(server.time());
+    const float left = mine(land())[0].doneAt(server.time());
     server.hurry(60.0);
     c.look(0.5);
-    check(c.client.predicted().use == 0 && stock("planks") == 1 && left >= halfway && land().jobs[0].doneAt(server.time()) - left < 0.06f, "nothing goes on when they walk away");
+    check(c.client.predicted().use == 0 && stock("planks") == 1 && left >= halfway && mine(land())[0].doneAt(server.time()) - left < 0.06f, "nothing goes on when they walk away");
     WorldSave loaded;
-    check(decodeWorldSave(encodeWorldSave(server.save()), loaded) == LoadResult::Loaded && loaded.land.lands[0].jobs.size() == 1 && loaded.land.lands[0].jobs[0].begun && loaded.land.lands[0].jobs[0].left == 1, "a job begun is saved");
+    check(decodeWorldSave(encodeWorldSave(server.save()), loaded) == LoadResult::Loaded && mine(loaded.land.lands[0]).size() == 1 && mine(loaded.land.lands[0])[0].begun && mine(loaded.land.lands[0])[0].left == 1, "a job begun is saved");
     check(decodeWorldSave(encodeWorldSave(server.save(), 14), loaded) == LoadResult::Loaded && loaded.land.lands[0].jobs.empty() && loaded.land.lands[0].pieces.size() == land().pieces.size(), "islands from before there were any can be read");
     server.movePlayer(me, saw.stand + glm::vec3(0.0f, 0.4f, 0.0f), uint16_t{0});
     c.look(0.6);
     say(Order::StopCraft, "planks", saw, 0.0f);
-    check(land().jobs.empty() && stock("timber") == timber - 2, "what has been begun is given back");
+    check(mine(land()).empty() && stock("timber") == timber - 2, "what has been begun is given back");
 
     // --- Something to eat
     stand(stove);
@@ -10249,6 +10264,486 @@ void villageDance() {
     for (const InstrumentType& i : instruments()) check(land().stocked(itemType(std::string(i.id))) == 0, "their instruments are not for the yard");
 }
 
+// From a camp to a hamlet, and what comes with it
+void town() {
+    for (uint8_t i = 1; i < static_cast<uint8_t>(TownStage::Count); ++i) { // the table makes sense
+        const auto stage = static_cast<TownStage>(i);
+        const StageInfo &info = stageInfo(stage), &before = stageInfo(static_cast<TownStage>(i - 1));
+        check(info.room > before.room && info.room <= kMostSettlers, std::format("a {} has room for more than a {}", info.id, before.id));
+        for (const Ask& a : info.asks) {
+            if (a.kind == GoalKind::People) check(static_cast<size_t>(a.count) <= before.room, std::format("the people a {} asks for fit into a {}", info.id, before.id));
+            if (a.kind == GoalKind::Building) check(buildableIndex(a.what) != kNoBuildable && buildables()[buildableIndex(a.what)].stage < stage, std::format("a {} asks for a {} that can be built by then", info.id, a.what));
+            if (a.kind == GoalKind::Goods) check(std::ranges::contains(itemTypes(), std::string(a.what), &ItemType::id), std::format("there is such a thing as {}", a.what));
+            if (a.kind != GoalKind::Goods) continue;
+            for (const Recipe& r : recipes()) // somewhere to make it
+                if (r.gives == a.what) check(std::ranges::any_of(buildables(), [&](const Buildable& b) { return b.stage < stage && ((b.id == "saw-bench" && r.bench == Bench::Saw) || (b.house && std::ranges::any_of(b.house->furniture, [&](const Furnishing& f) { FurnitureUse u; u.kind = f.kind; return benchFor(u) == r.bench; }))); }), std::format("{} can be made before the town is a {}", r.id, info.id));
+        }
+    }
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    const uint8_t me = c.client.id();
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (!found) return;
+        showHomestead(lands, *sim.world, found->first, found->second, false);
+    });
+    if (!found) return check(false, "there is an island to settle on");
+    const Island island = found->first;
+    const auto land = [&] { return server.homesteads().front(); };
+    const auto near = [&](const char* what) { // wherever there is room
+        uint16_t id = 0;
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+            const glm::vec2 sea = found->second.sea, along{sea.y, -sea.x};
+            for (float back = 8.0f; back < 60.0f && !id; back += 3.0f)
+                for (float side = -30.0f; side < 31.0f && !id; side += 4.0f) id = lands.put(island.cellX, island.cellZ, what, found->second.office - sea * back + along * side, found->second.yaw);
+        });
+        return id != 0;
+    };
+    check(land().stage == TownStage::Camp && berthsOf(land(), *c.client.world()) <= 2, "it begins as a camp");
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(3000); });
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+        for (const auto& [what, count] : {std::pair("timber", 200), {"stone", 200}, {"iron", 50}}) lands.stock(island.cellX, island.cellZ, what, count);
+    });
+    PlayerControls order;
+    const auto say = [&](Order what, uint8_t which, uint16_t extra = 0) {
+        order = {};
+        order.order = orderFor(what, which), order.extra = extra;
+        c.look(0.7, order);
+        c.look(0.3);
+    };
+    // The plans know
+    const auto build = [&](const char* what) {
+        const size_t before = land().pieces.size();
+        for (float back = 8.0f; back < 60.0f && land().pieces.size() == before; back += 6.0f)
+            for (float side = -24.0f; side < 25.0f && land().pieces.size() == before; side += 12.0f) {
+                const glm::vec2 sea = found->second.sea, p = found->second.office - sea * back + glm::vec2(sea.y, -sea.x) * side;
+                if (roomFor(land(), *c.client.world(), island, buildables()[buildableIndex(what)], {{p.x, c.client.world()->height(p), p.y}, found->second.yaw}) != Obstacle::None) continue;
+                order = {.mark = p, .height = c.client.world()->height(p), .angle = found->second.yaw};
+                order.order = orderFor(Order::Build, 0), order.extra = buildableIndex(what);
+                c.look(0.4, order), c.look(0.2);
+                if (land().pieces.size() == before) return false;
+            }
+        return land().pieces.size() > before;
+    };
+    server.movePlayer(me, planTable(land().pieces.front()) + glm::vec3(0.0f, 0.3f, 1.0f), uint16_t{0});
+    c.look(0.8);
+    check(!build("house:smithy"), "no smithy for a camp");
+    check(build("house:settler's cabin"), "but a cabin");
+    server.movePlayer(me, land().pieces[2].position + glm::vec3(0.0f, 0.8f, 0.0f), uint16_t{0});
+    c.look(0.8);
+    say(Order::BuildFreely, 1);
+    check(land().freely && opened(land(), buildables()[buildableIndex("lighthouse")]), "everything can be opened");
+    say(Order::BuildFreely, 0);
+    check(!land().freely && !opened(land(), buildables()[buildableIndex("lighthouse")]), "and closed again");
+
+    // What a hamlet asks for
+    say(Order::HoldFeast, 0);
+    check(land().stage == TownStage::Camp, "no feast without anything to eat");
+    check(near("well"), "there is room for a well");
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+        for (int i = 0; i < 3; ++i) lands.welcome(island.cellX, island.cellZ, SettlerTrade::Rest);
+        lands.stock(island.cellX, island.cellZ, "carrot-crate", 5), lands.stock(island.cellX, island.cellZ, "fish-barrel", 3);
+    });
+    c.look(1.2);
+    for (const Goal& g : goalsFor(land(), TownStage::Hamlet, 1)) check(g.met(), std::format("{}: {} of {}", g.text, g.have, g.want));
+    check(std::ranges::contains(server.adventure().events, EventKind::TownReady, &AdventureEvent::kind), "the crew hears that it could be one");
+    for (int i = 0; i < 400; ++i) { // they have to know their way about
+        bool ready = false;
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) { ready = lands.charted(island.cellX, island.cellZ); });
+        if (ready) break;
+        server.hurry(0.5), std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    say(Order::HoldFeast, 0);
+    check(land().stage == TownStage::Hamlet, "then it is a hamlet");
+    check(land().stocked(itemType("carrot-crate")) + land().stocked(itemType("fish-barrel")) == 2, "and the food has been eaten");
+    check(feasting(land(), server.time()), "they celebrate");
+    size_t most = 0;
+    for (int i = 0; i < 60; ++i) {
+        server.hurry(1.0), c.look(0.05);
+        most = std::max(most, static_cast<size_t>(std::ranges::count_if(land().settlers, [](const Settler& s) { return s.now.chore == Chore::Perform || s.now.chore == Chore::Revel; })));
+    }
+    check(most >= 3, std::format("with music, and they dance: {} of {}", most, land().settlers.size()));
+    const Homestead* seen = c.client.homestead();
+    check(seen && seen->stage == TownStage::Hamlet, "the players see it");
+
+    WorldSave loaded;
+    WorldSave save = server.save();
+    check(decodeWorldSave(encodeWorldSave(save), loaded) == LoadResult::Loaded && loaded.land.lands.front().stage == TownStage::Hamlet, "it is saved");
+    check(decodeWorldSave(encodeWorldSave(save, 20), loaded) == LoadResult::Loaded && loaded.land.lands.front().settlers.size() == land().settlers.size() && loaded.land.lands.front().settlers.front().id == land().settlers.front().id, "an older file is still read");
+    GameServer again(server.config());
+    check(again.resume(loaded) && again.start(0) && !again.homesteads().empty() && again.homesteads().front().stage == TownStage::Hamlet, "and its town is what it has earned");
+}
+
+// Twenty-four villagers: what it costs to run them, and to tell everybody about them
+void fullTown() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (found && !showHomestead(lands, *sim.world, found->first, found->second, true)) found.reset();
+        if (!found) return;
+        lands.stage(found->first.cellX, found->first.cellZ, TownStage::Port);
+        for (const char* what : {"carrot-crate", "fish-barrel", "bread-basket"}) lands.stock(found->first.cellX, found->first.cellZ, what, 90);
+    });
+    if (!found) return check(false, "there is an island to live on");
+    const Island island = found->first;
+    server.movePlayer(c.client.id(), server.homesteads().front().pieces[2].position + glm::vec3(0.0f, 0.8f, 0.0f), uint16_t{0});
+    for (int i = 0; i < 400; ++i) {
+        bool ready = false;
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) { ready = lands.charted(island.cellX, island.cellZ); });
+        if (ready) break;
+        server.hurry(0.5), std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    Stranger listener(server.port());
+    listener.hello(0), listener.listen(0.1f), listener.hello(listener.token);
+    const auto measure = [&] { // bytes a second to one player, and milliseconds of work for a second of the world
+        size_t bytes = 0;
+        constexpr int kSteps = 800;
+        for (int i = 0; i < kSteps; ++i) {
+            if (i % 50 == 0) listener.hello(listener.token);
+            c.client.update(0.01f, {}), nextStep();
+            while (const auto packet = listener.socket.receive()) bytes += packet->second.size();
+        }
+        const auto before = std::chrono::steady_clock::now();
+        server.hurry(20.0);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - before).count() / 20.0;
+        for (int i = 0; i < 50; ++i) c.look(0.01), listener.listen(0.0f);
+        return std::pair(static_cast<double>(bytes) / (0.01 * kSteps), ms);
+    };
+    const auto empty = measure();
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+        for (size_t i = lands.lands().front().settlers.size(); i < kMostSettlers; ++i) lands.welcome(island.cellX, island.cellZ, static_cast<SettlerTrade>(i % kSettlerTrades));
+    });
+    c.look(2.0);
+    check(server.homesteads().front().settlers.size() == kMostSettlers, "a full town");
+    const auto full = measure();
+    std::printf("  nobody: %.1f kB/s, %.1f ms of work a second; twenty-four: %.1f kB/s, %.1f ms\n", empty.first / 1000.0, empty.second, full.first / 1000.0, full.second);
+    check(c.client.homestead() && c.client.homestead()->settlers.size() == kMostSettlers && c.client.playing(), "the players see all of them");
+    check(full.first - empty.first < 20'000.0, "they take little of the line");
+    check(full.second - empty.second < 250.0, "and little of the server's time");
+}
+
+// Paths that lie as the ground does, and a harbour front made of blocks
+void pathsAndQuays() {
+    SessionConfig config;
+    JobSystem jobs{2};
+    SimulationWorld sim(config, jobs);
+    Adventure adventure(1);
+    Homesteads lands(adventure);
+    lands.attach(sim);
+    const auto found = nearestLanding(*sim.world, {0.0f, 0.0f});
+    if (!found || !showHomestead(lands, *sim.world, found->first, found->second, false)) return check(false, "there is an island to settle on");
+    const auto& [island, at] = *found;
+    const WorldGenerator& world = *sim.world;
+    const auto land = [&]() -> const Homestead& { return lands.lands().front(); };
+    const size_t before = land().pieces.size();
+
+    // --- Paths
+    const int laid = showPaths(lands, island, at.office + at.sea * 7.0f, at.yaw);
+    std::printf("  %d pieces of path\n", laid);
+    for (const char* what : {"stepping-stones", "flagstones", "gravel-trail", "gravel-path", "plank-trail", "boardwalk"}) check(std::ranges::count(land().pieces, buildableIndex(what), &Built::kind) >= 3, std::format("a {} can be laid", what)); // there are other things in the way
+    float apart = 0.0f;
+    for (size_t i = before + 1; i < land().pieces.size(); ++i) { // each begins where the one before it ends
+        const Built &a = land().pieces[i - 1], &b = land().pieces[i];
+        if (a.kind != b.kind) continue;
+        float nearest = 1e9f;
+        for (const float s : {-1.0f, 1.0f})
+            for (const float t : {-1.0f, 1.0f}) nearest = std::min(nearest, glm::length(glm::vec2(a.position.x - b.position.x, a.position.z - b.position.z) + s * a.spec().half.y * glm::vec2(std::sin(a.yaw), std::cos(a.yaw)) + t * b.spec().half.y * glm::vec2(std::sin(b.yaw), std::cos(b.yaw))));
+        if (nearest < 1.0f) apart = std::max(apart, nearest);
+    }
+    check(apart < 0.02f, std::format("without gaps, also round corners: {:.3f} m", apart));
+    const auto layout = layoutOf(land(), world, island);
+    float through = -1e9f, over = -1e9f;
+    int tiles = 0;
+    for (const PlacedProp& p : layout->props) {
+        if (p.kind != PropKind::Flagstones && p.kind != PropKind::GravelPath && p.kind != PropKind::Boardwalk) continue;
+        ++tiles;
+        const glm::quat q(p.instance.rotation.w, p.instance.rotation.x, p.instance.rotation.y, p.instance.rotation.z);
+        for (const float x : {-0.9f, -0.45f, 0.0f, 0.45f, 0.9f})
+            for (const float z : {-0.55f, 0.0f, 0.55f}) {
+                const glm::vec3 top = glm::vec3(p.instance.positionScale) + q * glm::vec3(x, 0.03f, z);
+                const float ground = world.height({top.x, top.z});
+                through = std::max(through, ground - top.y), over = std::max(over, top.y - ground);
+            }
+    }
+    std::printf("  %d pieces that cover the ground: it is at most %.3f m above them, and %.3f m below\n", tiles, d(through), d(over));
+    check(tiles > 20 && through < 0.02f, "no ground comes through those that cover it");
+    check(over < 0.3f, "and they do not float: their sides reach into it");
+
+    // --- The harbour front
+    const int blocks = showQuay(lands, island, at);
+    std::printf("  %d blocks\n", blocks);
+    check(blocks == 20, "a harbour front on both sides of the pier");
+    for (const Built& p : land().pieces) {
+        if (!p.spec().quay) continue;
+        check(p.position.y == kPierDeck, "as high as the pier");
+        float high = -1e9f;
+        for (float x = -1.9f; x < 2.0f; x += 0.38f)
+            for (float z = -1.9f; z < 2.0f; z += 0.38f) high = std::max(high, world.height({p.position.x + std::cos(p.yaw) * x + std::sin(p.yaw) * z, p.position.z - std::sin(p.yaw) * x + std::cos(p.yaw) * z}));
+        if (p.spec().step > 0.0f) check(high < kPierDeck, std::format("no sand on top of it: {:.2f} m", high));
+    }
+    // Down to the sea bed
+    const auto made = layoutOf(land(), world, island);
+    check(std::ranges::none_of(made->props, [&](const PlacedProp& o) { // on the pier, where the quay joins on to it
+              const glm::vec2 d = glm::vec2(o.instance.positionScale.x, o.instance.positionScale.z) - at.root;
+              return o.kind == PropKind::Bollard && std::abs(glm::dot(d, glm::vec2(at.sea.y, -at.sea.x))) < kPierHalf && glm::dot(d, at.sea) > 3.5f && glm::dot(d, at.sea) < 10.5f;
+          }),
+          "no bollards in the middle of the floor");
+    int posts = 0;
+    for (const Built& p : land().pieces)
+        if (p.spec().quay) {
+            float low = 1e9f;
+            for (const PlacedProp& o : made->props)
+                if (o.kind >= PropKind::StoneQuay && o.kind <= PropKind::WoodenQuaySteps && std::abs(o.instance.positionScale.x - p.position.x) + std::abs(o.instance.positionScale.z - p.position.z) < 0.01f) low = std::min(low, o.instance.positionScale.y - kQuayBlock);
+            check(low < world.height({p.position.x, p.position.z}), "it stands on the sea bed");
+            for (const PlacedProp& o : made->props) posts += o.kind == PropKind::Bollard && p.spec().step > 0.0f && glm::length(glm::vec2(o.instance.positionScale.x - p.position.x, o.instance.positionScale.z - p.position.z)) < 1.8f;
+        }
+    check(posts >= 4, std::format("with {} bollards to tie up at", posts));
+    sim.colliders->forget();
+    sim.prefetch({at.root.x, 0.0f, at.root.y}, true);
+    BoatState ship{.type = shipType("sloop")};
+    const glm::vec2 off = at.root + at.sea * 13.0f + glm::vec2(at.sea.y, -at.sea.x) * 8.0f;
+    ship.position = {off.x, 0.0f, off.y}, ship.rotation = glm::angleAxis(at.yaw + 0.5f * glm::pi<float>(), glm::vec3(0.0f, 1.0f, 0.0f));
+    check(pierWithinReach(ship, *sim.colliders), "a ship beside it can tie up");
+    // Somebody comes up the steps out of the water
+    const auto step = std::ranges::find_if(land().pieces, [](const Built& p) { return p.spec().quay && p.spec().step <= 0.0f; });
+    check(step != land().pieces.end(), "there are steps");
+    if (step != land().pieces.end()) {
+        const glm::vec2 out{std::sin(step->yaw), std::cos(step->yaw)};
+        check(glm::dot(out, at.sea) > 0.99f, "they go down towards the sea, as they were turned");
+        std::vector<Solid> solids;
+        sim.colliders->gather({step->position.x, step->position.z}, 6.0f, solids);
+        float last = kPierDeck, worst = 0.0f;
+        for (float z = -1.95f; z < 1.95f; z += 0.1f) {
+            const glm::vec2 p = glm::vec2(step->position.x, step->position.z) + out * z;
+            float top = -1e9f;
+            for (const Solid& s : solids) {
+                const glm::vec2 q = Solid{{}, {}, -s.yaw}.directionToWorld({p.x - s.center.x, p.y - s.center.z});
+                if (std::abs(q.x) < s.half.x && std::abs(q.y) < s.half.z) top = std::max(top, s.top());
+            }
+            worst = std::max(worst, std::abs(last - top)), last = top;
+        }
+        check(worst < 0.25f && last < -0.7f, std::format("one can walk down them into the water: {:.2f} m at a time, to {:.2f} m", worst, last));
+    }
+    // Saved and read again
+    WorldSave save, loaded;
+    save.land = lands.save();
+    check(decodeWorldSave(encodeWorldSave(save), loaded) == LoadResult::Loaded && !loaded.land.lands.empty() && loaded.land.lands[0].pieces.size() == land().pieces.size(), "all of it is saved");
+}
+
+// What a town that has grown can do: tavern, shipyard, visitors, people with a story, rare plans, great works, fame
+void townWorks() {
+    const auto obtainable = [](std::string_view item) { // bought from traders or made there, and kept in the yard: a parcel for somebody is not
+        const auto it = std::ranges::find(itemTypes(), std::string(item), &ItemType::id);
+        return it != itemTypes().end() && it->goods() && storable(itemType(std::string(item)));
+    };
+    std::set<int> bits;
+    for (const Buildable& b : buildables()) {
+        if (b.rare >= 0) check(b.rare < 32 && bits.insert(b.rare).second, std::format("the plan of the {} has a bit of its own", b.name));
+        check(b.work.empty() || b.work.size() == 3, "a great work has three steps, as its meshes do");
+        for (const auto& step : b.work) check(step.size() <= Work{}.brought.size() && std::ranges::all_of(step, [&](const Material& m) { return obtainable(m.item); }), std::format("what the {} takes can be had", b.name));
+    }
+    for (const Story& s : stories()) {
+        check(std::ranges::all_of(s.wants, [&](const Material& m) { return obtainable(m.item); }), std::format("there is what {} asks for", s.name));
+        check(s.plan.empty() || (buildableIndex(s.plan) != kNoBuildable && buildables()[buildableIndex(s.plan)].rare >= 0), std::format("{} brings a plan that there is", s.name));
+    }
+    Company c(shipType("sloop"), true, 9.5, true);
+    GameServer& server = *c.server;
+    const uint8_t me = c.client.id();
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (found) showHomestead(lands, *sim.world, found->first, found->second, false);
+    });
+    if (!found) return check(false, "there is an island to settle on");
+    const Island island = found->first;
+    const int x = island.cellX, z = island.cellZ;
+    const auto land = [&] { return server.homesteads().front(); };
+    const auto near = [&](const char* what) {
+        uint16_t id = 0;
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+            const glm::vec2 sea = found->second.sea, along{sea.y, -sea.x};
+            for (float back = 8.0f; back < 100.0f && !id; back += 4.0f)
+                for (float side = -60.0f; side < 61.0f && !id; side += 5.0f) id = lands.put(x, z, what, found->second.office - sea * back + along * side, found->second.yaw);
+        });
+        return id;
+    };
+    const auto stock = [&](std::string_view what, int count) { server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.stock(x, z, what, count); }); };
+    const auto gold = [&] { return server.adventure().gold; };
+    const auto heard = [&](EventKind kind) { return std::ranges::contains(server.adventure().events, kind, &AdventureEvent::kind); };
+    const auto say = [&](Order what, uint16_t extra = 0) {
+        PlayerControls order;
+        order.order = orderFor(what, 0), order.extra = extra;
+        c.look(0.7, order), c.look(0.3);
+    };
+    const auto hours = [&](double h) {
+        SessionConfig config = server.config();
+        config.setHours(server.time(), h);
+        server.setConfig(config);
+    };
+    const auto yard = [&] { server.movePlayer(me, land().pieces[2].position + glm::vec3(0.0f, 0.8f, 0.0f), uint16_t{0}), c.look(0.8); };
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(2000); });
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.stage(x, z, TownStage::Port); });
+
+    // --- A great work, step by step. The large one first, while there is room
+    const uint16_t cathedral = near("cathedral"), light = near("great-lighthouse");
+    check(cathedral && light, "there is room for two great works");
+    c.look(1.0);
+    yard();
+    check(land().work(light) && land().work(light)->step == 0 && !workDone(land(), "great-lighthouse"), "it begins with its foundations");
+    stock("stone", 25), stock("timber", 0);
+    const int stones = land().stocked(itemType("stone"));
+    say(Order::GiveToWork, light);
+    check(land().work(light)->step == 0 && missingFor(land(), *land().work(light), 0) == std::max(40 - stones, 0), std::format("some of the stone is there: {} of 40", stones));
+    for (int step = 0; step < 3; ++step) {
+        for (const Material& m : land().find(light)->spec().work[static_cast<size_t>(step)]) stock(m.item, m.count);
+        say(Order::GiveToWork, light);
+        check(land().work(light)->step == step + 1, std::format("step {} is done", step + 1));
+        c.look(1.0);
+        const auto layout = c.client.simulation()->colliders->layoutIfReady(island);
+        const auto kind = static_cast<PropKind>(static_cast<size_t>(PropKind::GreatLight0) + static_cast<size_t>(step) + 1);
+        for (int i = 0; i < 100 && !(c.client.homestead() && c.client.homestead()->work(light)->step == step + 1); ++i) c.look(0.05);
+        check(c.client.homestead() && c.client.homestead()->work(light)->step == step + 1, std::format("the players see it grow ({})", static_cast<int>(kind) - static_cast<int>(PropKind::GreatLight0)));
+    }
+    check(workDone(land(), "great-lighthouse") && heard(EventKind::WorkDone), "then it is finished");
+    check(callsOn(land()) > 1.9f, "and ships like to come");
+    const Homestead before = land();
+    say(Order::GiveToWork, light);
+    check(land().stock.size() == before.stock.size() && land().work(light)->step == 3, "nothing more goes into it");
+
+    // --- The tavern: practised hands at the board, a round, a rumour
+    check(near("house:tavern") != 0, "there is room for a tavern");
+    std::optional<glm::vec4> board;
+    for (int i = 0; i < 200 && !board; ++i) {
+        c.look(0.05);
+        server.modifyLand([&](Homesteads&, SimulationWorld& sim) {
+            if (const auto layout = sim.colliders->layoutIfReady(island)) board = layout->jobBoard;
+        });
+    }
+    check(board.has_value(), "it has a board");
+    if (!board) return;
+    server.movePlayer(me, glm::vec3(*board) + glm::vec3(std::sin(board->w), 0.3f, std::cos(board->w)), uint16_t{0});
+    c.look(0.8);
+    const auto hands = onTheBoard(island, 3, {}, server.time());
+    check(!hands.empty() && std::ranges::all_of(hands, [](const Applicant& a) { return a.practice == kPractised; }), "those on it know their trade");
+    hours(8.0);
+    const size_t maps = server.adventure().hunts.size();
+    uint32_t had = gold();
+    say(Order::BuyRound);
+    check(gold() == had - roundPrice(land()) && heard(EventKind::RoundStood), "a round for everybody costs a little");
+    check(server.adventure().hunts.size() == maps + 1, "and somebody knows of a treasure");
+    had = gold();
+    say(Order::BuyRound);
+    check(gold() == had, "once a day");
+    yard();
+
+    // --- People with a story
+    check(near("well") != 0 && near("house:bakery") != 0, "there is room for a bakery");
+    uint8_t cook = 0;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.stock(x, z, "fish-barrel", 20); });
+    hours(8.0);
+    for (int i = 0; i < 400 && !cook; ++i) {
+        server.hurry(3.0), c.look(0.05);
+        for (const Settler& s : land().settlers)
+            if (const Story* story = storyOf(s); story && story->id == "cook") cook = s.id;
+    }
+    check(cook != 0, "the cook has heard of the bakery");
+    if (cook) {
+        const Settler who = *land().settler(cook);
+        check(who.name == "Bastian" && who.trade == SettlerTrade::Cook && !who.granted && !blessed(land(), "cook"), "and has something to ask");
+        say(Order::GrantStory, cook);
+        check(!land().settler(cook)->granted, "not for nothing");
+        stock("honey-crate", 2), stock("egg-basket", 2);
+        say(Order::GrantStory, cook);
+        check(blessed(land(), "cook") && heard(EventKind::StoryThanks), "who gets it is grateful");
+        for (int i = 0; i < 40; ++i) server.hurry(3.0), c.look(0.03);
+        const Homestead h = land();
+        check(std::ranges::count_if(h.settlers, [](const Settler& s) { const Story* story = storyOf(s); return story && story->id == "cook"; }) == 1, "there is only one of them");
+    }
+
+    // --- Rare plans
+    check(!opened(land(), buildables()[buildableIndex("pagoda")]), "the pagoda has to be found");
+    const size_t unknown = plansToFind(0).size();
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.found(1u << buildables()[buildableIndex("snowman")].rare, 1); });
+    check(opened(land(), buildables()[buildableIndex("snowman")]) && plansToFind(land().plans).size() + 1 == unknown, "what has been found can be built");
+    check(std::ranges::none_of(plansToFind(0), [](uint16_t i) { return buildables()[i].id == "slipway"; }), "what somebody brings is in no chest");
+
+    // --- Fame
+    for (int i = 0; i < 15; ++i) {
+        stock("fish-barrel", 1);
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+            lands.rule(x, z, "fish-barrel", StockRule::Sell, 0);
+            lands.give({x, z}, itemType("fish-barrel"));
+        });
+    }
+    const Fame fame = fameOf(land());
+    check(fame.level == 1 && fame.type == itemType("fish-barrel") && fame.sold == 15, std::format("known for its fish: {} sold", fame.sold));
+    check(paysHere(land(), fame.type) >= traderPays(fame.type) && paysHere(land(), itemType("bread-basket")) == traderPays(itemType("bread-basket")), "and only for that");
+    for (const ItemType& t : itemTypes()) {
+        const auto type = itemType(t.id);
+        if (!t.goods() || t.price == 0) continue;
+        Homestead h = land();
+        h.sold = {{type, 999}};
+        check(paysHere(h, type) <= traderAsks(type), std::format("nobody gets rich by buying {} and selling it again", t.name));
+    }
+
+    // --- Visitors, in the morning
+    check(near("market-stall") != 0 && near("house:museum") != 0 && near("house:schoolhouse") != 0, "there is room for a market, a museum and a school");
+    c.look(1.0);
+    const int pay = visitorsGold(land(), 10);
+    check(pay > 10 && visitorsGold(land(), 30) > pay, "more finds, more gold");
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.rule(x, z, "fish-barrel", StockRule::Keep, 0); });
+    const int day = land().marketDay;
+    hours(24.0 * (day + 1) + 9.1);
+    for (int i = 0; i < 20 && land().marketDay == day; ++i) server.hurry(1.0), c.look(0.05);
+    check(land().marketDay == day + 1 && heard(EventKind::MarketDay), "they come the next morning");
+    const int then = land().marketDay;
+    for (int i = 0; i < 5; ++i) server.hurry(1.0), c.look(0.05);
+    check(land().marketDay == then, "and only once");
+
+    // --- The shipyard: a master to buy from, and ships are mended
+    const auto hole = [&](bool tied) {
+        server.modifyBoats([&](std::vector<BoatState>& boats) {
+            BoatState& b = boats.front();
+            const Landing& l = found->second;
+            const glm::vec2 end = l.root + l.sea * (4.0f * static_cast<float>(l.sections) - 8.0f), at = end + glm::vec2(l.sea.y, -l.sea.x) * 6.0f;
+            b.position = {at.x, b.position.y, at.y}, b.velocity = {}, b.holding = true;
+            b.leaks = {}, b.leaks[0] = 2, b.water = 0.1f;
+            b.lines = {};
+            if (tied) b.lines[0] = {.tied = true, .post = {end.x, kPierDeck + 0.5f, end.y}, .length = 11.0f};
+        });
+    };
+    const auto leaking = [&] { int n = 0; server.modifyBoats([&](std::vector<BoatState>& boats) { n = openLeaks(boats.front()); }); return n; };
+    hole(true);
+    c.look(25.0);
+    check(leaking() == 1, "without a shipyard a hole stays a hole");
+    check(near("house:harbour master's office") != 0 && hasShipyard(land()), "there is room for a shipyard");
+    hole(true);
+    for (int i = 0; i < 80 && leaking(); ++i) c.look(1.0);
+    check(leaking() == 0 && heard(EventKind::ShipMended), "with one it is mended at the pier");
+    bool master = false;
+    for (int i = 0; i < 200 && !master; ++i) {
+        c.look(0.05);
+        server.modifyLand([&](Homesteads&, SimulationWorld& sim) {
+            if (const auto layout = sim.colliders->layoutIfReady(island)) master = std::ranges::contains(layout->people, TownRole::HarbourMaster, &Townsperson::role);
+        });
+    }
+    check(master, "and somebody stands behind its counter");
+
+    // --- All of it is saved
+    WorldSave loaded;
+    const WorldSave save = server.save();
+    check(decodeWorldSave(encodeWorldSave(save), loaded) == LoadResult::Loaded, "it is saved");
+    const Homestead &a = save.land.lands.front(), &b = loaded.land.lands.front();
+    check(b.works.size() == 2 && b.work(light) && b.work(light)->step == 3 && b.plans == a.plans && loaded.land.treasures == 1, "great works and plans");
+    check(b.roundDay == a.roundDay && b.marketDay == a.marketDay && fameOf(b).sold == fameOf(a).sold, "what has been sold, and the days");
+    check(blessed(b, "cook") == blessed(a, "cook"), "and who has been given what they wanted");
+    const Homestead* seen = c.client.homestead();
+    check(seen && seen->plans == a.plans && seen->works.size() == 2 && fameOf(*seen).sold == fameOf(a).sold, "the players see the same");
+}
+
 void ownVillagers() {
     { // Where they are follows from the errand
         Settler s{.id = kFirstSettler, .now = {.chore = Chore::Stroll, .start = 10.0, .way = {{0, 0, 0}, {3, 0, 0}, {3, 0, 4}}, .pace = 1.0f, .stay = 5.0f, .yaw = 1.0f}};
@@ -10745,7 +11240,7 @@ void homesteadTrade() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
+                                                        {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

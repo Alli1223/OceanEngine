@@ -141,6 +141,7 @@ struct Applicant {
     Temper temper = Temper::Sunny;
     Appearance look;
     uint16_t price = 0;
+    uint8_t practice = 0; // at every task: Hand::practice
 };
 inline constexpr size_t kApplicants = 4;
 std::array<Applicant, kApplicants> applicantsAt(const Island& island, int day);

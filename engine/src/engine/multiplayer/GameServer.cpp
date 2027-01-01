@@ -1096,6 +1096,7 @@ void GameServer::step() {
         if (event != DamageEvent::None && (manned || &boat == &m_boats.front()))
             m_adventure.announce(event == DamageEvent::Holed ? EventKind::Holed : event == DamageEvent::Foundering ? EventKind::Foundering : EventKind::ShipLost, boat.id);
     }
+    m_land.mend(m_boats, static_cast<float>(kServerStep));
     stepTenders();
     m_time += kServerStep;
     m_sim->sea->setTime(m_time);

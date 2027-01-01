@@ -235,7 +235,7 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         auto known = std::ranges::find_if(m_sim->homesteads, [&](const Homestead& o) { return o.cellX == land.cellX && o.cellZ == land.cellZ; });
         if (known != m_sim->homesteads.end() && known->revision >= land.revision) return;
         const auto alike = [](const Built& a, const Built& b) { return a.id == b.id && a.kind == b.kind && a.position == b.position && a.yaw == b.yaw; };
-        const bool same = known != m_sim->homesteads.end() && std::ranges::equal(known->pieces, land.pieces, alike); // only the yard is another
+        const bool same = known != m_sim->homesteads.end() && std::ranges::equal(known->pieces, land.pieces, alike) && std::ranges::equal(known->works, land.works, {}, &Work::step, &Work::step); // only the yard is another
         if (known == m_sim->homesteads.end()) known = m_sim->homesteads.insert(known, std::move(land));
         else land.settlers = std::move(known->settlers), *known = std::move(land);
         if (!same) rebuildLand(*known);

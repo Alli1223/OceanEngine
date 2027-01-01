@@ -3,6 +3,7 @@
 #include <engine/homestead/HarbourPlan.hpp>
 #include <engine/homestead/Homesteads.hpp>
 #include <engine/homestead/Office.hpp>
+#include <engine/homestead/Town.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/WorldColliders.hpp>
@@ -31,6 +32,7 @@ glm::vec3 heading(float yaw, float pitch) { return {std::cos(pitch) * std::sin(y
 std::string costText(const Buildable& b) {
     std::string text;
     for (const ocean::Material& m : b.cost) text += std::format("{}{} {}", text.empty() ? "" : ", ", m.count, m.item);
+    if (!b.work.empty()) text = std::format("In {} steps", b.work.size());
     if (b.gold) text += std::format("{}{} gold", text.empty() ? "" : ", ", b.gold);
     return text;
 }
@@ -213,7 +215,7 @@ void BuildMode::update(Input& input, const Ui& ui, FlyCamera& camera, const Game
     if (b.plan) { // a whole harbour
         const glm::vec2 p = flat(*m_at);
         const PlannedHarbour all = plannedHarbour(*land, world, *island, *b.plan, {{p.x, 0.0f, p.y}, seaward(world, p) + m_turned});
-        const Obstacle o = all.obstacle != Obstacle::None ? all.obstacle : affordable(*land, client.adventure().gold, all.price);
+        const Obstacle o = !opened(*land, b) ? Obstacle::NotYet : all.obstacle != Obstacle::None ? all.obstacle : affordable(*land, client.adventure().gold, all.price);
         for (const Built& part : all.parts) m_plans.push_back({.kind = part.kind, .site = part.site(), .obstacle = o});
         if (!pressed || m_patience > 0.0f) return;
         if (o != Obstacle::None) return say(obstacleText(o));
@@ -225,14 +227,20 @@ void BuildMode::update(Input& input, const Ui& ui, FlyCamera& camera, const Game
     Homestead others = *land; // it does not stand in its own way
     if (moved) std::erase_if(others.pieces, [&](const Built& o) { return o.id == m_piece || standsOn(o, *moved); });
     glm::vec2 at = flat(*m_at);
-    if (m_last && b.step > 0.0f) { // in a row, end to end, whichever way they draw
+    const Built* before = m_last && b.path && !others.pieces.empty() ? &others.pieces.back() : nullptr;
+    if (before && before->spec().path && glm::length(flat(before->position) - *m_last) < 0.7f) { // on from the end of the last one that is nearer
+        const glm::vec2 half = glm::vec2(std::sin(before->yaw), std::cos(before->yaw)) * before->spec().half.y, middle = flat(before->position);
+        const glm::vec2 end = glm::length(at - middle - half) < glm::length(at - middle + half) ? middle + half : middle - half, way = at - end;
+        if (glm::length(way) < 0.98f * b.step) return;
+        m_turned = std::atan2(way.x, way.y), at = end + way * (0.5f * b.step / glm::length(way));
+    } else if (m_last && b.step > 0.0f) { // in a row, end to end, whichever way they draw
         const glm::vec2 way = at - *m_last;
         if (glm::length(way) < 0.98f * b.step) return;
         if (b.footing != Footing::Deck) m_turned = std::atan2(way.x, way.y), at = *m_last + way * (b.step / glm::length(way));
     }
     Plan plan{.kind = kind, .site = settled(others, world, b, {{at.x, 0.0f, at.y}, m_turned}, m_at->y), .floor = m_at->y};
     plan.obstacle = roomFor(others, world, *island, b, plan.site);
-    if (plan.obstacle == Obstacle::None && !moved) plan.obstacle = affordable(*land, client.adventure().gold, b);
+    if (plan.obstacle == Obstacle::None && !moved) plan.obstacle = opened(*land, b) ? affordable(*land, client.adventure().gold, b) : Obstacle::NotYet;
     m_plans.push_back(plan);
     const bool again = down && m_last && b.step > 0.0f;
     if ((!pressed && !again) || m_patience > 0.0f) return;
@@ -364,7 +372,7 @@ void BuildMode::palette(Ui& ui, const GameClient& client, const Homestead& land,
 
     std::vector<uint16_t> list;
     for (size_t i = 0; i < buildables().size(); ++i)
-        if (const Buildable& b = buildables()[i]; !b.fixed && static_cast<size_t>(b.group) == m_group) list.push_back(static_cast<uint16_t>(i));
+        if (const Buildable& b = buildables()[i]; !b.fixed && static_cast<size_t>(b.group) == m_group && (land.freely || planKnown(land, b))) list.push_back(static_cast<uint16_t>(i));
     std::optional<uint16_t> over;
     {
         constexpr float kRow = 50.0f;
@@ -384,7 +392,12 @@ void BuildMode::palette(Ui& ui, const GameClient& client, const Homestead& land,
             const bool on = m_kind == kind;
             if (on || got.glow > 0.01f) draw.box(row.inset(0.0f, 1.5f), {190, 124, 44, static_cast<int>(on ? 150.0f : 90.0f * got.glow)}, 6.0f, on ? 1.6f : 0.0f, kGilt);
             const bool can = affordable(land, gold, b) == Obstacle::None;
-            draw.text({row.lo.x + 10.0f, row.lo.y + 16.0f}, titled(b.name), {.size = 20.0f, .color = kInk});
+            const bool open = opened(land, b);
+            draw.text({row.lo.x + 10.0f, row.lo.y + 16.0f}, titled(b.name), {.size = 20.0f, .color = open ? kInk : fade(kInk, 0.45f)});
+            if (!open) {
+                draw.text({row.lo.x + 10.0f, row.lo.y + 36.0f}, std::format("Once this is a {}", uncapital(stageInfo(b.stage).name)), {.size = 16.5f, .color = kGilt});
+                continue;
+            }
             const uint8_t own = b.furniture() ? itemType(kPieces[static_cast<size_t>(b.piece)].id) : uint8_t{0};
             const int have = b.furniture() ? land.stocked(own) : 0;
             draw.text({row.lo.x + 10.0f, row.lo.y + 36.0f}, have ? std::format("{} in the yard", have) : costText(b), {.size = 16.5f, .color = can ? kFaded : kRed});
