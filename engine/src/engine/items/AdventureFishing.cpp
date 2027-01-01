@@ -151,6 +151,24 @@ void Adventure::stowFish(uint8_t id, PlayerState& p, uint16_t fitting) {
     p.carrying = 0;
 }
 
+void Adventure::stockGalley(size_t cooked) {
+    if (m_ships.empty()) return;
+    FittedBoat& ship = m_ships.front();
+    const auto chest = std::ranges::find_if(ship.fittings, [](const Fitting& f) { return f.spec().furniture() && kPieces[static_cast<size_t>(f.spec().piece)].kind == Furniture::IceBox; });
+    if (chest == ship.fittings.end()) return;
+    if (!chest->worth) chest->worth = m_nextChest++, changed(ship);
+    for (size_t i = 0; i < cooked; ++i) m_tackle.larder.push_back({chest->worth, fishItem(FishKind::Cod), packFish(3.0f, Doneness::Cooked)});
+    ++m_tackle.revision;
+}
+
+bool Adventure::dishUp() {
+    const auto fish = std::ranges::find_if(m_tackle.larder, [](const Stowed& f) { return fishDone(f.worth) == Doneness::Cooked; });
+    if (fish == m_tackle.larder.end()) return false;
+    m_tackle.larder.erase(fish);
+    ++m_tackle.revision;
+    return true;
+}
+
 void Adventure::takeOffTheFire(uint8_t id, PlayerState& p, float done) {
     const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
     if (!p.carrying || fish == m_state.items.end() || !fish->spec().isFish()) return;

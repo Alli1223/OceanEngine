@@ -222,7 +222,7 @@ std::optional<TenderAction> reachableTender(const PlayerState& p, std::span<cons
 
     if (on->spec().tender) {
         if (on->hang.ship) return TenderAction{on->hang.lowering ? Kind::Raise : Kind::Lower, on->id, on->hang.ship, on->hang.davit};
-        if (p.position.z < 0.75f) return std::nullopt; // the rope is in the bow
+        if (p.position.z < 0.75f && !chosen) return std::nullopt; // the rope is in the bow: amidships the oars come first
         TenderAction tie{Kind::Tie, on->id};
         float nearest = kFalls;
         for (const BoatState& ship : boats) { // right under the falls
@@ -297,6 +297,13 @@ std::optional<TenderAction> reachableTender(const PlayerState& p, std::span<cons
         }
     }
     return std::nullopt;
+}
+
+std::optional<TenderAction> reachableRope(const PlayerState& p, std::span<const BoatState> boats) {
+    const auto other = reachableTender(p, boats, true);
+    if (!other || other->kind != TenderAction::Kind::Hoist) return std::nullopt;
+    const BoatState* boat = findBoat(boats, other->boat);
+    return boat && boat->tow.ship ? std::optional(TenderAction{TenderAction::Kind::CastOff, boat->id, boat->tow.ship, boat->tow.point}) : std::nullopt;
 }
 
 bool yieldsToMooring(const TenderAction& a, const PlayerState& p) {

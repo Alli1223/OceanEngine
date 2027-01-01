@@ -198,6 +198,7 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         std::erase_if(w.deliveries, gone);
         std::erase_if(w.gluts, gone);
         for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
+        a.chestsOnDeck = version < 17;
         if (version < 14) w.store.push_back({itemType("wagon"), 1}); // a gift to those who sailed before there were any
     }
 }
@@ -266,6 +267,7 @@ template <class S> void hired(S& s, Hand& h, uint32_t version) {
     s.text(temper, kNameLimit), s.text(task, kNameLimit);
     serialize(s, h.look);
     s.value(h.mood), s.value(h.hunger), s.value(h.strikes);
+    if (version >= 17) s.value(h.tired);
     if constexpr (S::kReading) {
         h.temper = Temper::Sunny, h.task = CrewTask::Relax;
         for (int i = 0; i < static_cast<int>(Temper::Count); ++i)

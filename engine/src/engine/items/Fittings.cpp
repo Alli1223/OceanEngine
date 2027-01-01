@@ -71,6 +71,26 @@ std::vector<Fitting> deliveredWith(const BoatType& type) {
     return list;
 }
 
+void moveFishChest(const BoatType& type, std::vector<Fitting>& fittings, const std::function<uint16_t()>& newId) {
+    struct Was {
+        std::string_view family;
+        glm::vec2 at; // x and z
+    };
+    static constexpr std::array<Was, 5> kWas{{{"barge", {-1.40f, -14.45f}}, {"galleon", {-1.8f, -13.1f}}, {"war-galleon", {-1.8f, -13.1f}}, {"junk", {-1.55f, -12.10f}}, {"great-britain", {-1.85f, -47.1f}}}};
+    const auto was = std::ranges::find(kWas, type.family, &Was::family);
+    const uint8_t chest = itemType("fish-chest"), ice = itemType("ice-box");
+    const auto fish = was == kWas.end() ? fittings.end() : std::ranges::find_if(fittings, [&](const Fitting& f) { return f.type == chest && glm::length(glm::vec2(f.position.x, f.position.z) - was->at) < 0.01f; });
+    if (fish == fittings.end()) return;
+    const auto isFree = [&](const Fitting& to) {
+        const Solid room = roomOf(to.spec(), to.position, to.yaw);
+        return std::ranges::none_of(fittings, [&](const Fitting& f) { return f.spec().solid().y > 0.0f && pushOut(room, roomOf(f.spec(), f.position, f.yaw)); });
+    };
+    const std::vector<Fitting> now = deliveredWith(type);
+    if (const auto to = std::ranges::find(now, chest, &Fitting::type); to != now.end() && isFree(*to)) fish->position = to->position, fish->yaw = to->yaw;
+    if (std::ranges::contains(fittings, ice, &Fitting::type) || fittings.size() >= kMaxFittings) return;
+    if (const auto to = std::ranges::find(now, ice, &Fitting::type); to != now.end() && isFree(*to)) fittings.push_back(*to), fittings.back().id = newId();
+}
+
 Solid roomOf(const ItemType& type, glm::vec3 p, float yaw) {
     const glm::vec3 e = type.extent();
     if (type.mount() == Mount::Wall) return {p + glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * 0.5f * e.z, {e.x, 0.5f * e.y, 0.5f * e.z}, yaw};

@@ -6,6 +6,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -40,6 +41,8 @@ struct FittedBoat {
 // As exactly as it travels over the network, so that both sides collide with the same thing.
 Fitting rounded(Fitting f);
 std::vector<Fitting> deliveredWith(const BoatType& type); // without ids
+// Ships that were furnished before the fish chest had its place in the galley: there it goes, unless somebody has moved it, and an ice box beside it.
+void moveFishChest(const BoatType& type, std::vector<Fitting>& fittings, const std::function<uint16_t()>& newId);
 // The ship's own solids, then one for every fitting that has any.
 std::shared_ptr<const std::vector<Solid>> solidsWith(const BoatType& type, std::span<const Fitting> fittings);
 // The room it takes up. Rests on it, hangs from it or leans on it.

@@ -429,9 +429,14 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
         });
         keepLast(m_tackle.larder, kMaxStowed);
     };
-    if (!sameWorld) return lostFish();
+    const auto tidyGalleys = [&] { // once the numbers of all things are known
+        for (auto& [family, own] : m_fitted)
+            if (const auto type = std::ranges::find(boatTypes(), family, &BoatType::family); s.chestsOnDeck && type != boatTypes().end()) moveFishChest(*type, own.fittings.fittings, [&] { return newId(); });
+    };
+    if (!sameWorld) return tidyGalleys(), lostFish();
 
     m_state.items = s.state.items;
+    tidyGalleys();
     m_state.hunts = s.state.hunts;
     m_state.holes = s.state.holes;
     m_state.deliveries = s.state.deliveries;
@@ -626,7 +631,7 @@ void Adventure::sitDown(uint8_t id, PlayerState& p, uint8_t use, std::span<const
     p.acting = false;
     p.charge = 0.0f;
     m_hands[id].cooking = cooking;
-    m_seats[id] = {p.boat, p.position, useOrigin(uses()[use], p.position, p.useYaw)};
+    m_seats[id] = {p.boat, p.position, place->piece};
 }
 
 bool Adventure::useHere(uint8_t id, PlayerState& p, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim) {

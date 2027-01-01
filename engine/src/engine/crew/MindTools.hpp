@@ -22,6 +22,11 @@ inline constexpr float kHungry = 0.6f;
 inline constexpr float kHungerSeconds = 700.0f; // from a full stomach to an empty one
 inline constexpr float kMischiefSeconds = 75.0f;
 inline constexpr size_t kEnoughFood = 8;       // cooked, in the chest
+inline constexpr float kAwakeSeconds = 1400.0f, kSleepSeconds = 150.0f; // from fresh to falling over, and back again
+inline constexpr float kTired = 0.9f, kSleepy = 0.45f;  // off to bed, whatever there is to do; at night, when the ship lies still
+inline constexpr float kStarvingSeconds = 240.0f;       // with an empty stomach before they stop working
+inline constexpr int kPlates = 2;               // out of one fish, at dinner
+inline constexpr int kBatch = 3;                // fish in the chest before somebody lights the stove
 inline constexpr float kAnchorDepth = 62.0f;
 
 inline vec2 flat(vec3 p) { return {p.x, p.z}; }

@@ -159,16 +159,13 @@ void ItemView::belongings(const CrewBook& crew, std::span<const FittedBoat> ship
     const BoatState& boat = boats.front();
     const auto fitted = std::ranges::find(ships, boat.id, &FittedBoat::boat);
     if (fitted == ships.end() || glm::length(boat.position - eye.position) > 120.0f) return;
-    const std::vector<Bunk> bunks = bunksOf(fitted->fittings);
-    if (bunks.empty()) return;
     constexpr std::array<std::array<PropKind, 2>, static_cast<size_t>(Temper::Count)> kThings{{{PropKind::Basket, PropKind::Apple}, {PropKind::Mug, PropKind::Bottle}, {PropKind::OpenBook, PropKind::HandLantern}, {PropKind::Bottle, PropKind::Bucket},
                                                                                              {PropKind::Spyglass, PropKind::Bottle}, {PropKind::HandLantern, PropKind::OpenBook}, {PropKind::CheeseBox, PropKind::Mug}, {PropKind::SilkRolls, PropKind::Mug}}};
     for (const Hand& hand : crew.hands) {
-        const size_t slot = static_cast<size_t>(hand.id - kFirstHand);
-        if (slot >= bunks.size()) continue; // they share one
-        const auto bed = std::ranges::find(fitted->fittings, bunks[slot].fitting, &Fitting::id);
-        if (bed == fitted->fittings.end()) continue;
-        const FurnitureUse& u = uses()[bunks[slot].use];
+        const auto own = bedOf(boat.spec(), fitted->fittings, hand.id);
+        if (!own || std::ranges::any_of(crew.hands, [&](const Hand& o) { const auto theirs = bedOf(boat.spec(), fitted->fittings, o.id); return o.id < hand.id && theirs && theirs->fitting == own->fitting && theirs->use == own->use; })) continue; // they share one
+        const auto bed = std::ranges::find(fitted->fittings, own->fitting, &Fitting::id);
+        const FurnitureUse& u = uses()[own->use];
         const bool hammock = u.kind == Furniture::Hammock;
         const glm::quat piece = turn(bed->yaw, kY), lies = piece * turn(u.yaw, kY);
         const glm::vec3 heels = bed->position + piece * glm::vec3(u.at.x, hammock ? 0.0f : u.at.y, u.at.z);

@@ -180,7 +180,8 @@ anchor nearby. The host can change ships in the menu.
 davits instead. F does all of it:
 
 - in the boat, amidships: take the oars (W / S, A / D). Two can row, and are faster for it
-- in the bow: make the rope fast to a ship nearby, cast it off, or have the boat hoisted into free davits
+- in the bow: make the rope fast to a ship nearby, cast it off, or have the boat hoisted into free davits.
+  Under the davits both are in the list: choose with the mouse wheel
 - at the stern of a ship: throw a rope to a loose boat, or cast one off
 - at the gap in the rail above a ladder: bring the boat there, then climb down into her. To get back
   aboard, walk against the ladder
@@ -229,10 +230,10 @@ The crew board aboard shows who does what (F). A word with somebody face to face
 
 | Task | What they do |
 |---|---|
-| Time off | wander about the ship, sit down with the others, sleep in a bunk at night |
+| Time off | wander about the ship, sit down with the others, sleep at night |
 | Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there |
 | Sails | set the sails when the ship is free, trim them, furl them at anchor |
-| Fish and cook | catch fish, cook it and fill the fish chest, from which the crew eats |
+| Fish and cook | catch fish into the fish chest, cook what is in there, and fill the ice box, from which the crew eats |
 | Lookout | climb to the crow's nest and call out islands, ships, whales and storms |
 | Carpenter | nail planks over holes, man the pump or bail. In an emergency whoever has time off helps |
 | Gunner | load the cannons of a war galleon and fire a broadside where you look (K) |
@@ -247,7 +248,12 @@ alone, they turn up at the job boards, where the angry ones make new hands deare
 
 - They get better at what they do: up to five stars for each task.
 - Some are friends and some can't stand each other, which everybody's mood shows. They chat, quarrel and sulk.
-- Each has a bunk with a few things of their own. In the evening somebody plays the concertina and the others dance.
+- Each has a bunk with a few things of their own; on the SS Great Britain, which has the room, a cabin.
+- They get tired. Worn out, or with nothing to eat for long, they go there and don't work until that is better.
+  Only whoever fishes and cooks goes on, and a leak gets everybody up. A navigator takes in the sails first.
+- From a quarter past five to seven they have dinner together at the table below. Whoever steers stays at
+  the wheel and is brought a plate.
+- In the evening somebody plays the concertina and the others dance.
 - Now and then somebody has a wish: another kind of island, their family's village, whales, a treasure.
 - A share of the gold you earn is theirs. Pay it out at the crew board, where you also choose what they wear.
 - A crew of three or more that is unhappy for long takes the ship and sails to the nearest village. Pay
@@ -452,8 +458,8 @@ To look at the work:
 
 ### Fishing
 
-Every ship has a rack of rods and a fish chest near the stern; both can be moved like other
-furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
+Every ship has a rack of rods near the stern, and a fish chest in the galley beside the ice box (on the
+sloop, which has none, on deck); all of them can be moved like other furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
 let go. When the bobber goes under, click to strike. Hold to wind the line in, let go before it
 snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
 fish from the stern: elsewhere the line gets under the hull.

@@ -709,6 +709,7 @@ void GameServer::stepClient(Client& c) {
         const bool chosen = in.target != static_cast<uint16_t>(Gear::Any);
         const auto mooring = usesGear(in, Gear::Mooring) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders, chosen) : std::nullopt;
         auto tender = usesGear(in, Gear::Tender) ? reachableTender(c.state, seen, chosen) : std::nullopt;
+        if (!tender && chosen && usesGear(in, Gear::Rope)) tender = reachableRope(c.state, seen);
         if (tender && mooring && yieldsToMooring(*tender, c.state)) tender.reset();
         const BoatState* frame = findBoat(seen, c.state.boat);
         if ((in.buttons & buttons::Return) && (!frame || isTrader(frame->id) || frame->spec().tender) && c.state.carrying) m_adventure.drop(c.id, c.state, seen, *m_sim); // no short cut for treasure

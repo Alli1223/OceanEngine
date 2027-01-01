@@ -4,6 +4,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <queue>
 #include <utility>
@@ -16,10 +17,13 @@ constexpr float kRoomy = 0.5f;   // they keep this far from walls if they can
 constexpr float kDry = 0.35f;    // above the sea
 constexpr float kLeastCost = 0.7f;
 
+// Opposite directions are four apart
+constexpr std::array<glm::ivec2, 8> kAround{{{1, 0}, {0, 1}, {1, 1}, {-1, 1}, {-1, 0}, {0, -1}, {-1, -1}, {1, -1}}};
+
 float gap(const Solid& s, glm::vec2 p) { return glm::length(glm::max(glm::abs(s.toLocal(p)) - glm::vec2(s.half.x, s.half.z), 0.0f)); }
 } // namespace
 
-WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
+WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb), m_strict(site.step > 0.0f && site.step < site.climb) {
     const glm::ivec2 size = glm::ivec2(glm::ceil((site.max - site.min) / kCell));
     m_nx = std::max(size.x, 1);
     m_nz = std::max(size.y, 1);
@@ -47,9 +51,11 @@ WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
     m_first.reserve(cells + 1);
     size_t next = 0;
     std::vector<float> levels;
+    std::vector<size_t> firstTouching;
     for (size_t cell = 0; cell < cells; ++cell) {
         m_first.push_back(static_cast<uint32_t>(m_nodes.size()));
         const size_t begin = next;
+        firstTouching.push_back(begin);
         while (next < touching.size() && touching[next].first == cell) ++next;
         const glm::vec2 p = m_min + (glm::vec2(cell % static_cast<size_t>(m_nx), cell / static_cast<size_t>(m_nx)) + 0.5f) * kCell;
         if (liking[cell] < 0.0f) continue;
@@ -70,10 +76,31 @@ WalkMap::WalkMap(const Site& site) : m_min(site.min), m_climb(site.climb) {
             }
             if (blocked) continue;
             last = y;
-            m_nodes.push_back({y, tight ? 1.7f : liking[cell], static_cast<int32_t>(cell), false});
+            m_nodes.push_back({y, tight ? 1.7f : liking[cell], static_cast<int32_t>(cell), false, 0});
         }
     }
     m_first.push_back(static_cast<uint32_t>(m_nodes.size()));
+
+    // Nobody gets onto a flight of stairs from the side: where the next cell is more than a step away, look for the treads between
+    if (m_strict) {
+        const auto climbs = [&](const Node& low, const Node& high) {
+            const glm::vec3 from = position(low), to = position(high);
+            const auto cell = static_cast<size_t>(low.cell);
+            float y = low.height;
+            for (int i = 1; i <= 10; ++i) {
+                const glm::vec2 p = glm::mix(glm::vec2(from.x, from.z), glm::vec2(to.x, to.z), 0.1f * static_cast<float>(i));
+                float up = y;
+                for (size_t k = firstTouching[cell]; k < touching.size() && touching[k].first == cell; ++k)
+                    if (const Solid& s = site.solids[touching[k].second]; gap(s, p) <= 0.0f && s.top() <= y + site.step) up = std::max(up, s.top());
+                y = up;
+            }
+            return y > high.height - 0.05f;
+        };
+        for (uint32_t n = 0; n < m_nodes.size(); ++n)
+            for (int k = 0; k < 8; ++k)
+                if (const uint32_t to = beside(n, k); to != kNone && m_nodes[to].height > m_nodes[n].height + site.step && !climbs(m_nodes[n], m_nodes[to]))
+                    m_nodes[n].shut |= static_cast<uint8_t>(1u << k), m_nodes[to].shut |= static_cast<uint8_t>(1u << ((k + 4) % 8));
+    }
 
     // Flood from the middle
     std::vector<uint32_t> todo;
@@ -128,40 +155,47 @@ std::optional<glm::vec3> WalkMap::nearest(glm::vec3 p, float reach) const {
     return n == kNone ? std::nullopt : std::optional(position(m_nodes[n]));
 }
 
-template <class F> void WalkMap::neighbours(uint32_t node, F&& visit) const {
+uint32_t WalkMap::beside(uint32_t node, int direction) const {
     const Node& n = m_nodes[node];
-    const int cx = n.cell % m_nx, cz = n.cell / m_nx;
-    auto to = [&](int dx, int dz) {
-        const int x = cx + dx, z = cz + dz;
-        if (x < 0 || z < 0 || x >= m_nx || z >= m_nz) return kNone;
-        const auto cell = static_cast<size_t>(z) * static_cast<size_t>(m_nx) + static_cast<size_t>(x);
-        uint32_t best = kNone;
-        float least = m_climb;
-        for (uint32_t i = m_first[cell]; i < m_first[cell + 1]; ++i)
-            if (const float d = std::abs(m_nodes[i].height - n.height); d < least) least = d, best = i;
-        return best;
-    };
-    const uint32_t e = to(1, 0), w = to(-1, 0), s = to(0, 1), t = to(0, -1);
+    const glm::ivec2 d = kAround[static_cast<size_t>(direction)];
+    const int x = n.cell % m_nx + d.x, z = n.cell / m_nx + d.y;
+    if ((n.shut & (1u << direction)) || x < 0 || z < 0 || x >= m_nx || z >= m_nz) return kNone;
+    const auto cell = static_cast<size_t>(z) * static_cast<size_t>(m_nx) + static_cast<size_t>(x);
+    uint32_t best = kNone;
+    float least = m_climb;
+    for (uint32_t i = m_first[cell]; i < m_first[cell + 1]; ++i)
+        if (const float h = std::abs(m_nodes[i].height - n.height); h < least) least = h, best = i;
+    return best;
+}
+
+template <class F> void WalkMap::neighbours(uint32_t node, F&& visit) const {
+    const uint32_t e = beside(node, 0), w = beside(node, 4), s = beside(node, 1), t = beside(node, 5);
     for (const uint32_t i : {e, w, s, t})
         if (i != kNone) visit(i, kCell);
-    auto corner = [&](uint32_t a, uint32_t b, int dx, int dz) { // not across the corner of something
+    auto corner = [&](uint32_t a, uint32_t b, int direction) { // not across the corner of something
         if (a == kNone || b == kNone) return;
-        if (const uint32_t i = to(dx, dz); i != kNone) visit(i, kCell * 1.4142f);
+        if (const uint32_t i = beside(node, direction); i != kNone) visit(i, kCell * 1.4142f);
     };
-    corner(e, s, 1, 1);
-    corner(e, t, 1, -1);
-    corner(w, s, -1, 1);
-    corner(w, t, -1, -1);
+    corner(e, s, 2);
+    corner(e, t, 7);
+    corner(w, s, 3);
+    corner(w, t, 6);
 }
 
 bool WalkMap::straight(glm::vec3 a, glm::vec3 b, float cost) const {
     const glm::vec2 from{a.x, a.z}, to{b.x, b.z};
     const int steps = std::max(static_cast<int>(glm::length(to - from) / 0.1f), 1);
     float y = a.y;
+    uint32_t last = kNone;
     for (int i = 0; i <= steps; ++i) {
         const uint32_t n = nodeAt(glm::mix(from, to, static_cast<float>(i) / static_cast<float>(steps)), y, m_climb);
         if (n == kNone || m_nodes[n].cost > cost + 0.01f) return false;
-        y = m_nodes[n].height;
+        if (last != kNone && m_nodes[last].shut) { // not over the side of the stairs
+            const glm::ivec2 d{m_nodes[n].cell % m_nx - m_nodes[last].cell % m_nx, m_nodes[n].cell / m_nx - m_nodes[last].cell / m_nx};
+            for (size_t k = 0; k < kAround.size(); ++k)
+                if (kAround[k] == d && (m_nodes[last].shut & (1u << k))) return false;
+        }
+        y = m_nodes[n].height, last = n;
     }
     return std::abs(y - b.y) < m_climb;
 }
@@ -218,6 +252,7 @@ std::vector<glm::vec3> WalkMap::route(glm::vec3 from, glm::vec3 to) const {
     // People walk in curves, and up steps without a jerk
     for (int round = 0; round < 3; ++round)
         for (size_t i = 1; i + 1 < way.size(); ++i) {
+            if (m_strict && std::max(std::abs(way[i - 1].y - way[i].y), std::abs(way[i + 1].y - way[i].y)) > 0.1f) continue; // on narrow stairs the corner is the stairs' own
             const glm::vec3 p = 0.25f * (way[i - 1] + 2.0f * way[i] + way[i + 1]);
             if (nodeAt({p.x, p.z}, p.y, 0.6f) != kNone) way[i] = p;
         }

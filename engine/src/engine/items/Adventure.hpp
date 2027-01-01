@@ -213,6 +213,7 @@ struct FamilyFittings {
 struct AdventureSave {
     AdventureState state; // but no events, chats and sightings: they are over in a moment
     std::vector<FamilyFittings> fitted;
+    bool chestsOnDeck = false; // from before the fish chests were in the galley
     SeaChart chart;
     std::vector<uint64_t> visited; // islands that have had their bottle
     uint16_t nextItem = 1, nextHunt = 1, nextEvent = 1, nextDelivery = 1;
@@ -275,6 +276,8 @@ public:
     void report(uint8_t id, const Sight& sight, double now); // called out to the whole crew
     void addMark(glm::vec2 at) { if (m_chart.course.size() < kMaxCourse) m_chart.course.push_back(at), ++m_chart.revision; } // tests and tools
     void strikeMark();                                      // the first one off the chart
+    void stockGalley(size_t cooked); // tests and tools: that many fish into the first ship's ice box
+    bool dishUp(); // a cooked fish out of the chests, for the crew's table; false: there is none
     void putBy(uint8_t id, PlayerState& player, uint16_t fitting) { stowFish(id, player, fitting); } // the fish in their arms, into that chest
     void spend(Ammo ammo); // one of them
     void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools

@@ -236,9 +236,9 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             act.hands = work.performs, act.rooted = work.still, act.handsTime = std::min(gone, c.length);
             act.lookAt.reset();
         }
-        if (work.eating) act.hands = Eat;
         if (p.tool != Tool::Weapon && (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting))) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
     }
+    if (work.eating && act.stance != Stance::Lie && act.stance != Stance::Soak) act.hands = Eat; // at the table too
     Person& person = play(kPlayers + id, worn, act, dt);
     person.fromInside = fromInside;
     return person;

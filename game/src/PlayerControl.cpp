@@ -278,15 +278,14 @@ std::vector<std::string> describeAll(const GameClient& client, const Interaction
     case Interaction::Kind::Use:
         lines = {std::format("F  {}", uses()[what.target & 0xffu].verb)};
         if (const auto ship = std::ranges::find(client.ships(), self.boat, &FittedBoat::boat); uses()[what.target & 0xffu].stance == Stance::Lie && self.boat && ship != client.ships().end()) {
-            const std::vector<Bunk> bunks = bunksOf(ship->fittings);
             const BoatState* boat = findBoat(client.boats(), self.boat);
             float nearest = 1.3f;
             for (const Hand& h : client.crew().hands)
-                if (const size_t i = static_cast<size_t>(h.id - kFirstHand); boat && i < bunks.size())
-                    if (const auto bed = std::ranges::find(ship->fittings, bunks[i].fitting, &Fitting::id); bed != ship->fittings.end())
+                if (const auto own = boat ? bedOf(boat->spec(), ship->fittings, h.id) : std::nullopt)
+                    if (const auto bed = std::ranges::find(ship->fittings, own->fitting, &Fitting::id); bed != ship->fittings.end())
                         if (const float away = glm::length(boat->toWorld(bed->position) - what.at); away < nearest) {
                             nearest = away;
-                            lines = {h.name + "'s bunk", std::format("F  {}", uses()[what.target & 0xffu].verb)};
+                            lines = {h.name + (cabinOf(boat->spec(), h.id) ? "'s bed" : "'s bunk"), std::format("F  {}", uses()[what.target & 0xffu].verb)};
                         }
         }
         break;
@@ -401,6 +400,7 @@ std::vector<std::string> describe(const GameClient& client, Gear gear) {
             return {std::format("F  {}", what)};
         }
         break;
+    case Gear::Rope: return {"F  cast off the rowing boat"};
     case Gear::Mooring:
         if (const auto rope = reachableMooring(self, client.boats(), *client.colliders(), true)) return {rope->castOff ? "F  cast off the line" : boat ? "F  throw a line to the pier" : "F  make a line fast to the bollard"};
         break;

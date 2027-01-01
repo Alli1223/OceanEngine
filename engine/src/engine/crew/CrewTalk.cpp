@@ -66,6 +66,10 @@ Lines anybody(T topic, uint8_t about) {
     case T::Chat: return {"And then the crab winked at me!", "Do you know the one about the parrot?", "What will you do with your gold?"};
     case T::Quarrel: return {"That was my spoon!", "You always do that!", "Say that again!"};
     case T::Leak: return {"She's leaking! All hands!", "Water! There's water coming in!"};
+    case T::Tired: return {"I can't keep my eyes open. Good night, captain.", "*yawn* I'm off to bed.", "Not another step. I need some sleep."};
+    case T::Starving: return {"No food, no work. I'll be in my bunk.", "I'm too hungry to lift a finger, captain.", "Call me when there's something to eat."};
+    case T::Dinner: return {"Dinner's ready! Everybody to the table!", "Come and get it!", "Dinner time!"};
+    case T::Plate: return {"Kept me a plate? You're a treasure.", "Dinner at the wheel. My favourite."};
     case T::Mended: return {"Tight as a drum again."};
     case T::Fire: return {"FIRE!"};
     case T::Ashore: return {"Solid ground!"};

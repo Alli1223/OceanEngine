@@ -144,6 +144,8 @@ inline const std::vector<Furnishing>& furnishings() {
         // Galley and mess
         {F::Stove, {3.05f, kBerth, -5.3f}, kPort},
         {F::Counter, {3.30f, kBerth, -3.6f}, kPort, 0},
+        {F::IceBox, {1.78f, kBerth, -5.88f}},
+        {F::FishChest, {0.82f, kBerth, -5.92f}},
         {F::Counter, {3.32f, kBerth, -1.7f}, kPort, 1},
         {F::Dresser, {-3.35f, kBerth, -5.1f}, kStarboard},
         {F::Rug, {-1.9f, kBerth, -2.1f}, kStarboard, 4},
@@ -185,7 +187,6 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Plant, {-0.95f, kUpper, -13.2f}, 0.0f, 2},
         {F::FishingStep, {0.25f, kUpper, -13.0f}},
         {F::RodRack, {1.9f, kUpper, -13.1f}},
-        {F::FishChest, {-1.8f, kUpper, -13.1f}},
     };
     return f;
 }

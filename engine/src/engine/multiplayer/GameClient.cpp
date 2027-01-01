@@ -497,6 +497,7 @@ GameClient::Options GameClient::options() const {
             if (there) o.list.push_back({std::nullopt, gear});
         };
         offer(Gear::Tender, reachableTender(state, m_boats, true).has_value());
+        offer(Gear::Rope, reachableRope(state, m_boats).has_value());
         offer(Gear::Mooring, reachableMooring(state, m_boats, *m_sim->colliders, true).has_value());
         offer(Gear::Rigging, rigging);
         offer(Gear::Bell, bell);

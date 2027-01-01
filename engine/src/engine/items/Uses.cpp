@@ -183,6 +183,19 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
         float score;
     };
     std::vector<Candidate> found;
+    // Benches and stools have no back: one sits down facing the table, on whichever side of it they stand
+    const auto tableBehind = [&](const FurnitureUse& u, vec3 at, float yaw) {
+        if (u.kind != Furniture::Bench && u.kind != Furniture::Stool) return false;
+        bool behind = false;
+        for (const Piece& t : pieces) {
+            if ((t.kind != Furniture::MessTable && t.kind != Furniture::TeaTable) || std::abs(t.at.y - at.y) > 1.0f) continue;
+            const vec3 to = turned(t.at - at, -yaw);
+            if (std::abs(to.x) > 1.5f || std::abs(to.z) > 1.3f) continue;
+            if (to.z > 0.0f) return false;
+            behind = true;
+        }
+        return behind;
+    };
     for (const Piece& piece : pieces)
         for (size_t i = 0; i < uses().size(); ++i) {
             const FurnitureUse& u = uses()[i];
@@ -193,7 +206,9 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
             if (glm::length(glm::vec2(to.x, to.z)) > kReachOut || aim < kAim) continue;
             const auto wall = castRay(solids, gaze.eye, to / std::max(away, 1e-3f), away);
             if (wall && wall->distance < away - std::hypot(piece.size.x, piece.size.z) - 0.25f) continue; // on the other side of something
-            found.push_back({{static_cast<uint8_t>(i), piece.at + turned(u.at, yaw), std::remainder(yaw + u.yaw, glm::two_pi<float>()), aim}, &u, aim - 0.04f * away});
+            const vec3 at = piece.at + turned(u.at, yaw);
+            const float faces = yaw + u.yaw + (tableBehind(u, at, yaw + u.yaw) ? glm::pi<float>() : 0.0f);
+            found.push_back({{static_cast<uint8_t>(i), at, std::remainder(faces, glm::two_pi<float>()), aim, piece.at}, &u, aim - 0.04f * away});
         }
     if (found.empty()) return {};
     std::ranges::stable_sort(found, std::ranges::greater{}, &Candidate::score);

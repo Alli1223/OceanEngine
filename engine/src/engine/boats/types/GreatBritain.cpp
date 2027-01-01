@@ -2,6 +2,9 @@
 
 #include <cmath>
 
+#include <algorithm>
+#include <string>
+
 namespace ocean {
 
 // Brunel's great iron steamship, with the four masts she carried on the run to Australia: three
@@ -168,6 +171,16 @@ BoatType greatBritain() {
     light(0.0f, kHold, 8.6f, 1.6f, 7.5f), light(0.0f, kHold, 17.0f, 1.9f, 8.5f), light(0.0f, kHold, 26.6f, 1.8f, 8.0f);
     for (const float x : {-1.2f, 1.2f}) b.cabinLights.push_back({{x, kHold + 0.75f, kBoilerAft - 0.55f}, 2.0f, 5.0f, 0.8f}); // the furnaces
     b.rooms = {{-48.0f, 42.0f, kProm - 0.05f, kMain - 0.08f}, {-48.0f, 42.0f, kSaloon - 0.05f, kProm - 0.05f}, {-48.0f, 42.0f, -4.05f, kSaloon - 0.05f}};
+    // Two officers' cabins and ten staterooms: a room for everybody who works aboard
+    const auto cabin = [&](std::string name, float side, float wall, float aft, float fore) {
+        const float x0 = side * wall, x1 = side * 7.5f;
+        b.cabins.push_back({std::move(name), {std::min(x0, x1), kProm - 0.3f, aft}, {std::max(x0, x1), kProm + 2.3f, fore}});
+    };
+    cabin("the first officer's cabin", -1.0f, kSides, kMidRooms[1], kMidRooms[2]);
+    cabin("the engineer's cabin", -1.0f, kSides, kMidRooms[2], kMidRooms[3]);
+    int number = 0;
+    for (size_t i = kStaterooms.size() - 1; i-- > 0;) // the nearest first
+        for (const float side : {1.0f, -1.0f}) cabin("stateroom " + std::to_string(++number), side, kCabins, kStaterooms[i], kStaterooms[i + 1]);
     return b;
 }
 
