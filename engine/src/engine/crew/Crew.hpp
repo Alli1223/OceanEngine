@@ -154,6 +154,7 @@ int dayOf(const SimulationWorld& sim, double time);
 inline constexpr float kBoardReach = 3.2f;
 // The large harbour whose job board somebody stands at.
 std::optional<Island> atJobBoard(const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim);
+bool beforeBoard(const PlayerState& player, glm::vec4 board); // near enough to read it, and not behind it
 bool atCrewBoard(const PlayerState& player, std::span<const BoatState> boats); // of the ship they are on
 
 // Far enough from land to walk the plank

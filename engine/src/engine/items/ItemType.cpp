@@ -50,7 +50,7 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "tea-chest", .name = "a chest of tea", .mesh = PropKind::TeaChest, .radius = 0.27f, .height = 0.38f, .draught = 0.15f, .carrySpeed = 0.84f, .price = 58, .home = "cherry"},
         {.id = "silk-rolls", .name = "a bundle of silk", .mesh = PropKind::SilkRolls, .radius = 0.34f, .height = 0.44f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 76, .home = "cherry"},
         // What one builds with (homestead/)
-        {.id = "timber", .name = "a bundle of timber", .mesh = PropKind::TimberBundle, .radius = 0.40f, .height = 0.33f, .grip = 0.42f, .draught = 0.18f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 8},
+        {.id = "timber", .name = "a bundle of timber", .mesh = PropKind::TimberBundle, .radius = 0.40f, .height = 0.33f, .grip = 0.42f, .draught = 0.18f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 8, .planks = 4},
         {.id = "stone", .name = "a load of stone", .mesh = PropKind::StoneBlocks, .radius = 0.33f, .height = 0.43f, .grip = 0.55f, .draught = 0.38f, .carrySpeed = 0.66f, .throwSpeed = 2.6f, .price = 10},
         {.id = "iron", .name = "a chest of ironware", .mesh = PropKind::IronChest, .radius = 0.29f, .height = 0.27f, .grip = 0.40f, .draught = 0.24f, .carrySpeed = 0.70f, .throwSpeed = 3.0f, .price = 32},
         // What one's own fields give (homestead/Crop.cpp)
@@ -73,7 +73,7 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "stew-pot", .name = "a pot of stew", .mesh = PropKind::StewPot, .radius = 0.27f, .height = 0.36f, .draught = 0.20f, .carrySpeed = 0.78f, .throwSpeed = 3.0f, .price = 56, .meal = 300.0f},
         {.id = "fire-stew", .name = "a pot of fire stew", .mesh = PropKind::FireStewPot, .radius = 0.27f, .height = 0.36f, .draught = 0.20f, .carrySpeed = 0.78f, .throwSpeed = 3.0f, .price = 84, .meal = 480.0f},
         {.id = "honey-cakes", .name = "a plate of honey cakes", .mesh = PropKind::HoneyCakes, .radius = 0.28f, .height = 0.26f, .draught = 0.08f, .carrySpeed = 0.94f, .price = 122, .meal = 420.0f},
-        {.id = "planks", .name = "a stack of planks", .mesh = PropKind::PlankStack, .radius = 0.40f, .height = 0.28f, .grip = 0.42f, .draught = 0.14f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 25},
+        {.id = "planks", .name = "a stack of planks", .mesh = PropKind::PlankStack, .radius = 0.40f, .height = 0.28f, .grip = 0.42f, .draught = 0.14f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 25, .planks = 10},
         {.id = "tool-crate", .name = "a crate of tools", .mesh = PropKind::ToolCrate, .radius = 0.33f, .height = 0.40f, .draught = 0.26f, .carrySpeed = 0.72f, .throwSpeed = 3.0f, .price = 72},
         {.id = "clothes-crate", .name = "a crate of warm clothes", .mesh = PropKind::ClothesCrate, .radius = 0.33f, .height = 0.34f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 145},
         // From the animals there (homestead/Livestock.hpp), and what is cooked with it

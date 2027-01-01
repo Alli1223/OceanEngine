@@ -42,6 +42,6 @@ struct HullWork {
     float stroke = 0.0f; // seconds into this blow
     int nails = 0, leak = -1;
 };
-void workOnHull(HullWork& work, PlayerState& player, const PlayerInput& input, BoatState* boat, float dt);
+void workOnHull(HullWork& work, PlayerState& player, const PlayerInput& input, BoatState* boat, float dt, uint16_t* planks = nullptr); // planks: what is left of them, or there is no end to them. Without any it takes longer
 
 } // namespace ocean

@@ -126,6 +126,11 @@ std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, s
             }
     if (!full && state.mode == PlayerMode::Walk) { // a board to read
         const bool aboard = atCrewBoard(state, boats);
+        if (atManifest(state, boats)) {
+            const BoatState* under = findBoat(boats, state.boat);
+            const glm::vec3 p = under->toWorld(glm::vec3(*under->spec().manifest) + glm::vec3(0.0f, 1.35f, 0.0f));
+            if (const float aim = aimAt(p); aim > 0.80f) all.push_back({Kind::Manifest, 0, aim, p});
+        }
         const auto harbour = aboard || state.boat ? std::nullopt : atJobBoard(state, boats, sim);
         if (aboard || harbour) {
             const BoatState* under = aboard ? findBoat(boats, state.boat) : nullptr;
@@ -173,6 +178,7 @@ std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, s
                 if (w.spec().wagon && w.load.size() < w.spec().wagon->holds)
                     if (const auto into = wagonIn(w)) all.push_back(*into);
         if (held != items.end() && held->spec().isFish() && isA(holdsFish)) all.push_back({Kind::Stow, before->id, 1.0f, boat->toWorld(before->position)});
+        if (held != items.end() && isA(keepsStores) && provisionsIn(held->type, held->worth).units) all.push_back({Kind::Shelve, before->id, 1.0f, boat->toWorld(before->position)});
         all.push_back({boat && !(held != items.end() && held->spec().pet) ? Kind::Place : Kind::PutDown, 0, 1.0f, pose.position});
         return all;
     }
@@ -217,6 +223,7 @@ std::vector<Interaction> findCompany(uint8_t player, const PlayerState& state, s
     std::optional<Kind> fixed;
     if (isA([](Furniture k) { return k == Furniture::RodRack; })) fixed = Kind::Rack;
     else if (isA([&](Furniture k) { return holdsFish(k) && (k != Furniture::SeaChest || before->worth); })) fixed = Kind::OpenChest; // an empty sea chest is for sitting on
+    else if (isA(keepsStores)) fixed = Kind::Manifest;
     else if (isA([](Furniture k) { return chartSheet(k).has_value(); })) fixed = Kind::Chart;
     else if (before && (moving || !before->spec().furniture())) fixed = Kind::PickUp;
     const auto stands = [&] {
@@ -351,6 +358,7 @@ void Adventure::newWorld() {
     fresh.arsenal = m_state.arsenal;
     fresh.yard = m_state.yard;
     fresh.store = std::move(m_state.store);
+    fresh.stores = m_state.stores;
     for (ItemState& i : m_state.items) // nobody leaves them behind
         if (i.spec().pet) i.holder = i.follows = 0, i.boat = kNowhere, fresh.items.push_back(i);
     m_state = std::move(fresh);
@@ -401,6 +409,7 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_state.arsenal = s.state.arsenal;
     m_state.yard = s.state.yard;
     for (const Stored& stored : s.state.store) stow(stored.type, stored.count);
+    m_state.stores = s.state.stores;
     m_errands.clear();
     m_ships.clear();
     m_family.clear();
@@ -443,6 +452,10 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     const auto tidyGalleys = [&] { // once the numbers of all things are known
         for (auto& [family, own] : m_fitted)
             if (const auto type = std::ranges::find(boatTypes(), family, &BoatType::family); s.chestsOnDeck && type != boatTypes().end()) moveFishChest(*type, own.fittings.fittings, [&] { return newId(); });
+        if (s.noShelves)
+            for (auto& [family, own] : m_fitted)
+                if (const auto type = std::ranges::find(boatTypes(), family, &BoatType::family); type != boatTypes().end())
+                    for (const uint8_t put : addShelves(*type, own.fittings.fittings, [&] { return newId(); })) stow(put);
     };
     if (!sameWorld) return tidyGalleys(), lostFish();
 
@@ -570,6 +583,11 @@ void Adventure::shipshape(uint8_t id, const PlayerState& p, Order what, std::spa
 
 void Adventure::fitOut(std::span<BoatState> boats) {
     bool same = m_ships.size() == boats.size();
+    if (!boats.empty()) {
+        m_room = boats.front().spec().stockpile;
+        if (m_state.stores.fresh)
+            for (size_t i = 0; i < kProvisions; ++i) m_state.stores.have[i] = static_cast<uint16_t>(m_room.of(i) / 2);
+    }
     for (size_t i = 0; i < boats.size(); ++i) {
         BoatState& boat = boats[i];
         const BoatType& type = boat.spec();
@@ -819,6 +837,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
     if (what == Order::BuyBoat || what == Order::BuyRefit || what == Order::ChooseLook) return shipyard(id, p, what, type, boats, sim);
+    if (storesOrder(id, p, what, type, boats, sim)) return;
     if (petOrder(id, p, what, in.extra, boats)) return;
     if (performOrder(id, p, what, type, boats, sim.sea->time())) return;
     if (tackleOrder(id, p, what, type, boats, sim) || forageOrder(id, p, what, type, boats, sim)) return;
@@ -1262,12 +1281,14 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 p.rod = 0;
                 m_rods.erase(id);
                 break;
+            case Interaction::Kind::Shelve: shelve(id, p); break;
             case Interaction::Kind::Stow: stowFish(id, p, in.target); break;
             case Interaction::Kind::Gather: gather(id, p, in.target, sim); break;
             case Interaction::Kind::Salvage: salvage(id, p, in.target, sim); break;
             case Interaction::Kind::OpenChest:
             case Interaction::Kind::JobBoard:
             case Interaction::Kind::CrewBoard:
+            case Interaction::Kind::Manifest:
             case Interaction::Kind::Plans:
             case Interaction::Kind::Office:
             case Interaction::Kind::StockBoard:

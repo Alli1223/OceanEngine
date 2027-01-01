@@ -70,6 +70,7 @@ struct ItemType {
     const InstrumentType* instrument = nullptr; // it can be played
     bool food = false;     // villagers can live on it, if there is no meal
     float meal = 0.0f;     // cooked, and ready to eat (Order::Eat): seconds that it lasts, for everybody near
+    uint8_t planks = 0;    // what it gives to mend the ship with (Stores.hpp)
     int piece = -1;        // furniture: the row in kPieces
     int fish = -1;         // FishKind; ItemState::worth is then its weight, see packFish()
 

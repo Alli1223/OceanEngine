@@ -232,9 +232,14 @@ std::optional<Island> atJobBoard(const PlayerState& player, std::span<const Boat
     return layout && layout->jobBoard && glm::length(glm::vec3(*layout->jobBoard) - p) < kBoardReach ? island : std::nullopt;
 }
 
+bool beforeBoard(const PlayerState& player, glm::vec4 board) {
+    const glm::vec3 to = player.position - glm::vec3(board);
+    return glm::length(to) < kBoardReach && to.x * std::sin(board.w) + to.z * std::cos(board.w) > 0.0f;
+}
+
 bool atCrewBoard(const PlayerState& player, std::span<const BoatState> boats) {
     const BoatState* boat = player.boat ? findBoat(boats, player.boat) : nullptr;
-    return boat && !isTrader(boat->id) && boat->spec().crewBoard && glm::length(glm::vec3(*boat->spec().crewBoard) - player.position) < kBoardReach;
+    return boat && !isTrader(boat->id) && boat->spec().crewBoard && beforeBoard(player, *boat->spec().crewBoard);
 }
 
 bool outAtSea(const BoatState& boat, const WorldGenerator& world) {

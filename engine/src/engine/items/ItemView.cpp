@@ -71,7 +71,7 @@ void ItemView::shine(const ItemType& type, glm::vec3 p, const glm::quat& q, bool
         m_lights.push_back({.position = p + q * (l->at - glm::vec3(0.0f, furnitureLift(kind), 0.0f)), .radius = l->radius, .color = l->color, .intensity = l->intensity, .flicker = l->flicker, .seed = seed, .dayFactor = indoors ? l->dayFactor : 0.4f, .indoor = indoors ? 1.0f : 0.0f});
 }
 
-void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack) {
+void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack, const Stores& stores) {
     struct Placed {
         PropKind kind;
         glm::vec3 position;
@@ -101,6 +101,11 @@ void ItemView::furnish(std::span<const FittedBoat> ships, std::span<const BoatSt
         if (piece == Furniture::RodRack)
             for (int i = 0; i < kRackSlots && !rods.empty(); ++i, rods.pop_back()) // the butt on the shelf, leaning back a little
                 all.push_back({rodMesh(rods.back()), p + q * (rackSlot(i) + glm::vec3(0.0f, 0.32f, -0.02f)), q * turn(-1.52f, kX), open});
+        for (const Provision what : {Provision::Food, Provision::Wood}) {
+            const auto places = shelved(piece, what);
+            const size_t full = places.empty() ? 0 : seenOf(places.size(), stores.share(what, boats.front().spec()));
+            for (const Shelved& s : places.first(full)) all.push_back({s.mesh, p + q * s.at, q * turn(s.yaw, kY), open, s.scale});
+        }
         const bool cute = boat.spec().id.ends_with("80s");
         all.push_back({type.look(cute ? ShipStyle::Cute80s : ShipStyle::Wooden), p, q, open});
         shine(type, p, q, !open, seed);

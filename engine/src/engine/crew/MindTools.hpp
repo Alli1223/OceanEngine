@@ -40,6 +40,7 @@ inline vec3 turned(vec3 v, float yaw) {
 inline float turn(float from, float to) { return std::remainder(to - from, glm::two_pi<float>()); }
 inline bool heldFast(const BoatState& b) { return b.cable > 0.0f || b.dropping || b.holding || std::ranges::any_of(b.lines, &MooringLine::tied); }
 inline bool cooked(uint16_t worth) { return fishDone(worth) == Doneness::Cooked; }
+inline bool foodAboard(const Adventure& a) { return a.state().stores.of(Provision::Food) > 0 || std::ranges::any_of(a.tackle().larder, [](const Stowed& f) { return cooked(f.worth); }); }
 inline size_t cookedIn(const TackleBox& t) { return static_cast<size_t>(std::ranges::count_if(t.larder, [](const Stowed& f) { return cooked(f.worth); })); }
 
 inline const Fitting* findFitting(const Adventure& a, uint16_t ship, uint16_t id) {

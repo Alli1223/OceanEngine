@@ -150,6 +150,12 @@ struct Cabin {
     glm::vec3 middle() const { return {0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z)}; }
 };
 
+// How much she can carry of what she lives on (items/Stores.hpp)
+struct Stockpile {
+    uint16_t food = 0, wood = 0; // meals, planks
+    uint16_t of(size_t kind) const { return kind == 0 ? food : wood; }
+};
+
 struct BoatType {
     std::string family;    // types that are the same ship in another style share this
     std::string id, name;
@@ -187,6 +193,8 @@ struct BoatType {
     std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
     std::optional<glm::vec4> crewBoard; // its foot on deck and which way it faces: who does what aboard (addCrewBoard)
+    std::optional<glm::vec4> manifest;  // likewise: what she has aboard (addManifest)
+    Stockpile stockpile;
     std::optional<glm::vec3> bell; // what it swings from: rung with "use" (addBell)
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
@@ -252,6 +260,8 @@ void addCompass(BoatType& type, float deck, float wheelZ);
 void addBell(BoatType& type, glm::vec3 foot);
 // The board with everybody's name and task on it.
 void addCrewBoard(BoatType& type, glm::vec3 foot, float yaw);
+// The board with the list of what she has aboard.
+void addManifest(BoatType& type, glm::vec3 foot, float yaw);
 
 // A cannon that looks out through the bulwark at z, on this deck, with the place to work it from.
 void addCannon(BoatType& type, float deck, float z, float side);

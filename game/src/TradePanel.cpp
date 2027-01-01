@@ -1,6 +1,7 @@
 #include "TradePanel.hpp"
 
 #include "BookPanel.hpp"
+#include "ManifestPanel.hpp"
 #include "TacklePanel.hpp"
 
 #include "Wayfinding.hpp"
@@ -88,6 +89,7 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
                 }
                 wares.push_back(w);
             }
+        if (const auto more = ManifestPanel::shop(ui, client, r.cutTop(ManifestPanel::kShopHeight))) order = more;
         // Columns: name, what they pay, best price elsewhere, button
         const float pays = r.lo.x + 0.34f * r.width(), elsewhere = r.lo.x + 0.40f * r.width();
         const float top = r.cutTop(32.0f).centre().y;

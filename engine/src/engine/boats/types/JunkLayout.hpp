@@ -98,11 +98,9 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Bench, {0.80f, kLower, 0.55f}, kPort},
         {F::SeaChest, {-2.05f, kLower, 0.35f}, kStarboard, 0},
         // Hold
-        {F::Crate, {1.9f, kLower, 2.6f}, 0.1f},
-        {F::Crate, {1.9f, kLower, 3.45f}, -0.15f, 1},
+        {F::WoodRack, {1.95f, kLower, 3.05f}, kPort}, // what she lives on
+        {F::FoodShelf, {-1.88f, kLower, 4.5f}, kStarboard},
         {F::Sacks, {1.75f, kLower, 5.0f}, kPort},
-        {F::Barrel, {-1.85f, kLower, 4.2f}},
-        {F::Barrel, {-1.75f, kLower, 4.95f}},
         {F::Apples, {-1.65f, kLower, 5.7f}, 0.0f, 1},
         {F::Treasure, {0.0f, kLower, 6.4f}, kBack},
         {F::Cat, {0.9f, kLower, 5.1f}, 1.0f, 2},

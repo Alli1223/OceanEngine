@@ -80,7 +80,7 @@ public:
         Placement where;
         uint16_t worth = 0;
     };
-    void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack);
+    void furnish(std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye, const std::optional<Preview>& held, const std::array<uint8_t, kRodCount>& rack, const Stores& stores = {});
     // The crew's chart on the tables that have one. After furnish().
     void chart(const SeaChart& chart, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const WorldGenerator& world, const Eye& eye);
     void show(uint8_t type, const Eye& eye, double time); // turning in front of the camera, as in a shop

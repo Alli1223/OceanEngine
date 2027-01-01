@@ -126,9 +126,8 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::PotBellyStove, {-1.15f, kHold, 11.85f}, 2.6f},
         {F::Plant, {1.05f, kHold, 11.95f}, 0.0f, 1},
         // Cargo along the sides; the middle of the hold is clear
-        {F::Crate, {2.35f, kHold, -1.9f}, 0.1f},
-        {F::Crate, {2.40f, kHold, -1.05f}, -0.12f, 1},
-        {F::Sacks, {-2.35f, kHold, -1.7f}, kStarboard},
+        {F::WoodRack, {2.42f, kHold, -1.5f}, kPort}, // what she lives on, next to the door
+        {F::FoodShelf, {-2.42f, kHold, -1.6f}, kStarboard},
         {F::Sacks, {2.35f, kHold, 1.8f}, kPort},
         {F::Crate, {2.40f, kHold, 4.5f}, 0.06f, 1},
         {F::Barrel, {-2.40f, kHold, 1.45f}},

@@ -155,12 +155,11 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Apples, {3.15f, kBerth, 0.1f}},
         // Pantry
         {F::Apples, {-2.75f, kBerth, -10.6f}, 0.0f, 1},
-        {F::Barrel, {-2.95f, kBerth, -9.8f}},
-        {F::Sacks, {-2.95f, kBerth, -8.7f}, kStarboard},
+        {F::FoodShelf, {-3.02f, kBerth, -9.15f}, kStarboard}, // the stockpile room
         {F::Crate, {-3.05f, kBerth, -7.2f}, 0.2f, 1},
         {F::Barrel, {2.75f, kBerth, -10.6f}},
-        {F::Sacks, {2.95f, kBerth, -9.0f}, kPort},
-        {F::Crate, {2.95f, kBerth, -7.4f}, -0.15f},
+        {F::WoodRack, {2.95f, kBerth, -8.75f}, kPort},
+        {F::Crate, {2.95f, kBerth, -7.2f}, -0.15f},
         // Hold
         {F::Treasure, {0.0f, kHold, 5.0f}, kBack},
         {F::Crate, {1.95f, kHold, -4.0f}, 0.1f},

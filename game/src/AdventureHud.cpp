@@ -225,6 +225,19 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::StillRaw: text = me ? "It is still raw" : ""; break;
         case EventKind::Ate: text = !me ? "" : e.value & kWasMeal ? "That was good! You feel strong" : e.value & 0x100 ? "It tastes of charcoal" : "Delicious! You feel strong"; break;
         case EventKind::SharedMeal: text = who + (me ? " share " : " shares ") + (e.value & kWasMeal ? itemTypes()[std::min<size_t>(e.value & 0xff, itemTypes().size() - 1)].name : fish(e.value)) + " with everybody. Delicious!"; break;
+        case EventKind::StoresLaidIn:
+        case EventKind::StoresBought: {
+            const ProvisionInfo& info = provisionInfo(e.value >> 8 ? Provision::Wood : Provision::Food);
+            const int units = e.value & 0xff;
+            text = std::format("{} {} {} {} for the ship", who, e.kind == EventKind::StoresBought ? (me ? "buy" : "buys") : (me ? "put by" : "puts by"), units, units == 1 ? info.unit : info.units);
+            break;
+        }
+        case EventKind::StoresFull: text = me ? std::format("There is no room for more {}", e.value ? "wood" : "food") : ""; break;
+        case EventKind::StoresLow:
+            if (e.value & 0xff) text = e.value & kNoneLeft ? "That was the last of the wood. Scraps have to do" : "There is not much wood left aboard";
+            else text = e.value & kNoneLeft ? "There is no food left in the ship's stores" : "The ship's food is running low";
+            break;
+        case EventKind::AteStores: text = me ? "That was good! You feel strong" : ""; break;
         case EventKind::ChestFull: text = me ? "There is no room in it for another fish" : ""; break;
         case EventKind::ChestNotEmpty: text = me ? "There are still fish in it" : ""; break;
         case EventKind::RodsAllOut: text = me ? "Somebody else has that one" : ""; break;

@@ -213,6 +213,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::Belfry,         "belfry",         250,    60,     0,     0,     [](B& b, int) { meshBelfry(b); }},
     {K::ShipBell,       "ship's bell",    250,    60,     0,     0,     [](B& b, int) { meshShipBell(b); }},
     {K::CrewBoard,      "crew board",     200,    40,     0,     0,     [](B& b, int) { meshCrewBoard(b); }},
+    {K::ManifestBoard,  "manifest board", 200,    40,     0,     0,     [](B& b, int) { meshManifestBoard(b); }},
     {K::JobBoard,       "job board",      250,    50,     0,     0,     [](B& b, int) { meshJobBoard(b); }},
     {K::Brace,          "brace",          200,    0,      0,     0,     [](B& b, int) { meshBrace(b); }},
     {K::ChartInk, "coast on the chart", 14, 0, 0, 0, [](B& b, int) { meshChartPiece(b, K::ChartInk); }},

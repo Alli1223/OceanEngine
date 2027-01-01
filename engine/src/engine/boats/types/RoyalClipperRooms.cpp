@@ -191,8 +191,9 @@ struct Rooms {
     void stores() {
         deck = kLower;
         put(F::Treasure, 0.0f, kLowerAft + 0.85f);
-        for (const float z : {-33.2f, -32.4f, -31.6f}) sides(F::Barrel, z);
-        for (const float z : {-30.6f, -29.7f, -28.8f}) sides(F::Crate, z, z > -30.0f);
+        sides(F::FoodShelf, -32.8f); // what she lives on
+        sides(F::WoodRack, -31.1f);
+        for (const float z : {-29.6f, -28.7f}) sides(F::Crate, z, z > -29.0f);
         sides(F::Sacks, -27.7f);
         both(F::IceBox, 2.0f, kGalley - 0.46f, kBack);
         put(F::Apples, 1.15f, kGalley - 0.46f, 0.0f, 0);

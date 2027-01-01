@@ -304,6 +304,13 @@ std::vector<std::string> describeAll(const GameClient& client, const Interaction
     case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
     case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
     case Interaction::Kind::CrewBoard: lines = {"F  the crew: who does what"}; break;
+    case Interaction::Kind::Manifest: lines = {"F  the manifest: food, wood and cargo"}; break;
+    case Interaction::Kind::Shelve:
+        if (held != client.adventure().items.end()) {
+            const Worth worth = provisionsIn(held->type, held->worth);
+            lines = {std::format("F  put it with the ship's stores: {} {}     Click  throw it", worth.units, provisionInfo(worth.kind).units)};
+        }
+        break;
     case Interaction::Kind::Office: lines = {"F  the office book: order a wagon, or have the building made larger"}; break;
     case Interaction::Kind::Plans: lines = {"F  look at the plans: build, and shape the land"}; break;
     case Interaction::Kind::StockBoard: lines = {"Stock board", "F  what is in the yard, and what traders may have"}; break;
@@ -658,8 +665,9 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (self.acting) lines = {"Wheel  closer or wider     G  call out what you see"};
         else if (lines.empty()) lines = {"Hold click  look through the spyglass", "G  call out what you see"};
     }
+    const int planks = client.adventure().stores.of(Provision::Wood);
     if (boat && boat->water < 1.0f && !self.carrying && leakInReach(self, *boat) >= 0)
-        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? "Nailing planks over it..." : "Hold click  nail planks over the hole"} : std::vector<std::string>{"4  take the hammer to close the hole"};
+        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? (planks ? "Nailing planks over it..." : "Nailing scraps over it...") : "Hold click  nail planks over the hole", planks ? std::format("{} planks left aboard", planks) : std::string("No planks left aboard: with scraps it takes longer")} : std::vector<std::string>{"4  take the hammer to close the hole"};
     if (boat && boat->water > 0.0f && !(self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Pump)) { // how she is doing, wherever they are on her
         const float share = std::min(boat->water, 1.0f), half = 110.0f, y = 72.0f;
         const bool bad = share > 0.6f;

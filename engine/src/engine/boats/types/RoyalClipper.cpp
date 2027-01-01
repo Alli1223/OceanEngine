@@ -138,6 +138,8 @@ BoatType royalClipper(bool furnished) {
         for (const float dz : {-kDavitZ, kDavitZ}) b.parts.push_back({K::Davit, M::Davit, {b.davits[i].post, kSunDeck, b.davits[i].stowed.z + dz}, i});
     addCompass(b, kSunDeck, kWheelZ);
     addCrewBoard(b, {0.0f, kSunDeck, -6.7f}, 0.0f); // before the main pool, where people come aboard
+    addManifest(b, {1.32f, kSunDeck, -6.7f}, 0.0f);
+    b.stockpile = {.food = 160, .wood = 60};
     addBell(b, {1.7f, kSunDeck, -39.6f});
 
     b.lanterns = {{0.0f, 7.6f, -48.0f}, {2.5f, 7.1f, -47.9f}, {-2.5f, 7.1f, -47.9f}};
@@ -157,7 +159,7 @@ BoatType royalClipper(bool furnished) {
     for (size_t i = 0; i + 1 < kAftCabins.size(); ++i) lights(4.2f, kCabin, kAftCabins[i] + 2.8f, 1.1f, 5.0f);
     for (size_t i = 0; i + 1 < kForeCabins.size(); ++i) lights(4.2f, kCabin, kForeCabins[i] + 2.9f, 1.1f, 5.0f);
     light(0.0f, kCabin, 28.0f, 1.4f, 7.0f), light(0.0f, kCabin, 35.6f, 1.3f, 6.5f);
-    light(0.0f, kLower, -30.0f, 1.6f, 7.0f), lights(2.2f, kLower, -21.8f, 1.5f, 6.5f);
+    lights(1.9f, kLower, -31.4f, 1.8f, 7.0f), lights(2.2f, kLower, -21.8f, 1.5f, 6.5f);
     lights(2.9f, kLower, -14.0f, 1.3f, 6.0f), lights(2.9f, kLower, -4.4f, 1.5f, 6.5f);
     lights(2.6f, kLower, 2.4f, 1.3f, 6.5f), lights(2.6f, kLower, 9.0f, 1.3f, 6.5f);
     light(0.0f, kLower, 20.6f, 1.6f, 7.5f), light(0.0f, kLower, 28.6f, 1.6f, 7.5f);

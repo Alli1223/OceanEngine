@@ -1,5 +1,7 @@
 #include "engine/items/Fittings.hpp"
 
+#include "engine/items/Stores.hpp"
+
 #include "engine/boats/Boat.hpp"
 #include "engine/core/Assert.hpp"
 #include "engine/player/Player.hpp"
@@ -89,6 +91,28 @@ void moveFishChest(const BoatType& type, std::vector<Fitting>& fittings, const s
     if (const auto to = std::ranges::find(now, chest, &Fitting::type); to != now.end() && isFree(*to)) fish->position = to->position, fish->yaw = to->yaw;
     if (std::ranges::contains(fittings, ice, &Fitting::type) || fittings.size() >= kMaxFittings) return;
     if (const auto to = std::ranges::find(now, ice, &Fitting::type); to != now.end() && isFree(*to)) fittings.push_back(*to), fittings.back().id = newId();
+}
+
+std::vector<uint8_t> addShelves(const BoatType& type, std::vector<Fitting>& fittings, const std::function<uint16_t()>& newId) {
+    std::vector<uint8_t> away;
+    for (const Fitting& shelf : deliveredWith(type)) {
+        if (!shelf.spec().furniture() || !keepsStores(kPieces[static_cast<size_t>(shelf.spec().piece)].kind)) continue;
+        const Solid room = roomOf(shelf.spec(), shelf.position, shelf.yaw);
+        const auto inTheWay = [&](const Fitting& f) { return pushOut(room, roomOf(f.spec(), f.position, f.yaw)).has_value(); };
+        const auto cask = [](const Fitting& f) {
+            if (!f.spec().furniture()) return false;
+            const Furniture kind = kPieces[static_cast<size_t>(f.spec().piece)].kind;
+            return kind == Furniture::Barrel || kind == Furniture::Apples || kind == Furniture::Crate || kind == Furniture::Sacks;
+        };
+        if (std::ranges::any_of(fittings, [&](const Fitting& f) { return inTheWay(f) && !cask(f); })) {
+            away.push_back(shelf.type);
+            continue;
+        }
+        std::erase_if(fittings, [&](const Fitting& f) { return inTheWay(f) && (away.push_back(f.type), true); });
+        if (fittings.size() >= kMaxFittings) away.push_back(shelf.type);
+        else fittings.push_back(shelf), fittings.back().id = newId();
+    }
+    return away;
 }
 
 Solid roomOf(const ItemType& type, glm::vec3 p, float yaw) {

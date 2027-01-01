@@ -43,6 +43,9 @@ struct FittedBoat {
 Fitting rounded(Fitting f);
 std::vector<Fitting> deliveredWith(const BoatType& type); // without ids
 // Ships that were furnished before the fish chest had its place in the galley: there it goes, unless somebody has moved it, and an ice box beside it.
+// Shelves for food and wood, in ships from before there were any, where new ships have them. Casks and crates that stood there
+// make room, as does a shelf with no place of its own: returns what has to go into the store instead.
+std::vector<uint8_t> addShelves(const BoatType& type, std::vector<Fitting>& fittings, const std::function<uint16_t()>& newId);
 void moveFishChest(const BoatType& type, std::vector<Fitting>& fittings, const std::function<uint16_t()>& newId);
 // The ship's own solids, then one for every fitting that has any.
 std::shared_ptr<const std::vector<Solid>> solidsWith(const BoatType& type, std::span<const Fitting> fittings);
