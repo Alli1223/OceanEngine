@@ -827,7 +827,11 @@ void visits() {
                 }
             }
             p = home;
-            left[prop.kind] += go({door, out}, 8.0f);
+            if (go({door, out}, 8.0f)) ++left[prop.kind];
+            else {
+                const glm::vec2 l = frame.toLocal({p.position.x, p.position.z});
+                std::printf("  %s: not out again, at (%.2f, %.2f, %.2f), the way out at (%.2f, %.2f), %.2f m above the sea\n", h->id.c_str(), d(l.x), d(p.position.y - origin.y), d(l.y), d(door), d(out), d(p.position.y));
+            }
         }
     };
     for (uint32_t seed = 1; seed <= 4; ++seed) {
@@ -967,7 +971,7 @@ void mooring(uint16_t type, float swell, WeatherMode weather) {
     int steps = 0;
     for (; steps < 600 && !(w.boat == 0 && w.grounded); ++steps) walk(-out);
     std::printf("  ashore after %.1f s at y %.2f\n", steps / 60.0, d(w.position.y));
-    check(w.boat == 0 && w.mode == PlayerMode::Walk && w.position.y > 1.0f, "one can step off onto the pier");
+    check(w.boat == 0 && w.mode == PlayerMode::Walk && w.position.y > kPierDeck - 0.1f, "one can step off onto the pier");
     for (int i = 0; i < 15 && glm::dot(berth.edge - w.position, out) < 1.4f; ++i) walk(-out); // from a high deck one lands further in, and it is a narrow pier
     for (steps = 0; steps < 900 && !(w.boat == 1 && w.mode == PlayerMode::Walk && w.grounded); ++steps) {
         glm::vec3 to = w.boat ? out : t.boat.toWorld({stand.x, 0, stand.z}) - w.position;
@@ -7523,11 +7527,11 @@ void quayStairs() {
         p.mode = PlayerMode::Swim;
         PlayerInput in;
         in.moveY = 1.0f, in.yaw = p.yaw = std::atan2(-x.x, -x.z);
-        for (float s = 0.0f; s < 9.0f && !(p.position.y > 0.72f && p.grounded); s += kPlayerStep) stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
+        for (float s = 0.0f; s < 9.0f && !(p.position.y > at.y - 0.37f && p.grounded); s += kPlayerStep) stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
         in.yaw = std::atan2(-z.x, -z.z); // up to the top, and on to the quay
         for (float s = 0.0f; s < 1.0f; s += kPlayerStep) stepPlayer(p, in, {{}, *t.sim.sea, *t.sim.world, *t.sim.colliders, {}}, kPlayerStep);
-        out += p.grounded && p.position.y > 1.0f && glm::dot(p.position - at, z) < -0.5f;
-        if (!(p.position.y > 1.0f)) {
+        out += p.grounded && p.position.y > at.y - 0.1f && glm::dot(p.position - at, z) < -0.5f;
+        if (!(p.position.y > at.y - 0.1f)) {
             const glm::vec3 l = p.position - at;
             std::printf("  steps %d: stuck %.2f m along, %.2f m out, at a height of %.2f m; bed %.2f m at the start, mode %d\n", tried, d(glm::dot(l, x)), d(glm::dot(l, z)), d(p.position.y), d(t.sim.world->height(glm::vec2(at.x, at.z) + 4.5f * glm::vec2(x.x, x.z) + 0.7f * glm::vec2(z.x, z.z))), static_cast<int>(p.mode));
         }
@@ -8108,6 +8112,69 @@ struct Company {
 const char* const kDoings[]{"Idle", "ComingAboard", "CastingOff", "Weighing", "Setting", "Steering", "Anchoring", "WaitingForMark", "WaitingForCaptain", "HelmTaken", "Trimming", "Furling", "Fishing", "Cooking", "Stowing", "LarderFull", "Climbing", "LookingOut", "Eating", "Sleeping", "Strolling", "Resting", "Misbehaving", "Plank", "Overboard", "Patching", "Bailing", "Pumping", "AllSound", "Loading", "GunsReady", "Firing", "Following", "Digging", "Carrying", "Gathering", "Chatting", "Quarrelling", "Sulking", "Playing", "Dancing", "Striking", "Castaway", "Retiring", "Starving", "Dining", "Mooring"};
 
 bool furled(const BoatState& b) { return std::ranges::all_of(std::span(b.sails).first(b.spec().sails.size()), [](const SailState& s) { return s.lowered < 0.06f; }); }
+
+// On a calm day nobody gets wet feet on a pier; in a storm they may
+void dryPiers() {
+    const auto measure = [](WeatherMode weather) {
+        SessionConfig c;
+        c.sea.weather.mode = c.sea.weather.previous = weather;
+        Tank t(c);
+        std::vector<float> over; // how far the water stands above or below the deck
+        float highest = -1e9f;
+        for (int cx = -1; cx <= 1; ++cx)
+            for (int cz = -1; cz <= 1; ++cz) {
+                const auto island = t.sim.world->islandInCell(cx, cz);
+                if (!island) continue;
+                const auto layout = t.sim.colliders->layout(*island);
+                for (const IslandLayout::Pier& pier : layout->piers) {
+                    const glm::vec2 root{pier.root.x, pier.root.z}, across{-pier.way.y, pier.way.x};
+                    t.sim.prefetch({root.x, 0.0f, root.y}, true);
+                    for (double time = 1000.0; time < 1300.0; time += 0.5) {
+                        t.sim.sea->setTime(time);
+                        for (float s = 2.0f; s < pier.length; s += 6.0f)
+                            for (const float side : {-pier.half, 0.0f, pier.half}) {
+                                const glm::vec2 p = root + pier.way * s + across * side;
+                                const SeaSample w = t.sim.sea->sample(p, 0.0f);
+                                if (w.bed > -0.2f) continue; // on the beach
+                                over.push_back(w.height - pier.root.y), highest = std::max(highest, w.height);
+                            }
+                    }
+                }
+            }
+        if (over.empty()) return 1.0f;
+        const size_t wet = static_cast<size_t>(std::ranges::count_if(over, [](float h) { return h > -0.05f; }));
+        std::ranges::sort(over);
+        const float share = static_cast<float>(wet) / static_cast<float>(over.size());
+        std::printf("  %s: highest wave %.2f m, 999 in 1000 below %.2f m, %.3f %% reach the deck\n", weatherModeName(weather), d(highest), d(highest - over.back() + over[over.size() * 999 / 1000]), d(100.0f * share));
+        return share;
+    };
+    { // Out at sea they are as large as ever
+        SessionConfig c;
+        c.sea.weather.mode = c.sea.weather.previous = WeatherMode::Clear;
+        Tank t(c);
+        const Island home = *t.sim.world->islandInCell(0, 0);
+        float near = 0.0f, far = 0.0f;
+        for (const float out : {60.0f, 120.0f, 200.0f, 300.0f, 450.0f, 600.0f}) {
+            const glm::vec2 p = home.square + home.villageDir * (out + 60.0f);
+            t.sim.prefetch({p.x, 0.0f, p.y}, true);
+            double sum = 0.0;
+            int n = 0;
+            for (double time = 1000.0; time < 1400.0; time += 0.5)
+                for (const float aside : {-30.0f, 0.0f, 30.0f}) {
+                    t.sim.sea->setTime(time);
+                    const auto h = static_cast<double>(t.sim.sea->sample(p + aside * glm::vec2(home.villageDir.y, -home.villageDir.x), 0.0f).height);
+                    sum += h * h, ++n;
+                }
+            const auto high = static_cast<float>(4.0 * std::sqrt(sum / n)); // significant height
+            std::printf("  %.0f m out: waves of %.2f m\n", d(out), d(high));
+            (out < 100.0f ? near : far) = high;
+        }
+        check(far > 1.6f * near, "the further out, the higher the waves");
+    }
+    check(measure(WeatherMode::Clear) < 0.0001f, "on a calm day the waves stay below the piers");
+    check(measure(WeatherMode::Rain) < 0.01f, "in the rain almost always");
+    check(measure(WeatherMode::Storm) > 0.0f, "in a storm they break over them");
+}
 
 // A cabin of one's own grows by a bedroom and a floor, with the others looking on
 void houseExtension() {
@@ -9712,6 +9779,13 @@ void sharedHomestead() {
         check(h.felled().size() == 1 && std::abs(sim.world->height(hole) - there) < 0.011f, "the hole and the stump too");
         check(sim.colliders->layout(island)->piers.size() == 1, "and the pier");
     });
+    { // Piers were lower once
+        WorldSave low = save, high;
+        const auto deck = [](const Built& p) { return p.spec().footing == Footing::Deck; };
+        size_t piers = 0;
+        for (Built& p : low.land.lands.front().pieces) if (deck(p)) p.position.y = 1.15f, ++piers;
+        check(piers > 0 && decodeWorldSave(encodeWorldSave(low, 22), high) == LoadResult::Loaded && std::ranges::all_of(high.land.lands.front().pieces, [&](const Built& p) { return !deck(p) || std::abs(p.position.y - kPierDeck) < 0.001f; }), "the piers of older worlds come up");
+    }
     std::vector<uint8_t> old = encodeWorldSave(save, 11);
     check(decodeWorldSave(old, loaded) == LoadResult::Loaded && loaded.land.lands.empty(), "worlds from before that can be read");
 }
@@ -11529,7 +11603,7 @@ void homesteadTrade() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"house_plans", housePlans}, {"house_extension", houseExtension}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"house_plans", housePlans}, {"dry_piers", dryPiers}, {"house_extension", houseExtension}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
                                                         {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"sail_orders", sailOrders}, {"pushing_off", [] { pushingOff("sloop"); }}, {"pushing_off_galleon", [] { pushingOff("galleon"); }}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
     bool any = false;

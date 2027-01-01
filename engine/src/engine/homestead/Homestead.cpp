@@ -64,6 +64,8 @@ void harbour(LayoutContext& ctx, std::vector<Section> sections, const Homestead&
                 return std::abs(glm::dot(d, o.way)) < 0.5f * kPierSection + margin && std::abs(glm::dot(d, glm::vec2(-o.way.y, o.way.x))) < kPierHalf + margin;
             });
         };
+        // Up from the beach, unless it is nearly as high there. All the way from wherever it began before piers were made higher
+        if (const float ground = ctx.height(root - way * 0.4f); ground < kPierDeck - 0.35f && ground > -0.3f && !joined(root - way * 0.5f, 0.0f)) ctx.place(PropKind::PierSteps, {root.x, kPierDeck, root.y}, std::atan2(way.x, way.y));
         for (const float side : {1.0f, -1.0f}) {
             // Bollards on both edges where there is water, a ladder now and then
             for (int i = 0; i < count; ++i) {
