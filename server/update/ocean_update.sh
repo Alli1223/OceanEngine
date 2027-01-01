@@ -67,7 +67,8 @@ if [[ $commit != "$(saved built)" ]] || $force; then
     as_builder git -C "$SOURCE" checkout -q --force --detach "$commit"
     cd "$SOURCE"
     as_builder rm -rf build/server/bin # if a program changes its name, the old one must not pass for the new
-    build() { as_builder cmake --preset server && as_builder cmake --build --preset server -j "$1"; }
+    # Without debug information, which takes most of the disk space and much of the memory.
+    build() { as_builder cmake --preset server -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='-O2 -DNDEBUG' && as_builder cmake --build --preset server -j "$1"; }
     # The second time one file at a time: perhaps the memory did not last.
     if ! build "$JOBS" > "$STATE/build.log" 2>&1 && ! build 1 > "$STATE/build.log" 2>&1; then
         tail -n 25 "$STATE/build.log" >&2
