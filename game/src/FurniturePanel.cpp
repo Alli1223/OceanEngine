@@ -54,9 +54,9 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
     std::vector<Piece> pieces;
     for (size_t t = 0; t < itemTypes().size(); ++t) {
         const ItemType& type = itemTypes()[t];
-        if (!type.furniture()) continue;
+        if (!type.furniture() && (shop || !type.kept())) continue;
         const auto id = static_cast<uint8_t>(t);
-        const FurniturePiece& piece = kPieces[static_cast<size_t>(type.piece)];
+        const FurniturePiece& piece = kPieces[static_cast<size_t>(std::max<int>(type.piece, 0))];
         const auto stored = std::ranges::find(a.store, id, &Stored::type);
         const int owned = stored != a.store.end() ? stored->count : 0;
         if (shop ? piece.price == 0 && owned == 0 : owned == 0) continue;
@@ -64,7 +64,7 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
         pieces.push_back({id, owned});
     }
     if (!shop && pieces.empty()) {
-        draw.text({r.lo.x, r.lo.y + 30.0f}, "It is empty. Buy furniture from the seller in a village square, or put away something from the ship: take the hammer (4), pick it up and press X.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
+        draw.text({r.lo.x, r.lo.y + 30.0f}, "It is empty. Buy furniture from the seller in a village square, or put away something from the ship: take the hammer (4), pick it up and press X. Goods in your arms go into the hold with X as well.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
         return order;
     }
     constexpr float kRow = 42.0f;
@@ -72,9 +72,11 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
     Rect rows = list.rows;
     for (const auto& [id, owned] : pieces) {
         const Ui::Scope item(ui, id);
-        const FurniturePiece& piece = kPieces[static_cast<size_t>(itemTypes()[id].piece)];
+        const FurniturePiece& piece = kPieces[static_cast<size_t>(std::max<int>(itemTypes()[id].piece, 0))];
         Rect row = rows.cutTop(kRow);
-        if (!m_shown || (ui.mouse() && row.contains(*ui.mouse()) && r.contains(*ui.mouse()))) m_shown = id;
+        if (!itemTypes()[id].furniture()) {
+            if (m_shown == id) m_shown.reset();
+        } else if (!m_shown || (ui.mouse() && row.contains(*ui.mouse()) && r.contains(*ui.mouse()))) m_shown = id;
         if (const float lit = ui.ease(ui.id("row"), m_shown == id ? 1.0f : 0.0f, 18.0f); lit > 0.01f) draw.box(row.inset(0.0f, 1.0f), {190, 124, 44, static_cast<int>(105.0f * lit)}, 5.0f);
         const float y = row.centre().y;
         const TextStyle plain{.size = 20.0f, .color = kInk};

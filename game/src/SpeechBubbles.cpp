@@ -47,6 +47,10 @@ std::vector<SpeechBubbles::Voice> SpeechBubbles::follow(const GameClient& client
         it->second = {0, std::move(text), h.id, client.viewTime()};
         voices.push_back({worldPose(body->state, client.boats()).position + glm::vec3(0.0f, 1.4f, 0.0f), 0.80f + 0.012f * static_cast<float>(h.key % 32), h.saying.topic == CrewTopic::Sight || h.mischief == Mischief::Alarm ? 1.3f : 0.9f});
     }
+    if (const Homestead* land = client.homestead())
+        for (const Settler& s : land->settlers)
+            if (const auto said = settlerRemark(*land, s, client.viewTime()); said && std::exchange(m_said[s.id], said->since) != said->since)
+                voices.push_back({s.position(client.viewTime()) + glm::vec3(0.0f, 1.4f, 0.0f), 0.80f + 0.012f * static_cast<float>(s.seed % 32), 0.8f});
     const auto town = townAround(client);
     if (!town) {
         m_bubbles.clear();
@@ -126,6 +130,20 @@ void SpeechBubbles::draw(Ui& ui, const GameClient& client, const FlyCamera& came
             const float distance = glm::length(top - camera.position());
             if (clip.w < 0.2f || distance > kReadable) continue;
             bubble(ui, b, {(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y}, distance, client.viewTime(), kSayingSeconds);
+        }
+    }
+    if (const Homestead* land = client.homestead()) { // the villagers of their own
+        const glm::vec2 screen = ui.screen();
+        const glm::mat4 viewProj = camera.projection(screen.x / screen.y) * camera.view();
+        for (const Settler& s : land->settlers) {
+            const auto said = settlerRemark(*land, s, client.viewTime());
+            if (!said) continue;
+            const SettlerBody body = bodyOf(s, client.viewTime());
+            const glm::vec3 top = body.state.position + glm::vec3(0.0f, 1.95f, 0.0f);
+            const glm::vec4 clip = viewProj * glm::vec4(top, 1.0f);
+            const float distance = glm::length(top - camera.position());
+            if (clip.w < 0.2f || distance > kReadable) continue;
+            bubble(ui, {0, said->text, s.id, said->since}, {(clip.x / clip.w * 0.5f + 0.5f) * screen.x, (clip.y / clip.w * 0.5f + 0.5f) * screen.y}, distance, client.viewTime(), kRemarkSeconds);
         }
     }
     const auto town = townAround(client);

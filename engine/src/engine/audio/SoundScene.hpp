@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/items/AnimalVoice.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/boats/Boat.hpp"
 #include "engine/core/Hash.hpp"
@@ -37,7 +38,11 @@ struct SoundPerson {
     uint8_t id = 0;
     PlayerState state;
     bool self = false;
-    bool plays = false, dances = false; // the concertina on deck, and to it
+    bool dances = false;
+    bool hits = false; // something to fell or to break is in reach of their axe or pickaxe
+    int instrument = -1; // that they play: index into instruments() (items/Music.hpp)
+    uint8_t tune = 0;
+    double since = 0.0;
 };
 
 // What there is to hear about, this frame. Everything is read off the state the
@@ -65,6 +70,7 @@ struct SoundScene {
     glm::vec2 windDirection{1.0f, 0.0f};
     Lightning lightning;
     float night = 0.0f; // 0..1
+    std::span<const NearAnimal> animals = {}; // in their pens, and pets
     std::optional<glm::vec3> music; // the gramophone of a festival nearby
 
     // --- Worked out by the Soundscape, for the layers to share
@@ -91,6 +97,7 @@ struct Loop {
     VoiceId voice = 0;
     float quiet = 0.0f; // seconds
     int variant = 0;
+    float from = -1.0f; // seconds into it, where it begins; < 0: anywhere
 };
 
 // What layers play on. Takes care of distance, direction, walls, and of picking

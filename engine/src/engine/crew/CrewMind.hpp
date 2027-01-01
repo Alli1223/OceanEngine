@@ -60,6 +60,7 @@ public:
     void condemn(uint8_t id) { m_minds[id].plank = true, m_minds[id].stage = 0, m_minds[id].clock = 0.0f; } // likewise: over the plank
     void upset(uint8_t id, uint8_t hunger) { m_minds[id].hunger = 0.01f * static_cast<float>(hunger); }
 
+    void tire(uint8_t id, uint8_t tired, bool starving = false) { m_minds[id].tired = 0.01f * static_cast<float>(tired); if (starving) m_minds[id].hunger = 1.0f, m_minds[id].starved = 1e3f; } // likewise
     void cheer(uint8_t id, float mood) { m_minds[id].mood = mood; }                    // likewise: how happy they are
     void longFor(uint8_t id, const CrewWish& wish) { if (Hand* h = hand(id)) h->wish = wish; } // likewise
     void drill(uint8_t id, CrewTask task, uint8_t practice) { if (Hand* h = hand(id)) h->practice[static_cast<size_t>(task)] = practice; } // likewise
@@ -97,7 +98,8 @@ private:
         std::vector<glm::vec3> way;
         size_t at = 0;
         glm::vec3 goal{1e9f}, last{0.0f};
-        float stuck = 0.0f, sinceLast = 0.0f, retry = 0.0f;
+        float stuck = 0.0f, sinceLast = 0.0f, retry = 0.0f; // seconds without getting any further; until they look for a way again
+        float ahead = 1e9f;               // metres: the least that has been left of the way
         // What they are at
         int stage = 0;
         float clock = 0.0f, wait = 0.0f, pause = 0.0f;
@@ -112,8 +114,15 @@ private:
         bool under = false; // way: the navigator has the ship moving
         // How they are
         float mood = 0.7f, hunger = 0.0f, trouble = 0.0f, calm = 120.0f, good = 0.0f, said = 0.0f, adrift = 0.0f;
+        float tired = 0.0f, starved = 0.0f; // the latter: seconds with nothing in their stomach
+        enum class Spent : uint8_t { No, Tired, Hungry } spent = Spent::No; // in their room until that is better
+        bool dining = false, served = false; // it is dinner time, and they have come; they have eaten
         float misled = 0.0f; // seconds left of their mischief
         bool eating = false, plank = false;
+        // In the galley
+        bool batch = false; // cooking what is in the fish chest, until it is empty
+        bool meal = false;  // what they carry is for themselves
+        uint16_t box = 0;   // the chest they are taking a fish to
         // Work
         int leak = -1, gun = -1;
         bool pumping = false;
@@ -182,8 +191,17 @@ private:
     void navigate(Act& a);
     void sails(Act& a);
     void galley(Act& a);
+    const Fitting* larderFor(const Act& a, bool raw) const;
+    std::optional<std::pair<uint16_t, uint8_t>> fireNear(const Act& a) const;
+    bool before(Act& a, const Fitting& chest); // true: they stand there and look at it
     void lookout(Act& a);
     void relax(Act& a);
+    std::optional<std::pair<uint16_t, uint8_t>> bedOf(const Act& a) const;
+    void wearOut(Hand& hand, Mind& mind, const Around& around, float dt);
+    void retire(Act& a);
+    bool dine(Act& a); // false: they have something else to do
+    void serve(Hand& hand, Mind& mind, const Around& around);
+    bool heaveTo(Act& a); // true: the ship can be left to herself
     bool eat(Act& a); // false: there is nothing
     void misbehave(Act& a);
     bool walkPlank(Act& a);
@@ -240,6 +258,8 @@ private:
     bool m_helmTaken = false;           // by a player
     bool m_atRopes = false;             // likewise
     std::vector<uint8_t> m_castOff;
+    bool m_dinner = false;              // it is time
+    int m_plates = 0;                   // left of the fish on the table
     bool m_alarm = false;               // she takes in water
     std::optional<Broadside> m_broadside;
     std::vector<glm::vec3> m_trail;     // where the captain has walked ashore, metre by metre

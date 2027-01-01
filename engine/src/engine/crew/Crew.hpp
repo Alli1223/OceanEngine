@@ -56,12 +56,13 @@ enum class Mischief : uint8_t { None, Nap, Bell, Raid, Alarm, Count };
 // What they are doing at the moment: for the board
 enum class CrewDoing : uint8_t { Idle, ComingAboard, CastingOff, Weighing, Setting, Steering, Anchoring, WaitingForMark, WaitingForCaptain, HelmTaken, Trimming, Furling,
                                  Fishing, Cooking, Stowing, LarderFull, Climbing, LookingOut, Eating, Sleeping, Strolling, Resting, Misbehaving, Plank, Overboard,
-                                 Patching, Bailing, Pumping, AllSound, Loading, GunsReady, Firing, Following, Digging, Carrying, Gathering, Chatting, Quarrelling, Sulking, Playing, Dancing, Striking, Castaway, Count };
+                                 Patching, Bailing, Pumping, AllSound, Loading, GunsReady, Firing, Following, Digging, Carrying, Gathering, Chatting, Quarrelling, Sulking, Playing, Dancing, Striking, Castaway,
+                                 Retiring, Starving, Dining, Count };
 const char* doingWords(CrewDoing doing);
 
 // Something they say, over their heads for everybody to read.
 enum class CrewTopic : uint8_t { Hired, Task, Idle, Hungry, Meal, NoFood, Storm, Sight, Mischief, Scolded, PlankPlea, LastWords, NoMark, SettingOff, Arrived, HelmTaken, Caught, FoodReady, Greeting, Shocked,
-                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Count };
+                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Tired, Starving, Dinner, Plate, Count };
 struct CrewSaying {
     CrewTopic topic = CrewTopic::Idle;
     uint8_t about = 0;  // the CrewTask, SightKind or Mischief it is about
@@ -91,6 +92,7 @@ struct Hand {
     Mischief mischief = Mischief::None;
     uint8_t mood = 70;    // 0..100
     uint8_t hunger = 0;   // 0..100, and hungry from 60
+    uint8_t tired = 0;    // 0..100: with that they go to bed, whatever they have been told to do
     uint8_t strikes = 0;  // how often they have misbehaved, less what is forgotten
     CrewSaying saying;
     std::array<uint8_t, kCrewTasks> practice{}; // 0..100, at each task
@@ -167,6 +169,17 @@ struct Bunk {
     uint8_t use = 0;      // index into uses()
 };
 std::vector<Bunk> bunksOf(std::span<const Fitting> fittings);
+// Where the crew eats together: the places to sit at the table with the most of them, the nearest first. None: on deck.
+struct Mess {
+    glm::vec3 table{0.0f};
+    std::vector<Bunk> seats;
+};
+std::optional<Mess> messOf(std::span<const Fitting> fittings);
+inline constexpr double kDinnerFrom = 17.25, kDinnerTo = 19.0; // o'clock
+// The room of their own, on ships with enough of them for a full crew
+const Cabin* cabinOf(const BoatType& type, uint8_t hand);
+// Where they sleep: in there, or else in the bunk that is theirs. Not in one of `but` (Fitting::id).
+std::optional<Bunk> bedOf(const BoatType& type, std::span<const Fitting> fittings, uint8_t hand, std::span<const uint16_t> but = {});
 
 // PlayerInput::target with Order::AssignHand
 constexpr uint8_t assignment(uint8_t hand, CrewTask task) { return static_cast<uint8_t>((hand - kFirstHand) << 4 | static_cast<uint8_t>(task)); }

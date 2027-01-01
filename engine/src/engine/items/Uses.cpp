@@ -85,6 +85,8 @@ std::vector<FurnitureUse> makeUses() {
     // Trades
     stand(F::Anvil, "hammer at the anvil", M::Forge, 0.36f, PropKind::Hammer);
     stand(F::Loom, "weave", M::Weave, 0.36f);
+    stand(F::Millstone, "turn the millstone", M::Stir, 0.30f), all.back().round = true;
+    all.push_back({std::nullopt, PropKind::SawBench, "saw boards", S::Foot, M::Rummage, {0.28f, 0.0f, 0.74f}, kBack});
     return all;
 }
 
@@ -155,12 +157,15 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
         const auto island = sim.world->nearestIsland({p.position.x, p.position.z}, 100.0f);
         const auto village = island ? sim.colliders->layoutIfReady(*island) : nullptr; // camps have a fire too
         if (!village) return {};
+        for (const IslandLayout::Furnished& f : village->furniture)
+            if (near(f.piece.at, 3.6f)) pieces.push_back({f.piece.kind, PropKind::Count, f.piece.at, f.piece.yaw, furnitureExtent(f.piece.kind, f.piece.variant), f.piece.variant});
         for (const PlacedProp& prop : village->props) {
             const vec3 at{prop.instance.positionScale};
             if (glm::length(glm::vec2(at.x - p.position.x, at.z - p.position.z)) > 14.0f) continue;
             const float yaw = 2.0f * std::atan2(prop.instance.rotation.y, prop.instance.rotation.w);
             if (prop.kind == PropKind::TownBench && near(at, 3.0f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.80f, 0.90f, 0.25f}});
             if (prop.kind == PropKind::Campfire && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.45f, 0.70f, 0.45f}});
+            if (prop.kind == PropKind::SawBench && near(at, 3.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {0.98f, 0.95f, 0.30f}});
             if (prop.kind == PropKind::HotSpring && near(at, 4.4f)) pieces.push_back({std::nullopt, prop.kind, at, yaw, {1.9f, 0.50f, 1.9f}});
             const HouseType* house = houseType(prop.kind);
             if (!house) continue;
@@ -178,6 +183,19 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
         float score;
     };
     std::vector<Candidate> found;
+    // Benches and stools have no back: one sits down facing the table, on whichever side of it they stand
+    const auto tableBehind = [&](const FurnitureUse& u, vec3 at, float yaw) {
+        if (u.kind != Furniture::Bench && u.kind != Furniture::Stool) return false;
+        bool behind = false;
+        for (const Piece& t : pieces) {
+            if ((t.kind != Furniture::MessTable && t.kind != Furniture::TeaTable) || std::abs(t.at.y - at.y) > 1.0f) continue;
+            const vec3 to = turned(t.at - at, -yaw);
+            if (std::abs(to.x) > 1.5f || std::abs(to.z) > 1.3f) continue;
+            if (to.z > 0.0f) return false;
+            behind = true;
+        }
+        return behind;
+    };
     for (const Piece& piece : pieces)
         for (size_t i = 0; i < uses().size(); ++i) {
             const FurnitureUse& u = uses()[i];
@@ -188,7 +206,9 @@ std::vector<UsePlace> findUses(const PlayerState& p, std::span<const FittedBoat>
             if (glm::length(glm::vec2(to.x, to.z)) > kReachOut || aim < kAim) continue;
             const auto wall = castRay(solids, gaze.eye, to / std::max(away, 1e-3f), away);
             if (wall && wall->distance < away - std::hypot(piece.size.x, piece.size.z) - 0.25f) continue; // on the other side of something
-            found.push_back({{static_cast<uint8_t>(i), piece.at + turned(u.at, yaw), std::remainder(yaw + u.yaw, glm::two_pi<float>()), aim}, &u, aim - 0.04f * away});
+            const vec3 at = piece.at + turned(u.at, yaw);
+            const float faces = yaw + u.yaw + (tableBehind(u, at, yaw + u.yaw) ? glm::pi<float>() : 0.0f);
+            found.push_back({{static_cast<uint8_t>(i), at, std::remainder(faces, glm::two_pi<float>()), aim, piece.at}, &u, aim - 0.04f * away});
         }
     if (found.empty()) return {};
     std::ranges::stable_sort(found, std::ranges::greater{}, &Candidate::score);

@@ -64,7 +64,7 @@ void Mixer::apply(const Command& c) {
             if (loud < least) least = loud, best = &v;
         }
         *best = Voice{.id = c.voice, .data = c.data, .group = c.group, .state = c.state, .pitch = c.state.pitch};
-        if (c.data->loop) best->at = static_cast<double>(hash32(c.voice) % static_cast<uint32_t>(c.data->length));
+        if (c.data->loop) best->at = c.state.from >= 0.0f ? std::fmod(static_cast<double>(c.state.from) * 48000.0, static_cast<double>(c.data->length)) : static_cast<double>(hash32(c.voice) % static_cast<uint32_t>(c.data->length));
         else best->fade = 1.0f;
         return;
     }

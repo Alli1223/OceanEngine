@@ -6,6 +6,7 @@
 #include "Paper.hpp"
 
 #include <cstdint>
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,6 +35,8 @@ struct MapPicture {
     std::vector<Span> spans;
     std::vector<Mark> marks;
 };
+
+inline constexpr std::array<const char*, 12> kToolKeys{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="}; // for Tool
 
 // Everything on the screen that has to do with things, maps and gold.
 class AdventureHud {

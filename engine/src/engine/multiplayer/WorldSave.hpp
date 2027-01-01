@@ -2,6 +2,7 @@
 
 #include "engine/boats/Boat.hpp"
 #include "engine/crew/Crew.hpp"
+#include "engine/homestead/Homesteads.hpp"
 #include "engine/items/Adventure.hpp"
 
 #include <cstdint>
@@ -20,7 +21,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 11; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands
+inline constexpr uint32_t kWorldSaveVersion = 17; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are
 
 struct WorldSave {
     std::string name; // given by the player who hosts it; servers have none
@@ -32,6 +33,7 @@ struct WorldSave {
     bool shipChosen = true; // the first of them, by a player
     AdventureSave adventure;
     CrewBook crew;
+    HomesteadSave land; // islands of their own, trees that are gone, and where somebody has dug
 };
 
 std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version = kWorldSaveVersion); // older versions: for tests

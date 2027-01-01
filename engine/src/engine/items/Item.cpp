@@ -16,7 +16,7 @@ namespace ocean {
 namespace {
 constexpr float kGravity = 9.81f;
 
-BodyShape shapeOf(const ItemType& type, float fall, float dt) { return {type.radius, type.height, 0.06f + 1.5f * std::max(fall, 0.0f) * dt}; }
+BodyShape shapeOf(const ItemType& type, float fall, float dt) { return {type.radius, type.height, (type.pet ? 0.34f : 0.06f) + 1.5f * std::max(fall, 0.0f) * dt}; }
 
 void rub(glm::vec3& v, float amount) { // friction along the ground
     const float speed = glm::length(glm::vec2(v.x, v.z));
@@ -37,6 +37,16 @@ bool settle(Body& body, float ground) {
 glm::vec3 worldPosition(const ItemState& item, std::span<const BoatState> boats) {
     const BoatState* boat = item.boat ? findBoat(boats, item.boat) : nullptr;
     return boat ? boat->toWorld(item.position) : item.position;
+}
+
+glm::vec3 wagonSpot(const PlayerState& by, const SeaSurface& sea, const WorldGenerator& world) {
+    const ItemType& type = itemTypes()[by.carrying ? by.carrying - 1u : 0u];
+    glm::vec3 spot = by.position + (type.wagon ? type.wagon->ahead() : 1.0f) * glm::vec3(std::sin(by.yaw), 0.0f, std::cos(by.yaw));
+    if (by.boat || by.mode == PlayerMode::Climb) return spot;
+    const glm::vec2 xz{spot.x, spot.z};
+    if (by.mode == PlayerMode::Swim) spot.y = sea.height(xz) - type.draught; // it floats
+    else if (const float ground = world.height(xz); std::abs(world.height({by.position.x, by.position.z}) - by.position.y) < 0.35f && std::abs(ground - by.position.y) < 0.9f) spot.y = ground; // not on a pier
+    return spot;
 }
 
 void changeFrame(ItemState& item, uint16_t id, std::span<const BoatState> boats) {

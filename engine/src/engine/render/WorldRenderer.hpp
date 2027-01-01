@@ -23,6 +23,8 @@
 
 #include <array>
 #include <span>
+#include <optional>
+#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -243,6 +245,8 @@ private:
     // Terrain height and wave travel time to the shore around the camera (for the ocean's shoaling, caustics, fog).
     std::shared_ptr<const WorldGenerator> m_world;
     std::unique_ptr<AsyncHeightfield> m_regionJob;
+    uint64_t m_editsSeen = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_dug; // the land in the region was changed then, and it has not been made anew
     glm::vec4 m_regionInfo{0.0f};
     glm::vec4 m_pendingRegionInfo{0.0f};
     std::shared_ptr<std::vector<uint64_t>> m_pendingShoreMap; // written by the region job

@@ -19,45 +19,6 @@ namespace {
 
 constexpr float kHandRow = 206.0f, kTaskRow = 48.0f, kPurse = 44.0f, kNoticeRow = 92.0f, kFace = 26.0f;
 
-Color onScreen(glm::vec4 linear) {
-    const auto channel = [](float v) { return static_cast<uint8_t>(std::lround(255.0f * std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.2f))); };
-    return Color(channel(linear.x), channel(linear.y), channel(linear.z));
-}
-std::string capital(std::string words) {
-    if (!words.empty()) words[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(words[0])));
-    return words;
-}
-
-// Their head in a round frame, in their own colours. Happy or not: 0..1.
-void portrait(Canvas& draw, glm::vec2 at, float r, const Appearance& look, float mood) {
-    const auto paints = paintsOf(look);
-    const auto of = [&](Paint p) { return onScreen(paints[static_cast<size_t>(p)]); };
-    const Rect frame = Rect::around(at, {2.0f * r, 2.0f * r});
-    draw.circle(at, r + 3.0f, kDarkWood);
-    draw.circle(at, r, Color(150, 186, 190));
-    draw.pushClip(frame);
-    draw.box(Rect::around(at + glm::vec2(0.0f, 0.98f * r), {1.36f * r, 0.80f * r}), of(Paint::Top), 0.3f * r);
-    const glm::vec2 head = at + glm::vec2(0.0f, 0.02f * r);
-    const bool hat = look[Feature::Hat] != 0;
-    if (look[Feature::Hair] != 0) draw.circle(head - glm::vec2(0.0f, 0.10f * r), 0.56f * r, of(Paint::Hair));
-    draw.circle(head + glm::vec2(0.0f, 0.06f * r), 0.47f * r, of(Paint::Skin));
-    if (look[Feature::Beard] != 0) draw.box(Rect::around(head + glm::vec2(0.0f, 0.40f * r), {0.62f * r, 0.32f * r}), of(Paint::Hair), 0.15f * r);
-    if (hat) {
-        draw.box(Rect::around(head - glm::vec2(0.0f, 0.55f * r), {0.80f * r, 0.42f * r}), of(Paint::Hat), 0.18f * r);
-        draw.box(Rect::around(head - glm::vec2(0.0f, 0.36f * r), {1.24f * r, 0.13f * r}), of(Paint::Hat), 0.06f * r);
-    }
-    for (const float side : {-1.0f, 1.0f}) draw.circle(head + glm::vec2(side * 0.18f * r, 0.02f * r), 0.055f * r, kIron);
-    const float curve = 0.16f * r * (std::clamp(mood, 0.0f, 1.0f) - 0.45f); // of the mouth
-    glm::vec2 last{};
-    for (int i = 0; i <= 6; ++i) {
-        const float x = static_cast<float>(i) / 3.0f - 1.0f;
-        const glm::vec2 p = head + glm::vec2(0.17f * r * x, 0.26f * r + 2.0f * curve * (0.5f - x * x));
-        if (i) draw.line(last, p, kIron, 2.0f);
-        last = p;
-    }
-    draw.popClip();
-}
-
 void star(Canvas& draw, glm::vec2 at, float r, Color color) {
     std::array<glm::vec2, 10> points;
     for (size_t i = 0; i < points.size(); ++i) {
@@ -145,8 +106,9 @@ std::optional<uint16_t> CrewPanel::hand(Ui& ui, const GameClient& client, Rect r
         draw.text({gauges.lo.x + 34.0f, y}, name, {.size = 15.0f, .color = kFaded, .align = 1.0f});
         gauge(draw, {gauges.lo.x + 78.0f, y}, 34.0f, 0.0f, full, color);
     };
-    share(line, "mood", 0.01f * static_cast<float>(h.mood), h.mood < 35 ? kRed : Color(72, 128, 60));
-    share(line + 25.0f, "food", 1.0f - 0.01f * static_cast<float>(h.hunger), h.hunger > 60 ? kRed : Color(178, 124, 40));
+    share(line - 4.0f, "mood", 0.01f * static_cast<float>(h.mood), h.mood < 35 ? kRed : Color(72, 128, 60));
+    share(line + 15.0f, "food", 1.0f - 0.01f * static_cast<float>(h.hunger), h.hunger > 60 ? kRed : Color(178, 124, 40));
+    share(line + 34.0f, "rest", 1.0f - 0.01f * static_cast<float>(h.tired), h.tired > 75 ? kRed : Color(70, 104, 150));
     const bool mutiny = client.crew().mutiny;
     if (!plank) {
         Rect top = side.cutTop(29.0f);
@@ -160,7 +122,9 @@ std::optional<uint16_t> CrewPanel::hand(Ui& ui, const GameClient& client, Rect r
     }
     const Rect more = row.cutTop(24.0f);
     const std::string wish = h.wish.kind == CrewWish::Kind::None ? "" : capital(wishWords(h.wish, *client.world()));
-    draw.text({more.lo.x + 6.0f, more.centre().y}, wish.empty() ? company(client.crew(), h) : wish, {.size = 17.0f, .color = wish.empty() ? kFaded : kGilt});
+    const BoatState* home = client.boats().empty() ? nullptr : &client.boats().front();
+    const Cabin* cabin = home ? cabinOf(home->spec(), h.id) : nullptr;
+    draw.text({more.lo.x + 6.0f, more.centre().y}, (wish.empty() ? company(client.crew(), h) : wish) + (cabin ? ". Lives in " + cabin->name : ""), {.size = 17.0f, .color = wish.empty() ? kFaded : kGilt});
     if (!plank) {
         const BoatState* ship = client.boats().empty() ? nullptr : &client.boats().front();
         if (const auto task = tasks(ui, row, h, ship && !ship->spec().guns.empty(), !mutiny)) order = orderFor(Order::AssignHand, assignment(h.id, *task));

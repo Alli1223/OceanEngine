@@ -256,4 +256,72 @@ Clip catPurr(Rng& rng, int) {
             {}};
 }
 
+Clip goat(Rng& rng, int) { // narrower than a sheep, and shaking harder: "me-e-e-eh"
+    const float length = rng.range(0.55f, 0.95f), pitch = rng.range(270.0f, 360.0f), shake = rng.range(10.0f, 13.0f);
+    Samples out = silence(length);
+    Voice v;
+    White white(rng.next());
+    Filter a(880.0f, 4.0f), b(1850.0f, 4.5f), c(2900.0f, 4.0f), nose(320.0f, 1.2f);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const float x = static_cast<float>(i) / static_cast<float>(out.size()), t = seconds(i), tremble = std::sin(2.0f * kPi * shake * t) * step(0.08f, 0.22f, x);
+        const float s = v.saw(pitch * (0.90f + 0.14f * step(0.0f, 0.15f, x) - 0.16f * step(0.5f, 1.0f, x) + 0.05f * tremble)) + 0.10f * white();
+        if (i % 32 == 0) a.set(480.0f + 460.0f * step(0.03f, 0.16f, x), 4.0f);
+        const float open = step(0.04f, 0.16f, x);
+        out[i] = (a.band(s) + open * (0.75f * b.band(s) + 0.35f * c.band(s)) + 0.5f * (1.0f - open) * nose.band(s)) * step(0.0f, 0.06f, x) * (1.0f - step(0.70f, 1.0f, x)) * (1.0f + 0.65f * tremble);
+    }
+    return {out, {}};
+}
+Clip cow(Rng& rng, int) { // the lips closed at first: "mmm-ooooh"
+    const float length = rng.range(1.5f, 2.3f), pitch = rng.range(88.0f, 112.0f);
+    Samples out = silence(length);
+    Voice v, low;
+    White white(rng.next());
+    Filter a(330.0f, 3.0f), b(720.0f, 3.2f), c(2300.0f, 3.0f), chest(170.0f, 1.0f);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const float x = static_cast<float>(i) / static_cast<float>(out.size()), t = seconds(i);
+        const float f = pitch * (0.86f + 0.30f * step(0.05f, 0.45f, x) - 0.26f * step(0.68f, 1.0f, x) + 0.008f * std::sin(2.0f * kPi * 5.0f * t));
+        const float open = step(0.14f, 0.36f, x) * (1.0f - 0.7f * step(0.75f, 0.98f, x)), s = v.saw(f) + 0.25f * low.saw(0.5f * f) + 0.05f * white();
+        if (i % 32 == 0) a.set(250.0f + 230.0f * open, 3.0f), b.set(560.0f + 330.0f * open, 3.2f);
+        out[i] = (0.9f * chest.band(s) + a.band(s) + open * (0.7f * b.band(s) + 0.12f * c.band(s))) * step(0.0f, 0.10f, x) * (1.0f - step(0.80f, 1.0f, x)) * (0.55f + 0.45f * open);
+    }
+    return {out, {}};
+}
+Clip meow(Rng& rng, int variant) { // "mi-aow", or only a short "mrr?"
+    const bool small = variant % 3 == 0;
+    const float length = small ? rng.range(0.25f, 0.35f) : rng.range(0.55f, 0.9f), pitch = rng.range(480.0f, 640.0f);
+    Samples out = silence(length);
+    Voice v;
+    White white(rng.next());
+    Filter a(900.0f, 3.5f), b(2300.0f, 4.0f), nose(420.0f, 1.0f);
+    for (size_t i = 0; i < out.size(); ++i) {
+        const float x = static_cast<float>(i) / static_cast<float>(out.size()), t = seconds(i);
+        const float f = small ? pitch * (0.72f + 0.45f * step(0.1f, 0.9f, x)) * (1.0f + 0.07f * std::sin(2.0f * kPi * 27.0f * t)) : pitch * (0.80f + 0.42f * step(0.0f, 0.35f, x) - 0.45f * step(0.45f, 1.0f, x));
+        const float open = small ? 0.2f : step(0.10f, 0.40f, x) * (1.0f - 0.8f * step(0.6f, 1.0f, x)), s = v.saw(f) + 0.06f * white();
+        if (i % 32 == 0) a.set(620.0f + 700.0f * open, 3.5f), b.set(2700.0f - 900.0f * step(0.4f, 0.9f, x), 4.0f);
+        out[i] = (a.band(s) + 0.5f * b.band(s) + 0.6f * (1.0f - open) * nose.band(s)) * step(0.0f, 0.12f, x) * (1.0f - step(0.62f, 1.0f, x));
+    }
+    return {out, {}};
+}
+Clip bark(Rng& rng, int variant) { // "Wuff!", mostly twice
+    Samples out;
+    const float pitch = rng.range(185.0f, 235.0f);
+    float at = 0.0f;
+    for (int n = 0, count = variant % 3 == 0 ? 1 : variant % 3 + 1; n < count; ++n) {
+        const float length = rng.range(0.15f, 0.21f);
+        Samples one = silence(length + 0.03f);
+        Voice v;
+        White breath(rng.next());
+        Filter mouth(700.0f, 2.2f), front(1500.0f, 2.4f), chest(240.0f, 0.9f), air(3200.0f, 0.8f);
+        for (size_t i = 0; i < one.size(); ++i) {
+            const float t = seconds(i), x = t / length, w = breath();
+            const float s = v.saw(pitch * (1.0f + 0.75f * step(0.0f, 0.22f, x) - 0.95f * step(0.25f, 1.0f, x))) + 0.35f * w;
+            if (i % 32 == 0) mouth.set(450.0f + 560.0f * step(0.0f, 0.25f, x) - 420.0f * step(0.35f, 1.0f, x), 2.2f);
+            one[i] = std::tanh(1.6f * (mouth.band(s) + 0.6f * front.band(s) + 0.8f * chest.band(s) + 0.10f * air.band(w))) * step(0.0f, 0.05f, x) * (1.0f - step(0.35f, 1.0f, x));
+        }
+        mix(out, one, n ? 0.85f : 1.0f, at);
+        at += length + rng.range(0.10f, 0.22f);
+    }
+    return {out, {}};
+}
+
 } // namespace ocean::sounds

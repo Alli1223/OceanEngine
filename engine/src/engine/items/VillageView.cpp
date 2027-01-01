@@ -136,6 +136,13 @@ void ItemView::villagers(const AdventureState& adventure, std::span<const Person
             default: break;
             }
         }
+        // Music nearby: whoever has their hands free makes something of it
+        const bool idle = !held && !p.lying && !talking && !walking && !p.indoors && (stopped || p.doing == Doing::Chat || p.doing == Doing::Look || p.doing == Doing::Play || p.doing == Doing::Bench || p.doing == Doing::Rest || p.doing == Doing::Browse || p.doing == Doing::Garden);
+        if (const Gesture* g = idle ? gestureNear(m_gestures, p.position, time) : nullptr) act.hands = (sits || edge) && g->motion == Bow ? Wave : g->motion, act.handsTime = static_cast<float>(time - g->since - 0.9);
+        else if (const MusicAt* music = idle ? musicNear(m_music, p.position) : nullptr) {
+            act.hands = sits || edge ? Clap : movedBy(*music, v.seed), act.handsTime = static_cast<float>(std::fmod(std::max(time - music->since, 0.0), static_cast<double>(clip(act.hands).length)));
+            if (!sits && !edge) act.heading = std::atan2(music->at.x - p.position.x, music->at.z - p.position.z), act.rooted = true;
+        }
         if (act.hands == Hammer) held = PropKind::Hammer;
         if (act.hands == Forge) held = PropKind::Hammer;
 

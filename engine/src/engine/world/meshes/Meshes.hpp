@@ -10,6 +10,8 @@
 // 0 = close up, 1 = middle distance, 2 = far away (a few dozen triangles).
 namespace ocean {
 
+struct WagonType;
+
 enum class PropKind : uint16_t;
 enum class ShipStyle : uint8_t; // engine/boats/BoatType.hpp
 class MeshBuilder;
@@ -257,6 +259,38 @@ void meshNoticeBoard(MeshBuilder&);
 void meshCrewBoard(MeshBuilder&);
 void meshConcertinaEnd(MeshBuilder&);
 void meshConcertinaFold(MeshBuilder&);
+// Homestead.cpp
+void meshStockyard(MeshBuilder&);
+void meshStockBoard(MeshBuilder&);
+void meshTimberBundle(MeshBuilder&);
+void meshStoneBlocks(MeshBuilder&);
+void meshIronChest(MeshBuilder&);
+void meshAxe(MeshBuilder&);
+void meshPickaxe(MeshBuilder&);
+void meshChip(MeshBuilder&);
+void meshSaplingBed(MeshBuilder&);
+void meshWagon(MeshBuilder&, const WagonType&);
+void meshWagonWheel(MeshBuilder&, const WagonType&);
+void meshField(MeshBuilder&);
+void meshFieldWet(MeshBuilder&);
+void meshSprout(MeshBuilder&);
+void meshCrop(MeshBuilder&, int crop, bool ripe); // index into crops()
+void meshRainBarrel(MeshBuilder&);
+void meshCarrotCrate(MeshBuilder&);
+void meshCabbageCrate(MeshBuilder&);
+void meshWheatSheaf(MeshBuilder&);
+void meshSunflowerPail(MeshBuilder&);
+void meshTomatoCrate(MeshBuilder&);
+void meshPumpkinCrate(MeshBuilder&);
+void meshFlourSack(MeshBuilder&);
+void meshBreadBasket(MeshBuilder&);
+void meshPieTray(MeshBuilder&);
+void meshStewPot(MeshBuilder&, bool fiery);
+void meshHoneyCakes(MeshBuilder&);
+void meshPlankStack(MeshBuilder&);
+void meshToolCrate(MeshBuilder&);
+void meshClothesCrate(MeshBuilder&);
+void meshSawBench(MeshBuilder&);
 void meshJobBoard(MeshBuilder&);
 void meshRumKeg(MeshBuilder&);
 void meshFruitCrate(MeshBuilder&);
@@ -297,5 +331,26 @@ void meshRabbit(MeshBuilder&);
 void meshSheep(MeshBuilder&);
 void meshFirefly(MeshBuilder&);
 void meshHen(MeshBuilder&);
+
+// Livestock.cpp: of one's own island. Heads are apart, for they graze: their neck begins at 0
+void meshGoat(MeshBuilder&);
+void meshGoatHead(MeshBuilder&);
+void meshCow(MeshBuilder&);
+void meshCowHead(MeshBuilder&);
+void meshOwnSheep(MeshBuilder&, bool woolly);
+void meshOwnSheepHead(MeshBuilder&);
+void meshEgg(MeshBuilder&);
+void meshHenRun(MeshBuilder&);
+void meshPaddock(MeshBuilder&);
+void meshEggBasket(MeshBuilder&);
+void meshMilkChurn(MeshBuilder&);
+void meshPancakes(MeshBuilder&);
+void meshOmelette(MeshBuilder&);
+void meshHeart(MeshBuilder&);
+void meshHayHeap(MeshBuilder&);
+// Music (Instruments.cpp)
+void meshConcertina(MeshBuilder&), meshFiddle(MeshBuilder&), meshFiddleBow(MeshBuilder&), meshTinWhistle(MeshBuilder&), meshHandDrum(MeshBuilder&), meshDrumstick(MeshBuilder&), meshBandstand(MeshBuilder&);
+// Pets.cpp. which: of petTypes(); pose: standing, sitting, lying, and the tail by itself
+void meshPet(MeshBuilder&, int which, int pose);
 
 } // namespace ocean

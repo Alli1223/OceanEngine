@@ -148,6 +148,7 @@ struct Rooms {
         put(F::Counter, -6.38f, 9.4f, kStarboard, 1);
         put(F::Dresser, -6.45f, 11.1f, kStarboard);
         put(F::IceBox, -6.35f, 12.7f, kStarboard);
+        put(F::FishChest, -4.95f, 13.58f, kBack);
         both(F::ButcherBlock, 3.5f, 9.6f, kPort);
         put(F::CoffeePot, 3.5f, 9.3f, kStarboard, 0, 0.92f);
         put(F::Apples, 5.7f, 6.55f, 0.0f, 0);
@@ -350,7 +351,6 @@ struct Rooms {
         deck = kMain;
         put(F::FishingStep, 0.25f, -46.95f);
         put(F::RodRack, 1.95f, -47.2f);
-        put(F::FishChest, -1.85f, -47.1f);
         both(F::Plant, 2.9f, -45.7f, 0.0f, 2);
         for (const float z : {-31.8f, -29.4f}) both(F::Bench, 1.28f, z, kStarboard);
         both(F::Bench, 1.18f, 26.6f, kStarboard);

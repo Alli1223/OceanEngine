@@ -7,6 +7,8 @@
 #include "Widgets.hpp"
 #include "Wayfinding.hpp"
 
+#include <engine/items/Pet.hpp>
+#include <engine/homestead/Office.hpp>
 #include <engine/core/Hash.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
@@ -23,6 +25,8 @@
 #include <format>
 
 // Maps have north at the top: north is -Z, and the sun rises in the east, +X.
+#include <engine/homestead/Homestead.hpp>
+
 namespace game {
 
 using namespace ocean;
@@ -213,8 +217,8 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::CookedFish: text = me ? "Done to a turn!  (X to eat it)" : who + " has cooked " + fish(e.value); break;
         case EventKind::BurntFish: text = who + (me ? " have burnt " : " has burnt ") + fish(e.value); break;
         case EventKind::StillRaw: text = me ? "It is still raw" : ""; break;
-        case EventKind::Ate: text = !me ? "" : e.value & 0x100 ? "It tastes of charcoal" : "Delicious! You feel strong"; break;
-        case EventKind::SharedMeal: text = who + (me ? " share " : " shares ") + fish(e.value) + " with everybody. Delicious!"; break;
+        case EventKind::Ate: text = !me ? "" : e.value & kWasMeal ? "That was good! You feel strong" : e.value & 0x100 ? "It tastes of charcoal" : "Delicious! You feel strong"; break;
+        case EventKind::SharedMeal: text = who + (me ? " share " : " shares ") + (e.value & kWasMeal ? itemTypes()[std::min<size_t>(e.value & 0xff, itemTypes().size() - 1)].name : fish(e.value)) + " with everybody. Delicious!"; break;
         case EventKind::ChestFull: text = me ? "There is no room in it for another fish" : ""; break;
         case EventKind::ChestNotEmpty: text = me ? "There are still fish in it" : ""; break;
         case EventKind::RodsAllOut: text = me ? "Somebody else has that one" : ""; break;
@@ -257,6 +261,54 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         }
         case EventKind::SoldFinds: text = who + std::format(" {} it for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::AteFind: text = me ? "Delicious! You feel strong" : ""; break;
+        case EventKind::TreeFelled: text = me ? std::format("Timber!  {} to carry", e.value == 1 ? std::string("One bundle") : std::format("{} bundles", e.value)) : ""; break;
+        case EventKind::RockBroken: text = me ? std::format("It breaks: {} of stone", e.value == 1 ? std::string("one load") : std::format("{} loads", e.value)) : ""; break;
+        case EventKind::IslandClaimed: text = who + (me ? " claim " : " claims ") + "the island for the crew! There are plans in the main building"; break;
+        case EventKind::TooMuchLand: text = me ? "The crew has enough islands to look after" : ""; break;
+        case EventKind::CannotBuild: text = me ? obstacleText(static_cast<Obstacle>(e.value)) : ""; break;
+        case EventKind::ShipUnloaded: text = e.value == 0 ? (me ? "There was nothing to unload" : "") : who + std::format(" {} the ship: {} into the yard", me ? "unload" : "unloads", e.value); break;
+        case EventKind::YardSold: text = std::format("A trading ship has bought goods from your island: {} gold", e.value); break;
+        case EventKind::YardBought: text = std::format("A trading ship has brought goods to your island, for {} gold", e.value); break;
+        case EventKind::Harvested: {
+            const CropType& crop = crops()[std::min<size_t>(e.value & 0xff, crops().size() - 1)];
+            text = who + std::format(" harvest{} the {}: {}{}", me ? "" : "s", crop.name, (e.value >> 8) & 0x7f, e.value & kIntoTheYard ? ", carted to the yard" : " to carry");
+            break;
+        }
+        case EventKind::Tended: {
+            const LivestockType& kind = livestock()[std::min<size_t>(e.value & 0xff, livestock().size() - 1)];
+            const int count = (e.value >> 8) & 0x7f;
+            text = who + std::format(" {}{}: {}{}{}", kind.verb.substr(0, kind.verb.find(' ')), (me ? "" : "s") + (kind.together ? std::string(" the eggs") : " the " + kind.name), count == 1 ? "" : std::format("{} times ", count), itemTypes()[itemType(kind.item)].name, e.value & kIntoTheYard ? ", carted to the yard" : " to carry");
+            break;
+        }
+        case EventKind::BeastBought:
+        case EventKind::BeastBorn:
+            for (const Homestead& h : client.homesteads())
+                if (const Beast* b = h.beast(e.value)) text = e.kind == EventKind::BeastBorn ? std::format("A young {} is born on your island: {}", b->spec().name, b->name()) : std::format("{} the {} moves in", b->name(), b->spec().name);
+            break;
+        case EventKind::BeastSold: text = std::format("The {} goes to a good home", livestock()[std::min<size_t>(e.value, livestock().size() - 1)].name); break;
+        case EventKind::PenFed: text = me ? "They all come running" : ""; break;
+        case EventKind::PetStroked:
+        case EventKind::PetComes:
+        case EventKind::PetStays:
+            if (const ItemState* pet = client.item(e.value); pet && pet->spec().pet && me)
+                text = itemName(pet->type, pet->worth) + (e.kind == EventKind::PetComes ? " comes along" : e.kind == EventKind::PetStays ? " will wait here" : pet->spec().pet->dog ? " wags all over" : " purrs");
+            break;
+        case EventKind::BeastStroked: break;
+        case EventKind::Tipped: text = std::format("The people toss {} {} gold", me ? "you" : who, e.value); break;
+        case EventKind::WagonLoaded: text = e.value ? who + std::format(" load{} {} {} into the wagon", me ? "" : "s", e.value, e.value == 1 ? "thing" : "things") : ""; break;
+        case EventKind::WagonEmptied: text = who + std::format(" unload{} the wagon: {} into the {}", me ? "" : "s", e.value & 0xff, e.value & kIntoTheYard ? "yard" : "ship's store"); break;
+        case EventKind::WagonBought: text = who + std::format(" order{} {}: it waits in front of the yard", me ? "" : "s", e.value < itemTypes().size() ? itemTypes()[e.value].name : "a wagon"); break;
+        case EventKind::OfficeRebuilt: text = who + (me ? " have" : " has") + " the main building rebuilt" + (e.value < offices().size() ? std::format(": a {}", offices()[e.value].house) : ""); break;
+        case EventKind::Crafted: text = me && e.value < recipes().size() ? std::format("Done: {}. It is in the yard", recipes()[e.value].name) : ""; break;
+        case EventKind::SettlerCame:
+        case EventKind::SettlerLeft: {
+            const Settler* one = nullptr;
+            for (const Homestead& h : client.homesteads())
+                if (const Settler* s = h.settler(static_cast<uint8_t>(e.value))) one = s;
+            const std::string name = one ? one->name : "Somebody";
+            text = e.kind == EventKind::SettlerLeft ? name + " packs their things, and leaves your island" : one ? std::format("{} has come to live on your island, as a {}", name, settlerTrade(one->trade).name) : "Somebody has come to live on your island";
+            break;
+        }
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -516,7 +568,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
 
 // What there is to hold
 void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon", "Net"};
+    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon", "Net", "Axe", "Pickaxe", "Watering can"};
     static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
     Canvas& draw = ui.canvas;
     const AdventureState& a = client.adventure();
@@ -532,13 +584,19 @@ void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
         draw.shadow(slot, 8.0f, 8.0f, 0.45f);
         draw.surface(slot, {.material = Material::Wood, .fill = ocean::ui::mix(kDarkWood, kWood, up), .radius = 8.0f, .border = 1.8f + 1.0f * up, .edge = ocean::ui::mix(kIron, {232, 180, 86}, up), .seed = static_cast<float>(i) * 1.7f, .glow = 0.55f * up, .alpha = alpha});
         toolIcon(draw, static_cast<Tool>(i), slot.centre() + glm::vec2(1.0f, 2.0f), 0.31f * size, alpha);
-        draw.text(slot.lo + glm::vec2(5.0f, 9.0f), std::to_string(i + 1), {.size = 14.0f, .color = fade(kCream, alpha), .outline = 1.5f, .outlineColor = kIron});
+        draw.text(slot.lo + glm::vec2(5.0f, 9.0f), kToolKeys[i], {.size = 14.0f, .color = fade(kCream, alpha), .outline = 1.5f, .outlineColor = kIron});
         if (const size_t maps = a.hunts.size() + a.deliveries.size(); static_cast<Tool>(i) == Tool::Map && maps > 0) { // how many
             const glm::vec2 at = slot.hi - glm::vec2(5.0f, 6.0f);
             draw.circle(at, 9.5f, kIron);
             draw.circle(at, 8.0f, {190, 52, 30});
             draw.text(at, std::to_string(maps), {.size = 14.0f, .align = 0.5f});
         }
+        if (static_cast<Tool>(i) == Tool::WateringCan) // how full it is
+            if (const float full = static_cast<float>(client.predicted().canful) / kCanful; full > 0.0f) {
+                const Rect bar{{slot.lo.x + 6.0f, slot.hi.y - 7.0f}, {slot.hi.x - 6.0f, slot.hi.y - 3.0f}};
+                draw.box(bar, fade(kIron, 0.8f), 2.0f);
+                draw.box({bar.lo, {bar.lo.x + full * bar.width(), bar.hi.y}}, {110, 196, 220}, 2.0f);
+            }
         if (up > 0.02f) draw.text({x + 0.5f * size, slot.lo.y - 14.0f}, kTools[i], {.size = 17.0f, .color = fade(kGold, up), .align = 0.5f, .outline = 1.4f, .outlineColor = kIron});
         x += size + 6.0f;
     }

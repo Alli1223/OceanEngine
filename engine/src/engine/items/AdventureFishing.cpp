@@ -151,6 +151,24 @@ void Adventure::stowFish(uint8_t id, PlayerState& p, uint16_t fitting) {
     p.carrying = 0;
 }
 
+void Adventure::stockGalley(size_t cooked) {
+    if (m_ships.empty()) return;
+    FittedBoat& ship = m_ships.front();
+    const auto chest = std::ranges::find_if(ship.fittings, [](const Fitting& f) { return f.spec().furniture() && kPieces[static_cast<size_t>(f.spec().piece)].kind == Furniture::IceBox; });
+    if (chest == ship.fittings.end()) return;
+    if (!chest->worth) chest->worth = m_nextChest++, changed(ship);
+    for (size_t i = 0; i < cooked; ++i) m_tackle.larder.push_back({chest->worth, fishItem(FishKind::Cod), packFish(3.0f, Doneness::Cooked)});
+    ++m_tackle.revision;
+}
+
+bool Adventure::dishUp() {
+    const auto fish = std::ranges::find_if(m_tackle.larder, [](const Stowed& f) { return fishDone(f.worth) == Doneness::Cooked; });
+    if (fish == m_tackle.larder.end()) return false;
+    m_tackle.larder.erase(fish);
+    ++m_tackle.revision;
+    return true;
+}
+
 void Adventure::takeOffTheFire(uint8_t id, PlayerState& p, float done) {
     const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
     if (!p.carrying || fish == m_state.items.end() || !fish->spec().isFish()) return;
@@ -168,15 +186,17 @@ void Adventure::takeOffTheFire(uint8_t id, PlayerState& p, float done) {
 
 void Adventure::eat(uint8_t id, PlayerState& p, std::span<const BoatState> boats) {
     const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
-    if (p.use || !p.carrying || fish == m_state.items.end() || !fish->spec().isFish() || fishDone(fish->worth) == Doneness::Raw) return;
-    const bool good = fishDone(fish->worth) == Doneness::Cooked, shared = good && fishWeight(fish->worth) >= kShared;
-    const float lasts = good ? kMealSeconds : 10.0f;
+    if (p.use || !p.carrying || fish == m_state.items.end()) return;
+    const float meal = fish->spec().meal; // from the oven: there is always enough for everybody
+    if (meal <= 0.0f && (!fish->spec().isFish() || fishDone(fish->worth) == Doneness::Raw)) return;
+    const bool good = meal > 0.0f || fishDone(fish->worth) == Doneness::Cooked, shared = good && (meal > 0.0f || fishWeight(fish->worth) >= kShared);
+    const float lasts = meal > 0.0f ? meal : good ? kMealSeconds : 10.0f;
     p.fed = std::max(p.fed, lasts);
     bool company = false;
     if (shared)
         for (const Person& other : m_crew)
             if (other.id != id && glm::length(worldPose(*other.state, boats).position - worldPose(p, boats).position) < 9.0f) other.state->fed = std::max(other.state->fed, lasts), company = true;
-    tell(company ? EventKind::SharedMeal : EventKind::Ate, id, static_cast<uint16_t>(fish->spec().fish | (good ? 0 : 0x100)));
+    tell(company ? EventKind::SharedMeal : EventKind::Ate, id, meal > 0.0f ? static_cast<uint16_t>(kWasMeal | fish->type) : static_cast<uint16_t>(fish->spec().fish | (good ? 0 : 0x100)));
     m_state.items.erase(fish);
     p.carrying = 0;
 }

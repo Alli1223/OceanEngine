@@ -59,7 +59,7 @@ void CrewMind::restore(CrewBook book) {
     for (const Hand& h : m_book.hands) {
         Mind& m = m_minds[h.id];
         m.rng = Rng(hashCombine(h.key, 5));
-        m.mood = 0.01f * static_cast<float>(h.mood), m.hunger = 0.01f * static_cast<float>(h.hunger);
+        m.mood = 0.01f * static_cast<float>(h.mood), m.hunger = 0.01f * static_cast<float>(h.hunger), m.tired = 0.01f * static_cast<float>(h.tired);
     }
     m_told.clear();
     ++m_book.revision;
@@ -88,6 +88,7 @@ void CrewMind::hire(const Applicant& who, double time, std::optional<Temper> tem
     Mind& m = m_minds[h.id] = {};
     m.rng = Rng(hashCombine(who.key, 5));
     m.mood = h.character().cheer;
+    m.tired = 0.04f * static_cast<float>(h.id - kFirstHand); // they don't all go to bed at once
     say(h, CrewTopic::Hired, time);
     m_book.hands.push_back(std::move(h));
     ++m_book.revision;
@@ -109,7 +110,7 @@ void CrewMind::take(Hand& h, CrewTask task, double time) {
     h.doing = CrewDoing::Idle;
     Mind& m = m_minds[h.id];
     m.stage = 0, m.clock = m.wait = m.pause = 0.0f, m.piece.reset(), m.sail = -1, m.way.clear();
-    m.leak = m.gun = -1, m.pumping = false, m.partner = 0;
+    m.leak = m.gun = -1, m.pumping = false, m.partner = 0, m.batch = m.meal = false, m.box = 0;
     say(h, CrewTopic::Task, time, static_cast<uint8_t>(task));
 }
 
@@ -240,13 +241,33 @@ void CrewMind::layFloor(const BoatState& boat) {
         for (Solid& s : lifted) s.center.y += kLift;
         float half = 0.0f;
         for (const HullSection& s : type->hull.sections) half = std::max(half, s.halfBeam);
-        floor->map = std::make_unique<const WalkMap>(WalkMap::Site{{-half, type->hull.zMin()}, {half, type->hull.zMax()}, [](vec2) { return 0.0f; }, lifted, {}, {}, type->spawns.front() + vec3(0.0f, kLift, 0.0f), 0.17f, 0.54f});
+        floor->map = std::make_unique<const WalkMap>(WalkMap::Site{{-half, type->hull.zMin()}, {half, type->hull.zMax()}, [](vec2) { return 0.0f; }, lifted, {}, {}, type->spawns.front() + vec3(0.0f, kLift, 0.0f), 0.17f, 0.54f, 0.0f, BodyShape{}.step});
         floor->done = true;
     });
 }
 
 bool CrewMind::onDuty(CrewTask task) const {
-    return std::ranges::any_of(m_book.hands, [&](const Hand& h) { return h.task == task && h.mischief == Mischief::None && h.doing != CrewDoing::Overboard && h.doing != CrewDoing::Plank && h.doing != CrewDoing::Eating; });
+    return std::ranges::any_of(m_book.hands, [&](const Hand& h) { const auto m = m_minds.find(h.id);
+        return h.task == task && h.mischief == Mischief::None && h.doing != CrewDoing::Overboard && h.doing != CrewDoing::Plank && h.doing != CrewDoing::Eating && (m == m_minds.end() || m->second.spent == Mind::Spent::No); });
+}
+
+// Nobody works for ever, or on an empty stomach. Only whoever fishes and cooks goes on: the others depend on it.
+void CrewMind::wearOut(Hand& h, Mind& m, const Around& around, float dt) {
+    using Spent = Mind::Spent;
+    const bool asleep = h.doing == CrewDoing::Sleeping, work = h.task != CrewTask::Relax && m.spent == Spent::No;
+    m.tired = std::clamp(m.tired + (asleep ? -dt / kSleepSeconds : dt * (work ? 1.0f : 0.5f) / kAwakeSeconds), 0.0f, 1.0f);
+    m.starved = m.hunger > 0.98f ? m.starved + dt : 0.0f;
+    const double hours = std::fmod(around.sim.clock.hoursAt(around.time), 24.0);
+    const bool bedtime = m_held && !m_voyage && (hours > 22.0 || hours < 6.0);
+    Spent now = m.spent;
+    if (h.task == CrewTask::Galley || m.plank || m_book.mutiny) now = Spent::No;
+    else if (m.dining && m.spent != Spent::Hungry) return; // after dinner
+    else if (m.spent == Spent::No) now = m.tired > (bedtime ? kSleepy : kTired) ? Spent::Tired : m.starved > kStarvingSeconds ? Spent::Hungry : Spent::No;
+    else if (m.spent == Spent::Tired ? m.tired < 0.03f : m.hunger < kHungry) now = Spent::No;
+    if (now == m.spent) return;
+    m.spent = now;
+    m.stage = 0, m.clock = m.wait = m.pause = 0.0f, m.piece.reset(), m.tries = 0, m.sail = m.post = m.leak = m.gun = -1, m.pumping = false, m.partner = 0, m.way.clear();
+    if (now != Spent::No) say(h, now == Spent::Tired ? CrewTopic::Tired : CrewTopic::Starving, around.time);
 }
 
 void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
@@ -254,13 +275,14 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     m.said += dt, m.good += dt, m.praised += dt;
     learn(h, m, around, dt);
     m.hunger = std::min(m.hunger + dt * who.appetite / kHungerSeconds, 1.0f);
+    wearOut(h, m, around, dt);
     const bool resting = h.task == CrewTask::Relax || h.doing == CrewDoing::Sleeping;
-    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge();
+    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge() + (around.adventure.musicAboard(around.ship) ? 0.16f : 0.0f) + (std::ranges::any_of(around.adventure.state().items, [&](const ItemState& i) { return i.spec().pet && i.boat == around.ship; }) ? 0.08f : 0.0f); // a pet aboard
     m.mood += (std::clamp(wants, 0.0f, 1.0f) - m.mood) * (1.0f - std::exp(-dt / 150.0f));
     if (m.good > 600.0f && h.strikes > 0) --h.strikes, m.good = 0.0f; // forgiven and forgotten
     if (h.mischief != Mischief::None) {
         if ((m.misled -= dt) <= 0.0f) h.mischief = Mischief::None, m.stage = 0, m.piece.reset(), m.trouble = -0.2f;
-    } else if (!m.plank && h.doing != CrewDoing::Overboard && !m_book.mutiny && !m_alarm && !m.ashore) {
+    } else if (!m.plank && m.spent == Mind::Spent::No && h.doing != CrewDoing::Overboard && !m_book.mutiny && !m_alarm && !m.ashore) {
         // It builds up in them, quicker the less they like it here
         m.trouble += dt * who.mischief * std::max(1.75f - 1.5f * m.mood, 0.1f) * m.rng.range(0.0f, 2.0f) / 900.0f;
         const bool busy = h.doing == CrewDoing::Steering || h.doing == CrewDoing::Climbing; // even they would not let go of the wheel
@@ -276,6 +298,7 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     }
     h.mood = static_cast<uint8_t>(std::lround(100.0f * m.mood));
     h.hunger = static_cast<uint8_t>(std::lround(100.0f * m.hunger));
+    h.tired = static_cast<uint8_t>(std::lround(100.0f * m.tired));
     if (h.saying.until < around.time) h.saying = {};
 }
 
@@ -307,6 +330,15 @@ void CrewMind::step(const Around& around, float dt) {
         if (Hand& h = m_book.hands[static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(m_book.hands.size()) - 1))]; !m_minds[h.id].plank) say(h, CrewTopic::Leak, around.time);
     m_alarm = alarm || (m_alarm && boat->water > 0.0f && boat->water < 1.0f);
     if (m_broadside && around.time > m_broadside->until) m_broadside.reset();
+    const double hours = std::fmod(around.sim.clock.hoursAt(around.time), 24.0);
+    const bool dinner = hours > kDinnerFrom && hours < kDinnerTo && !m_alarm && !m_book.mutiny && !m_broadside;
+    if (dinner && !std::exchange(m_dinner, dinner)) { // whoever cooks calls them
+        const auto cook = std::ranges::find(m_book.hands, CrewTask::Galley, &Hand::task);
+        say(cook != m_book.hands.end() ? *cook : m_book.hands.front(), CrewTopic::Dinner, around.time);
+        for (auto& [id, m] : m_minds) m.served = false;
+    }
+    m_dinner = dinner;
+    if (!dinner) m_plates = 0;
     gatherBand(around, *boat);
     wishes(around, *boat, dt);
     brew(around, *boat, dt);
@@ -390,7 +422,7 @@ void CrewMind::step(const Around& around, float dt) {
 
 void CrewMind::publish() {
     if (m_told.size() == m_book.hands.size() && std::ranges::equal(m_told, m_book.hands, [](const Hand& a, const Hand& b) {
-            return a.id == b.id && a.task == b.task && a.doing == b.doing && a.mischief == b.mischief && a.mood / 5 == b.mood / 5 && a.hunger / 5 == b.hunger / 5 && a.strikes == b.strikes && a.saying.until == b.saying.until && a.practice == b.practice && a.wish.kind == b.wish.kind;
+            return a.id == b.id && a.task == b.task && a.doing == b.doing && a.mischief == b.mischief && a.mood / 5 == b.mood / 5 && a.hunger / 5 == b.hunger / 5 && a.tired / 5 == b.tired / 5 && a.strikes == b.strikes && a.saying.until == b.saying.until && a.practice == b.practice && a.wish.kind == b.wish.kind;
         })) return;
     m_told = m_book.hands;
     ++m_book.revision;
@@ -446,7 +478,7 @@ bool CrewMind::walk(Act& a, vec3 to, float near, bool run) {
     m.retry -= a.dt;
     if (m.way.empty() || glm::length(m.goal - to) > 0.3f) {
         if (m.retry > 0.0f) return false;
-        m.goal = to, m.at = 0, m.stuck = m.sinceLast = 0.0f, m.last = p.position;
+        m.goal = to, m.at = 0, m.stuck = 0.0f, m.ahead = 1e9f;
         vec3 from = p.position + vec3(0.0f, kLift, 0.0f);
         if (!map->nearest(from, 0.9f)) from.y -= 0.95f; // up on a chest, or on the bulwark
         m.way = map->route(from, to + vec3(0.0f, kLift, 0.0f));
@@ -457,7 +489,8 @@ bool CrewMind::walk(Act& a, vec3 to, float near, bool run) {
             return false;
         }
     }
-    while (m.at + 1 < m.way.size() && apart(m.way[m.at], p.position) < 0.3f) ++m.at;
+    // Not round the corner at the foot of the stairs: what comes next is out of reach but from the step before it
+    while (m.at + 1 < m.way.size() && apart(m.way[m.at], p.position) < (m.way[m.at + 1].y - p.position.y > 0.4f ? 0.15f : 0.3f)) ++m.at;
     const vec3 next = m.at + 1 < m.way.size() ? m.way[m.at] : apart(m.way.back(), to) < 0.7f ? to : m.way.back();
     if (m.at + 1 >= m.way.size() && apart(p.position, m.way.back()) < 0.32f && next == m.way.back()) return m.way.clear(), true; // as near as one can get
     const vec3 d = next - p.position;
@@ -466,15 +499,15 @@ bool CrewMind::walk(Act& a, vec3 to, float near, bool run) {
     a.in.moveY = (off > 1.0f ? 0.15f : 1.0f) * a.hand.character().pace * (run ? 1.15f : 0.85f) * std::clamp(away / 0.8f, 0.35f, 1.0f);
     if (run && off < 0.5f && away > 3.0f) a.in.buttons |= buttons::Run;
     // Something in the way that is not on the map: other people, a chest somebody has put down
-    if ((m.sinceLast += a.dt) > 0.5f) {
-        m.stuck = apart(p.position, m.last) < 0.15f ? m.stuck + m.sinceLast : 0.0f;
-        m.sinceLast = 0.0f, m.last = p.position;
-    }
-    if (m.stuck > 0.9f) a.in.moveX = std::fmod(m.stuck, 2.0f) > 1.0f ? 0.8f : -0.8f, a.in.buttons |= p.grounded && m.sinceLast < a.dt ? buttons::Jump : uint16_t{0};
-    if (m.stuck > 3.0f) {
+    // Who only jumps about on the spot is stuck as well: what counts is the way they have left.
+    const float left = apart(p.position, next) + WalkMap::kStride * static_cast<float>(m.way.size() - m.at);
+    if (left < m.ahead - 0.15f) m.ahead = left, m.stuck = 0.0f;
+    else m.stuck += a.dt;
+    if (m.stuck > 0.9f) a.in.moveX = m.stuck < 1.8f || m.stuck > 3.8f ? -0.8f : 0.8f, a.in.buttons |= p.grounded && std::fmod(m.stuck, 0.5f) < a.dt ? buttons::Jump : uint16_t{0};
+    if (m.stuck > 5.0f) {
         m.at = std::min(m.at + 3, m.way.size() - 1);
         p.position = m.way[m.at] + vec3(0.0f, 0.03f, 0.0f), p.velocity = vec3(0.0f);
-        m.stuck = 0.0f, ++m_shoves;
+        m.stuck = 0.0f, m.ahead = 1e9f, ++m_shoves;
     }
     return false;
 }
@@ -518,7 +551,7 @@ bool CrewMind::settle(Act& a, uint16_t id, uint8_t use) {
     const FurnitureUse& u = uses()[use];
     const FurniturePiece& piece = *pieceOf(*f);
     const vec3 focus = f->position + turned(useFocus(u, furnitureExtent(piece.kind, piece.variant)), f->yaw);
-    if (a.mind.way.empty() && a.mind.tries == 0) { // the side of it one can get to
+    if (a.mind.tries == 0) { // the side of it one can get to
         std::optional<vec3> best;
         for (int i = 0; i < 8; ++i) {
             const float angle = f->yaw + 0.25f * glm::pi<float>() * static_cast<float>(i);
@@ -684,7 +717,7 @@ void CrewMind::navigate(Act& a) {
         return idle(a, wheel, 2.5f);
     }
     // Two of them: the second one stands by
-    const bool first = m_book.mutiny ? h.id == m_ringleader : std::ranges::find_if(m_book.hands, [](const Hand& o) { return o.task == CrewTask::Navigate && o.mischief == Mischief::None && o.doing != CrewDoing::Overboard && o.doing != CrewDoing::Plank; })->id == h.id;
+    const bool first = m_book.mutiny ? h.id == m_ringleader : std::ranges::find_if(m_book.hands, [&](const Hand& o) { return o.id == h.id || (o.task == CrewTask::Navigate && o.mischief == Mischief::None && o.doing != CrewDoing::Overboard && o.doing != CrewDoing::Plank && m_minds[o.id].spent == Mind::Spent::No); })->id == h.id;
     if (!m_voyage || !first) {
         const bool marked = !a.around.adventure.chart().course.empty() && !m_refused;
         h.doing = first ? marked ? CrewDoing::WaitingForCaptain : CrewDoing::WaitingForMark : CrewDoing::Idle;
@@ -766,6 +799,45 @@ void CrewMind::navigate(Act& a) {
 
 // --- The galley
 
+// Where a fish belongs: raw into the fish chest, done into the ice box. Otherwise wherever there is room.
+const Fitting* CrewMind::larderFor(const Act& a, bool raw) const {
+    const Adventure& adventure = a.around.adventure;
+    const auto boat = std::ranges::find(adventure.ships(), a.boat.id, &FittedBoat::boat);
+    if (boat == adventure.ships().end()) return nullptr;
+    const auto rank = [&](Furniture kind) { return kind == Furniture::SeaChest ? 2 : (kind == Furniture::FishChest) == raw ? 0 : 1; };
+    const Fitting* best = nullptr;
+    float least = 1e9f;
+    for (const Fitting& f : boat->fittings) {
+        const FurniturePiece* piece = pieceOf(f);
+        if (!piece || !holdsFish(piece->kind) || (f.worth && stowedIn(adventure.tackle(), f.worth) >= kChestRoom)) continue;
+        if (const float d = 1000.0f * static_cast<float>(rank(piece->kind)) + glm::length(f.position - a.body.position); d < least) least = d, best = &f;
+    }
+    return best;
+}
+// The nearest fire to cook on that they have not given up lately
+std::optional<std::pair<uint16_t, uint8_t>> CrewMind::fireNear(const Act& a) const {
+    const auto boat = std::ranges::find(a.around.adventure.ships(), a.boat.id, &FittedBoat::boat);
+    std::optional<std::pair<uint16_t, uint8_t>> best;
+    if (boat == a.around.adventure.ships().end()) return best;
+    float nearest = 1e9f;
+    for (const Fitting& f : boat->fittings)
+        if (const FurniturePiece* piece = pieceOf(f))
+            for (size_t i = 0; i < uses().size(); ++i)
+                if (uses()[i].kind == piece->kind && cooksOn(uses()[i]) && std::ranges::none_of(a.mind.remembered, [&](const Memory& r) { return r.key == f.id; }))
+                    if (const float d = glm::length(f.position - a.body.position); d < nearest) nearest = d, best = {f.id, static_cast<uint8_t>(i)};
+    return best;
+}
+bool CrewMind::before(Act& a, const Fitting& chest) {
+    const WalkMap* map = floor();
+    if (!map) return false;
+    const auto by = map->nearest(chest.position + 0.95f * ahead(chest.yaw) + vec3(0.0f, kLift, 0.0f), 1.1f);
+    if (by && !walk(a, *by - vec3(0.0f, kLift, 0.0f), 0.35f)) return false;
+    lookAt(a, chest.position + vec3(0.0f, 0.35f, 0.0f));
+    return true;
+}
+
+// Whoever catches a fish puts it into the fish chest. Once a few have come together somebody takes them out
+// again, one by one, cooks them, and puts them into the ice box, where the crew finds its meals.
 void CrewMind::galley(Act& a) {
     Hand& h = a.hand;
     Mind& m = a.mind;
@@ -780,16 +852,11 @@ void CrewMind::galley(Act& a) {
         const auto fish = std::ranges::find(adventure.state().items, h.id, &ItemState::holder);
         if (fish == adventure.state().items.end()) return;
         const bool raw = fishDone(fish->worth) == Doneness::Raw;
-        if (raw && !m.eating) {
+        if (raw && m.batch) {
             h.doing = CrewDoing::Cooking;
-            if (!m.piece) { // the nearest fire
-                float nearest = 1e9f;
-                for (const Fitting& f : boat->fittings)
-                    if (const FurniturePiece* piece = pieceOf(f))
-                        for (size_t i = 0; i < uses().size(); ++i)
-                            if (uses()[i].kind == piece->kind && cooksOn(uses()[i]) && std::ranges::none_of(m.remembered, [&](const Memory& r) { return r.key == f.id; }))
-                                if (const float d = glm::length(f.position - p.position); d < nearest) nearest = d, m.piece = {f.id, static_cast<uint8_t>(i)}, m.tries = 0;
-                if (!m.piece) return void(m.eating = true); // no fire: it goes into the chest as it is
+            if (!m.piece) {
+                m.piece = fireNear(a), m.tries = 0;
+                if (!m.piece) return void(m.batch = false); // no fire: back into the chest
             }
             if (settle(a, m.piece->first, m.piece->second)) {
                 if (p.charge < 0.03f) m.look = knack >= 3 ? 1.0f : knack == 2 ? 1.15f : m.rng.range(1.0f, 1.8f); // a poor cook dreams over the pan
@@ -800,28 +867,46 @@ void CrewMind::galley(Act& a) {
             } else if (m.tries >= 99 && m.piece) m.remembered.push_back({m.piece->first, a.around.time + 300.0}), m.piece.reset(), m.tries = 0;
             return;
         }
-        // Into the chest
+        if (p.use) return void(free(a));
         h.doing = CrewDoing::Stowing;
-        const Fitting* chest = nullptr;
-        for (const Fitting& f : boat->fittings)
-            if (const FurniturePiece* piece = pieceOf(f); piece && holdsFish(piece->kind) && (!f.worth || stowedIn(adventure.tackle(), f.worth) < kChestRoom))
-                if (!chest || (piece->kind == Furniture::FishChest) > (pieceOf(*chest)->kind == Furniture::FishChest)) chest = &f;
-        const WalkMap* map = floor();
-        if (!chest || !map) return void((a.in.buttons |= buttons::Order, a.in.target = orderFor(Order::Eat, 0)));
-        const auto by = map->nearest(chest->position + 0.95f * ahead(chest->yaw) + vec3(0.0f, kLift, 0.0f), 1.1f);
-        if (by && !walk(a, *by - vec3(0.0f, kLift, 0.0f), 0.35f)) return;
-        lookAt(a, chest->position + vec3(0.0f, 0.35f, 0.0f));
-        if ((m.pause -= a.dt) > 0.0f) return;
+        if (fishDone(fish->worth) == Doneness::Burnt) return void(adventure.takeFrom(h.id, p)); // nobody eats that: into the fire with it
+        const Fitting* chest = fitting(a, m.box);
+        if (!chest || !pieceOf(*chest) || !holdsFish(pieceOf(*chest)->kind) || (chest->worth && stowedIn(adventure.tackle(), chest->worth) >= kChestRoom)) { // chosen once, not anew at every step
+            chest = larderFor(a, raw);
+            if (!chest && raw) return void(adventure.takeFrom(h.id, p)); // no room anywhere: it may swim
+            if (!chest) return void((a.in.buttons |= buttons::Order, a.in.target = orderFor(Order::Eat, 0)));
+            m.box = chest->id, m.tries = 0, m.pause = 0.0f;
+        }
+        if (!before(a, *chest) || (m.pause -= a.dt) > 0.0f) return;
         m.pause = 0.4f;
         if (++m.tries < 8) a.in.buttons |= buttons::Grab, a.in.target = chest->id;
         else m.tries = 0, adventure.putBy(h.id, p, chest->id); // too many things in the way to see it
         if (!raw && m.said > 20.0f) say(h, CrewTopic::FoodReady, a.around.time);
         return;
     }
-    m.eating = false, m.piece.reset();
+    m.eating = m.meal = false, m.piece.reset(), m.box = 0;
     if (p.use) return void(free(a));
     std::erase_if(m.remembered, [&](const Memory& r) { return r.until < a.around.time; });
-    if (cookedIn(adventure.tackle()) >= kEnoughFood || adventure.tackle().larder.size() >= kChestRoom) {
+
+    // --- From the fish chest onto the fire
+    const std::vector<Stowed>& larder = adventure.tackle().larder;
+    const auto keeper = [&](const Stowed& s) { return std::ranges::find_if(boat->fittings, [&](const Fitting& f) { return f.worth == s.chest && pieceOf(f) && pieceOf(f)->kind == Furniture::FishChest; }); };
+    const auto waits = [&](const Stowed& s) { return fishDone(s.worth) == Doneness::Raw && keeper(s) != boat->fittings.end(); };
+    const auto waiting = std::ranges::count_if(larder, waits);
+    const bool enough = cookedIn(adventure.tackle()) >= kEnoughFood;
+    const bool cook = waiting > 0 && !enough && !p.lineOut && fireNear(a) && std::ranges::none_of(m_book.hands, [&](const Hand& o) { return o.id != h.id && o.task == CrewTask::Galley && m_minds[o.id].batch; });
+    if (!cook) m.batch = false;
+    else if (waiting >= kBatch) m.batch = true;
+    if (m.batch) {
+        h.doing = CrewDoing::Cooking;
+        m.stage = 0;
+        const auto next = std::ranges::find_if(larder, waits);
+        if (!before(a, *keeper(*next)) || (m.pause -= a.dt) > 0.0f) return;
+        m.pause = 0.4f;
+        a.in.buttons |= buttons::Order, a.in.target = orderFor(Order::TakeStowed, static_cast<uint8_t>(next - larder.begin()));
+        return;
+    }
+    if (!p.lineOut && (enough || larder.size() >= kMaxStowed || !larderFor(a, true))) {
         h.doing = CrewDoing::LarderFull;
         return idle(a, type.spawns.front(), 5.0f);
     }
@@ -868,7 +953,10 @@ void CrewMind::galley(Act& a) {
             ++m.tries;
             break;
         }
-        if (m.stage == 0) return idle(a, type.spawns.front(), 5.0f);
+        if (m.stage == 0) { // no water to fish in: what has been caught can be cooked meanwhile
+            m.batch = cook;
+            return idle(a, type.spawns.front(), 5.0f);
+        }
     }
     if (m.stage == 1) {
         if (!walk(a, m.spot, 0.35f)) return;
@@ -970,20 +1058,120 @@ void CrewMind::lookout(Act& a) {
 
 // --- Time off
 
+std::optional<std::pair<uint16_t, uint8_t>> CrewMind::bedOf(const Act& a) const {
+    const auto boat = std::ranges::find(a.around.adventure.ships(), a.boat.id, &FittedBoat::boat);
+    if (boat == a.around.adventure.ships().end()) return std::nullopt;
+    std::vector<uint16_t> known; // those they could not get at
+    for (const Memory& r : a.mind.remembered) known.push_back(static_cast<uint16_t>(r.key));
+    const auto bed = ocean::bedOf(a.boat.spec(), boat->fittings, a.hand.id, known);
+    return bed ? std::optional(std::pair(bed->fitting, bed->use)) : std::nullopt;
+}
+
+// Too tired, or too hungry: to their room, to sleep, or to sit there until there is something to eat
+void CrewMind::retire(Act& a) {
+    Mind& m = a.mind;
+    const bool tired = m.spent == Mind::Spent::Tired;
+    std::erase_if(m.remembered, [&](const Memory& r) { return r.until < a.around.time; });
+    a.hand.doing = tired ? CrewDoing::Retiring : CrewDoing::Starving;
+    if (m.stage == 0) m.piece = tired ? bedOf(a) : cabinOf(a.boat.spec(), a.hand.id) ? choosePiece(a, false) : std::nullopt, m.tries = 0, m.stage = 1, m.way.clear();
+    if (m.piece) {
+        if (settle(a, m.piece->first, m.piece->second)) {
+            if (tired) a.hand.doing = CrewDoing::Sleeping;
+            return face(a, a.body.useYaw, 0.0f);
+        }
+        if (m.tries >= 99 && m.piece) m.remembered.push_back({m.piece->first, a.around.time + 240.0}), m.stage = 0;
+        else if (!m.piece) m.stage = 0; // somebody has carried it off
+        return;
+    }
+    // Nothing to lie or sit on: then they stand about there, or by the bunks
+    vec3 near = a.boat.spec().spawns.front();
+    if (const Cabin* own = cabinOf(a.boat.spec(), a.hand.id)) near = own->middle() + vec3(0.0f, 0.3f, 0.0f);
+    else if (const auto bed = bedOf(a))
+        if (const Fitting* f = fitting(a, bed->first)) near = f->position;
+    if (tired && apart(a.body.position, near) < 3.0f && a.body.grounded) a.hand.doing = CrewDoing::Sleeping; // on their feet
+    idle(a, near, 1.2f);
+}
+
+// --- Dinner: everybody to the table, but for whoever steers. They are brought a plate.
+
+void CrewMind::serve(Hand& h, Mind& m, const Around& around) {
+    m.served = true;
+    if (m_plates == 0 && around.adventure.dishUp()) m_plates = kPlates;
+    if (m_plates == 0) return say(h, CrewTopic::NoFood, around.time);
+    --m_plates;
+    m.hunger = 0.0f, m.mood = std::min(m.mood + 0.08f, 1.0f); // it tastes better in company
+    say(h, h.doing == CrewDoing::Steering ? CrewTopic::Plate : CrewTopic::Meal, around.time);
+}
+
+bool CrewMind::dine(Act& a) {
+    Hand& h = a.hand;
+    Mind& m = a.mind;
+    const bool steers = h.task == CrewTask::Navigate && m_voyage;
+    if (m_dinner && steers && !m.served && h.doing == CrewDoing::Steering && m.said > 20.0f) serve(h, m, a.around);
+    const bool comes = m_dinner && !steers && !m.meal && (m.dining || (!a.body.carrying && !a.body.lineOut));
+    if (comes != m.dining) {
+        m.dining = comes;
+        m.stage = 0, m.clock = m.wait = m.pause = 0.0f, m.piece.reset(), m.tries = 0, m.sail = m.post = m.leak = m.gun = -1, m.pumping = m.batch = false, m.partner = 0, m.way.clear();
+        if (!comes) h.doing = CrewDoing::Idle;
+    }
+    if (!comes) return false;
+    h.doing = CrewDoing::Dining;
+    a.body.rod = 0;
+    const auto boat = std::ranges::find(a.around.adventure.ships(), a.boat.id, &FittedBoat::boat);
+    if (boat == a.around.adventure.ships().end()) return true;
+    const auto eats = [&] {
+        if (!m.served && (m.clock += a.dt) > 5.0f) serve(h, m, a.around);
+    };
+    if (m.stage == 0) {
+        m.stage = 2, m.spot = a.boat.spec().spawns.front(); // no table, or no room at it
+        if (const auto mess = messOf(boat->fittings)) {
+            m.spot = mess->table;
+            for (const Bunk& seat : mess->seats) {
+                const std::pair place(seat.fitting, seat.use);
+                const uint64_t key = uint64_t{seat.fitting} << 8 | seat.use;
+                if (std::ranges::any_of(m.remembered, [&](const Memory& r) { return r.key == key && r.until > a.around.time; }) || std::ranges::any_of(m_book.hands, [&](const Hand& o) { return o.id != h.id && m_minds[o.id].dining && m_minds[o.id].piece == place; })) continue;
+                m.piece = place, m.tries = 0, m.stage = 1, m.way.clear();
+                break;
+            }
+        }
+    }
+    if (m.stage == 1) {
+        if (!m.piece) return m.stage = 0, true;
+        if (settle(a, m.piece->first, m.piece->second)) return face(a, a.body.useYaw, 0.0f), eats(), true;
+        if (m.tries >= 99 && m.piece) m.remembered.push_back({uint64_t{m.piece->first} << 8 | m.piece->second, a.around.time + 240.0}), m.piece.reset(), m.stage = 0;
+        return true;
+    }
+    vec3 near = a.boat.spec().spawns.front();
+    if (const auto mess = messOf(boat->fittings)) near = mess->table;
+    idle(a, near, 1.8f);
+    if (apart(a.body.position, near) < 4.0f && std::abs(a.body.position.y - near.y) < 1.0f) eats();
+    return true;
+}
+
+// Nobody else at the wheel: a good navigator takes in the sails before going below
+bool CrewMind::heaveTo(Act& a) {
+    if (a.hand.task != CrewTask::Navigate || !m_voyage || m_held || m_helmTaken || m_atRopes || onDuty(CrewTask::Navigate)) return true;
+    const auto& stations = a.boat.spec().stations;
+    if (a.body.station >= 0 && stations[static_cast<size_t>(a.body.station)].kind == StationKind::Helm && std::abs(a.boat.wheel) > 0.06f) return a.in.moveX = std::clamp(-7.0f * a.boat.wheel, -1.0f, 1.0f), false;
+    m_canvas = 0.0f;
+    if (onDuty(CrewTask::Sails) || std::ranges::all_of(std::span(a.boat.sails).first(a.boat.spec().sails.size()), [](const SailState& s) { return s.lowered < 0.1f; })) return true;
+    a.hand.doing = CrewDoing::Furling;
+    return workSails(a, 0.0f, false);
+}
+
 std::optional<std::pair<uint16_t, uint8_t>> CrewMind::choosePiece(Act& a, bool bed) {
     const auto boat = std::ranges::find(a.around.adventure.ships(), a.boat.id, &FittedBoat::boat);
     if (boat == a.around.adventure.ships().end()) return std::nullopt;
     std::vector<std::pair<uint16_t, uint8_t>> all;
     const auto known = [&](uint16_t id) { return std::ranges::any_of(a.mind.remembered, [&](const Memory& r) { return r.key == id; }); };
-    if (bed) { // everybody has a bunk of their own
-        const std::vector<Bunk> bunks = bunksOf(boat->fittings);
-        for (size_t i = 0; i < bunks.size(); ++i)
-            if (const Bunk& b = bunks[(static_cast<size_t>(a.hand.id - kFirstHand) + i) % bunks.size()]; !known(b.fitting)) return std::pair(b.fitting, b.use);
-        return std::nullopt;
-    }
+    if (bed) return bedOf(a);
+    // Now and then they sit down in their own room, and never in anybody else's
+    const Cabin* own = cabinOf(a.boat.spec(), a.hand.id);
+    const bool home = own && (a.mind.spent != Mind::Spent::No || a.mind.rng.chance(0.35f));
+    const auto strange = [&](vec3 at) { return std::ranges::any_of(m_book.hands, [&](const Hand& o) { const Cabin* c = cabinOf(a.boat.spec(), o.id); return c && c != own && c->holds(at); }); };
     for (const Fitting& f : boat->fittings) {
         const FurniturePiece* piece = pieceOf(f);
-        if (!piece || known(f.id)) continue;
+        if (!piece || known(f.id) || (home ? !own->holds(f.position) : strange(f.position))) continue;
         for (size_t i = 0; i < uses().size(); ++i) {
             const FurnitureUse& u = uses()[i];
             if (u.kind != piece->kind || (u.variant >= 0 && u.variant != piece->variant) || cooksOn(u) || u.stance == Stance::Lie || u.stance == Stance::Soak || u.hands == Motion::Privy) continue;
@@ -1058,6 +1246,7 @@ bool CrewMind::eat(Act& a) {
         lookAt(a, chest->position + vec3(0.0f, 0.35f, 0.0f));
         a.in.buttons |= buttons::Order, a.in.target = orderFor(Order::TakeStowed, static_cast<uint8_t>(i));
         m.clock = 0.0f;
+        m.meal = true; // even a cook does not put this one back
         return true;
     }
     return false;
@@ -1169,7 +1358,7 @@ std::optional<PlayerInput> CrewMind::think(uint8_t id, PlayerState& p, const Aro
         return in;
     }
     if (!h || !boat) return in;
-    Act a{*h, m, p, *boat, around, in, dt};
+    Act a{*h, m, p, *boat, around, in, around.adventure.musicAboard(around.ship) ? 1.25f * dt : dt}; // work goes quicker to a shanty: no dawdling in between
     if (m.plank && m.stage >= 4) { // in the water: away from the ship, and that was that
         const vec2 off = flat(p.position) - flat(boat->position);
         in.yaw = std::atan2(off.x, off.y), in.moveY = 1.0f;
@@ -1203,9 +1392,15 @@ std::optional<PlayerInput> CrewMind::think(uint8_t id, PlayerState& p, const Aro
     if (m_alarm && (h->task == CrewTask::Relax || h->task == CrewTask::Gunner || h->task == CrewTask::Shore || h->task == CrewTask::Mate) && !p.carrying && repair(a)) return in; // all hands
     if (h->task != CrewTask::Carpenter) m.pumping = false, m.leak = -1;
     if (h->task != CrewTask::Gunner) m.gun = -1;
-    const bool busy = (h->task == CrewTask::Navigate && m_voyage) || (h->task == CrewTask::Galley && p.carrying) || p.lineOut;
+    if ((m.spent != Mind::Spent::Tired || m.dining) && dine(a)) return in;
+    const bool busy = (h->task == CrewTask::Navigate && m_voyage && m.spent == Mind::Spent::No) || (h->task == CrewTask::Galley && p.carrying && !m.meal) || p.lineOut;
     if (m.hunger > kHungry && !busy && eat(a)) return in;
     if (h->doing == CrewDoing::Eating) h->doing = CrewDoing::Idle, m.stage = 0;
+    if (m.spent != Mind::Spent::No && !p.carrying) {
+        if (m_alarm && repair(a)) return in; // but nobody sleeps while she sinks
+        if (heaveTo(a)) retire(a);
+        return in;
+    }
     if (m_musician && spare(*h)) return music(a), in;
     switch (h->task) {
     case CrewTask::Carpenter: carpenter(a); break;

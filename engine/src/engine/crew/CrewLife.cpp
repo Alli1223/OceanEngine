@@ -52,7 +52,7 @@ bool CrewMind::seekCompany(Act& a) {
     Mind& m = a.mind;
     std::vector<Hand*> all;
     for (Hand& o : m_book.hands)
-        if (o.id != a.hand.id && o.task == CrewTask::Relax && o.doing == CrewDoing::Strolling && o.mischief == Mischief::None && !m_minds[o.id].plank && m_minds[o.id].partner == 0)
+        if (o.id != a.hand.id && o.task == CrewTask::Relax && o.doing == CrewDoing::Strolling && o.mischief == Mischief::None && !m_minds[o.id].plank && m_minds[o.id].spent == Mind::Spent::No && m_minds[o.id].partner == 0)
             for (int i = 0; i < 1 + 2 * std::abs(bond(a.hand.temper, o.temper)); ++i) all.push_back(&o); // friends and foes find each other
     if (all.empty()) return false;
     Hand& o = *all[static_cast<size_t>(m.rng.rangeInt(0, static_cast<int>(all.size()) - 1))];
@@ -102,7 +102,7 @@ void CrewMind::sulk(Act& a) {
 bool CrewMind::spare(const Hand& h) const {
     if (h.mischief != Mischief::None || h.doing == CrewDoing::Overboard || h.doing == CrewDoing::Plank) return false;
     const auto it = m_minds.find(h.id);
-    if (it == m_minds.end() || it->second.ashore || it->second.hunger > kHungry) return false;
+    if (it == m_minds.end() || it->second.ashore || it->second.spent != Mind::Spent::No || it->second.hunger > kHungry) return false;
     switch (h.task) {
     case CrewTask::Relax: return true;
     case CrewTask::Galley: return h.doing == CrewDoing::LarderFull || h.doing == CrewDoing::Playing || h.doing == CrewDoing::Dancing;

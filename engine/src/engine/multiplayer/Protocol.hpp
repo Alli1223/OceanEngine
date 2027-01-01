@@ -6,6 +6,7 @@
 #include "engine/characters/Appearance.hpp"
 #include "engine/crew/Crew.hpp"
 #include "engine/net/ByteStream.hpp"
+#include "engine/homestead/Homestead.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
@@ -34,6 +35,11 @@
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
 //   server -> client  Forage     what has been gathered: the basket, the book, and where nothing is left. Likewise
 //   server -> client  Crew       the hired hands: who they are, their tasks and what they say. Likewise, and more often
+//   server -> client  Homestead  an island of the crew's own: what stands there, and what is in the yard. When something is built, and now and then
+//   server -> client  Yard       what changes there all the time: the yard, the fields, the work at the benches, and who lives there. Likewise
+//   server -> client  Settler    somebody who lives there, and the errand they are on. Likewise
+//   server -> client  Felled     the trees and rocks that are gone. Likewise
+//   server -> client  Land       a tile of the ground that somebody has dug up or raised. Likewise
 //   server -> client  Part       a piece of any of these that is too big for one packet
 //   both              Bye
 //
@@ -42,7 +48,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f6e; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f75; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -60,7 +66,7 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler };
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -136,7 +142,7 @@ template <class S> void serialize(S& s, PlayerInput& m) {
     s.value(m.weapon);
     s.value(m.turn);
     s.value(m.target);
-    if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y);
+    if (m.buttons & buttons::Order) s.value(m.mark.x), s.value(m.mark.y), s.value(m.height), s.value(m.angle), s.value(m.extra);
 }
 
 // A fraction in one byte: exact enough to see, small enough to send for every gun.
@@ -274,6 +280,7 @@ template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     s.value(p.ladder);
     s.value(p.carrying);
     s.value(p.tool);
+    s.value(p.canful);
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
     s.value(p.use);
@@ -308,6 +315,12 @@ template <class Count = uint8_t, class S, class T> void serializeList(S& s, std:
     for (size_t i = 0; i < count; ++i) serialize(s, list[i]);
 }
 
+template <class S> void serialize(S& s, Loaded& m) {
+    s.value(m.type);
+    s.value(m.worth);
+    if constexpr (S::kReading)
+        if (m.type >= itemTypes().size() || !m.spec().loadable()) m = {}, s.fail();
+}
 template <class S> void serialize(S& s, ItemState& m) {
     s.value(m.id);
     s.value(m.type);
@@ -321,6 +334,8 @@ template <class S> void serialize(S& s, ItemState& m) {
     s.vec(m.position);
     s.halfVec(m.velocity);
     s.value(m.yaw);
+    if (m.spec().wagon) serializeList<uint8_t>(s, m.load, kMostLoad);
+    if (m.spec().pet) s.value(m.follows);
 }
 template <class S> void serialize(S& s, Hunt& m) {
     s.value(m.id);
@@ -376,6 +391,15 @@ template <class S> void serialize(S& s, Chat& m) {
     s.value(m.line);
     s.value(m.held);
     s.value(m.until);
+}
+template <class S> void serialize(S& s, Performance& m) {
+    s.value(m.player);
+    s.value(m.emote);
+    s.value(m.tune);
+    s.value(m.since);
+    s.value(m.yaw);
+    if constexpr (S::kReading)
+        if ((m.emote != Performance::kNone && m.emote >= emotes().size()) || (m.tune != Performance::kNone && m.tune >= tunes().size()) || (m.emote == Performance::kNone) == (m.tune == Performance::kNone)) m = {.player = m.player, .emote = 0}, s.fail();
 }
 template <class S> void serialize(S& s, Sighting& m) {
     s.value(m.id);
@@ -461,6 +485,7 @@ template <class S> void serialize(S& s, Hand& m) {
     s.value(m.mischief);
     s.value(m.mood);
     s.value(m.hunger);
+    s.value(m.tired);
     s.value(m.strikes);
     s.value(m.saying.topic);
     s.value(m.saying.about);
@@ -480,6 +505,124 @@ template <class S> void serialize(S& s, Castaway& m) {
     s.value(m.until);
     s.value(m.angry);
     s.value(m.price);
+}
+template <class S> void serialize(S& s, Built& m) {
+    s.value(m.id);
+    s.value(m.kind);
+    if (m.kind >= buildables().size()) {
+        m.kind = 0;
+        if constexpr (S::kReading) s.fail();
+    }
+    s.vec(m.position);
+    s.value(m.yaw);
+}
+template <class S> void serialize(S& s, Plot& m) {
+    s.value(m.piece);
+    s.value(m.crop);
+    s.value(m.grown);
+    s.value(m.wet);
+    s.value(m.since);
+    if constexpr (S::kReading)
+        if (m.crop >= crops().size()) m = {}, s.fail();
+}
+template <class S> void serialize(S& s, StockLine& m) {
+    s.value(m.type);
+    s.value(m.count);
+    s.value(m.rule);
+    s.value(m.level);
+    if constexpr (S::kReading)
+        if (m.type >= itemTypes().size() || m.rule >= StockRule::Count) m = {}, s.fail();
+}
+template <class S> void serialize(S& s, Job& m) {
+    s.value(m.piece);
+    s.value(m.recipe);
+    s.value(m.left);
+    s.value(m.begun);
+    s.value(m.done);
+    s.value(m.rate);
+    s.value(m.since);
+    if constexpr (S::kReading)
+        if (m.recipe >= recipes().size()) m = {}, s.fail();
+}
+// All of it but the pieces and the villagers
+template <class S> void serialize(S& s, Beast& m) {
+    s.value(m.id);
+    s.value(m.pen);
+    s.value(m.kind);
+    s.value(m.slot);
+    s.value(m.love);
+    s.value(m.seed);
+    s.value(m.grown);
+    s.value(m.fed);
+    s.value(m.since);
+    s.value(m.born);
+    s.value(m.calm);
+    s.value(m.stood.x);
+    s.value(m.stood.y);
+    s.value(m.faced);
+    if constexpr (S::kReading)
+        if (m.kind >= livestock().size()) m = {}, s.fail();
+}
+template <class S> void serializeYard(S& s, Homestead& m) {
+    s.value(m.cellX);
+    s.value(m.cellZ);
+    s.value(m.revision);
+    s.value(m.built);
+    s.value(m.earned);
+    s.value(m.spent);
+    serializeList(s, m.stock, kMaxStockLines);
+    serializeList<uint16_t>(s, m.plots, kMaxPieces);
+    serializeList(s, m.jobs, kMostJobs);
+    serializeList(s, m.beasts, kMostBeasts);
+}
+template <class S> void serialize(S& s, Homestead& m) {
+    serializeYard(s, m);
+    serializeList<uint16_t>(s, m.pieces, kMaxPieces);
+}
+template <class S> void serialize(S& s, Errand& m) {
+    s.value(m.chore);
+    s.value(m.start);
+    auto corners = static_cast<uint8_t>(std::min(m.way.size(), kMostCorners + 2));
+    s.value(corners);
+    if constexpr (S::kReading) {
+        if (corners == 0 || corners > kMostCorners + 2) return m.way = {glm::vec3(0.0f)}, s.fail();
+        m.way.resize(corners);
+    }
+    for (size_t i = 0; i < corners; ++i) s.vec(m.way[i]);
+    s.value(m.pace);
+    s.value(m.stay);
+    s.value(m.yaw);
+    s.vec(m.at);
+    s.value(m.use);
+    s.value(m.load);
+    s.value(m.piece);
+    if constexpr (S::kReading)
+        if (m.chore >= Chore::Count || !(m.pace > 0.01f) || m.use > uses().size() || m.load > itemTypes().size()) m = {.way = {glm::vec3(0.0f)}}, s.fail();
+}
+template <class S> void serialize(S& s, Settler& m) {
+    s.value(m.id);
+    s.value(m.revision);
+    s.value(m.seed);
+    s.text(m.name, kMaxNameLength);
+    s.value(m.temper);
+    s.value(m.trade);
+    s.value(m.home);
+    s.value(m.bed);
+    s.value(m.mood);
+    s.value(m.fed);
+    s.value(m.leaving);
+    serialize(s, m.now);
+    if constexpr (S::kReading)
+        if (!isSettler(m.id) || m.temper >= Temper::Count || m.trade >= SettlerTrade::Count) m.id = 0, m.temper = Temper::Sunny, m.trade = SettlerTrade::Rest, s.fail();
+}
+template <class S> void serialize(S& s, Felled& m) {
+    s.value(m.at.x);
+    s.value(m.at.y);
+    s.value(m.kind);
+    s.half(m.scale);
+    s.half(m.yaw);
+    if constexpr (S::kReading)
+        if (static_cast<size_t>(m.kind) >= kWorldKindCount) m.kind = PropKind::Oak, s.fail();
 }
 template <class S> void serialize(S& s, CrewBook& m) {
     s.value(m.revision);
@@ -513,6 +656,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.gluts, kMaxGluts);
     serializeList(s, m.taken, kMaxTaken);
     serializeList(s, m.chats, kMaxChats);
+    serializeList(s, m.performances, kMaxPerformances);
     serializeList(s, m.sightings, kMaxSightings);
     serializeList(s, m.standings, kMaxStandings);
     serializeList(s, m.lines, kMaxFishingLines);
@@ -626,6 +770,7 @@ struct SimulationWorld {
 
     void configure(const SessionConfig& config); // the same world, other weather or another time of day
 
+    JobSystem& jobs;
     std::shared_ptr<const WorldGenerator> world;
     std::unique_ptr<SeaSurface> sea;
     DayClock clock;
@@ -634,6 +779,7 @@ struct SimulationWorld {
     std::vector<uint32_t> picked;    // FindSpot::key of what is gone for now, from the ForageBox
     std::vector<uint32_t> salvaged;  // SunkenSite::key of the chests that have been brought up, likewise
     std::vector<Startled> startled;  // creatures that hide, from the AdventureState
+    std::vector<Homestead> homesteads; // islands of the crew's own
     std::vector<Festival> festivals; // from the AdventureState, for everybody who asks where villagers are
 
     const Festival* festivalAt(const Island& island) const; // the latest, or the next

@@ -229,7 +229,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     p.tool = p.carrying || in.tool >= static_cast<uint8_t>(Tool::Count) ? Tool::Hands : static_cast<Tool>(in.tool);
     if (p.tool == Tool::Rod && !p.rod) p.tool = Tool::Hands;
-    p.acting = (in.buttons & buttons::Act) && p.station < 0 && p.mode == PlayerMode::Walk && (p.grounded || p.tool != Tool::Shovel);
+    p.acting = (in.buttons & buttons::Act) && p.station < 0 && p.mode == PlayerMode::Walk && (p.grounded || (p.tool != Tool::Shovel && !chops(p.tool)));
     p.fed = std::max(p.fed - dt, 0.0f);
     if (!p.use) {
         if (p.tool != Tool::Rod || (!p.acting && !p.lineOut)) p.charge = 0.0f;
@@ -379,7 +379,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     // Something heavy in the arms: no running, and slower the heavier it is. Diggers stand still.
     const bool run = (in.buttons & buttons::Run) && !p.carrying && !p.lineOut && walkingWith(p) == 1.0f;
     const float load = p.carrying ? itemTypes()[p.carrying - 1u].carrySpeed : 1.0f, jump = kJump * std::sqrt(load);
-    wish *= p.acting && p.tool == Tool::Shovel ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : p.lineOut ? 0.7f : load * walkingWith(p); // small steps with a glass at the eye
+    wish *= p.acting && (p.tool == Tool::Shovel || chops(p.tool)) ? 0.0f : p.acting && p.tool == Tool::Spyglass ? 0.35f : p.acting && p.tool == Tool::WateringCan ? 0.4f : p.lineOut ? 0.7f : load * walkingWith(p); // small steps with a glass at the eye
     if (p.fed > 0.0f) wish *= kWellFed;
 
     // --- Aboard: everything happens in the boat's space -------------------------------------------

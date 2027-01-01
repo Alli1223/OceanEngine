@@ -45,7 +45,7 @@ struct ChunkData {
     glm::vec2 origin{0.0f};
     float size = 0.0f;
     TerrainChunkMesh mesh;
-    std::shared_ptr<const ChunkScatter> scatter; // set once, the first time the chunk comes into scatter range
+    std::shared_ptr<const ChunkScatter> scatter; // the first time the chunk comes into scatter range, and when something there has changed
 };
 
 struct WorldStreamerSettings {
@@ -95,7 +95,9 @@ private:
         bool openOcean = false;
         bool classified = false;
         bool loaded = false;
+        bool stale = false, staleScatter = false; // the ground, or what stands on it, has been changed (WorldEdits)
     };
+    void followEdits();
     void runJob(ChunkKey key, int lod, bool wantScatter, uint64_t generation);
     std::shared_ptr<const IslandLayout> layoutFor(const Island& island);
     void waitForJobs();
@@ -113,6 +115,7 @@ private:
     std::atomic<int> m_inFlight{0};
     std::atomic<uint64_t> m_generation{0};
 
+    uint64_t m_editsSeen = 0;
     std::mutex m_layoutMutex;
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> m_layouts;
 };

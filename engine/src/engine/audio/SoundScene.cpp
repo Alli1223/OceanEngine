@@ -115,7 +115,7 @@ void Stage::source(Loop& loop, glm::vec3 position, float gain, float pitch) {
     if (!near && !loop.voice) return;
     place(def, position, spaceAt(position, *m_scene), gain, pitch, state);
     loop.quiet = near ? 0.0f : loop.quiet + m_scene->dt;
-    if (!loop.voice) loop.voice = m_mixer.play(loop.id, loop.variant % def.variants, state);
+    if (!loop.voice) state.from = loop.from, loop.voice = m_mixer.play(loop.id, loop.variant % def.variants, state);
     else if (loop.quiet > 1.0f) stop(loop);
     else m_mixer.set(loop.voice, state);
 }
