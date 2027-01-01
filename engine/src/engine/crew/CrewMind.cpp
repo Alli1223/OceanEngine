@@ -255,7 +255,7 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     learn(h, m, around, dt);
     m.hunger = std::min(m.hunger + dt * who.appetite / kHungerSeconds, 1.0f);
     const bool resting = h.task == CrewTask::Relax || h.doing == CrewDoing::Sleeping;
-    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge() + (std::ranges::any_of(around.adventure.state().items, [&](const ItemState& i) { return i.spec().pet && i.boat == around.ship; }) ? 0.08f : 0.0f); // a pet aboard
+    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge() + (around.adventure.musicAboard(around.ship) ? 0.16f : 0.0f) + (std::ranges::any_of(around.adventure.state().items, [&](const ItemState& i) { return i.spec().pet && i.boat == around.ship; }) ? 0.08f : 0.0f); // a pet aboard
     m.mood += (std::clamp(wants, 0.0f, 1.0f) - m.mood) * (1.0f - std::exp(-dt / 150.0f));
     if (m.good > 600.0f && h.strikes > 0) --h.strikes, m.good = 0.0f; // forgiven and forgotten
     if (h.mischief != Mischief::None) {
@@ -1169,7 +1169,7 @@ std::optional<PlayerInput> CrewMind::think(uint8_t id, PlayerState& p, const Aro
         return in;
     }
     if (!h || !boat) return in;
-    Act a{*h, m, p, *boat, around, in, dt};
+    Act a{*h, m, p, *boat, around, in, around.adventure.musicAboard(around.ship) ? 1.25f * dt : dt}; // work goes quicker to a shanty: no dawdling in between
     if (m.plank && m.stage >= 4) { // in the water: away from the ship, and that was that
         const vec2 off = flat(p.position) - flat(boat->position);
         in.yaw = std::atan2(off.x, off.y), in.moveY = 1.0f;

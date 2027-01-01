@@ -1,4 +1,5 @@
 #include "engine/homestead/Livestock.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/world/WorldColliders.hpp"
 
 #include "engine/core/JobSystem.hpp"
@@ -271,7 +272,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : penType(kind) ? penType(kind)->walls : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind == PropKind::Wreck ? std::vector<Solid>(wreckSolids().begin(), wreckSolids().end()) : kind == PropKind::SeaCave ? std::vector<Solid>(caveSolids().begin(), caveSolids().end()) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : penType(kind) ? penType(kind)->walls : kind == PropKind::Bandstand ? bandstandSolids() : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind == PropKind::Wreck ? std::vector<Solid>(wreckSolids().begin(), wreckSolids().end()) : kind == PropKind::SeaCave ? std::vector<Solid>(caveSolids().begin(), caveSolids().end()) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
@@ -281,7 +282,7 @@ struct WorldColliders::Shared {
                     if (house) chunk->houses.push_back({house, position, yaw});
                     if (rawOf(kind) != Raw::None) chunk->raw.push_back({{position.x, position.z}, kind, scale, yaw});
                     for (const Solid& shape : shapes) {
-                        if (shape.half.x <= 0.0f || (!house && !penType(kind) && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost && kind != PropKind::ArchedBridge)) continue; // saplings
+                        if (shape.half.x <= 0.0f || (!house && !penType(kind) && kind != PropKind::Bandstand && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost && kind != PropKind::ArchedBridge)) continue; // saplings
                         const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
                         chunk->solids.push_back({position + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw + shape.yaw});
                     }

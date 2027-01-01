@@ -379,6 +379,23 @@ your arms. A pet that comes along follows ashore, over fences and aboard; crews 
 dog leads to buried treasure within thirty metres of it if you are looking for some. They are rows in `petTypes()`
 (`engine/src/engine/items/Pet.cpp`).
 
+## Music and gestures
+
+Merchants sell a concertina, a fiddle, a tin whistle and a hand drum. With one in your arms, click to play and click again
+to stop; T chooses the tune. Whoever starts within 13 metres of somebody who plays joins in on their own part, in time, and
+another tune takes the whole band along. With empty hands, T opens a ring of gestures: wave, point, cheer, clap, bow,
+laugh, dance, a hornpipe, think, sit down.
+
+People nearby clap, sway and dance, and wave back. Villagers on their way stop to listen, and toss a coin now and then: 60
+gold a day in one village, twice that at a festival. A crew with music aboard is more cheerful and dawdles less, dogs howl
+along, animals grow fond of it, and villagers of your own like it. Build them a bandstand (in the plans under Garden), and
+in the evening they play and dance there.
+
+The server only says who does what since when; everybody works out from the clock where in the tune that is. Tables are in
+`engine/src/engine/items/Music.cpp` (tunes, instruments, gestures), notes in `engine/src/engine/audio/Scores.cpp`, and what
+an instrument sounds like in `engine/src/engine/audio/sounds/Shanties.cpp`. Pictures: `--show gestures`, `tunes`, `busking`,
+`land-dance` or `emote0` to `emote9` with `--host`, and `--muster band` or `--muster gestures:SECONDS:DEGREES` without.
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`

@@ -1,3 +1,4 @@
+#include "engine/items/Music.hpp"
 #include "engine/items/Pet.hpp"
 #include "engine/items/ItemType.hpp"
 
@@ -83,6 +84,7 @@ const std::vector<ItemType>& itemTypes() {
     };
     for (const auto& [id, pet] : petTypes())
         list.push_back({.id = id, .name = std::string("a ") + propDef(pet.stands).name, .mesh = pet.sits, .radius = pet.dog ? 0.20f : 0.14f, .height = pet.dog ? 0.55f : 0.36f, .grip = 0.95f, .draught = pet.dog ? 0.30f : 0.17f, .carrySpeed = pet.dog ? 0.85f : 0.97f, .throwSpeed = 0.0f, .pet = &pet});
+    for (const InstrumentType& i : instruments()) list.push_back({.id = std::string(i.id), .name = std::string(i.name), .mesh = i.mesh, .radius = 0.18f, .height = 0.20f, .grip = 0.5f, .draught = 0.06f, .carrySpeed = 0.97f, .throwSpeed = 3.0f, .instrument = &i});
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];
         const glm::vec3 e = furnitureExtent(p.kind, p.variant);

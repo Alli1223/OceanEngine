@@ -74,6 +74,7 @@ bool showHomestead(Homesteads& lands, const WorldGenerator& world, const Island&
     some("house:windmill", -26.0f, -8.0f, 0.3f);
     some("nursery", 6.0f, -12.0f, 0.0f);
     some("saw-bench", 11.0f, 3.0f, -0.5f);
+    some("bandstand", 4.0f, 19.0f, 0.0f);
     for (const auto& [what, right, out] : {std::tuple("vegetable-patch", -4.0f, -8.0f), {"beehive", 1.0f, -9.0f}, {"campfire", -4.5f, 9.0f}, {"bench", -4.5f, 12.0f}, {"cherry", -7.0f, 5.0f}, {"flower-bed", -2.9f, 4.8f}, {"well", -7.0f, -6.0f}, {"fish-rack", 14.0f, 9.0f}})
         some(what, right, out, what == std::string_view("bench") ? glm::pi<float>() : 0.0f);
     // Fields, side by side, with everything at another age

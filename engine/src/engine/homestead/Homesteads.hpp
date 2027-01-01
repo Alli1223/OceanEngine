@@ -154,6 +154,7 @@ private:
     void live(Homestead& h, Folk& folk, Settler& s, std::span<const Person> people);
     void finish(Homestead& h, Folk& folk, Settler& s, Mind& mind);
     bool set(Homestead& h, Folk& folk, Settler& s, Mind& mind, Wanted wanted); // off to it, or at least to find the way
+    std::optional<Wanted> dance(const Homestead& h, const Folk& f, const Settler& s);
     std::optional<Wanted> errandFor(Homestead& h, Folk& folk, Settler& s, Mind& mind, std::span<const Person> people);
     std::optional<Wanted> choreFor(Homestead& h, Folk& folk, Settler& s, Mind& mind, std::span<const Person> people);
     std::optional<Wanted> pastime(Homestead& h, Folk& folk, Settler& s, Mind& mind);

@@ -48,7 +48,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f73; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f74; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -392,6 +392,15 @@ template <class S> void serialize(S& s, Chat& m) {
     s.value(m.held);
     s.value(m.until);
 }
+template <class S> void serialize(S& s, Performance& m) {
+    s.value(m.player);
+    s.value(m.emote);
+    s.value(m.tune);
+    s.value(m.since);
+    s.value(m.yaw);
+    if constexpr (S::kReading)
+        if ((m.emote != Performance::kNone && m.emote >= emotes().size()) || (m.tune != Performance::kNone && m.tune >= tunes().size()) || (m.emote == Performance::kNone) == (m.tune == Performance::kNone)) m = {.player = m.player, .emote = 0}, s.fail();
+}
 template <class S> void serialize(S& s, Sighting& m) {
     s.value(m.id);
     s.value(m.kind);
@@ -646,6 +655,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.gluts, kMaxGluts);
     serializeList(s, m.taken, kMaxTaken);
     serializeList(s, m.chats, kMaxChats);
+    serializeList(s, m.performances, kMaxPerformances);
     serializeList(s, m.sightings, kMaxSightings);
     serializeList(s, m.standings, kMaxStandings);
     serializeList(s, m.lines, kMaxFishingLines);

@@ -16,6 +16,7 @@
 #include "EstatePanel.hpp"
 #include "OfficePanel.hpp"
 #include "LivestockPanel.hpp"
+#include "GestureWheel.hpp"
 #include "SeedPanel.hpp"
 #include "CraftPanel.hpp"
 #include "VillagerPanel.hpp"
@@ -240,6 +241,7 @@ private:
     EstatePanel m_estate;
     OfficePanel m_office;
     SeedPanel m_seeds;
+    GestureWheel m_wheel;
     LivestockPanel m_livestock;
     CraftPanel m_craft;
     VillagerPanel m_villager;

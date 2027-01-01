@@ -26,11 +26,9 @@ public:
             if (d.use != p.use) {
                 stage.stop(d.music);
                 if (!fresh && d.use) leave(stage, uses()[d.use - 1u], d);
-                d = {.use = p.use, .shanty = d.shanty, .dance = d.dance, .boat = p.boat, .at = p.position};
+                d = {.use = p.use, .dance = d.dance, .boat = p.boat, .at = p.position};
                 if (p.use && !fresh) begin(stage, uses()[p.use - 1u], d);
             }
-            if (person.plays) d.shanty.id = Sound::Concertina, stage.source(d.shanty, feet(scene, p) + glm::vec3(0.0f, 1.1f, 0.0f), 1.0f);
-            else stage.stop(d.shanty);
             if (person.dances) {
                 const float before = std::exchange(d.dance, d.dance + scene.dt);
                 if (std::floor(d.dance / 0.5f) > std::floor(before / 0.5f)) stage.play(Sound::StepWood, p.position, 0.40f, 1.1f, p.boat);
@@ -42,7 +40,7 @@ public:
         }
         std::erase_if(m_people, [&](auto& entry) {
             const bool gone = std::ranges::none_of(scene.people, [&](const SoundPerson& p) { return p.id == entry.first; });
-            if (gone) stage.stop(entry.second.music), stage.stop(entry.second.shanty);
+            if (gone) stage.stop(entry.second.music);
             return gone;
         });
     }
@@ -51,15 +49,11 @@ private:
     struct Doing {
         uint8_t use = 0;
         float time = 0.0f, before = 0.0f; // since they began
-        Loop music{}, shanty{};
+        Loop music{};
         float dance = 0.0f;
         uint16_t boat = 0;
         glm::vec3 at{0.0f};
     };
-    static glm::vec3 feet(const SoundScene& scene, const PlayerState& p) {
-        const BoatState* boat = p.boat ? findBoat(scene.boats, p.boat) : nullptr;
-        return boat ? boat->toWorld(p.position) : p.position;
-    }
     static bool lies(const FurnitureUse& u) { return u.stance == Stance::Lie; }
 
     static void begin(Stage& stage, const FurnitureUse& u, const Doing& d) {

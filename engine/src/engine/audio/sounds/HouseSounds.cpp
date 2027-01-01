@@ -1,3 +1,4 @@
+#include "engine/audio/Scores.hpp"
 #include "engine/audio/Sounds.hpp"
 
 #include <array>
@@ -8,10 +9,6 @@ namespace ocean::sounds {
 using namespace synth;
 
 namespace {
-struct Note {
-    float beats;
-    int key; // MIDI number, 0 = a rest
-};
 float pitchOf(int key) { return 440.0f * std::exp2(static_cast<float>(key - 69) / 12.0f); }
 
 // A struck string: harmonics that are a little sharp, the high ones gone first.
@@ -110,12 +107,7 @@ Clip clack(Rng& rng, int) {
 // tempo is that of Motion::PlayPiano, a beat every half second.
 Clip piano(Rng& rng, int) {
     constexpr float kBeat = 0.5f, kLength = 32.0f;
-    constexpr std::array<Note, 36> kVerse{{{1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {1, 62}, {1, 65}, {1, 69},
-                                          {1, 67}, {.5f, 67}, {.5f, 67}, {1, 67}, {.5f, 67}, {.5f, 67}, {1, 67}, {1, 60}, {1, 64}, {1, 67},
-                                          {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {1, 71}, {1, 72}, {1, 74},
-                                          {1, 72}, {1, 69}, {1, 67}, {1, 64}, {2, 62}, {2, 62}}};
-    constexpr std::array<Note, 26> kChorus{{{2, 69}, {1.5f, 69}, {.5f, 69}, {1, 69}, {1, 62}, {1, 65}, {1, 69}, {2, 67}, {1.5f, 67}, {.5f, 67}, {1, 67}, {1, 60}, {1, 64}, {1, 67},
-                                            {2, 69}, {1.5f, 69}, {.5f, 69}, {1, 69}, {1, 71}, {1, 72}, {1, 74}, {1, 72}, {1, 69}, {1, 67}, {1, 64}, {4, 62}}};
+    const std::span<const Note> kVerse = score(1).first, kChorus = score(1).second;
     constexpr std::array<int, 4> kDm{38, 57, 62, 65}, kC{36, 55, 60, 64};
     constexpr std::array<std::array<int, 4>, 8> kBars{kDm, kDm, kC, kC, kDm, kDm, kC, kDm};
     Samples out = silence(kLength + 3.0f);
@@ -166,52 +158,6 @@ Clip gramophone(Rng& rng, int) {
     }
     for (float at = 0.31f; at < kLength - 0.05f; at += 0.7692f) puff(music, at, 0.0003f, 0.0016f, 2500.0f, 1.0f, 0.10f, rng.next()); // 78 a minute
     return {music, {}};
-}
-
-// A shanty of our own on a concertina: two reeds to a note, a hair apart. The beat is that of Motion::Dance and
-// Motion::Concertina; the bellows turn every second beat.
-Clip concertina(Rng& rng, int) {
-    constexpr float kBeat = 0.5f, kLength = 32.0f;
-    constexpr std::array<Note, 30> kVerse{{{.5f, 62}, {.5f, 64}, {1, 66}, {1, 69}, {1, 69}, {.5f, 71}, {.5f, 69}, {1, 66}, {1, 62}, {1, 64},
-                                          {1, 67}, {.5f, 66}, {.5f, 64}, {1, 62}, {1, 61}, {2, 64}, {.5f, 62}, {.5f, 64}, {1, 66}, {1, 69},
-                                          {1, 74}, {.5f, 73}, {.5f, 71}, {1, 69}, {1, 66}, {1, 67}, {1, 64}, {1, 61}, {1, 64}, {5, 62}}};
-    constexpr std::array<Note, 27> kChorus{{{2, 74}, {1, 74}, {1, 73}, {1, 71}, {1, 69}, {2, 66}, {1, 67}, {.5f, 69}, {.5f, 71}, {1, 69}, {1, 66}, {2, 64}, {1, 61}, {1, 64},
-                                            {2, 74}, {1, 74}, {1, 76}, {1, 78}, {1, 74}, {2, 71}, {.5f, 69}, {.5f, 71}, {.5f, 69}, {.5f, 67}, {1, 66}, {1, 64}, {4, 62}}};
-    constexpr std::array<int, 4> kD{50, 57, 62, 66}, kG{43, 59, 62, 67}, kA{45, 57, 61, 64};
-    constexpr std::array<std::array<int, 4>, 8> kUnder{kD, kD, kA, kA, kD, kD, kA, kD}, kLoud{kD, kD, kG, kA, kD, kG, kA, kD};
-    Samples out = silence(kLength + 1.0f);
-    const auto reed = [&](float at, float length, int key, float gain) {
-        for (const float apart : {0.9985f, 1.0035f}) {
-            const float f = pitchOf(key) * apart, start = rng.uniform();
-            for (size_t i = 0; seconds(i) < length && frames(at) + i < out.size(); ++i) {
-                const float t = seconds(i), e = step(0.0f, 0.035f, t) * (1.0f - step(length - 0.06f, length, t));
-                const float bellows = 0.80f + 0.20f * std::sin(kPi * (at + t) / (2.0f * kBeat)), p = 2.0f * kPi * (f * t + start);
-                out[frames(at) + i] += 0.5f * gain * e * bellows * (std::sin(p) + 0.62f * std::sin(2.0f * p) + 0.42f * std::sin(3.0f * p) + 0.22f * std::sin(4.0f * p) + 0.15f * std::sin(5.0f * p) + 0.07f * std::sin(7.0f * p));
-            }
-        }
-    };
-    const auto tune = [&](std::span<const Note> notes, float at, int shift, float gain) {
-        const float end = at + 16.0f;
-        for (const Note& n : notes) {
-            const float length = std::min(n.beats * kBeat, end - at);
-            if (length <= 0.0f) break;
-            reed(at, 0.93f * length, n.key + shift, gain);
-            at += length;
-        }
-    };
-    const auto under = [&](std::span<const std::array<int, 4>> bars, float at) {
-        for (const auto& bar : bars)
-            for (int i = 0; i < 4; ++i, at += kBeat) {
-                if (i % 2 == 0) reed(at, 0.75f * kBeat, bar[0], 0.20f);
-                else
-                    for (size_t k = 1; k < 4; ++k) reed(at, 0.42f * kBeat, bar[k], 0.085f);
-            }
-    };
-    tune(kVerse, 0.0f, 0, 0.30f), under(kUnder, 0.0f);
-    tune(kChorus, 16.0f, 0, 0.30f), tune(kChorus, 16.0f, -12, 0.13f), under(kLoud, 16.0f);
-    Filter low(3400.0f, 0.7f);
-    for (float& x : out) x = low.low(x);
-    return {wrapped(std::move(out), frames(kLength)), {}};
 }
 
 } // namespace ocean::sounds

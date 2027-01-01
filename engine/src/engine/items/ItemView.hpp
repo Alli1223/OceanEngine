@@ -41,12 +41,20 @@ public:
         bool talking = false;
         bool eating = false;
         Motion pose = Motion::None;    // with free hands: what they do meanwhile
+        int instrument = -1;           // that they play: index into instruments() (Music.hpp)
+        Motion performs = Motion::None; // that, or a gesture
+        uint8_t tune = 0;
+        double since = 0.0;
+        bool still = false;
     };
     struct Eye {
         glm::vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f}, up{0.0f, 1.0f, 0.0f};
     };
     void update(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     void clear();
+    // Before update(): what everybody makes of music and gestures. Whoever is not a player and has an instrument plays it
+    void concert(std::vector<Person>& people, const AdventureState& adventure, std::span<const BoatState> boats, double time);
+    std::span<const MusicAt> music() const { return m_music; }
     // Those who live in the village, and their hens. After update().
     const FishingView& fishing() const { return m_fishing; }
     void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
@@ -141,6 +149,9 @@ private:
     void beasts(const Homestead& h, const SimulationWorld& sim, const Eye& eye, double time);
     void pet(const ItemState& item, const Held& at, std::span<const Hunt> hunts, const glm::vec3& eye, double time, float dt);
     void love(const AdventureState& adventure, double time);
+    std::vector<MusicAt> m_music;
+    std::vector<Gesture> m_gestures;
+    void play(const Person& person, const Actor& body); // draws the instrument in their hands
     void hearts(glm::vec3 from, double since, double time);
     void wagon(const ItemState& item, const Held& at); // its wheels, and what is in it
     struct Rolling {

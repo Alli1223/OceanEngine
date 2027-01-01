@@ -370,23 +370,15 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
     auto& [netDown, netTime] = m_nets.try_emplace(person.id, false, 9.0f).first->second;
     netTime += dt;
     if (const bool down = p.acting && p.tool == Tool::Net; std::exchange(netDown, down) != down && down && netTime >= kNetSeconds) netTime = 0.0f;
-    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing || chopping || pouring, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime, .pose = person.pose}, boats, sim, own, dt).actor;
+    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing || chopping || pouring, .stroke = phase, .swing = swing, .held = person.performs != Motion::None ? nullptr : held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime, .pose = person.pose, .performs = person.performs, .since = person.since, .still = person.still}, boats, sim, own, dt).actor;
     if (p.under && !own && m_helmets) {
         const Bone& head = body.bones()[Joint::Head];
         add(PropKind::DivingHelmet, body.world(head.position + head.rotation * glm::vec3(0.0f, 0.15f, 0.0f)), body.rotation() * head.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, 1.36f * body.scale()); // over their hair
     }
     constexpr BodySide kRight = BodySide::Right;
     const float size = body.scale();
-    if (person.pose == Motion::Concertina && !own && glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.35f) {
-        const Held middle = between(body, BodySide::Right, 0.0f, false); // X from one hand to the other
-        const glm::vec3 r = body.grip(BodySide::Right).position, l = body.grip(BodySide::Left).position, x = glm::normalize(l - r);
-        const float apart = glm::length(l - r), inside = apart - 0.10f * size;
-        const glm::quat q = glm::quat_cast(glm::mat3(x, glm::normalize(middle.rotation * kY - x * glm::dot(x, middle.rotation * kY)), glm::cross(x, glm::normalize(middle.rotation * kY - x * glm::dot(x, middle.rotation * kY)))));
-        const glm::vec4 plain{0.5f, 0.0f, 1.0f, 0.0f};
-        add(PropKind::ConcertinaEnd, l - x * (0.035f * size), q, plain, size);
-        add(PropKind::ConcertinaEnd, r + x * (0.035f * size), q * turn(glm::pi<float>(), kY), plain, size);
-        constexpr int kFolds = 10;
-        for (int i = 0; i < kFolds; ++i) add(PropKind::ConcertinaFold, 0.5f * (l + r) + x * (inside * ((static_cast<float>(i) + 0.5f) / kFolds - 0.5f)), q, plain, size);
+    if (person.performs != Motion::None) {
+        if (person.instrument >= 0) play(person, body);
         return;
     }
     if (p.use && held && held->spec().isFish()) { // on the fire

@@ -686,6 +686,102 @@ std::array<Clip, static_cast<size_t>(Motion::Count)> makeClips() {
         .key(0.5f, [](C& c) { c.left.hand = {0.20f, 1.15f, 0.30f}, c.right.hand = {0.19f, 1.11f, 0.30f}, c.chest.y = 5.0f, c.head.z = 0.0f; })
         .key(1.0f, [](C& c) { c.left.hand = {0.25f, 1.17f, 0.27f}, c.right.hand = {0.25f, 1.10f, 0.27f}, c.spine.z = 3.0f, c.head.z = -6.0f, c.face.lids = 0.8f, c.chest.y = 0.0f; })
         .key(1.5f, [](C& c) { c.left.hand = {0.19f, 1.10f, 0.30f}, c.right.hand = {0.20f, 1.14f, 0.30f}, c.chest.y = -5.0f, c.head.z = 0.0f; }));
+    // --- Music (items/Music.hpp), a beat every half second
+    put(Motion::PlayFiddle, Script("playing the fiddle", 2.0f, upper, true, 0.3f) // a long bow, and two short ones
+        .base([](C& c) {
+            c.left.hand = {0.20f, 1.37f, 0.40f}, c.left.grip = 0.6f, c.left.elbow = -8.0f, c.left.wrist = {0.0f, 100.0f, 0.0f}, c.right.grip = 0.6f, c.right.elbow = 40.0f, c.right.wrist = {0.0f, -50.0f, 0.0f};
+            c.head.z = -16.0f, c.head.y = 14.0f, c.head.x = 8.0f, c.face.brows = 0.5f, c.face.lids = 0.35f, c.face.mouth = 0.12f;
+        })
+        .key(0.0f, [](C& c) { c.right.hand = {0.12f, 1.30f, 0.40f}, c.chest.y = 4.0f, c.spine.z = -2.0f; })
+        .key(0.5f, [](C& c) { c.right.hand = {0.38f, 1.17f, 0.30f}, c.chest.y = -4.0f; })
+        .key(1.0f, [](C& c) { c.right.hand = {0.12f, 1.31f, 0.40f}, c.spine.z = 3.0f, c.face.lids = 0.8f; })
+        .key(1.25f, [](C& c) { c.right.hand = {0.24f, 1.25f, 0.36f}; })
+        .key(1.5f, [](C& c) { c.right.hand = {0.13f, 1.30f, 0.40f}; })
+        .key(1.75f, [](C& c) { c.right.hand = {0.25f, 1.24f, 0.36f}, c.spine.z = 0.0f, c.face.lids = 0.35f; }));
+    put(Motion::PlayWhistle, Script("playing the whistle", 1.0f, upper, true, 0.3f)
+        .base([](C& c) {
+            c.left.hand = {0.035f, 1.235f, 0.255f}, c.right.hand = {0.035f, 1.150f, 0.300f}, c.left.grip = c.right.grip = 0.45f, c.left.elbow = c.right.elbow = 14.0f, c.left.wrist = c.right.wrist = {10.0f, -60.0f, 0.0f};
+            c.head.x = 9.0f, c.face.brows = 0.6f, c.face.mouth = 0.10f;
+        })
+        .key(0.0f, [](C& c) { c.spine.x = 2.0f, c.head.z = -3.0f; })
+        .key(0.25f, [](C& c) { c.left.grip = 0.30f, c.right.hand.y += 0.004f; })
+        .key(0.5f, [](C& c) { c.spine.x = -2.0f, c.head.z = 4.0f, c.right.grip = 0.30f, c.left.grip = 0.45f; })
+        .key(0.75f, [](C& c) { c.right.grip = 0.45f; }));
+    put(Motion::PlayDrum, Script("beating the drum", 1.0f, upper, true, 0.3f)
+        .base([](C& c) {
+            c.left.hand = {0.19f, 1.12f, 0.26f}, c.left.grip = 0.7f, c.left.elbow = 16.0f, c.right.grip = 0.8f, c.right.elbow = 34.0f, c.right.wrist = {0.0f, -10.0f, 0.0f};
+            c.head.x = 5.0f, c.head.y = 9.0f, c.face.mouth = 0.25f, c.face.brows = 0.4f;
+        })
+        .key(0.0f, [](C& c) { c.right.hand = {0.05f, 1.08f, 0.36f}, c.neck.x = 6.0f; })
+        .key(0.17f, [](C& c) { c.right.hand = {0.13f, 1.22f, 0.36f}, c.right.wrist.z = 24.0f; })
+        .key(0.5f, [](C& c) { c.right.hand = {0.06f, 1.02f, 0.36f}, c.right.wrist.z = -12.0f, c.neck.x = 0.0f; })
+        .key(0.67f, [](C& c) { c.right.hand = {0.12f, 1.16f, 0.36f}, c.right.wrist.z = 14.0f; })
+        .key(0.75f, [](C& c) { c.right.hand = {0.07f, 1.06f, 0.36f}, c.right.wrist.z = 0.0f; })
+        .key(0.88f, [](C& c) { c.right.hand = {0.12f, 1.16f, 0.36f}, c.right.wrist.z = 14.0f; }));
+    put(Motion::Clap, Script("clapping along", 1.0f, upper, true, 0.3f)
+        .base([](C& c) { c.left.grip = c.right.grip = 0.05f, c.left.elbow = c.right.elbow = 30.0f, c.left.wrist = c.right.wrist = {0.0f, 0.0f, 20.0f}, c.face.mouth = 0.5f, c.face.brows = 0.6f; })
+        .key(0.0f, [](C& c) { c.left.hand = c.right.hand = {0.025f, 1.19f, 0.33f}, c.head.z = -4.0f, c.spine.z = -2.0f; })
+        .key(0.20f, [](C& c) { c.left.hand = c.right.hand = {0.16f, 1.17f, 0.31f}; })
+        .key(0.42f, [](C& c) { c.left.hand = c.right.hand = {0.14f, 1.18f, 0.31f}; })
+        .key(0.5f, [](C& c) { c.left.hand = c.right.hand = {0.025f, 1.19f, 0.33f}, c.head.z = 4.0f, c.spine.z = 2.0f; })
+        .key(0.70f, [](C& c) { c.left.hand = c.right.hand = {0.16f, 1.17f, 0.31f}; })
+        .key(0.92f, [](C& c) { c.left.hand = c.right.hand = {0.14f, 1.18f, 0.31f}; }));
+    put(Motion::Sway, Script("swaying to the music", 4.0f, whole, true, 0.5f)
+        .base([](C& c) { c.left.hand = {0.10f, 0.86f, 0.17f}, c.right.hand = {0.07f, 0.84f, 0.19f}, c.left.grip = c.right.grip = 0.3f, c.left.elbow = c.right.elbow = 18.0f, c.face.mouth = 0.15f, c.face.brows = 0.4f, c.leftLeg.foot.x = c.rightLeg.foot.x = 0.12f; })
+        .key(0.0f, [](C& c) { c.hips = {0.045f, -0.012f, 0.0f}, c.spine.z = -4.0f, c.head.z = 7.0f, c.face.lids = 0.4f, c.rightLeg.pitch = 8.0f; })
+        .key(1.0f, [](C& c) { c.hips = {0.0f, -0.004f, 0.0f}, c.spine.z = 0.0f, c.head.z = 0.0f; })
+        .mirrored());
+    put(Motion::Hornpipe, Script("dancing a hornpipe", 2.0f, whole, true, 0.3f) // arms folded, knees high
+        .base([](C& c) {
+            c.left.hand = {-0.075f, 1.175f, 0.215f}, c.right.hand = {-0.085f, 1.130f, 0.190f}, c.left.elbow = c.right.elbow = 62.0f, c.left.wrist = {6.0f, -40.0f, 0.0f}, c.right.wrist = {10.0f, -40.0f, 0.0f}, c.left.grip = c.right.grip = 0.3f;
+            c.chest.x = -4.0f, c.head.x = -3.0f, c.face.mouth = 0.4f, c.face.brows = 0.7f;
+        })
+        .key(0.0f, [](C& c) { c.hips = {0.03f, -0.05f, 0.0f}, c.leftLeg.foot = {0.07f, 0.0f, 0.02f}, c.rightLeg.foot = {0.08f, 0.10f, 0.16f}, c.rightLeg.pitch = 10.0f; })
+        .key(0.25f, [](C& c) { c.hips = {0.03f, 0.03f, 0.0f}, c.leftLeg.foot = {0.07f, 0.05f, 0.02f}, c.leftLeg.pitch = 24.0f, c.rightLeg.foot = {0.10f, 0.34f, 0.26f}, c.rightLeg.pitch = 24.0f, c.chest.y = 8.0f; })
+        .key(0.5f, [](C& c) { c.hips = {0.02f, -0.05f, 0.0f}, c.leftLeg.foot = {0.07f, 0.0f, 0.02f}, c.leftLeg.pitch = 0.0f, c.rightLeg.foot = {0.16f, 0.04f, 0.27f}, c.rightLeg.pitch = -28.0f; })
+        .key(0.75f, [](C& c) { c.hips = {0.0f, 0.02f, 0.0f}, c.leftLeg.foot = {0.07f, 0.04f, 0.02f}, c.leftLeg.pitch = 20.0f, c.rightLeg.foot = {0.08f, 0.06f, 0.04f}, c.rightLeg.pitch = 20.0f, c.chest.y = 0.0f; })
+        .mirrored());
+
+    // --- Gestures (emotes() in items/Music.cpp)
+    put(Motion::Point, Script("pointing", 2.6f, Share{0.6f, 0.8f, 0.0f, 1.0f, 0.0f, 0.8f}, false, 0.22f)
+        .base([](C& c) { c.right.grip = 0.75f, c.right.elbow = 6.0f, c.right.wrist = {0.0f, -80.0f, 0.0f}, c.face.brows = 0.8f; })
+        .key(0.0f, [](C& c) { c.right.hand = {0.24f, 1.10f, 0.30f}; })
+        .key(0.35f, [](C& c) { c.right.hand = {0.13f, 1.42f, 0.60f}, c.chest.y = 10.0f, c.face.mouth = 0.5f; })
+        .key(0.6f, [](C& c) { c.right.hand = {0.13f, 1.39f, 0.56f}; })
+        .key(0.85f, [](C& c) { c.right.hand = {0.13f, 1.42f, 0.60f}; })
+        .key(2.2f, [](C& c) { c.right.hand = {0.13f, 1.41f, 0.59f}, c.face.mouth = 0.1f; })
+        .key(2.6f, [](C& c) { c.right.hand = {0.23f, 0.95f, 0.25f}, c.chest.y = 0.0f; }));
+    put(Motion::Cheer, Script("cheering", 1.4f, upper, true, 0.2f)
+        .base([](C& c) { c.left.grip = c.right.grip = 1.0f, c.left.elbow = c.right.elbow = 14.0f, c.face.mouth = 1.0f, c.face.brows = 1.0f, c.head.x = -12.0f, c.chest.x = -6.0f; })
+        .key(0.0f, [](C& c) { c.left.hand = c.right.hand = {0.27f, 1.50f, 0.16f}; })
+        .key(0.30f, [](C& c) { c.left.hand = c.right.hand = {0.25f, 1.84f, 0.06f}, c.left.shrug = c.right.shrug = 0.03f; })
+        .key(0.70f, [](C& c) { c.left.hand = c.right.hand = {0.29f, 1.55f, 0.14f}, c.left.shrug = c.right.shrug = 0.0f; })
+        .key(1.00f, [](C& c) { c.left.hand = c.right.hand = {0.25f, 1.84f, 0.06f}, c.left.shrug = c.right.shrug = 0.03f; }));
+    put(Motion::Bow, Script("bowing", 2.6f, whole, false, 0.3f)
+        .key(0.0f, [](C&) {})
+        .key(0.45f, [](C& c) { c.right.hand = {0.34f, 1.18f, 0.24f}, c.right.grip = 0.1f, c.left.hand = {0.10f, 0.92f, -0.17f}, c.left.elbow = 30.0f, c.rightLeg.foot = {0.10f, 0.0f, -0.10f}; })
+        .key(1.0f, [](C& c) { c.hips = {0.0f, -0.05f, -0.08f}, c.pelvis.x = 18.0f, c.spine.x = 22.0f, c.chest.x = 14.0f, c.head.x = 16.0f, c.right.hand = {-0.05f, 1.08f, 0.24f}, c.right.elbow = 30.0f, c.rightLeg.foot = {0.10f, 0.03f, -0.22f}, c.rightLeg.pitch = 22.0f, c.face.lids = 0.9f; })
+        .key(1.6f, [](C&) {})
+        .key(2.2f, [](C& c) { c = C{}; })
+        .key(2.6f, [](C&) {}));
+    put(Motion::Laugh, Script("laughing", 1.6f, upper, true, 0.25f)
+        .base([](C& c) { c.left.hand = {0.02f, 0.98f, 0.20f}, c.right.hand = {0.05f, 0.93f, 0.21f}, c.left.grip = c.right.grip = 0.3f, c.left.elbow = c.right.elbow = 32.0f, c.face.mouth = 1.0f, c.face.brows = 0.9f, c.face.lids = 0.85f; })
+        .key(0.0f, [](C& c) { c.spine.x = -8.0f, c.head.x = -16.0f; })
+        .key(0.2f, [](C& c) { c.spine.x = -4.0f, c.head.x = -12.0f; })
+        .key(0.4f, [](C& c) { c.spine.x = -9.0f, c.head.x = -17.0f; })
+        .key(0.6f, [](C& c) { c.spine.x = 0.0f, c.head.x = -5.0f; })
+        .key(0.8f, [](C& c) { c.spine.x = 12.0f, c.head.x = 6.0f; })
+        .key(1.0f, [](C& c) { c.spine.x = 9.0f, c.head.x = 3.0f; })
+        .key(1.2f, [](C& c) { c.spine.x = 13.0f, c.head.x = 7.0f; })
+        .key(1.4f, [](C& c) { c.spine.x = 4.0f, c.head.x = -5.0f; }));
+    put(Motion::SitDown, Script("sitting on the ground", 5.0f, whole, true, 0.55f) // knees drawn up, leaning back on one hand
+        .base([](C& c) {
+            c.hips = {0.0f, -0.735f, -0.05f}, c.pelvis.x = -14.0f, c.spine.x = 10.0f, c.chest.x = 8.0f, c.head.x = -4.0f;
+            c.leftLeg.foot = {0.13f, 0.0f, 0.43f}, c.rightLeg.foot = {0.10f, 0.0f, 0.62f}, c.rightLeg.pitch = -12.0f, c.leftLeg.knee = 10.0f, c.rightLeg.knee = 14.0f;
+            c.left.hand = {0.10f, 1.13f, 0.34f}, c.left.grip = 0.25f, c.left.elbow = 20.0f, c.right.hand = {0.27f, 0.84f, -0.17f}, c.right.grip = 0.05f, c.right.wrist = {-50.0f, 0.0f, 0.0f};
+        })
+        .key(0.0f, [](C& c) { c.head.y = 6.0f; })
+        .key(2.5f, [](C& c) { c.head.y = -7.0f, c.chest.x += 2.0f; }));
     put(Motion::Read, Script("reading a book", 8.0f, upper, true, 0.35f) // open on the right hand; the left one turns the page
         .base([](C& c) { c.right.hand = {0.04f, 1.10f, 0.29f}, c.right.grip = 0.35f, c.right.elbow = 10.0f, c.right.wrist = {0.0f, 80.0f, 0.0f}, c.left.hand = {0.08f, 1.10f, 0.31f}, c.left.grip = 0.3f, c.left.wrist = {0.0f, 60.0f, 0.0f}, c.left.elbow = 12.0f, c.neck.x = 9.0f, c.head.x = 13.0f, c.face.gazeY = -14.0f; })
         .key(0.0f, [](C& c) { c.head.y = 5.0f, c.face.gazeX = 5.0f; })

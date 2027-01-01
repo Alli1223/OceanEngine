@@ -1,6 +1,9 @@
 #include "engine/audio/Soundscape.hpp"
 
 #include "engine/items/AnimalVoice.hpp"
+#include "engine/items/Music.hpp"
+
+#include <glm/geometric.hpp>
 
 #include <algorithm>
 #include <array>
@@ -34,6 +37,10 @@ public:
                 if (!purrs || stage.distance(a.at) < stage.distance(purrs->at)) purrs = &a;
                 continue;
             }
+            if (a.voice == AnimalVoice::Dog && stage.chance(1.0f / 11.0f) && scene.time > m_howled && std::ranges::any_of(scene.people, [&](const SoundPerson& p) { return p.instrument >= 0 && stage.distance(a.at) < 30.0f && near(scene, p, a.at); })) {
+                stage.play(Sound::Howl, a.at, 1.0f, v.pitch); // it sings along, or thinks so
+                m_howled = scene.time + 3.0;
+            } else if (m_howled > scene.time + 60.0) m_howled = 0.0;
             const float stir = a.stir * (a.loved ? 14.0f : 1.0f) * (1.0f - 0.8f * scene.night);
             if (stage.chance(stir / v.every) && scene.time > m_quiet[static_cast<size_t>(a.voice)]) {
                 stage.play(v.sound, a.at, v.gain, v.pitch);
@@ -46,6 +53,11 @@ public:
     }
 
 private:
+    static bool near(const SoundScene& scene, const SoundPerson& p, glm::vec3 at) {
+        const BoatState* boat = p.state.boat ? findBoat(scene.boats, p.state.boat) : nullptr;
+        return glm::length((boat ? boat->toWorld(p.state.position) : p.state.position) - at) < kEarshot;
+    }
+    double m_howled = 0.0;
     std::array<double, static_cast<size_t>(AnimalVoice::Count)> m_quiet{};
     Loop m_purr{Sound::CatPurr};
     glm::vec3 m_at{0.0f};

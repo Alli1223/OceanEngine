@@ -50,6 +50,9 @@ public:
         bool eating = false;
         float net = 9.0f; // seconds since it was swung
         Motion pose = Motion::None; // with free hands: what they do meanwhile
+        Motion performs = Motion::None; // music or a gesture, whatever they hold (items/Music.hpp)
+        double since = 0.0;
+        bool still = false; // with the whole body
     };
     Person& sailor(uint32_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
 

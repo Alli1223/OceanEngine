@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/homestead/Office.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Adventure.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/multiplayer/Protocol.hpp"
@@ -43,6 +44,7 @@ uint8_t useOf(PropKind prop, int which = 0) {
         if (!uses()[i].kind && uses()[i].prop == prop && which-- == 0) return static_cast<uint8_t>(i);
     return 0;
 }
+constexpr uint8_t kTunesPlease = 60; // music alone makes an animal this fond of everybody
 bool awake(const Settler& s, double hour) { return hour >= 6.0 + 0.13 * static_cast<double>(s.seed % 11u) && hour < 21.4 + 0.14 * static_cast<double>(s.seed % 9u); }
 bool atWork(const Settler& s, double hour) { return hour >= 7.4 + 0.1 * static_cast<double>(s.seed % 7u) && hour < 18.2 + 0.1 * static_cast<double>(s.seed % 13u); }
 } // namespace
@@ -511,6 +513,39 @@ std::optional<Homesteads::Wanted> Homesteads::pastime(Homestead& h, Folk& f, Set
     return all[static_cast<size_t>(m_dice.rangeInt(0, static_cast<int>(all.size()) - 1))];
 }
 
+// In the evening, at the bandstand: a few of them play, the others dance in front of it
+std::optional<Homesteads::Wanted> Homesteads::dance(const Homestead& h, const Folk& f, const Settler& s) {
+    static const uint16_t kind = buildableIndex("bandstand");
+    const double now = m_sim->sea->time(), hour = std::fmod(m_sim->clock.hoursAt(now), 24.0);
+    const Built* stage = nullptr;
+    for (const Built& p : h.pieces)
+        if (p.kind == kind && (!stage || glm::length(p.position - s.position(now)) < glm::length(stage->position - s.position(now)))) stage = &p;
+    if (!stage || hour < kDanceFrom || hour > kDanceUntil || m_sim->sea->weather(flat(stage->position)).x > 0.5f) return std::nullopt;
+    if (const auto m = f.minds.find(s.id); m != f.minds.end())
+        if (const auto it = m->second.avoid.find(stage->id); it != m->second.avoid.end() && it->second > now) return std::nullopt;
+    const float left = m_sim->clock.paused ? 120.0f : static_cast<float>((kDanceUntil - hour) * m_sim->clock.secondsPerHour());
+    const size_t band = std::min<size_t>((h.settlers.size() + 1) / 2, 3);
+    std::array<bool, 4> taken{};
+    size_t play = 0;
+    for (const Settler& o : h.settlers)
+        if (const auto m = f.minds.find(o.id); o.id != s.id) {
+            const Errand& e = m != f.minds.end() && m->second.route ? m->second.next : o.now;
+            if (e.chore == Chore::Perform && instrumentOf(e.load) >= 0) ++play, taken[static_cast<size_t>(instrumentOf(e.load))] = true;
+        }
+    if (play < band && left > 20.0f) {
+        size_t with = s.seed % taken.size();
+        while (taken[with]) with = (with + 1) % taken.size();
+        constexpr std::array<glm::vec2, 4> kPlaces{{{-0.95f, 0.2f}, {0.0f, -0.7f}, {0.95f, 0.2f}, {0.0f, 0.5f}}};
+        const glm::vec2 at = kPlaces[with];
+        return Wanted{.errand = {.chore = Chore::Perform, .stay = left, .yaw = stage->yaw + 0.5f * at.x, .load = static_cast<uint8_t>(itemType(std::string(instruments()[with].id)) + 1), .piece = stage->id}, .foot = inSpaceOf(*stage, {at.x, kStageFloor, at.y}), .key = stage->id};
+    }
+    if (!play || m_dice.chance(0.15f)) return std::nullopt;
+    const float a = 2.2f * (static_cast<float>(s.id % 8u) / 7.0f - 0.5f) + m_dice.range(-0.1f, 0.1f), out = s.id % 2 ? 3.5f : 4.6f;
+    glm::vec3 foot = inSpaceOf(*stage, {out * std::sin(a), 0.0f, out * std::cos(a)});
+    foot.y = m_sim->world->height(flat(foot));
+    return Wanted{.errand = {.chore = Chore::Revel, .stay = std::min(m_dice.range(30.0f, 70.0f), std::max(left, 2.0f)), .yaw = facing(foot, stage->position), .piece = stage->id}, .foot = foot, .key = stage->id};
+}
+
 std::optional<Homesteads::Wanted> Homesteads::errandFor(Homestead& h, Folk& f, Settler& s, Mind& m, std::span<const Person> people) {
     const double now = m_sim->sea->time(), hour = std::fmod(m_sim->clock.hoursAt(now), 24.0);
     const glm::vec3 here = s.position(now);
@@ -518,6 +553,7 @@ std::optional<Homesteads::Wanted> Homesteads::errandFor(Homestead& h, Folk& f, S
     const float side = std::clamp(turned(here - yard.position, -yard.yaw).x, -2.7f, 2.7f);
     glm::vec3 front = inSpaceOf(yard, {side, 0.0f, yard.spec().half.y + 0.45f});
     front.y = m_sim->world->height(flat(front));
+    if (s.now.load && itemTypes()[s.now.load - 1u].instrument) s.now.load = 0; // their own, and back in the pocket
     if (m.wagon) {
         glm::vec3 to = inSpaceOf(yard, {side, 0.0f, yard.spec().half.y + 2.6f});
         to.y = m_sim->world->height(flat(to));
@@ -550,6 +586,7 @@ std::optional<Homesteads::Wanted> Homesteads::errandFor(Homestead& h, Folk& f, S
         const bool food = f.portions > 0 || std::ranges::any_of(h.stock, [](const StockLine& l) { return l.count > 0 && (itemTypes()[l.type].food || itemTypes()[l.type].meal > 0.0f); });
         if (food) return Wanted{.errand = {.chore = Chore::Eat, .stay = 7.0f, .yaw = yard.yaw + glm::pi<float>()}, .foot = front, .key = 2};
     }
+    if (auto evening = dance(h, f, s)) return evening;
     if (s.trade != SettlerTrade::Rest && atWork(s, hour) && (m.tired < 4 || !m_dice.chance(0.4f))) {
         if (auto chore = choreFor(h, f, s, m, people)) return m.tired = static_cast<uint8_t>(std::min(m.tired + 1, 100)), chore;
     }
@@ -766,11 +803,13 @@ void Homesteads::stepPeople(std::span<const Person> people, float dt) {
         const auto pretty = static_cast<int>(std::ranges::count_if(h.pieces, [](const Built& p) { return p.spec().group == BuildGroup::Garden || p.spec().group == BuildGroup::Lights; })) + static_cast<int>(h.beasts.size());
         for (Settler& s : h.settlers)
             if (m_dice.chance(kLook / 24.0f)) {
-                const int want = std::clamp(48 + (now < s.fed ? 14 : -34) + (s.home ? 8 : -16) + std::min(pretty, 16) + (s.fed - now > kFedFor ? 12 : 0), 0, 100);
+                const int want = std::clamp(48 + (now < s.fed ? 14 : -34) + (s.home ? 8 : -16) + std::min(pretty, 16) + (s.fed - now > kFedFor ? 12 : 0) + (s.now.chore == Chore::Revel || s.now.chore == Chore::Perform || musicNear(m_adventure.music(), s.position(now)) ? 14 : 0), 0, 100);
                 const int next = s.mood + std::clamp(want - s.mood, -3, 3);
                 if (next / 10 != s.mood / 10) s.mood = static_cast<uint8_t>(next), moved(h, s);
                 else s.mood = static_cast<uint8_t>(next);
             }
+        for (Beast& b : h.beasts) // they come to the fence for it
+            if (const Built* pen = b.love < kTunesPlease ? h.find(b.pen) : nullptr; pen && musicNear(m_adventure.music(), pen->position) && m_dice.chance(kLook / 15.0f)) b.settle(now), ++b.love, changed(h);
         for (size_t i = 0; i < h.settlers.size(); ++i) live(h, f, h.settlers[i], people);
         if (std::erase_if(h.settlers, [&](const Settler& s) { return s.now.chore == Chore::Leave && now >= s.now.ends(); })) changed(h);
         std::erase_if(f.minds, [&](const auto& m) { return !h.settler(m.first); });
