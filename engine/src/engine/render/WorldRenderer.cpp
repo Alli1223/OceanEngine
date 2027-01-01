@@ -75,8 +75,9 @@ struct FrameDataGPU {
     uint32_t roomCount, roomPad;
     VkDeviceAddress near;
     glm::vec2 nearOrigin;
+    glm::vec4 cut, cutFrame;
 };
-static_assert(sizeof(FrameDataGPU) == 10 * 64 + 43 * 16 + 16 + 80);
+static_assert(sizeof(FrameDataGPU) == 10 * 64 + 43 * 16 + 16 + 80 + 32);
 
 // One bit for every lamp and room in each cell of the ground it reaches.
 void fillNearGrid(std::vector<uint32_t>& grid, glm::vec2 origin, std::span<const PointLight> lights, std::span<const HouseRoom> rooms) {
@@ -535,6 +536,9 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
                           m_lightScratch);
     m_props->gatherRooms(view.cameraPosition, kMaxRooms, m_roomScratch);
     if (!m_roomScratch.empty()) std::memcpy(m_rooms[frame.frameIndex].mapped(), m_roomScratch.data(), m_roomScratch.size() * sizeof(HouseRoom));
+    if (const auto& cut = m_props->cut()) // the house without a roof is no room now: its lamps stand in the open, those above are gone
+        for (PointLight& l : m_lightScratch)
+            if (l.indoor > 1.5f && cut->covers(l.position)) l.indoor = 0.0f;
     assignRooms(m_lightScratch, m_roomScratch);
     // Lamps switch off by day: don't make every lit pixel loop over dark lights.
     std::erase_if(m_lightScratch, [&](const PointLight& l) { return l.dayFactor + sky.lampFactor < 0.02f; });
@@ -549,6 +553,7 @@ void WorldRenderer::updateFrameData(const FrameContext& frame, const WorldView& 
     FrameDataGPU d{};
     d.near = m_near[frame.frameIndex].address();
     d.nearOrigin = nearOrigin;
+    if (const auto& cut = m_props->cut()) d.cut = {cut->position.x, cut->position.z, cut->above, 0.0f}, d.cutFrame = {std::cos(cut->yaw), std::sin(cut->yaw), cut->half};
     d.view = view.view;
     d.proj = view.projection;
     d.viewProj = view.projection * view.view;

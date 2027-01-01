@@ -89,6 +89,7 @@ private:
         uint32_t lastSequence = 0;      // applied
         double lastViewTime = 0.0;
         double lastHeard = 0.0;
+        double sketched = -1.0; // when what they are building was last passed on
         double joined = 0.0, lookedNew = 0.0; // when; the others are told for a while
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
@@ -171,6 +172,7 @@ private:
     float m_stepMs = 0.0f, m_slowestMs = 0.0f;
     uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
+    std::map<uint8_t, std::pair<uint16_t, double>> m_pushing; // player: the ship, and until when
     bool m_pauseWhenEmpty = false;
     std::optional<ShipDesign> m_startDesign;    // until start()
     uint16_t m_flagDesign = 0, m_flagType = 0; // BoatState::design of the first ship, and which type it is for

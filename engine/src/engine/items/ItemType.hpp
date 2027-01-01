@@ -41,6 +41,7 @@ struct WagonType {
 
     glm::vec3 handle() const { return {0.22f, 0.945f, -half.y - 0.245f}; } // for the right hand
     float ahead() const { return half.y + 0.61f; }                          // from who pushes it to its middle
+    float pivot() const { return ahead() + (four ? 0.0f : axle(false).z); } // and to what it turns about
     glm::vec3 axle(bool rear) const { return {half.x + 0.12f, wheel, four ? (rear ? -0.56f : 0.60f) * half.y : 0.06f}; }
 };
 inline constexpr size_t kMostLoad = 24; // in any of them

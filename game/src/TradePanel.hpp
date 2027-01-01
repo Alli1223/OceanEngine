@@ -4,6 +4,7 @@
 
 #include <engine/multiplayer/GameClient.hpp>
 
+#include <string>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -26,6 +27,7 @@ private:
     uint64_t m_island = 0;
     uint32_t m_seed = 0;
     std::vector<ocean::Island> m_villages;
+    std::string m_search; // in its lists
 };
 
 } // namespace game

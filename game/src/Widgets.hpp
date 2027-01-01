@@ -6,6 +6,7 @@
 #include <engine/items/ItemType.hpp>
 #include <engine/ui/Ui.hpp>
 
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -56,6 +57,11 @@ struct Typed {
     bool active = false, submitted = false;
 };
 Typed textField(Ui& ui, std::string_view name, const Rect& where, std::string& text, size_t room, std::string_view hint);
+
+// Above a list: what to look for in it, and a cross to forget that again. Cuts its place from the top of r.
+void searchField(Ui& ui, std::string_view name, Rect& r, std::string& text, std::string_view hint = "Search");
+// Does all of that occur somewhere in these? Whatever the case, in any order; nothing to look for is everywhere.
+bool matches(std::string_view search, std::initializer_list<std::string_view> in);
 
 // A list that can be longer than its place. While it lives, what is drawn moves with it.
 class Scrolled {

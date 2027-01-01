@@ -61,6 +61,9 @@ public:
     const Appearance& look() const { return m_look; } // as everybody sees them
     uint8_t choosing() const { return m_choosing; } // the player who is picking the ship, or 0
     void chooseShip(uint16_t type, bool final);     // if that is us
+    // What they are about to build: every frame, as long as they are at it
+    void sketch(const BuildSketch& sketch) { m_sketch = sketch, m_sketched = true; }
+    const std::vector<BuildSketch>& sketches() const { return m_sketches; } // of the others, gliding from one place to the next
     void bringShip(const ShipDesign& design);       // one of our own; as the first if we are choosing her
     bool bringing() const { return m_design.request != 0 && m_design.answer == BringResult::None; }
     BringResult brought() const { return m_design.answer; } // what became of the last one
@@ -176,6 +179,14 @@ private:
         BringResult answer = BringResult::None;
         double sent = 0.0;
     } m_design;
+    BuildSketch m_sketch;
+    bool m_sketched = false;
+    int m_sketchEnds = 0; // times to say that it is over
+    double m_lastSketch = 0.0;
+    std::map<uint8_t, std::pair<BuildSketch, double>> m_heard; // the latest of each of the others, and when
+    std::vector<BuildSketch> m_sketches;
+    void sendSketch(double now);
+    void showSketches(double now, float dt);
     uint64_t m_session = 0;
     uint64_t m_token = 0; // from the server's challenge
     Status m_status = Status::Connecting;

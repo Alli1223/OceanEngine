@@ -1,5 +1,7 @@
 #include "engine/homestead/Buildable.hpp"
 
+#include "engine/world/HousePlan.hpp"
+
 #include "engine/homestead/HarbourPlan.hpp"
 #include "engine/homestead/Livestock.hpp"
 #include "engine/homestead/Office.hpp"
@@ -7,7 +9,10 @@
 #include "engine/world/Quay.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <deque>
+#include <mutex>
 
 namespace ocean {
 
@@ -245,6 +250,8 @@ std::vector<Buildable> handmade() {
 }
 
 // Homes can be built from the start, and workshops when there is somebody to work in them
+bool basic(const HouseType& h) { return h.id.starts_with("settler"); } // what most people start with
+
 TownStage stageOf(const HouseType& h) {
     using S = TownStage;
     static constexpr std::array<std::pair<std::string_view, TownStage>, 13> kLater{{{"bakery", S::Hamlet}, {"smithy", S::Hamlet}, {"windmill", S::Hamlet}, {"weaver's house", S::Village}, {"tavern", S::Village},
@@ -254,6 +261,8 @@ TownStage stageOf(const HouseType& h) {
     return it == kLater.end() ? S::Camp : it->second;
 }
 
+} // namespace
+
 // Every kind of house there is
 Buildable houseRow(const HouseType& h) {
     const float area = 4.0f * h.half.x * h.half.y * static_cast<float>(h.storeys);
@@ -261,7 +270,8 @@ Buildable houseRow(const HouseType& h) {
     Buildable b;
     b.id = "house:" + h.id, b.name = h.id;
     b.group = h.use == HouseUse::Home || h.use == HouseUse::Inn ? BuildGroup::Homes : BuildGroup::Workshops;
-    b.about = h.furniture.size() < 5 ? "Nearly empty: furnish it yourself." : h.storeys > 1 ? "Two floors, furnished." : "Furnished.";
+    b.about = basic(h) ? "A bedroom, a washroom, and a main room to furnish yourself." : h.storeys > 1 ? "Two floors, furnished." : "Furnished.";
+    if (h.use == HouseUse::Home) b.about += " Add rooms and floors under House.";
     b.footing = Footing::Level;
     b.half = {h.half.x + 0.3f, h.half.y + 0.5f * h.porch + 0.3f};
     b.ahead = 0.5f * h.porch;
@@ -293,6 +303,8 @@ Buildable houseRow(const HouseType& h) {
     else if (h.id == "museum") b.about = "Visitors pay to see what is in your collection book: the more, the more.";
     return b;
 }
+
+namespace {
 
 Buildable planRow(const HarbourPlan& plan, const std::vector<Buildable>& pieces) {
     Buildable b;
@@ -344,13 +356,32 @@ const std::vector<Buildable>& buildables() {
         // The empty ones first: that is what most people start with
         std::vector<const HouseType*> houses;
         for (const HouseType& h : houseTypes()) houses.push_back(&h);
-        std::ranges::stable_sort(houses, {}, [](const HouseType* h) { return h->furniture.size() < 5 ? 0 : 1; });
+        std::ranges::stable_sort(houses, {}, [](const HouseType* h) { return basic(*h) ? 0 : 1; });
         for (const HouseType* h : houses) list.push_back(houseRow(*h));
         for (size_t i = 0; i < kPieceCount; ++i)
             if (kPieces[i].price > 0 && furnitureMount(kPieces[i].kind) == Mount::Floor) list.push_back(furnitureRow(i));
         return list;
     }();
     return all;
+}
+
+const Buildable& buildableAs(uint16_t kind, uint8_t plan) {
+    const Buildable& plain = buildables()[kind];
+    if (!plan || !plain.house) return plain;
+    struct Row {
+        std::array<std::atomic<const Buildable*>, 256> byPlan{};
+    };
+    static std::vector<Row> known(buildables().size());
+    static std::deque<Buildable> rows; // stay where they are
+    static std::mutex mutex;
+    std::atomic<const Buildable*>& slot = known[kind].byPlan[plan];
+    if (const Buildable* b = slot.load(std::memory_order_acquire)) return *b;
+    const HouseType* house = planned(*plain.house, {plan});
+    if (!house) return plain;
+    std::scoped_lock lock(mutex);
+    if (const Buildable* b = slot.load(std::memory_order_acquire)) return *b;
+    slot.store(&rows.emplace_back(houseRow(*house)), std::memory_order_release);
+    return rows.back();
 }
 
 uint16_t buildableIndex(std::string_view id) {

@@ -343,10 +343,11 @@ void tabs(Ui& ui, std::string_view name, const Rect& where, std::span<const char
     const Ui::Scope scope(ui, name);
     Canvas& draw = ui.canvas;
     chosen = std::min(chosen, labels.size() - 1);
-    const TextStyle style{.size = 19.0f, .align = 0.5f};
+    TextStyle style{.size = 19.0f, .align = 0.5f};
     float words = 0.0f;
     for (const char* label : labels) words += draw.measure(label, style).x;
     const auto n = static_cast<float>(labels.size());
+    if (const float room = where.width() - 13.0f * n + 5.0f; words > room) style.size *= room / words, words = room; // smaller rather than over the edge
     const float pad = std::clamp((where.width() - words - 5.0f * (n - 1.0f)) / n, 8.0f, 34.0f); // closer together if there are many
     float x = where.lo.x;
     for (size_t i = 0; i < labels.size(); ++i) {
@@ -421,6 +422,31 @@ Typed textField(Ui& ui, std::string_view name, const Rect& where, std::string& t
     if (e.active && std::fmod(ui.time(), 1.0) < 0.6) draw.rect({x(e.cursor) - 0.5f, y - 13.0f}, {x(e.cursor) + 1.5f, y + 13.0f}, kInk);
     draw.popClip();
     return {e.active, e.submitted};
+}
+
+void searchField(Ui& ui, std::string_view name, Rect& r, std::string& text, std::string_view hint) {
+    Rect line = r.cutTop(36.0f);
+    r.cutTop(7.0f);
+    const Ui::Scope scope(ui, name);
+    const glm::vec2 glass{line.lo.x + 16.0f, line.centre().y - 2.0f};
+    textField(ui, "text", {{line.lo.x + 32.0f, line.lo.y}, {line.hi.x - (text.empty() ? 0.0f : 38.0f), line.hi.y}}, text, 40, hint);
+    std::vector<glm::vec2> ring;
+    for (int i = 0; i <= 20; ++i) ring.push_back(glass + 7.5f * glm::vec2(std::cos(0.314159f * static_cast<float>(i)), std::sin(0.314159f * static_cast<float>(i))));
+    ui.canvas.polyline(ring, fade(kInk, 0.8f), 2.2f);
+    ui.canvas.polyline(std::vector<glm::vec2>{glass + 5.5f, glass + 12.0f}, fade(kInk, 0.8f), 3.2f);
+    if (!text.empty() && crossButton(ui, "clear", {line.hi.x - 17.0f, line.centre().y})) text.clear();
+}
+
+bool matches(std::string_view search, std::initializer_list<std::string_view> in) {
+    const auto lower = [](unsigned char c) { return static_cast<char>(std::tolower(c)); };
+    const auto occurs = [&](std::string_view word, std::string_view text) { return !std::ranges::search(text, word, {}, lower, lower).empty(); };
+    while (!search.empty()) {
+        const size_t end = std::min(search.find(' '), search.size());
+        const std::string_view word = search.substr(0, end);
+        search.remove_prefix(std::min(end + 1, search.size()));
+        if (!word.empty() && std::ranges::none_of(in, [&](std::string_view text) { return occurs(word, text); })) return false;
+    }
+    return true;
 }
 
 Scrolled::Scrolled(Ui& ui, std::string_view name, const Rect& where, float contentHeight) : m_ui(ui) {

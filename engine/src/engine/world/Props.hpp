@@ -107,6 +107,8 @@ enum class PropKind : uint16_t {
     // Paths, 1.2 m of each, and what fills the corners of those that cover the ground. Blocks of a quay (Paths.cpp)
     SteppingStones, Flagstones, FlagstoneTurn, GravelTrail, GravelPath, GravelTurn, PlankTrail, Boardwalk, BoardwalkTurn,
     StoneQuay, StoneQuayFoot, StoneQuaySteps, WoodenQuay, WoodenQuayFoot, WoodenQuaySteps,
+    // Houses that people have added to, as they come up: outside and inside in turn (HousePlan.hpp). They stay last
+    PlannedHouse, PlannedHouseLast = PlannedHouse + 255,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

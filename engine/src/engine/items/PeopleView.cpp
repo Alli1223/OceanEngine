@@ -104,6 +104,10 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
     act.position = worldPose(p, boats).position;
     act.frame = boat ? boat->rotation : glm::quat(1, 0, 0, 0);
     act.velocity = p.velocity;
+    if (const Person* before = find(id); before && dt > 0.0f && work.held && work.held->spec().wagon && p.mode == PlayerMode::Walk) { // walks round the wheels as it turns
+        const float rate = std::clamp(std::remainder(p.yaw - before->act.heading, glm::two_pi<float>()) / dt, -3.0f, 3.0f);
+        act.velocity -= work.held->spec().wagon->pivot() * rate * vec3(std::cos(p.yaw), 0.0f, -std::sin(p.yaw));
+    }
     act.heading = p.yaw, act.pitch = p.pitch;
     act.seed = 7919u * id + 13u;
     act.talking = work.talking;

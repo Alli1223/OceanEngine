@@ -84,6 +84,8 @@ std::optional<LandOrder> EstatePanel::yard(Ui& ui, const GameClient& client, con
         draw.text({r.lo.x + 6.0f, r.lo.y + 24.0f}, "The yard is empty. Fell trees (key 0) and break up rocks (key -) on other islands, stow what you get aboard, and bring it here.", {.size = 20.0f, .color = kInk, .wrap = r.width() - 12.0f});
         return order;
     }
+    searchField(ui, "search", r, m_search);
+    std::erase_if(lines, [&](const StockLine& l) { return !matches(m_search, {itemTypes()[l.type].name}); });
     const Scrolled list(ui, "stock", r, kRow * static_cast<float>(lines.size()));
     Rect rows = list.rows;
     for (size_t i = 0; i < lines.size(); ++i) {
@@ -118,6 +120,8 @@ std::optional<LandOrder> EstatePanel::trade(Ui& ui, const GameClient& client, co
     for (const char* id : {"timber", "stone", "iron"}) goods.push_back(itemType(id));
     for (size_t t = 0; t < itemTypes().size(); ++t)
         if (const auto type = static_cast<uint8_t>(t); itemTypes()[t].goods() && itemTypes()[t].price > 0 && storable(type) && !std::ranges::contains(goods, type)) goods.push_back(type);
+    searchField(ui, "search", r, m_search);
+    std::erase_if(goods, [&](uint8_t type) { return !matches(m_search, {itemTypes()[type].name}); });
     const float have = r.lo.x + 0.34f * r.width(), pays = r.lo.x + 0.45f * r.width(), asks = r.lo.x + 0.55f * r.width();
     const float top = r.cutTop(28.0f).centre().y;
     for (const auto& [x, text] : {std::pair(have, "Here"), std::pair(pays, "They pay"), std::pair(asks, "They ask")}) draw.text({x, top}, text, {.size = kQuiet.size, .color = kQuiet.color, .align = 1.0f});

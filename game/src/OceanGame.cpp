@@ -8,7 +8,9 @@
 #include <engine/homestead/Showcase.hpp>
 #include <engine/boats/Damage.hpp>
 #include <engine/boats/Gunnery.hpp>
+#include <engine/boats/Stranding.hpp>
 #include <engine/core/Log.hpp>
+#include <engine/world/IslandName.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/Noise.hpp>
 #include <engine/world/Scatter.hpp>
@@ -886,14 +888,23 @@ void OceanGame::updatePlayer(float dt) {
             if (several) m_client->choose(-wheel);
             if (m_captured && self->tool == ocean::Tool::Weapon)
                 if (const int way = (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0) - (several ? 0 : wheel)) nextWeapon(way);
+            if (m_captured && !self->boat && input().keyDown(GLFW_KEY_R) && m_clock - m_pushedAt > 0.15) // off the beach, as long as they hold it
+                if (const ocean::BoatState* ship = ocean::pushable(*self, m_client->boats(), *m_client->world(), m_clock - m_pushedAt < 0.5 ? 1.0f : 0.6f)) m_pushedAt = m_clock, m_landOrder = LandOrder{.order = ocean::orderFor(ocean::Order::PushShip, 0), .extra = ship->id};
             if (m_captured && self->carrying && self->boat) {
                 m_turn += (several ? 0 : wheel) + (input().keyPressed(GLFW_KEY_R) ? 1 : 0) - (input().keyPressed(GLFW_KEY_Q) ? 1 : 0);
                 if (!fish && input().keyPressed(GLFW_KEY_X)) m_order = ocean::orderFor(ocean::Order::PutAway, static_cast<uint8_t>(self->carrying - 1));
             }
             if (m_captured && input().keyPressed(GLFW_KEY_K) && self->boat && std::ranges::any_of(m_client->crew().hands, [](const ocean::Hand& h) { return h.task == ocean::CrewTask::Gunner; })) m_order = ocean::orderFor(ocean::Order::Broadside, 0);
+            if (m_captured)
+                if (const int way = (input().keyPressed(GLFW_KEY_W) ? 1 : 0) - (input().keyPressed(GLFW_KEY_S) ? 1 : 0); way && crewMinds(*m_client)) { // the helm has no other use for these
+                    const int now = m_clock - m_sailAskedAt < 1.0 && m_clock >= m_sailAskedAt ? m_sailAsked : m_client->crew().canvas;
+                    m_sailAsked = std::clamp(now + way, 0, static_cast<int>(ocean::kSailSteps)), m_sailAskedAt = m_clock;
+                    m_order = ocean::orderFor(ocean::Order::SetSails, static_cast<uint8_t>(m_sailAsked));
+                }
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
             if (m_captured && m_build.claiming() && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_F))) m_build.close();
             else if (m_captured && !self->boat && !self->carrying && input().keyPressed(GLFW_KEY_B) && !m_client->homestead()) m_build.openClaim();
+            else if (m_captured && !self->boat && !self->carrying && !self->use && input().keyPressed(GLFW_KEY_B) && !anyPanel()) m_build.openHouse(*m_client, m_camera); // at home
             const bool wheelOpen = m_wheel.isOpen() && input().keyPressed(GLFW_KEY_T);
             const bool wasOpen = anyPanel(), letGo = input().keyPressed(GLFW_KEY_ESCAPE) && m_build.letGo();
             const auto what = m_client->interaction();
@@ -1062,6 +1073,8 @@ void OceanGame::updatePlayer(float dt) {
     m_itemView.homesteads(*m_client->simulation(), eye, m_client->simulation()->sea->time());
     m_itemView.felling(m_holders, *m_client->simulation(), eye, m_clock);
     if (m_build.creating() || m_build.claiming()) m_build.show(m_itemView, *m_client);
+    if (const auto sketch = m_build.sketch(*m_client)) m_client->sketch(*sketch);
+    BuildMode::showOthers(m_itemView, *m_client);
     m_itemView.wonders(*m_client->simulation(), eye, m_clock);
     m_itemView.forage(m_client->adventure(), m_holders, m_client->boats(), *m_client->simulation(), eye, m_clock);
     m_itemView.furnish(m_client->ships(), m_client->boats(), eye, held, m_client->rack(), m_client->adventure().stores);
@@ -1234,6 +1247,21 @@ bool OceanGame::showLand() {
             else if (page == "quay") there = glm::vec3(l.root.x, ocean::kPierDeck + 0.3f, l.root.y) + 24.0f * glm::vec3(l.sea.x, 0.0f, l.sea.y);
             else there = glm::vec3(l.root.x, -0.2f, l.root.y) + 19.0f * glm::vec3(l.sea.x, 0.0f, l.sea.y) + 15.0f * glm::vec3(along.x, 0.0f, along.y); // out of the water
         }
+        if (page.starts_with("house")) { // creator mode inside a home: "land-house", "-rooms", "-beds", "-tall" from above, "-outside"
+            m_server->modifyLand([&](ocean::Homesteads& lands, ocean::SimulationWorld&) {
+                uint16_t id = 0;
+                for (float back = 26.0f; back < 110.0f && !id; back += 4.0f) // with room around it
+                    for (float side = 0.0f; side < 70.0f && !id; side += 5.0f)
+                        for (const float s : {-side, side})
+                            if (!id) id = lands.put(island.cellX, island.cellZ, "house:farmhouse", l.office - l.sea * back + along * s, l.yaw);
+                const ocean::Homestead* h = ocean::homesteadAt(lands.lands(), island.cellX, island.cellZ);
+                if (!id || !h) return;
+                for (const char* what : {"timber", "stone", "iron"}) lands.stock(island.cellX, island.cellZ, what, 400);
+                m_showPen = *h->find(id);
+            });
+            if (m_showPen) there = m_showPen->position + glm::vec3(0.0f, 0.1f, 0.0f) + 0.5f * glm::vec3(l.sea.x, 0.0f, l.sea.y);
+            if (m_showPen) there.y += m_showPen->spec().house->level(0);
+        }
         if (page.starts_with("built-")) { // one building, or a great work after so many steps: "land-built-cathedral@2"
             const size_t sign = page.find('@');
             const std::string what = page.substr(6, sign == std::string::npos ? sign : sign - 6);
@@ -1337,6 +1365,26 @@ bool OceanGame::showLand() {
         if (page == "villager" && s && m_landWait > 112) m_villager.open(s->id), m_showStep = 3;
         return true;
     }
+    if (page.starts_with("house") && m_showPen && m_showStep == 1) {
+        const ocean::HousePlan plan = ocean::HousePlan{}.with(ocean::AnnexSide::Left, ocean::Annex::Bedroom).with(ocean::AnnexSide::Right, ocean::Annex::Room).withFloors(1);
+        if (m_landWait == 40 && (page == "house-tall" || page == "house-outside")) m_landOrder = LandOrder{.order = ocean::orderFor(ocean::Order::ExtendHouse, plan.code), .extra = m_showPen->id};
+        if (m_landWait == 65 && page == "house-outside") { // one can only order it from there
+            const glm::vec3 p = m_showPen->position;
+            m_server->movePlayer(me, at(glm::vec2(p.x, p.z) + 13.0f * l.sea + 9.0f * along, 0.3f), uint16_t{0});
+        }
+        if (m_landWait <= 90) return true;
+        const ocean::Homestead* land = m_client->homestead();
+        const ocean::Built* b = land ? land->find(m_showPen->id) : nullptr;
+        if (page == "house-outside") lookAt(m_showPen->position + glm::vec3(0.0f, 3.0f, 0.0f));
+        else if (b) {
+            m_build.openPlans(*m_client, m_camera, 1.0f);
+            m_build.openHouse(*b, page == "house-rooms" || page == "house-tall", 0);
+            if (page == "house-rooms") m_build.plan(plan);
+            if (page == "house-beds") m_build.search("bed"), m_build.choose("piece:country-bed"), m_build.aimAt(b->position + glm::vec3(1.0f, b->spec().house->level(0), 1.0f));
+        }
+        m_showStep = 3;
+        return true;
+    }
     if (page == "dance" && m_showStep == 1 && m_landWait == 60) m_server->hurry(25.0);
     if (m_showStep == 1 && m_landWait > 90) {
         if (page == "craft" && m_showBench) lookAt(m_showBench->origin + glm::vec3(0.0f, 0.8f, 0.0f)), m_craft.open(m_showBench->piece, m_showBench->bench);
@@ -1366,7 +1414,7 @@ bool OceanGame::showLand() {
             m_build.openPlans(*m_client, m_camera, 1.0f);
             if (page == "place") m_build.choose("house:settler's house"), m_build.aimAt(at(l.office + along * 9.0f + l.sea * 12.0f, 0.0f));
             if (page == "harbour") m_build.choose("plan:pier"), m_build.aimAt(at(l.root, 0.0f));
-            if (page == "brush") m_build.choosePage(3), m_build.aimAt(at(l.root + along * 16.0f + l.sea * 3.0f, 0.0f));
+            if (page == "brush") m_build.choosePage(4), m_build.aimAt(at(l.root + along * 16.0f + l.sea * 3.0f, 0.0f));
         }
         m_showStep = work || page == "water" || page == "sow" || page == "push" ? 2 : 3;
         m_landWait = 0;
@@ -1732,6 +1780,7 @@ void OceanGame::streamWorld() {
     const VkExtent2D screen = swapchain().extent();
     m_streamer->update(m_camera.position(), m_glass.focus(m_camera, static_cast<float>(screen.width) / static_cast<float>(std::max(screen.height, 1u)), self && self->boat && m_camera.position().y > 9.0f, ui().dt()));
     m_renderer->props().setMagnification(m_glass.magnification());
+    m_renderer->props().setCut(m_client && m_client->playing() && m_build.creating() ? m_build.cut(*m_client) : std::nullopt);
     m_renderer->characters().setMagnification(m_glass.magnification());
     for (const ocean::ChunkKey& key : m_streamer->takeRemoved()) {
         m_renderer->terrain().removeChunk(key);
@@ -2052,6 +2101,7 @@ void OceanGame::onUI() {
         return;
     }
     if (m_playing && m_client && !m_options.hideUI) {
+        if (m_client->playing()) BuildMode::nameOthers(ui(), *m_client, m_camera);
         if (m_noClip) drawFlightHud(ui(), m_camera, m_captured);
         else if (m_build.creating()) {
             if (m_client->playing()) m_build.draw(ui(), *m_client, m_camera);
@@ -2238,7 +2288,35 @@ void OceanGame::drawAdventureSettings() {
         });
     ImGui::SameLine();
     if (ImGui::Button("500 gold")) m_server->modifyAdventure([](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(500); });
-    ImGui::SameLine();
+    for (const ocean::Homestead& land : m_client->homesteads()) { // in front of the door of its main building
+        const auto island = m_client->world()->islandInCell(land.cellX, land.cellZ);
+        if (!island || land.pieces.empty()) continue;
+        ImGui::PushID(land.cellX * 4099 + land.cellZ);
+        if (ImGui::Button(std::format("Teleport to {}", ocean::islandName(*m_client->world(), *island)).c_str())) {
+            const ocean::Built& office = land.pieces.front();
+            const float out = (office.spec().house ? office.spec().house->half.y + office.spec().house->porch : 4.0f) + 2.0f;
+            glm::vec3 to = office.position + out * glm::vec3(std::sin(office.yaw), 0.0f, std::cos(office.yaw));
+            to.y = std::max(m_client->world()->height(glm::vec2(to.x, to.z)), office.position.y) + 0.3f;
+            m_server->movePlayer(m_client->id(), to, uint16_t{0});
+        }
+        ImGui::PopID();
+    }
+    if (const ocean::Homestead* land = m_client->homestead()) { // for the yard of the island they are on
+        const auto stock = [&](std::span<const char* const> items, int count) {
+            m_server->modifyLand([&, x = land->cellX, z = land->cellZ](ocean::Homesteads& lands, ocean::SimulationWorld&) { for (const char* item : items) lands.stock(x, z, item, count); });
+        };
+        constexpr std::array<const char*, 3> kRaw{"timber", "stone", "iron"};
+        ImGui::TextUnformatted("For the yard of this island:");
+        for (size_t i = 0; i < kRaw.size(); ++i) {
+            if (i) ImGui::SameLine();
+            if (ImGui::Button(std::format("50 {}", kRaw[i]).c_str())) stock(std::span(kRaw).subspan(i, 1), 50);
+        }
+        if (ImGui::Button("200 of all three")) stock(kRaw, 200);
+        ImGui::SameLine();
+        if (ImGui::Button("20 of every good"))
+            for (const ocean::ItemType& type : ocean::itemTypes())
+                if (type.goods()) stock(std::array{type.id.c_str()}, 20);
+    } else ImGui::TextDisabled("Go to an island of your own for buttons that fill its yard");
     const bool full = m_client->crew().hands.size() >= ocean::kMostHands;
     ImGui::BeginDisabled(full);
     if (ImGui::Button(full ? "Crew full" : "Hire anybody")) hireAnybody();

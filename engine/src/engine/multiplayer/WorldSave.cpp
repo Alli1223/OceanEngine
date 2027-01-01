@@ -350,7 +350,10 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
             thing(s, v.type), s.value(v.count), s.value(v.rule), s.value(v.level);
             if constexpr (S::kReading) if (v.rule >= StockRule::Count) s.fail();
         });
-        list(s, h.pieces, [&](Built& v) { s.value(v.id), byName(s, buildables(), v.kind, kNoBuildable), s.vec(v.position), s.value(v.yaw); });
+        list(s, h.pieces, [&](Built& v) { s.value(v.id), byName(s, buildables(), v.kind, kNoBuildable), s.vec(v.position), s.value(v.yaw);
+            if (version >= 22) s.value(v.plan);
+            if constexpr (S::kReading) if (v.plan && (v.kind == kNoBuildable || !buildables()[v.kind].house || !possible(*buildables()[v.kind].house, {v.plan}))) v.plan = 0;
+        });
         if constexpr (S::kReading) {
             std::erase_if(h.stock, [](const StockLine& v) { return v.type == kGone; });
             std::erase_if(h.pieces, [](const Built& v) { return v.kind == kNoBuildable; });

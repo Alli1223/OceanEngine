@@ -1,5 +1,7 @@
 #include "engine/world/HouseType.hpp"
 
+#include "engine/world/HousePlan.hpp"
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
@@ -25,6 +27,11 @@ void addSlab(std::vector<Solid>& out, glm::vec4 area, glm::vec4 hole, float bott
     box(hole.z, hole.y, area.z, hole.w);
 }
 
+float stairsInner(const HouseType& h) { // z of the long side of the stairs that is open to the room
+    const glm::vec4 hole = h.stairwell();
+    return h.stairs->z < 0.0f ? hole.w : hole.y;
+}
+
 } // namespace
 
 void HouseType::put(Furniture kind, float x, float z, float yaw, int variant, int storeyIndex) {
@@ -36,6 +43,37 @@ void HouseType::against(Side side, float along, Furniture kind, int variant, int
     const bool ends = side == Side::Front || side == Side::Back;
     const float at = (ends ? half.y : half.x) - kWall - back, towards = side == Side::Front || side == Side::Right ? 1.0f : -1.0f;
     put(kind, ends ? along : towards * at, ends ? towards * at : along, facingIn(side), variant, storeyIndex);
+}
+
+void HouseType::addRooms(Side end, float wide, Furniture bed, int variant) {
+    const glm::vec2 in = half - kWall;
+    const float side = end == Side::Left ? -1.0f : 1.0f, x = side * (in.x - wide), split = in.y - 1.85f, mid = side * (in.x - 0.5f * wide);
+    const int lamp = paint == HousePaint::Japan ? 1 : 0;
+    addWall(false, x, -in.y, in.y, {split - 0.65f, split + 0.95f});
+    addWall(true, split, std::min(x, side * in.x), std::max(x, side * in.x));
+    if (bed == Furniture::Bunk) against(end, -in.y + furnitureSize(bed).x + 0.03f, bed, variant);
+    else against(Side::Back, side * (in.x - furnitureSize(bed).x - 0.03f), bed, variant);
+    against(end, in.y - 0.47f, Furniture::Toilet);
+    against(end, split + 0.45f, Furniture::WashStand, lamp);
+    put(Furniture::Rug, mid - side * 0.25f, in.y - 0.85f, 0.0f, 1);
+    put(Furniture::HangingLamp, mid, 0.5f * (split - in.y), 0.0f, lamp);
+    put(Furniture::HangingLamp, mid, in.y - 0.9f, 0.0f, lamp);
+}
+
+void HouseType::addRoomsUpstairs(float x, Furniture bed, int variant) {
+    const glm::vec2 in = half - kWall;
+    const float split = in.y - 1.9f;
+    const int lamp = paint == HousePaint::Japan ? 1 : 0;
+    addWall(false, x, -in.y, in.y, {-0.4f}, 1);
+    addWall(true, split, -in.x, x, {x - 1.0f}, 1);
+    against(Side::Back, in.x - furnitureSize(bed).x - 0.03f, bed, variant, 1);
+    against(Side::Left, in.y - 0.47f, Furniture::Toilet, 0, 1);
+    against(Side::Left, split + 0.45f, Furniture::WashStand, lamp, 1);
+    put(Furniture::Bathtub, x - 0.95f, in.y - 0.49f, -1.5707963f, 0, 1);
+    put(Furniture::Rug, 0.5f * (x - in.x) - 0.4f, in.y - 0.95f, 0.0f, 1, 1);
+    put(Furniture::HangingLamp, 0.5f * (x + in.x), 0.0f, 0.0f, lamp, 1);
+    put(Furniture::HangingLamp, 0.5f * (x - in.x), in.y - 0.95f, 0.0f, lamp, 1);
+    put(Furniture::HangingLamp, -in.x + 1.6f, -0.4f, 0.0f, lamp, 1);
 }
 
 float HouseType::footprint() const {
@@ -78,7 +116,7 @@ const HouseType* houseType(PropKind outside) {
         for (const HouseType& h : houseTypes()) a[static_cast<size_t>(h.outside)] = &h;
         return a;
     }();
-    return byKind[static_cast<size_t>(outside)];
+    return isPlanned(outside) ? plannedHouse(outside) : byKind[static_cast<size_t>(outside)];
 }
 
 float roofHeight(const HouseType& h, float x, float z) {
@@ -133,6 +171,21 @@ std::vector<Solid> houseSolids(const HouseType& h) {
         const float y = h.floor - 0.24f * static_cast<float>(i);
         out.push_back({{door.at, y - 0.4f, edge + 0.32f * (static_cast<float>(i) - 0.5f)}, {0.5f * door.width + 0.18f, 0.4f, 0.17f}});
     }
+    for (const InnerWall& w : h.walls) {
+        const float lo = h.level(w.storey), hi = w.storey + 1 < h.storeys ? h.level(w.storey + 1) : top;
+        const auto piece = [&](float from, float to, float y0, float y1) {
+            if (to - from < 0.02f) return;
+            const float mid = 0.5f * (from + to), len = 0.5f * (to - from), y = 0.5f * (y0 + y1), up = 0.5f * (y1 - y0);
+            out.push_back(w.alongX ? Solid{{mid, y, w.at}, {len, up, InnerWall::kHalf}} : Solid{{w.at, y, mid}, {InnerWall::kHalf, up, len}});
+        };
+        float from = w.from;
+        for (const float door : w.doorways) { // in their order along it
+            piece(from, door - 0.5f * InnerWall::kDoor, lo, hi);
+            piece(door - 0.5f * InnerWall::kDoor, door + 0.5f * InnerWall::kDoor, lo + InnerWall::kHead, hi);
+            from = door + 0.5f * InnerWall::kDoor;
+        }
+        piece(from, w.to, lo, hi);
+    }
     // Upper floors, stairs and the rail around the stairwell
     const glm::vec4 hole = h.stairwell(), area{-h.half.x, -h.half.y, h.half.x, h.half.y};
     for (int s = 1; s < h.storeys; ++s) {
@@ -142,15 +195,16 @@ std::vector<Solid> houseSolids(const HouseType& h) {
     }
     if (h.stairs) {
         const HouseStairs& st = *h.stairs;
-        const float rise = h.storey / static_cast<float>(st.risers);
-        for (int i = 1; i < st.risers; ++i) {
-            const float x = st.foot + st.direction * st.run * (static_cast<float>(i) - 0.5f), y = rise * static_cast<float>(i);
-            out.push_back({{x, h.floor + 0.5f * y, st.z}, {0.5f * st.run, 0.5f * y, 0.5f * st.width}});
+        const float rise = h.storey / static_cast<float>(st.risers), inner = stairsInner(h);
+        for (int s = 0; s + 1 < h.storeys; ++s) {
+            for (int i = 1; i < st.risers; ++i) { // solid down to the floor; an upper flight only under its treads, for there is one below
+                const float x = st.foot + st.direction * st.run * (static_cast<float>(i) - 0.5f), y = rise * static_cast<float>(i), thick = s ? 0.5f * std::min(y, 0.30f) : 0.5f * y;
+                out.push_back({{x, h.level(s) + y - thick, st.z}, {0.5f * st.run, thick, 0.5f * st.width}});
+            }
+            const float y = h.level(s + 1);
+            out.push_back({{0.5f * (hole.x + hole.z), y + 0.45f, inner}, {0.5f * (hole.z - hole.x), 0.45f, 0.04f}});
+            if (s + 2 == h.storeys) out.push_back({{st.foot, y + 0.45f, st.z}, {0.04f, 0.45f, 0.5f * st.width}}); // where the next flight begins it is open
         }
-        const float y = h.level(1), railX = st.foot;
-        const float inner = st.z < 0.0f ? hole.w : hole.y;
-        out.push_back({{0.5f * (hole.x + hole.z), y + 0.45f, inner}, {0.5f * (hole.z - hole.x), 0.45f, 0.04f}});
-        out.push_back({{railX, y + 0.45f, st.z}, {0.04f, 0.45f, 0.5f * st.width}});
     }
     for (const Furnishing& f : h.furniture) {
         const glm::vec3 size = furnitureSize(f.kind);
@@ -162,10 +216,16 @@ std::vector<Solid> houseSolids(const HouseType& h) {
         }
         // Up to the wall where nobody fits in between: whoever fell into the slot would be pushed out of the house.
         const glm::vec2 at{f.at.x, f.at.z}, span = turn > 0.5f ? glm::vec2(size.z, size.x) : glm::vec2(size.x, size.z), wall = h.half - 0.5f * kWall;
-        glm::vec2 lo = at - span, hi = at + span;
+        glm::vec2 lo = at - span, hi = at + span, least = -wall, most = wall;
+        for (const InnerWall& w : h.walls) { // the walls of its own room
+            const int k = w.alongX ? 1 : 0;
+            if (std::abs(h.level(w.storey) - f.at.y) > 0.5f || w.from > hi[1 - k] || w.to < lo[1 - k]) continue;
+            if (std::ranges::any_of(w.doorways, [&](float door) { return door + 0.5f * InnerWall::kDoor > lo[1 - k] && door - 0.5f * InnerWall::kDoor < hi[1 - k]; })) continue;
+            (w.at < at[k] ? least : most)[k] = w.at < at[k] ? std::max(least[k], w.at) : std::min(most[k], w.at);
+        }
         for (int k = 0; k < 2; ++k) {
-            if (lo[k] + wall[k] < 0.75f) lo[k] = -wall[k];
-            if (wall[k] - hi[k] < 0.75f) hi[k] = wall[k];
+            if (lo[k] - least[k] < 0.75f) lo[k] = least[k];
+            if (most[k] - hi[k] < 0.75f) hi[k] = most[k];
         }
         out.push_back({{0.5f * (lo.x + hi.x), f.at.y + 0.5f * size.y, 0.5f * (lo.y + hi.y)}, {0.5f * (hi.x - lo.x), 0.5f * size.y, 0.5f * (hi.y - lo.y)}});
     }

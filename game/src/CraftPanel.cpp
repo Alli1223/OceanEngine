@@ -74,6 +74,8 @@ std::optional<LandOrder> CraftPanel::draw(Ui& ui, const GameClient& client) {
     rule(draw, r.lo.x, r.hi.x, r.lo.y);
     r.cutTop(6.0f);
 
+    if (can.size() > 7 || !m_search.empty()) searchField(ui, "search", r, m_search);
+    std::erase_if(can, [&](size_t i) { return !matches(m_search, {recipes()[i].name}); });
     const Scrolled list(ui, "recipes", r, kRow * static_cast<float>(can.size()));
     Rect rows = list.rows;
     for (size_t i = 0; i < can.size(); ++i) {

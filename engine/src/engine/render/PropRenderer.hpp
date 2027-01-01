@@ -11,6 +11,8 @@
 #include <glm/vec3.hpp>
 
 #include <array>
+#include <map>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <vector>
@@ -42,6 +44,17 @@ public:
 
     // Animals etc. for this frame (frame slot buffers, no upload latency).
     void setDynamic(uint32_t frameIndex, PropKind kind, std::span<const PropInstance> instances, size_t shadowCasters = ~size_t{0}); // only the first so many throw shadows
+
+    // A house without its roof and what is above that height, for whoever furnishes it. It throws no shadow and has daylight inside.
+    struct Cut {
+        glm::vec3 position{0.0f};
+        float yaw = 0.0f;
+        glm::vec2 half{0.0f};
+        float above = 0.0f;
+        bool covers(glm::vec3 p) const;
+    };
+    void setCut(const std::optional<Cut>& cut) { m_cut = cut; }
+    const std::optional<Cut>& cut() const { return m_cut; }
 
     void setDynamicLights(std::vector<PointLight> lights) { m_dynamicLights = std::move(lights); } // moving lamps
 
@@ -100,7 +113,13 @@ private:
     std::unordered_map<ChunkKey, GpuChunk, ChunkKeyHash> m_chunks;
     std::array<DynamicSlot, rhi::kFramesInFlight> m_dynamic;
     std::vector<PointLight> m_dynamicLights;
-    rhi::Pipeline m_pipeline, m_shadowPipeline, m_waterPipeline;
+    struct OwnMesh { // of a house that somebody has added to: made when it is first seen
+        rhi::Buffer vertices, indices;
+    };
+    std::map<size_t, OwnMesh> m_planned;
+    void makePlanned(size_t kind);
+    std::optional<Cut> m_cut;
+    rhi::Pipeline m_pipeline, m_cutPipeline, m_shadowPipeline, m_waterPipeline;
     float m_magnification = 1.0f;
     float m_drawDistance = 1.0f;
     uint32_t m_drawCalls = 0, m_shadowDrawCalls = 0;

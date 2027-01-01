@@ -15,6 +15,7 @@
 #include <engine/homestead/Homesteads.hpp>
 #include <engine/boats/Damage.hpp>
 #include <engine/boats/Gunnery.hpp>
+#include <engine/boats/Stranding.hpp>
 #include <GLFW/glfw3.h>
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -187,6 +188,13 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         else if (mode == ViewMode::ThirdPerson && self.position.y + kEyeHeight < sea - 0.5f) eye.y = std::min(eye.y, sea - 0.25f);
     }
     camera.lookAt(eye, eye + ahead, up);
+}
+
+bool crewMinds(const GameClient& client) {
+    const PlayerState& self = client.predicted();
+    const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;
+    if (!boat || boat != &client.boats().front() || boat->spec().sails.empty() || boat->holding || self.station < 0 || boat->spec().stations[static_cast<size_t>(self.station)].kind != StationKind::Helm) return false;
+    return !client.crew().mutiny && std::ranges::any_of(client.crew().hands, [](const Hand& h) { return h.task == CrewTask::Sails || h.task == CrewTask::Navigate; });
 }
 
 namespace {
@@ -457,7 +465,8 @@ void farmPrompts(const GameClient& client, std::vector<std::string>& lines) {
     const auto minutes = [](float s) { return s < 60.0f ? std::string("less than a minute") : s < 90.0f ? std::string("a minute") : std::format("{:.0f} minutes", static_cast<double>(s) / 60.0); };
     const std::string state = wet <= 0.0f ? std::format("{}, {:.0f} % grown: too dry to grow", name, std::floor(100.0 * static_cast<double>(plot->grownAt(now)))) : wet >= left ? std::format("{}: ripe in {}", name, minutes(left)) : std::format("{}: {} to go, wet for {}", name, minutes(left), minutes(wet));
     std::string how;
-    if (wet <= 0.85f * kWetSeconds) how = !can ? (wet < left ? "=  take the watering can" : "") : self.canful == 0 ? "The can is empty: fill it at a rain barrel or a well" : self.acting ? "Watering..." : "Hold click  water them";
+    if (client.sea() && field && client.sea()->weather({field->position.x, field->position.z}).z > kWateringRain) how = "The rain waters them";
+    else if (wet <= 0.85f * kWetSeconds) how = !can ? (wet < left ? "=  take the watering can" : "") : self.canful == 0 ? "The can is empty: fill it at a rain barrel or a well" : self.acting ? "Watering..." : "Hold click  water them";
     if (lines.empty()) lines = {state};
     else lines.push_back(state);
     if (!how.empty()) lines.push_back(how);
@@ -566,6 +575,13 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             gauge(0.0f, boat->wheel, y);
             draw.line({centre.x, y - 9}, {centre.x, y + 9}, white, 2.5f);
             lines = {std::abs(boat->wheel) < 0.04f ? "Rudder amidships" : boat->wheel > 0.0f ? "Turning to starboard" : "Turning to port", "A / D  turn the wheel     F  let go"};
+            if (crewMinds(client)) {
+                const CrewBook& crew = client.crew();
+                const float wanted = static_cast<float>(crew.canvas) / static_cast<float>(kSailSteps);
+                const bool there = std::ranges::all_of(std::span(boat->sails).first(boat->spec().sails.size()), [&](const SailState& s) { return std::abs(s.lowered - wanted) < 0.08f; });
+                lines[0] += std::format("    {}{}", capital(sailWords(crew.canvas)), there ? "" : ": the crew is at it");
+                lines.push_back("W  more sail     S  less sail");
+            }
             break;
         case StationKind::Sail: {
             const SailState& sail = boat->sails[station.index];
@@ -656,6 +672,11 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     }
     const std::vector<std::string> offered = lines;
     farmPrompts(client, lines);
+    if (client.world()) {
+        if (pushable(self, client.boats(), *client.world())) lines.push_back("Hold R  push the ship back out to sea");
+        else if (boat && self.station >= 0 && !boat->spec().tender && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Helm && stranded(*boat, *client.world(), 0.0f))
+            lines.push_back("She has run aground. Climb down and push her off from beside her");
+    }
     if (self.tool == Tool::Bucket && boat && self.station < 0 && !self.use && self.mode != PlayerMode::Climb) {
         if (self.bucketFull) lines = {overboard(self, *boat) ? "Click  throw it overboard" : "Carry it to the rail to throw it overboard"};
         else if (canScoop(self, *boat)) lines = {"Click  fill the bucket"};

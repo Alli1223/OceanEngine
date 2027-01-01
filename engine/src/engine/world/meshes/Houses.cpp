@@ -528,22 +528,22 @@ void cupola(Painter& b, const HouseType& h, bool detailed) { // a little room of
 }
 
 void balcony(Painter& b, const HouseType& h, bool detailed) {
-    const float y = h.level(1), z0 = h.half.y, z1 = z0 + h.balcony, hx = std::min(h.half.x - 0.1f, 2.0f);
+    const float y = h.level(1), z0 = h.half.y, z1 = z0 + h.balcony, hx = std::min(h.half.x - 0.1f, 2.0f), mid = h.balconyAt;
     const vec3 deck{0.40f, 0.246f, 0.142f};
     const int boards = static_cast<int>(h.balcony / 0.19f);
-    for (int i = 0; i < boards; ++i) b.box({0, y - 0.03f, z0 + 0.10f + 0.19f * static_cast<float>(i)}, {hx, 0.028f, 0.088f}, jitterColor(b.rng(), deck, 0.12f), kStd);
-    b.box({0, y - 0.13f, z1 - 0.04f}, {hx, 0.07f, 0.045f}, h.trim * 1.6f, kStd);
-    for (const float x : {-hx + 0.08f, hx - 0.08f}) {
+    for (int i = 0; i < boards; ++i) b.box({mid, y - 0.03f, z0 + 0.10f + 0.19f * static_cast<float>(i)}, {hx, 0.028f, 0.088f}, jitterColor(b.rng(), deck, 0.12f), kStd);
+    b.box({mid, y - 0.13f, z1 - 0.04f}, {hx, 0.07f, 0.045f}, h.trim * 1.6f, kStd);
+    for (const float x : {mid - hx + 0.08f, mid + hx - 0.08f}) {
         b.box({x, y - 0.13f, 0.5f * (z0 + z1)}, {0.05f, 0.07f, 0.5f * h.balcony}, h.trim * 1.6f, kStd);
         rod(b, {x, y - 0.95f, z0}, {x, y - 0.16f, z1 - 0.15f}, 0.055f, 0.050f, h.trim * 1.6f, 6);
         b.box({x, y + 0.48f, z1 - 0.06f}, {0.05f, 0.50f, 0.05f}, h.trim * 1.8f, kStd);
         rod(b, {x, y + 0.92f, z0}, {x, y + 0.92f, z1 - 0.06f}, 0.035f, 0.035f, h.trim * 2.0f, 6);
     }
-    rod(b, {-hx, y + 0.92f, z1 - 0.06f}, {hx, y + 0.92f, z1 - 0.06f}, 0.038f, 0.038f, h.trim * 2.0f, 6);
+    rod(b, {mid - hx, y + 0.92f, z1 - 0.06f}, {mid + hx, y + 0.92f, z1 - 0.06f}, 0.038f, 0.038f, h.trim * 2.0f, 6);
     if (!detailed) return;
-    for (float x = -hx + 0.25f; x < hx - 0.1f; x += 0.17f) rod(b, {x, y, z1 - 0.06f}, {x, y + 0.92f, z1 - 0.06f}, 0.016f, 0.016f, h.trim * 2.3f, 5);
-    for (const float x : {-hx + 0.08f, hx - 0.08f}) for (float z = z0 + 0.15f; z < z1 - 0.1f; z += 0.17f) rod(b, {x, y, z}, {x, y + 0.92f, z}, 0.016f, 0.016f, h.trim * 2.3f, 5);
-    for (const float x : {-hx + 0.34f, hx - 0.34f}) { planter(b, {x, y, z1 - 0.30f}, 0.15f, b.c.coral); blossoms(b, {x, y + 0.30f, z1 - 0.30f}, 0.18f, 9, 0.055f); }
+    for (float x = mid - hx + 0.25f; x < mid + hx - 0.1f; x += 0.17f) rod(b, {x, y, z1 - 0.06f}, {x, y + 0.92f, z1 - 0.06f}, 0.016f, 0.016f, h.trim * 2.3f, 5);
+    for (const float x : {mid - hx + 0.08f, mid + hx - 0.08f}) for (float z = z0 + 0.15f; z < z1 - 0.1f; z += 0.17f) rod(b, {x, y, z}, {x, y + 0.92f, z}, 0.016f, 0.016f, h.trim * 2.3f, 5);
+    for (const float x : {mid - hx + 0.34f, mid + hx - 0.34f}) { planter(b, {x, y, z1 - 0.30f}, 0.15f, b.c.coral); blossoms(b, {x, y + 0.30f, z1 - 0.30f}, 0.18f, 9, 0.055f); }
 }
 
 void millSails(Painter& b, const HouseType& h) {
@@ -577,10 +577,57 @@ void hoist(Painter& b, const HouseType& h) { // a beam in the gable with a block
     for (const float t : {-0.1f, 0.1f}) ring(b, {0, h.level(1) + 0.45f + t, end - 0.12f}, kUp, 0.295f, 0.014f, kRope);
 }
 
+// Between two rooms: boards on both sides, or screens, and a curtain at every doorway
+void innerWall(Painter& b, const HouseType& h, const InnerWall& w, bool boarded) {
+    const bool paper = h.finish == WallFinish::Paper, upper = w.storey + 1 < h.storeys;
+    const float lo = h.level(w.storey), half = InnerWall::kHalf, head = lo + InnerWall::kHead, door = 0.5f * InnerWall::kDoor;
+    const vec3 along = w.alongX ? vec3(1, 0, 0) : vec3(0, 0, 1), out = w.alongX ? vec3(0, 0, 1) : vec3(1, 0, 0);
+    const vec3 wood = paper ? h.trim * 1.25f : vec3(0.25f, 0.150f, 0.088f);
+    const auto at = [&](float t, float y, float d) { return along * t + kUp * y + out * (w.at + d); };
+    const auto top = [&](float t) { const vec3 p = at(t, 0.0f, 0.0f); return upper ? h.level(w.storey + 1) - 0.15f : roofHeight(h, p.x, p.z) - 0.04f; };
+    const auto slab = [&](float t0, float t1, float y0, float y1, float thick, vec3 color) {
+        if (t1 - t0 > 0.004f && y1 - y0 > 0.004f) b.box(at(0.5f * (t0 + t1), 0.5f * (y0 + y1), 0.0f), {0.5f * (t1 - t0), 0.5f * (y1 - y0), thick}, color, kStd, along);
+    };
+    const auto wall = [&](float t0, float t1, float from) { // in boards, each as high as there is room under the roof
+        const float pitch = boarded ? 0.17f : 0.30f;
+        const int n = std::max(static_cast<int>((t1 - t0) / pitch + 0.5f), 1);
+        for (int i = 0; i < n; ++i) {
+            const float a = t0 + (t1 - t0) * static_cast<float>(i) / static_cast<float>(n), e = (t1 - t0) / static_cast<float>(n), y = std::min(top(a), top(a + e));
+            slab(a + (boarded ? 0.002f : 0.0f), a + e - (boarded ? 0.002f : 0.0f), from, y, half - 0.008f, boarded ? jitterColor(b.rng(), h.lining, 0.11f) : h.lining);
+            if (!boarded && !paper && from < lo + 0.1f) // panelled as the outer walls are
+                for (const float k : {0.0f, 0.5f}) slab(a + k * e + 0.002f, a + (k + 0.5f) * e - 0.002f, lo, lo + 0.82f, half + 0.012f, jitterColor(b.rng(), vec3(0.33f, 0.200f, 0.116f), 0.10f));
+        }
+        if (from > lo + 0.1f) return;
+        slab(t0, t1, lo, lo + 0.09f, half + 0.022f, wood);
+        if (paper) {
+            slab(t0, t1, lo, lo + 0.55f, half + 0.006f, h.trim * 2.0f);
+            for (const float y : {lo + 0.57f, head + 0.03f}) slab(t0, t1, y - 0.035f, y + 0.035f, half + 0.02f, wood);
+            const int bars = std::max(static_cast<int>((t1 - t0) / 0.24f), 1);
+            for (int i = 0; i <= bars; ++i) slab(t0 + (t1 - t0) * static_cast<float>(i) / static_cast<float>(bars) - 0.010f, t0 + (t1 - t0) * static_cast<float>(i) / static_cast<float>(bars) + 0.010f, lo + 0.57f, head, half + 0.004f, wood);
+            for (int i = 1; i < 5; ++i) slab(t0, t1, lo + 0.57f + (InnerWall::kHead - 0.57f) * static_cast<float>(i) / 5.0f - 0.008f, lo + 0.57f + (InnerWall::kHead - 0.57f) * static_cast<float>(i) / 5.0f + 0.008f, half + 0.004f, wood);
+        } else if (!boarded) slab(t0, t1, lo + 0.82f, lo + 0.87f, half + 0.030f, vec3(0.38f, 0.23f, 0.133f));
+    };
+    float from = w.from;
+    for (const float d : w.doorways) {
+        wall(from, d - door, lo), wall(d - door, d + door, head);
+        from = d + door;
+        for (const float s : {-1.0f, 1.0f}) slab(d + s * (door + 0.03f) - 0.045f, d + s * (door + 0.03f) + 0.045f, lo, head + 0.05f, half + 0.030f, wood * 1.15f);
+        slab(d - door - 0.11f, d + door + 0.11f, head, head + 0.09f, half + 0.035f, wood * 1.25f);
+        // Curtain on a rod, gathered to both sides
+        const vec3 cloth = h.noren.x > 0.0f ? h.noren : b.c.quilts[static_cast<size_t>(w.storey + static_cast<int>(h.half.x * 10.0f)) % 5].first * 1.3f;
+        rod(b, at(d - door, head - 0.05f, 0.0f), at(d + door, head - 0.05f, 0.0f), 0.012f, 0.012f, b.c.gold, 6);
+        for (const float s : {-1.0f, 1.0f})
+            for (int i = 0; i < 4; ++i) slab(d + s * (door - 0.018f - 0.030f * static_cast<float>(i)) - 0.013f, d + s * (door - 0.018f - 0.030f * static_cast<float>(i)) + 0.013f, lo + 0.06f, head - 0.05f, 0.020f + 0.012f * static_cast<float>(i % 2), cloth * (i % 2 ? 0.85f : 1.05f));
+    }
+    wall(from, w.to, lo);
+}
+
 } // namespace
 
 void meshHouse(MeshBuilder& builder, PropKind kind, int lod) {
-    const HouseType& h = *houseType(kind);
+    const HouseType* house = houseType(kind);
+    if (!house) return; // one that nobody has planned yet
+    const HouseType& h = *house;
     Painter b(builder, paintOf(h.paint));
     const uint32_t first = b.indexCount();
     const bool detailed = lod == 0;
@@ -650,7 +697,9 @@ void meshHouse(MeshBuilder& builder, PropKind kind, int lod) {
 }
 
 void meshHouseInside(MeshBuilder& builder, PropKind inside) {
-    const HouseType& h = *houseType(static_cast<PropKind>(static_cast<size_t>(inside) - 1));
+    const HouseType* house = houseType(static_cast<PropKind>(static_cast<size_t>(inside) - 1));
+    if (!house) return;
+    const HouseType& h = *house;
     Painter b(builder, paintOf(h.paint));
     const uint32_t first = b.indexCount();
     const float hx = h.half.x - kWall, hz = h.half.y - kWall;
@@ -766,8 +815,11 @@ void meshHouseInside(MeshBuilder& builder, PropKind inside) {
         const HouseStairs& st = *h.stairs;
         const float rise = h.storey / static_cast<float>(st.risers), hw = 0.5f * st.width;
         const vec3 tread{0.42f, 0.256f, 0.148f};
+        for (int s = 0; s + 1 < h.storeys; ++s) {
+        const float floor = h.level(s);
+        const bool last = s + 2 == h.storeys;
         for (int i = 1; i <= st.risers; ++i) {
-            const float x = st.foot + st.direction * st.run * (static_cast<float>(i) - 0.5f), y = h.floor + rise * static_cast<float>(i);
+            const float x = st.foot + st.direction * st.run * (static_cast<float>(i) - 0.5f), y = floor + rise * static_cast<float>(i);
             if (i < st.risers) b.box({x - st.direction * 0.015f, y - 0.022f, st.z}, {0.5f * st.run + 0.015f, 0.022f, hw}, jitterColor(b.rng(), tread, 0.08f), kStd);
             b.box({x - st.direction * 0.5f * st.run, y - 0.5f * rise - 0.02f, st.z}, {0.012f, 0.5f * rise, hw}, h.lining * 0.9f, kStd);
         }
@@ -775,20 +827,22 @@ void meshHouseInside(MeshBuilder& builder, PropKind inside) {
         // Panelled side, banister, and the rail upstairs
         for (int i = 1; i < st.risers; ++i) {
             const float x = st.foot + st.direction * st.run * (static_cast<float>(i) - 0.5f), y = rise * static_cast<float>(i) - 0.045f;
-            b.box({x, h.floor + 0.5f * y, z}, {0.5f * st.run - 0.004f, 0.5f * y, 0.018f}, jitterColor(b.rng(), vec3(0.33f, 0.200f, 0.116f), 0.10f), kStd);
-            rod(b, {x, h.floor + y, z}, {x, h.floor + y + 0.86f, z}, 0.017f, 0.017f, beam * 1.6f, 5);
+            b.box({x, floor + 0.5f * y, z}, {0.5f * st.run - 0.004f, 0.5f * y, 0.018f}, jitterColor(b.rng(), vec3(0.33f, 0.200f, 0.116f), 0.10f), kStd);
+            rod(b, {x, floor + y, z}, {x, floor + y + 0.86f, z}, 0.017f, 0.017f, beam * 1.6f, 5);
         }
-        rod(b, {st.foot, h.floor + 0.92f, z}, {end, h.floor + h.storey + 0.90f, z}, 0.034f, 0.034f, tread * 1.1f, 7);
-        const float y = h.level(1);
+        rod(b, {st.foot, floor + 0.92f, z}, {end, floor + h.storey + 0.90f, z}, 0.034f, 0.034f, tread * 1.1f, 7);
+        const float y = h.level(s + 1);
         auto rail = [&](vec3 from, vec3 to) {
             rod(b, from + kUp * 0.90f, to + kUp * 0.90f, 0.034f, 0.034f, tread * 1.1f, 7);
             const int n = std::max(static_cast<int>(glm::length(to - from) / 0.2f), 1);
             for (int i = 0; i <= n; ++i) rod(b, glm::mix(from, to, static_cast<float>(i) / static_cast<float>(n)), glm::mix(from, to, static_cast<float>(i) / static_cast<float>(n)) + kUp * 0.9f, 0.017f, 0.017f, beam * 1.6f, 5);
         };
         rail({end, y, z}, {st.foot, y, z});
-        rail({st.foot, y, z}, {st.foot, y, st.z - inner});
-        for (const vec3 p : {vec3(st.foot, h.floor, z), vec3(end, y, z), vec3(st.foot, y, z)}) { b.box(p + kUp * 0.5f, {0.05f, 0.5f, 0.05f}, beam * 1.4f, kStd); ball(b, p + kUp * 1.05f, vec3(0.065f), tread * 1.1f, 1); }
+        if (last) rail({st.foot, y, z}, {st.foot, y, st.z - inner});
+        for (const vec3 p : {vec3(st.foot, floor, z), vec3(end, y, z), vec3(st.foot, y, z)}) { b.box(p + kUp * 0.5f, {0.05f, 0.5f, 0.05f}, beam * 1.4f, kStd); ball(b, p + kUp * 1.05f, vec3(0.065f), tread * 1.1f, 1); }
+        }
     }
+    for (const InnerWall& w : h.walls) innerWall(b, h, w, boarded);
     if (h.bunting) bunting(b, v(-len + 0.1f, top - 0.15f, -0.45f * span), v(len - 0.1f, top - 0.15f, -0.45f * span), 0.25f, 18, 0.17f);
     for (const Furnishing& f : h.furniture) furnish(b, f);
     b.grainWood(first);

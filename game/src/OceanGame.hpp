@@ -272,6 +272,9 @@ private:
     LookEditor m_barber;           // at the barber's: the look is sent when they are happy with it
     LookEditor::Spot m_mirror;     // where one stands meanwhile
     uint16_t m_order = 0; // for the server, with the next step
+    double m_pushedAt = -9.0;  // when they last put a shoulder to a ship on the beach
+    int m_sailAsked = 0;       // from the helm: this much sail
+    double m_sailAskedAt = -9.0; // and until the crew has heard of it, that counts
     glm::vec2 m_mark{0.0f};
     std::optional<glm::vec2> m_lookAtOnce; // yaw and pitch, for pictures
     int m_turn = 0;       // of what is about to be put down

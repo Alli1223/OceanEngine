@@ -34,33 +34,32 @@ HouseType paperHouse() { // a family's, with a veranda to the garden
     HouseType h = japanese("paper house", K::PaperHouse, {3.9f, 3.0f});
     h.porch = 1.35f;
     h.addDoor(Side::Front, 0.9f, 1.15f);
-    h.addWindow(Side::Front, -2.1f, 1.5f, 0.55f, 1.5f);
-    h.addWindow(Side::Left, 1.35f, 1.2f, 0.55f, 1.5f);
+    h.addWindow(Side::Front, -2.5f, 1.3f, 0.55f, 1.5f);
+    h.addWindow(Side::Left, -0.5f, 1.1f, 0.55f, 1.5f);
+    h.addWindow(Side::Left, 2.28f, 0.85f, 0.55f, 1.5f);
     h.addWindow(Side::Right, 1.3f, 1.2f, 0.55f, 1.5f);
     h.addWindow(Side::Back, 1.6f, 1.2f, 0.95f, 1.1f);
 
-    h.against(Side::Back, -2.75f, F::Futon, 0);
-    h.put(F::Andon, -1.65f, -2.45f);
+    h.addRooms(Side::Left, 2.3f, F::Futon, 0);
     h.against(Side::Back, -0.55f, F::Tansu);
     h.against(Side::Right, -1.1f, F::Counter, 1);
     h.put(F::Irori, 1.1f, -0.1f);
-    h.put(F::TeaTable, -2.0f, 1.35f, 0.0f, 2);
-    h.put(F::Stool, -2.85f, 1.4f, 0.0f, 1);
-    h.put(F::Stool, -1.15f, 1.4f, 0.0f, 1);
-    h.against(Side::Left, -0.1f, F::HangingScroll, 0);
+    h.put(F::TeaTable, 2.6f, 2.0f, 0.0f, 2);
+    h.put(F::Stool, 1.85f, 2.1f, 0.0f, 1);
+    h.put(F::Stool, 3.35f, 1.9f, 0.0f, 1);
+    h.against(Side::Back, 2.8f, F::HangingScroll, 0);
     h.put(F::Bonsai, 3.4f, 2.6f);
     h.put(F::Cat, 2.0f, 0.35f, 1.2f, 0);
-    h.put(F::HangingLamp, -0.6f, 0.9f, 0.0f, 1);
+    h.put(F::HangingLamp, 0.6f, 0.9f, 0.0f, 1);
     return h;
 }
-
 HouseType machiya() { // narrow, in two storeys
     HouseType h = japanese("townhouse of paper", K::Machiya, {3.1f, 3.1f}, 2);
     h.roof.rise = 1.8f;
     h.skirt = 0.80f;
     h.addDoor(Side::Front, 0.0f, 1.1f);
     for (const float x : {-1.85f, 1.85f}) h.addWindow(Side::Front, x, 1.3f, 0.55f, 1.5f);
-    for (const float x : {-1.35f, 1.35f}) h.addWindow(Side::Front, x, 1.5f, 0.55f, 1.5f, 1);
+    for (const float x : {-1.35f, 1.9f}) h.addWindow(Side::Front, x, 1.4f, 0.55f, 1.5f, 1);
     h.addWindow(Side::Left, 1.6f, 1.1f, 0.55f, 1.5f);
     h.addWindow(Side::Left, -0.2f, 1.1f, 0.55f, 1.5f, 1);
     h.addWindow(Side::Right, 0.1f, 1.1f, 0.95f, 1.1f, 1);
@@ -75,16 +74,12 @@ HouseType machiya() { // narrow, in two storeys
     h.against(Side::Left, -1.30f, F::Bonsai);
     h.put(F::Cat, -1.8f, 0.9f, 2.2f, 1);
     h.put(F::HangingLamp, 0.6f, 0.9f, 0.0f, 1);
-
-    h.against(Side::Right, 1.65f, F::Futon, 1, 1);
-    h.against(Side::Left, 1.65f, F::Futon, 3, 1);
-    h.put(F::Andon, 0.0f, 2.6f, 0.0f, 0, 1);
-    h.against(Side::Back, 1.9f, F::Tansu, 0, 1);
+    // Upstairs
+    h.addRoomsUpstairs(0.85f, F::Futon, 1);
+    h.against(Side::Front, 2.1f, F::Futon, 3, 1);
     h.against(Side::Right, -1.3f, F::HangingScroll, 1, 1);
-    h.put(F::HangingLamp, 0.0f, -0.2f, 0.0f, 1, 1);
     return h;
 }
-
 HouseType ryokan() { // an inn, with mats for everybody upstairs
     HouseType h = japanese("ryokan", K::Ryokan, {5.0f, 3.8f}, 2);
     h.use = HouseUse::Inn;
@@ -292,25 +287,24 @@ HouseType minka() { // a farmhouse under a steep roof of thatch
     h.roof = {RoofShape::GableX, RoofCover::Thatch, {0.40f, 0.31f, 0.17f}, 3.6f, 0.80f};
     h.porch = 1.35f;
     h.addDoor(Side::Front, -0.9f, 1.15f);
-    h.addWindow(Side::Front, 2.1f, 1.5f, 0.55f, 1.5f);
+    h.addWindow(Side::Front, 2.5f, 1.3f, 0.55f, 1.5f);
     h.addWindow(Side::Left, 1.35f, 1.2f, 0.55f, 1.5f);
-    h.addWindow(Side::Right, 1.35f, 1.2f, 0.55f, 1.5f);
+    h.addWindow(Side::Right, 2.28f, 0.85f, 0.55f, 1.5f);
+    h.addWindow(Side::Right, -0.5f, 1.1f, 0.55f, 1.5f);
     h.addWindow(Side::Back, -0.6f, 1.1f, 0.95f, 1.1f);
 
-    h.put(F::Irori, 0.0f, 0.1f);
-    h.against(Side::Back, 2.8f, F::Futon, 3);
-    h.put(F::Andon, 1.7f, -2.45f);
-    h.against(Side::Back, 0.8f, F::Tansu);
+    h.addRooms(Side::Right, 2.3f, F::Futon, 3);
+    h.put(F::Irori, -1.0f, 0.1f);
+    h.against(Side::Back, 0.75f, F::Tansu);
     h.against(Side::Left, -1.0f, F::Counter, 0);
     h.put(F::Sacks, -2.0f, -2.45f);
-    h.put(F::TeaTable, 2.1f, 1.4f, 0.0f, 2);
-    h.put(F::Stool, 1.25f, 1.45f, 0.0f, 2);
-    h.put(F::Stool, 2.95f, 1.45f, 0.0f, 2);
+    h.put(F::TeaTable, -2.6f, 1.5f, 0.0f, 2);
+    h.put(F::Stool, -2.6f, 0.8f, 0.0f, 2);
+    h.put(F::Stool, -2.6f, 2.2f, 0.0f, 2);
     h.put(F::Barrel, -3.35f, 2.45f);
-    h.put(F::Cat, 0.9f, 0.5f, 2.0f, 0);
-    h.against(Side::Right, -0.1f, F::HangingScroll, 1);
-    h.put(F::HangingLamp, 0.6f, 1.0f, 0.0f, 1);
+    h.put(F::Cat, 0.1f, 0.6f, 2.0f, 0);
+    h.against(Side::Back, -1.65f, F::HangingScroll, 1);
+    h.put(F::HangingLamp, -0.6f, 1.0f, 0.0f, 1);
     return h;
 }
-
 } // namespace ocean

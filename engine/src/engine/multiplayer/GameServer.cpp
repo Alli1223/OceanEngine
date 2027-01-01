@@ -1,5 +1,7 @@
 #include "engine/multiplayer/GameServer.hpp"
 
+#include "engine/boats/Stranding.hpp"
+
 #include "engine/items/Trade.hpp"
 #include "engine/core/FineTimer.hpp"
 #include "engine/core/Log.hpp"
@@ -225,7 +227,10 @@ std::vector<BoatState> GameServer::boatsAt(double time) const {
 void GameServer::movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat) {
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
-        if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f), c.state.boat = boat.value_or(c.state.boat);
+        if (c.id == id) {
+            c.state.position = position, c.state.velocity = glm::vec3(0.0f), c.state.boat = boat.value_or(c.state.boat);
+            if (boat == uint16_t{0}) c.state.station = -1, c.state.use = 0, c.state.mode = PlayerMode::Walk; // whatever held them stays behind
+        }
     if (const auto it = m_hands.find(id); it != m_hands.end()) it->second.state.position = position, it->second.state.velocity = glm::vec3(0.0f), it->second.state.boat = boat.value_or(it->second.state.boat);
 }
 void GameServer::fillCan(uint8_t id, uint8_t fields) {
@@ -687,6 +692,18 @@ void GameServer::receivePackets() {
             Appearance look;
             serialize(r, look);
             if (r.ok() && known->spawned && nearTownsperson(known->state, TownRole::Barber, m_boats, *m_sim) && known->look != look) known->look = look, known->lookedNew = m_time;
+        } else if (known && h.type == MessageType::Sketch) {
+            BuildSketch sketch;
+            serialize(r, sketch);
+            if (!r.ok() || !known->spawned || (m_time - known->sketched < 0.04 && sketch.doing != BuildSketch::Doing::Nothing)) continue;
+            known->sketched = m_time, sketch.player = known->id;
+            for (const auto& [address, c] : m_clients)
+                if (c.id != known->id) {
+                    ByteWriter w;
+                    MessageHeader passed{.type = MessageType::Sketch, .session = c.session};
+                    serialize(w, passed), serialize(w, sketch);
+                    m_socket.send(address, w.data());
+                }
         } else if (known && h.type == MessageType::Ship) {
             uint16_t type = 0;
             bool final = false;
@@ -881,7 +898,13 @@ void GameServer::stepClient(Client& c) {
             const auto crew = players(), hired = hands();
             return m_crew.obey(c.id, c.state, in.target, aroundCrew(seen, crew, hired));
         };
-        if (isHand(c.id) || !(in.buttons & buttons::Order) || (!forCrew() && !m_land.obey(c.id, c.state, in, seen))) m_adventure.act(c.id, c.state, in, seen, *m_sim);
+        const auto pushes = [&] {
+            if (static_cast<Order>(in.target >> 8) != Order::PushShip) return false;
+            const bool already = m_pushing.contains(c.id); // until she floats freely, not just until she lifts
+            if (const BoatState* ship = pushable(c.state, m_boats, *m_sim->world, already ? 1.0f : 0.6f); ship && ship->id == in.extra) m_pushing[c.id] = {ship->id, m_time + kPushLasts};
+            return true;
+        };
+        if (isHand(c.id) || !(in.buttons & buttons::Order) || pushes() || (!forCrew() && !m_land.obey(c.id, c.state, in, seen))) m_adventure.act(c.id, c.state, in, seen, *m_sim);
         m_land.work(c.id, c.state, seen, kPlayerStep);
         if (tender) applyTender(m_boats, *tender);
         else if (mooring)
@@ -1063,6 +1086,7 @@ void GameServer::step() {
 
     std::vector<Solid> solids;
     const int substeps = static_cast<int>(std::lround(kServerStep / static_cast<double>(kBoatStep)));
+    std::erase_if(m_pushing, [&](const auto& e) { return e.second.second < m_time; });
     for (BoatState& boat : m_boats) {
         if (boat.spec().tender) continue; // too light to be felt by a ship
         m_sim->prefetch(boat.position);
@@ -1073,9 +1097,14 @@ void GameServer::step() {
             if (other.id != boat.id && !other.spec().tender && glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
         for (const BoatState& other : m_traders.ships())
             if (glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
+        std::optional<Shove> shove;
+        if (const auto people = std::ranges::count_if(m_pushing, [&](const auto& e) { return e.second.first == boat.id; })) {
+            shove = shoveOf(boat, *m_sim->world, static_cast<int>(people));
+            boat.holding = boat.dropping = false, boat.cable = 0.0f; // the anchor is taken up first
+        }
         for (int i = 0; i < substeps; ++i) {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
-            stepBoat(boat, {*m_sim->sea, *m_sim->world, solids, nullptr, &boat == &m_boats.front() && !m_hands.empty() && m_crew.warping() ? &*m_crew.warping() : nullptr}, kBoatStep);
+            stepBoat(boat, {*m_sim->sea, *m_sim->world, solids, nullptr, &boat == &m_boats.front() && !m_hands.empty() && m_crew.warping() ? &*m_crew.warping() : nullptr, shove ? &*shove : nullptr}, kBoatStep);
         }
         if (!m_config.damage) {
             boat.leaks = {};

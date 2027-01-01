@@ -90,6 +90,9 @@ struct Buildable {
 
 const std::vector<Buildable>& buildables();
 inline constexpr uint16_t kNoBuildable = 0xffff;
+// A house that has been added to: its row, as it is now. The row itself if that is not possible
+const Buildable& buildableAs(uint16_t kind, uint8_t plan);
+Buildable houseRow(const HouseType& house); // for any house; it has to outlive the row
 uint16_t buildableIndex(std::string_view id); // kNoBuildable if there is none
 
 inline constexpr float kPierDeck = 1.15f, kPierSection = 4.0f, kPierHalf = 1.25f;
