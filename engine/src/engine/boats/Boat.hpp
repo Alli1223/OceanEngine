@@ -174,12 +174,19 @@ struct Warping {
     float heading = 0.0f, speed = 1.0f;
 };
 
+// By people who stand beside her: off a beach she has run on to.
+struct Shove {
+    glm::vec2 way{0.0f}; // a direction
+    float speed = 0.0f;  // as fast as they can walk her there
+};
+
 struct BoatEnvironment {
     const SeaSurface& sea; // at the time of the step
     const WorldGenerator& world;
     std::span<const Solid> solids; // docks and the like nearby
     const TowLine* tow = nullptr;
     const Warping* warping = nullptr;
+    const Shove* shove = nullptr;
 };
 // Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);

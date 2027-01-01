@@ -30,6 +30,7 @@ const std::vector<CropType>& crops();
 inline constexpr uint8_t kNoCrop = 0xff;
 uint8_t cropIndex(std::string_view id); // kNoCrop if there is none
 
+inline constexpr float kWateringRain = 0.03f; // WeatherAmounts: as soon as one sees it fall, it waters the fields
 inline constexpr float kWetSeconds = 480.0f; // until a field that was watered is dry
 inline constexpr int kFieldRows = 4;
 inline constexpr float kFieldRowApart = 0.70f, kFieldRidge = 0.20f; // metres: between the rows, and how high the soil is heaped

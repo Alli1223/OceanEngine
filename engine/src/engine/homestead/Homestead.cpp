@@ -1,6 +1,7 @@
 #include "engine/homestead/Homestead.hpp"
 
-#include "engine/world/HouseType.hpp"
+#include "engine/homestead/Office.hpp"
+#include "engine/world/HousePlan.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/common.hpp>
@@ -25,11 +26,6 @@ glm::vec2 turned(glm::vec2 p, float yaw) { return {std::cos(yaw) * p.x + std::si
 glm::vec2 middle(const Buildable& b, const Site& s) { return flat(s.position) + facing(s.yaw) * b.ahead; }
 float smooth(float t) { return t = std::clamp(t, 0.0f, 1.0f), t * t * (3.0f - 2.0f * t); }
 
-// Metres from p to the edge of the ground something takes up; < 0 on it
-float away(const Buildable& b, const Site& s, glm::vec2 p) {
-    const glm::vec2 q = glm::abs(turned(p - middle(b, s), -s.yaw)) - b.half;
-    return glm::length(glm::max(q, 0.0f)) + std::min(std::max(q.x, q.y), 0.0f);
-}
 // Things one walks over may lie under others
 bool flatThing(const Buildable& b) { return b.group == BuildGroup::Paths && b.height < 0.3f; }
 
@@ -177,6 +173,10 @@ std::vector<StockLine> firstStock() { // enough for a first cabin, or half a pie
 
 // --- Building
 
+float away(const Buildable& b, const Site& s, glm::vec2 p) {
+    const glm::vec2 q = glm::abs(turned(p - middle(b, s), -s.yaw)) - b.half;
+    return glm::length(glm::max(q, 0.0f)) + std::min(std::max(q.x, q.y), 0.0f);
+}
 const char* obstacleText(Obstacle o) {
     constexpr std::array<const char*, static_cast<size_t>(Obstacle::Count)> kTexts{"", "Too far from the island", "Something is in the way", "The ground is too steep", "It would stand in the water", "Start it on the beach, or at the end of another section",
                                                                                    "The water is too deep for piles", "The island is full", "Not enough material in the yard", "Not enough gold", "This stays where it is", "A ship lies there", "The town is not large enough for that yet"};
@@ -263,6 +263,11 @@ Site settled(const Homestead& h, const WorldGenerator& world, const Buildable& b
     return s;
 }
 
+bool mayBuild(const Homestead& h, glm::vec3 feet) {
+    if (h.pieces.empty()) return false;
+    if (glm::length(flat(feet) - flat(planTable(h.pieces.front()))) < kOfficeReach) return true;
+    return std::ranges::any_of(h.pieces, [&](const Built& p) { return p.spec().house && p.spec().house->use == HouseUse::Home && std::abs(feet.y - p.position.y) < 12.0f && away(p.spec(), p.site(), flat(feet)) < 2.5f; });
+}
 bool standsOn(const Built& o, const Built& under) {
     const Buildable& b = under.spec();
     if (o.spec().footing != Footing::Floor || (!b.house && b.footing != Footing::Deck)) return false;
@@ -293,7 +298,11 @@ Obstacle roomFor(const Homestead& h, const WorldGenerator& world, const Island& 
             if (floor || (b.footing == Footing::Ground && s.position.y < -1.0f)) continue;
         }
         if (floor && o.house) { // in it, or against its wall
-            if (s.position.y > p.position.y + 0.15f) continue;
+            if (s.position.y > p.position.y + 0.15f) {
+                const glm::vec2 in = turned(at - flat(p.position), -p.yaw);
+                if (b.furniture() && glm::max(glm::abs(in) - o.house->half, 0.0f) == glm::vec2(0.0f) && runsInto(*o.house, {in.x, s.position.y - p.position.y, in.y}, s.yaw - p.yaw, furnitureSize(kPieces[static_cast<size_t>(b.piece)].kind))) return Obstacle::Occupied;
+                continue;
+            }
         }
         if ((floor || o.footing == Footing::Floor) && std::abs(s.position.y - p.position.y) > 1.6f) continue; // on another storey
         if (o.footing == Footing::Floor && b.footing == Footing::Deck) continue;

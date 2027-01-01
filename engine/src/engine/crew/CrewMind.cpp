@@ -92,7 +92,7 @@ void CrewMind::forgetShip() {
     m_refused.reset();
     m_floor = m_nextFloor = nullptr;
     m_floorOf = nullptr;
-    m_canvas = 0.0f, m_held = true;
+    m_canvas = 0.0f, m_held = true, m_sailOrder.reset();
     for (auto& [id, m] : m_minds) m.way.clear(), m.goal = vec3(1e9f), m.stage = 0, m.piece.reset(), m.sail = -1, m.plank = false;
 }
 
@@ -157,7 +157,7 @@ void CrewMind::provoke(uint8_t id, Mischief what, double) {
 bool CrewMind::obey(uint8_t player, const PlayerState& p, uint16_t order, const Around& around) {
     const auto what = static_cast<Order>(order >> 8);
     const auto which = static_cast<uint8_t>(order & 0xff);
-    if (what < Order::HireHand || what > Order::Broadside) return false;
+    if ((what < Order::HireHand || what > Order::Broadside) && what != Order::SetSails) return false;
     Adventure& a = around.adventure;
     if (what == Order::HireHand) {
         const auto island = atJobBoard(p, around.boats, around.sim);
@@ -206,6 +206,14 @@ bool CrewMind::obey(uint8_t player, const PlayerState& p, uint16_t order, const 
             const vec2 at = flat(eye) + glm::normalize(flat(look) + vec2(1e-4f, 0.0f)) * reach;
             m_broadside = Broadside{ship->toLocal(vec3(at.x, 0.0f, at.y)).x > 0.0f ? 1.0f : -1.0f, at, around.time + 60.0};
         }
+        return true;
+    }
+    if (what == Order::SetSails) { // from the helm
+        const BoatState* ship = findBoat(around.boats, around.ship);
+        if (!ship || p.boat != ship->id || p.station < 0 || ship->spec().stations[static_cast<size_t>(p.station)].kind != StationKind::Helm || which > kSailSteps || m_book.mutiny) return true;
+        if (m_sailOrder == which) return true;
+        m_sailOrder = which;
+        if (Hand* h = sailHand()) say(*h, CrewTopic::Sails, around.time, which);
         return true;
     }
     const auto id = static_cast<uint8_t>(kFirstHand + (what == Order::AssignHand ? which >> 4 : which));
@@ -262,6 +270,15 @@ void CrewMind::layFloor(const BoatState& boat) {
         floor->map = std::make_unique<const WalkMap>(WalkMap::Site{{-half, type->hull.zMin()}, {half, type->hull.zMax()}, [](vec2) { return 0.0f; }, lifted, {}, {}, type->spawns.front() + vec3(0.0f, kLift, 0.0f), 0.17f, 0.54f, 0.0f, BodyShape{}.step});
         floor->done = true;
     });
+}
+
+// Who sees to the sails when the captain calls from the helm
+Hand* CrewMind::sailHand() {
+    for (const CrewTask task : {CrewTask::Sails, CrewTask::Navigate})
+        if (onDuty(task))
+            for (Hand& h : m_book.hands)
+                if (h.task == task && h.mischief == Mischief::None && m_minds[h.id].spent == Mind::Spent::No) return &h;
+    return nullptr;
 }
 
 bool CrewMind::onDuty(CrewTask task) const {
@@ -521,10 +538,12 @@ void CrewMind::step(const Around& around, float dt) {
             continue;
         }
         m_helmTaken = m_helmTaken || s.kind == StationKind::Helm;
-        if (s.kind == StationKind::Sail) m_atRopes = true, m_canvas = boat->sails[s.index].lowered; // as the captain has set them
+        if (s.kind == StationKind::Sail) m_atRopes = true, m_sailOrder.reset(), m_canvas = boat->sails[s.index].lowered; // as the captain has set them
     }
     const bool held = heldFast(*boat);
     if (std::exchange(m_held, held) && !held && !m_voyage) m_canvas = 1.0f;
+    if (m_voyage && !m_helmTaken) m_sailOrder.reset(); // the navigator knows what she needs
+    else if (m_sailOrder && !m_atRopes) m_canvas = static_cast<float>(*m_sailOrder) / static_cast<float>(kSailSteps);
     if (held && (!m_voyage || m_voyage->stopping)) m_canvas = 0.0f;
 
     // Where to?
@@ -607,6 +626,7 @@ void CrewMind::step(const Around& around, float dt) {
 }
 
 void CrewMind::publish() {
+    if (const auto canvas = static_cast<uint8_t>(std::lround(m_canvas * static_cast<float>(kSailSteps))); canvas != m_book.canvas) m_book.canvas = canvas, ++m_book.revision;
     if (m_told.size() == m_book.hands.size() && std::ranges::equal(m_told, m_book.hands, [](const Hand& a, const Hand& b) {
             return a.id == b.id && a.task == b.task && a.doing == b.doing && a.mischief == b.mischief && a.mood / 5 == b.mood / 5 && a.hunger / 5 == b.hunger / 5 && a.tired / 5 == b.tired / 5 && a.strikes == b.strikes && a.saying.until == b.saying.until && a.practice == b.practice && a.wish.kind == b.wish.kind;
         })) return;
@@ -899,6 +919,7 @@ void CrewMind::navigate(Act& a) {
     const vec3 wheel = type.stations.front().stand;
     if (m_helmTaken) {
         if (h.doing != CrewDoing::HelmTaken && h.doing != CrewDoing::Idle) say(h, CrewTopic::HelmTaken, a.around.time);
+        if (!m_atRopes && m_sailOrder && !onDuty(CrewTask::Sails)) return sails(a); // nobody else to do it
         h.doing = CrewDoing::HelmTaken;
         return idle(a, wheel, 2.5f);
     }

@@ -2,11 +2,13 @@
 
 #include "Widgets.hpp"
 
+#include <engine/homestead/Extension.hpp>
 #include <engine/homestead/Homestead.hpp>
 #include <engine/items/ItemView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/platform/Input.hpp>
 #include <engine/render/Camera.hpp>
+#include <engine/render/PropRenderer.hpp>
 
 #include <array>
 #include <optional>
@@ -29,6 +31,7 @@ struct LandOrder {
 class BuildMode {
 public:
     void openPlans(const ocean::GameClient& client, const ocean::FlyCamera& camera, float aspect);
+    void openHouse(const ocean::GameClient& client, const ocean::FlyCamera& camera); // the home they stand in, from above
     void openClaim() { m_state = State::Claim, m_turned = 0.0f; }
     void close();
     bool creating() const { return m_state == State::Create; }
@@ -42,6 +45,11 @@ public:
     void update(const ocean::Input& input, const ocean::FlyCamera& camera, const ocean::GameClient& client);
     std::optional<LandOrder> take();
     void show(ocean::ItemView& view, const ocean::GameClient& client) const; // what is planned
+    std::optional<ocean::BuildSketch> sketch(const ocean::GameClient& client) const; // the same, for the others
+    std::optional<ocean::PropRenderer::Cut> cut(const ocean::GameClient& client) const; // the house that is being furnished, without its roof
+    // What the others are about to build, whether one builds oneself or not
+    static void showOthers(ocean::ItemView& view, const ocean::GameClient& client);
+    static void nameOthers(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera);
     void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera);
     void say(std::string text) { m_note = std::move(text), m_noteAge = 0.0f; } // the server could not do it
 
@@ -49,14 +57,22 @@ public:
     void choose(std::string_view buildable);
     void choosePage(size_t tool) { m_tool = static_cast<Tool>(tool); }
     void aimAt(glm::vec3 where) { m_forced = where; }
+    void search(std::string words) { m_search = std::move(words); }
+    void openHouse(const ocean::Built& house, bool rooms, int floor = 0); // creating already
+    void plan(ocean::HousePlan plan) { m_draft = plan; }
 
 private:
     enum class State : uint8_t { Closed, Claim, Create };
-    enum class Tool : uint8_t { Build, Move, TakeDown, Land, Clear, Count };
+    enum class Tool : uint8_t { Build, House, Move, TakeDown, Land, Clear, Count };
     void fly(ocean::Input& input, ocean::FlyCamera& camera, const ocean::GameClient& client, float dt);
     std::optional<glm::vec3> pointed(const Ui& ui, const ocean::FlyCamera& camera, const ocean::GameClient& client, float low, bool floors) const;
     const ocean::Built* pieceAt(const Ui& ui, const ocean::FlyCamera& camera, const ocean::Homestead& land) const;
-    void palette(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r);
+    void palette(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r, bool furnish);
+    void furnish(ocean::Input& input, const Ui& ui, const ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::Homestead& land, const ocean::Island& island, bool pressed, float notches);
+    void housePage(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r);
+    void rooms(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, const ocean::Built& house, Rect r);
+    const ocean::Built* house(const ocean::Homestead& land) const; // that is being furnished
+    void outline(Ui& ui, const ocean::FlyCamera& camera, const ocean::Site& site, glm::vec2 half, Color color) const;
     void brushes(Ui& ui, const ocean::GameClient& client, Rect r);
     void stores(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land);
     void ring(Ui& ui, const ocean::FlyCamera& camera, const ocean::GameClient& client, glm::vec3 middle, float radius, Color color) const;
@@ -64,12 +80,26 @@ private:
     State m_state = State::Closed;
     Tool m_tool = Tool::Build;
     size_t m_group = 0;
+    size_t m_area = 3;              // of furniture: bedrooms first, for without beds nobody moves in
+    std::string m_search;
+    uint16_t m_house = 0;           // House: this one...
+    int m_floor = 0;                // ...on this floor
+    size_t m_page = 0;              // its furniture, or its rooms
+    std::optional<ocean::HousePlan> m_draft; // what is to become of it
+    struct {                        // what that takes; worked out again when something has changed
+        uint16_t piece = 0;
+        int plan = -1;
+        uint32_t revision = 0;
+        ocean::Extension what;
+        glm::vec2 half{0.0f};
+    } m_asked;
     std::optional<uint16_t> m_kind; // in hand: of buildables()
     uint16_t m_piece = 0;           // Move: this one of what stands there
     uint16_t m_under = 0;           // the pointer is on this one
     float m_turned = 0.0f;
     struct Plan {
         uint16_t kind = 0;
+        uint8_t plan = 0;
         ocean::Site site;
         float floor = 0.0f;
         ocean::Obstacle obstacle = ocean::Obstacle::None;

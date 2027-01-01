@@ -4,6 +4,7 @@
 
 #include <engine/multiplayer/GameClient.hpp>
 
+#include <string>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -31,6 +32,7 @@ private:
     bool m_open = false;
     size_t m_page = 0;
     std::optional<std::pair<uint16_t, ocean::Bench>> m_bench;
+    std::string m_search; // in its lists
 };
 
 } // namespace game

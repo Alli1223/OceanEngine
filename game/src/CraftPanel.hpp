@@ -5,6 +5,7 @@
 #include <engine/homestead/Recipe.hpp>
 #include <engine/multiplayer/GameClient.hpp>
 
+#include <string>
 #include <cstdint>
 #include <optional>
 
@@ -25,6 +26,7 @@ private:
     bool m_open = false;
     uint16_t m_piece = 0;
     ocean::Bench m_bench = ocean::Bench::Stove;
+    std::string m_search; // in its lists
 };
 
 } // namespace game

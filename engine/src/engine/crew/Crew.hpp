@@ -62,10 +62,10 @@ const char* doingWords(CrewDoing doing);
 
 // Something they say, over their heads for everybody to read.
 enum class CrewTopic : uint8_t { Hired, Task, Idle, Hungry, Meal, NoFood, Storm, Sight, Mischief, Scolded, PlankPlea, LastWords, NoMark, SettingOff, Arrived, HelmTaken, Caught, FoodReady, Greeting, Shocked,
-                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Tired, Starving, Dinner, Plate, Docked, HarbourFull, PierTooSmall, NoWay, Count };
+                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Tired, Starving, Dinner, Plate, Docked, HarbourFull, PierTooSmall, NoWay, Sails, Count };
 struct CrewSaying {
     CrewTopic topic = CrewTopic::Idle;
-    uint8_t about = 0;  // the CrewTask, SightKind or Mischief it is about
+    uint8_t about = 0;  // the CrewTask, SightKind or Mischief it is about, or how much sail
     uint8_t pick = 0;   // which of their lines
     double until = 0.0; // sea time
 };
@@ -128,11 +128,14 @@ struct CrewBook {
     Uniform uniform;
     uint32_t owed = 0;   // gold: their share of what the ship has earned
     bool mutiny = false;
+    uint8_t canvas = 0; // how much sail she is to carry just now, in kSailSteps; not saved
     std::vector<uint32_t> gone; // Hand::key of those who are not on the board any more, latest last
 
     const Hand* find(uint8_t id) const;
 };
 inline constexpr size_t kMostGone = 24;
+inline constexpr uint8_t kSailSteps = 4; // from furled to all of it: what can be ordered from the helm
+const char* sailWords(uint8_t steps);    // "half sail"
 
 // --- The job board of a large harbour: who is looking for a ship there today
 struct Applicant {

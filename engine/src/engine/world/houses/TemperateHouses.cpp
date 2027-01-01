@@ -22,29 +22,26 @@ HouseType cottage() {
     h.roof = {RoofShape::GableX, RoofCover::Thatch, {0.40f, 0.30f, 0.16f}, 2.7f, 0.5f};
     h.shutters = h.flowerBoxes = h.ivy = true;
     h.addDoor(Side::Front, 0.9f);
-    h.addWindow(Side::Front, -1.45f, 1.1f);
-    h.addWindow(Side::Back, 1.25f, 1.1f, 1.05f);
-    h.addWindow(Side::Left, 0.9f);
+    h.addWindow(Side::Front, -1.95f, 1.0f);
+    h.addWindow(Side::Back, 1.35f, 1.1f, 1.05f);
+    h.addWindow(Side::Left, 1.35f);
+    h.addWindow(Side::Left, -0.7f);
 
+    h.addRooms(Side::Left, 2.2f, F::Bed, 2);
     h.against(Side::Right, -0.1f, F::Hearth);
     h.against(Side::Right, 1.28f, F::WoodBasket);
     h.put(F::ArmChair, 1.15f, 0.55f, 1.9f);
     h.put(F::Rug, 1.35f, -0.2f, 0.0f, 0);
     h.put(F::Cat, 1.75f, -0.55f, 1.2f, 0);
-    h.against(Side::Back, -2.2f, F::Bed, 2);
-    h.against(Side::Left, -1.3f, F::Painting, 0);
-    h.against(Side::Back, -0.55f, F::Dresser);
-    h.against(Side::Back, 1.25f, F::Counter);
-    h.put(F::Herbs, 1.2f, -1.65f);
-    h.against(Side::Left, 0.55f, F::SeaChest, 0);
-    h.put(F::TeaTable, -1.45f, 1.55f);
-    h.put(F::Stool, -2.2f, 1.75f);
-    h.put(F::Stool, -0.75f, 1.85f);
-    h.against(Side::Front, 2.25f, F::WallShelf, 2);
-    h.put(F::HangingLamp, -0.6f, 0.3f);
+    h.against(Side::Back, -0.1f, F::Dresser);
+    h.against(Side::Back, 1.47f, F::Counter);
+    h.put(F::Herbs, 1.4f, -1.65f);
+    h.put(F::TeaTable, 2.45f, 1.96f);
+    h.put(F::Stool, 1.80f, 1.75f);
+    h.against(Side::Front, 2.35f, F::WallShelf, 2);
+    h.put(F::HangingLamp, 0.6f, 0.3f);
     return h;
 }
-
 HouseType bakery() {
     HouseType h;
     h.id = "bakery";
@@ -101,8 +98,8 @@ HouseType townHouse() {
     h.addWindow(Side::Front, 2.45f, 0.95f);
     h.addWindow(Side::Left, 0.9f);
     h.addWindow(Side::Back, 2.3f, 0.95f);
-    for (const float x : {-1.7f, 0.4f, 2.45f}) h.addWindow(Side::Front, x, 0.95f, 0.9f, 1.0f, 1);
-    h.addWindow(Side::Left, 0.6f, 0.95f, 0.9f, 1.0f, 1);
+    for (const float x : {-1.7f, 2.45f}) h.addWindow(Side::Front, x, 0.95f, 0.9f, 1.0f, 1);
+    h.addWindow(Side::Left, -0.3f, 0.95f, 0.9f, 1.0f, 1);
     h.addWindow(Side::Right, 1.85f, 0.85f, 0.9f, 1.0f, 1);
     h.stairs = HouseStairs{.foot = 0.4f, .z = -2.12f};
 
@@ -119,18 +116,12 @@ HouseType townHouse() {
     h.against(Side::Left, -0.5f, F::Painting, 1);
     h.put(F::HangingLamp, -1.75f, 0.85f);
     h.put(F::HangingLamp, 1.2f, 0.9f);
-    // Bedroom under the roof
-    h.against(Side::Back, 2.2f, F::Bed, 3, 1);
-    h.against(Side::Left, 1.75f, F::Bed, 1, 1);
-    h.against(Side::Left, 0.55f, F::SeaChest, 1, 1);
-    h.against(Side::Front, -0.65f, F::Wardrobe, 0, 1);
-    h.put(F::Rug, 0.5f, 0.3f, 0.0f, 1, 1);
-    h.put(F::ArmChair, 2.3f, 2.0f, -2.5f, 0, 1);
-    h.put(F::Plant, 3.2f, 1.25f, 0.0f, 1, 1);
-    h.put(F::HangingLamp, 0.0f, 0.2f, 0.0f, 0, 1);
+    // Upstairs
+    h.addRoomsUpstairs(0.62f, F::Bed, 3);
+    h.against(Side::Right, 1.35f, F::Bed, 1, 1);
+    h.against(Side::Right, 0.3f, F::NightStand, 0, 1);
     return h;
 }
-
 HouseType tavern() {
     HouseType h;
     h.id = "tavern";

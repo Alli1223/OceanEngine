@@ -212,6 +212,17 @@ void placeOnBoat(PlayerState& p, const BoatState& boat, size_t spawn) {
     p.grounded = true;
 }
 
+// A wagon stays where its wheels are when it is turned: whoever has the handle walks round it.
+constexpr float kWagonTurn = 2.4f; // radians a second, at most
+void swingWagon(PlayerState& p, float before, float dt) {
+    if (!p.carrying || p.use || p.station >= 0 || p.mode == PlayerMode::Climb) return;
+    const auto& wagon = itemTypes()[p.carrying - 1u].wagon;
+    if (!wagon) return;
+    const float most = kWagonTurn * dt;
+    p.yaw = before + std::clamp(std::remainder(p.yaw - before, glm::two_pi<float>()), -most, most);
+    p.position += wagon->pivot() * (lookForward(before) - lookForward(p.yaw));
+}
+
 void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& env, float dt) {
     const BoatState* aboardOf = p.boat ? findBoat(env.boats, p.boat) : nullptr;
     if (!aboardOf) p.boat = 0;
@@ -225,6 +236,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         return;
     }
     p.pitch = std::clamp(in.pitch, -1.55f, 1.55f);
+    const float turnedFrom = p.yaw;
     p.yaw = in.yaw;
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     p.tool = p.carrying || in.tool >= static_cast<uint8_t>(Tool::Count) ? Tool::Hands : static_cast<Tool>(in.tool);
@@ -241,6 +253,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();
     }
+    if (in.frame == p.boat) swingWagon(p, turnedFrom, dt); // otherwise they have only just been put there
 
     // She is going down: the sea takes everybody it reaches, whatever deck they are on.
     if (aboardOf && aboardOf->awash()) {

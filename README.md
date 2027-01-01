@@ -213,6 +213,9 @@ davits instead. F does all of it:
 - beside a boat in her davits: lower her. She stays on a rope; beside the empty davits, hoist her again
 - jump towards a pier to pull yourself up onto it (from the water, swim at one of the ladders on its sides)
 
+**Run aground?** Climb down and stand or swim beside the ship, and hold R: she goes back out to sea, slowly, and
+faster with more people at it (`engine/src/engine/boats/Stranding.cpp`).
+
 Row up onto a beach and the boat stays there. A loose boat that nobody has been near for a while returns to
 her ship.
 
@@ -278,6 +281,9 @@ The crew board aboard shows who does what (F). A word with somebody face to face
 | Gunner | load the cannons of a war galleon and fire a broadside where you look (K) |
 | Shore party | come ashore with you, gather, help to dig, and carry chests and goods aboard |
 | Trader's mate | in harbour: bring aboard what you have bought, and sell what fetches a good price there |
+
+**Orders from the helm.** With a hand on Sails or Navigate, W and S at the helm call for more sail or less, in
+quarters. The crew walks to the masts and sets them to that, and keeps them trimmed there.
 
 There are eight characters, from the sunny one to the rascal. Each is good at other things, talks
 differently and gets into trouble more or less often: more when hungry or unhappy. Tell them off, and
@@ -370,7 +376,7 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   about, up to what it holds, and unloads it at the stockyard; aboard, X puts the load into the store; a merchant
   buys all of it at once. The book on the table in the main building has more to order: a hand barrow, a freight
   wagon on four wheels, a lantern wagon, a festival wagon with a canopy. A wagon is a row in `wagonTypes()`
-  (`engine/src/engine/items/ItemType.cpp`): its mesh, its load and its lamps follow from it.
+  (`engine/src/engine/items/ItemType.cpp`): its mesh, its load and its lamps follow from it. It turns about its wheels, and who holds the handle walks round.
 - **The main building** can be made larger (small, medium, large) or given another style (logs, stone, whitewash,
   paper and tiles), from the same book. Its rooms are nearly empty, to be furnished. Furniture stays where it is
   in another style, and goes to the yard for another size. Styles: `engine/src/engine/world/houses/Offices.cpp`.
@@ -380,13 +386,19 @@ crew gets a main building (a small land office to begin with), a stockyard next 
 - **The plans** on the table in the main building (F) open creator mode: the view flies over the island (WASD,
   Space / Ctrl, hold the right button to look), and one can build, move, take down, clear trees and shape the
   land. Raise, lower, level and smooth work under the sea as well, so a harbour can be dug.
+- **Houses, room by room.** Every home has a main room, a bedroom and a washroom. Press B in or beside one to furnish it:
+  the roof and whatever is above that floor are taken away, and one looks down into the rooms. The panel
+  has a button for each floor. Beds come first in the list, as villagers need them. "Rooms" adds a wing with a bedroom and a washroom on either side, and up
+  to three floors. Which houses can have them, and how a plan becomes a house: `engine/src/engine/world/HousePlan.cpp`.
+- **Building together.** One sees what the others are about to put down, in their hands, with their name over it.
+- **Search.** Long lists (the plans, furniture, recipes, trade, stock) have a search field at the top.
 - **A berth** is a pier with six sections in a row that have five metres of water beside them.
 - **Trading ships** call where there is a berth and business. The stock board says for every kind of goods
   whether they leave it, buy what is over a number, or bring some until there are enough. Their people carry
   it between the ship and the yard, crate by crate, and the gold follows each crate.
 - **Farming.** Fields are in the plans under Farm, and join on to each other. F on an empty one opens the seeds;
   the watering can (=) is filled at a rain barrel, a well or a pond, and waters the field in front (hold the
-  button). Crops grow while the soil is wet and wait when it is dry; rain waters everything. F harvests what is
+  button). Crops grow while the soil is wet and wait when it is dry; when it rains nobody has to water anything. F harvests what is
   ripe, into crates to carry, or straight into the yard if a hand cart stands within 25 metres.
   Tea and fire peppers bear again. The crops are a table too: `engine/src/engine/homestead/Crop.cpp`.
 - Nurseries, vegetable patches and beehives fill the yard slowly by themselves.
@@ -436,7 +448,7 @@ The crew can have three islands. They are saved with the world, and everybody on
 What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
 cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every
 house in `houseTypes()` and every piece of floor furniture that is for sale gets its row by itself. Pictures:
-`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food`, `land-town`, `land-paths`, `land-quay`, `land-built-cathedral@2` and others).
+`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food`, `land-town`, `land-paths`, `land-quay`, `land-house`, `land-house-rooms`, `land-house-tall`, `land-house-outside`, `land-built-cathedral@2` and others).
 
 ### Cats and dogs
 
@@ -467,7 +479,8 @@ an instrument sounds like in `engine/src/engine/audio/sounds/Shanties.cpp`. Pict
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`
 (buttons, sliders, text, scrolling, by mouse or keys), `Canvas` (shapes and text) and
 `shaders/ui.frag` (wood, paper, brass and rope). The game's boards, sheets and buttons are in
-`game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1).
+`game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1); the host finds buttons there that fill the yard of
+an island with timber, stone, iron and every other good. Another takes you straight back to your island.
 
 `fairwinds --show PAGE` opens one screen at once: `title`, `worlds`, `join`, `connecting`, `pause`,
 `settings`, `trade`, `deliveries`, `shop`, `store`, `chart`, `ship` (the choice of a ship), `ships` (your own), `shipyard` or `shipyard-store` (designing one).

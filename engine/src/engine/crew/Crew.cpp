@@ -98,6 +98,11 @@ Appearance inUniform(Appearance a, Uniform u) {
     return a;
 }
 
+const char* sailWords(uint8_t steps) {
+    static constexpr std::array<const char*, kSailSteps + 1> kWords{"no sail", "a quarter of the sail", "half sail", "three quarters of the sail", "full sail"};
+    return kWords[std::min<size_t>(steps, kSailSteps)];
+}
+
 const char* doingWords(CrewDoing doing) {
     static constexpr std::array<const char*, static_cast<size_t>(CrewDoing::Count)> kWords{
         "having a look round", "coming aboard", "casting off", "weighing anchor", "setting the sails", "at the helm", "letting go the anchor", "waiting for a mark on the chart", "waiting for you to come aboard", "leaving the helm to you",

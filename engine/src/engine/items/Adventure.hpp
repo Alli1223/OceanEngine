@@ -164,8 +164,10 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              Emote, Play, StopPerforming, // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
                              AddPort,          // at the chart: PlayerInput::mark is the port of an island (portOf())
                              BuyStores, UseAsStores, EatStores, // at a merchant's: the Provision; out of the ship's store: the type of item; nothing
-                             HoldFeast, BuildFreely, BuyRound, GrantStory, GiveToWork }; // GrantStory: extra: Settler::id. GiveToWork: extra: the piece. BuyRound: at the board of one's own tavern. The others at the stock board: nothing; 1: everything is in the plans, 0: what the stage allows (homestead/Town.hpp)
-
+                             HoldFeast, BuildFreely, BuyRound, GrantStory, GiveToWork, // GrantStory: extra: Settler::id. GiveToWork: extra: the piece. BuyRound: at the board of one's own tavern. The others at the stock board: nothing; 1: everything is in the plans, 0: what the stage allows (homestead/Town.hpp)
+                             SetSails,         // from the helm: how much canvas the crew is to carry, 0..kSailSteps (crew/Crew.hpp)
+                             PushShip,         // off a beach, for a moment: again and again while they hold the key. extra: the ship
+                             ExtendHouse };    // the HousePlan (world/HousePlan.hpp); extra: the piece
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }

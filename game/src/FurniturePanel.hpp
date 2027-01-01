@@ -4,6 +4,7 @@
 
 #include <engine/multiplayer/GameClient.hpp>
 
+#include <string>
 #include <cstdint>
 #include <optional>
 
@@ -25,6 +26,7 @@ private:
     View m_view = View::Closed;
     size_t m_area = 0; // of the ship, in the shop
     std::optional<uint8_t> m_shown;
+    std::string m_search; // in its lists
 };
 
 } // namespace game
