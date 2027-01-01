@@ -20,24 +20,61 @@ concurrency:
 jobs:
   server:
     name: Server and simulation tests
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_MAXSIZE: 500M
+      CCACHE_COMPRESS: 1
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 1
     steps:
       - uses: actions/checkout@v7
+      - name: Install Ninja and ccache
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build ccache
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-server-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-server-
       - name: Build
-        run: cmake --preset server && cmake --build --preset server
+        run: |
+          ccache -z
+          cmake --preset server -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset server
+          ccache -s
       # One at a time: many tests run a server in real time, and would slow each other down.
       - name: Test
         run: ctest --test-dir build/server --output-on-failure
 
   linux:
     name: Linux game
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPRESS: 1
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 1
     steps:
       - uses: actions/checkout@v7
+      # Vulkan to link with, and what GLFW needs to build for X11 and Wayland.
+      - name: Install Ninja, ccache, Vulkan and window system headers
+        run: >
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          ninja-build ccache libvulkan-dev xorg-dev libwayland-dev wayland-protocols libxkbcommon-dev
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
       - name: Build
-        run: cmake --preset release && cmake --build --preset release
+        run: |
+          ccache -z
+          cmake --preset release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build --preset release
+          ccache -s
       # The other tests are the same as in the server job.
       - name: Test
         run: ctest --test-dir build/release --output-on-failure --no-tests=error -R '^ui_'
