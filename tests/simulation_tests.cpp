@@ -3027,14 +3027,33 @@ void pauseWhenEmpty() {
     const GameServer::Stats idle = server.takeStats();
     const double rate = static_cast<double>(idle.steps - before) / std::chrono::duration<double>(std::chrono::steady_clock::now() - asked).count();
     std::printf("  %.1f steps a second when empty\n", rate);
-    check(idle.paused && idle.players.empty() && rate > 50.0 && rate < 65.0, "it reports its rate");
+    check(idle.paused && idle.players.empty() && rate > 1.0 && rate < 10.0, "it hardly wakes when empty, and reports its rate");
     const std::string json = game::statusJson({.players = {"A \"quoted\\ name"}}, 60.0, 1.0, {}, 7);
     check(json.find(R"("players":["A \"quoted\\ name"])") != std::string::npos && json.find(R"("seed":7)") != std::string::npos, "and names cannot break the JSON");
     const double left = server.time();
     wait(0.5f);
     check(server.playerCount() == 0 && server.time() == left, "and stops when they leave");
+    // Packets that are no use to anybody must not make it spin
+    UdpSocket flood;
+    flood.bind(0);
+    const std::vector<uint8_t> junk(32, 0xff);
+    const uint64_t calm = server.takeStats().steps;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (std::chrono::steady_clock::now() < until) {
+        flood.send({0x7f000001, server.port()}, junk);
+        wait(0.001f);
+    }
+    check(server.takeStats().steps - calm < 75, "a flood of packets does not make it spin");
     GameClient again(jobs);
     again.connect({0x7f000001, server.port()}, "Tester");
+    const auto knocked = std::chrono::steady_clock::now();
+    while (!server.playerCount() && std::chrono::steady_clock::now() - knocked < std::chrono::seconds(5)) {
+        again.update(0.01f, {});
+        wait(0.01f);
+    }
+    const double answered = std::chrono::duration<double>(std::chrono::steady_clock::now() - knocked).count();
+    std::printf("  let in after %.2f s\n", answered);
+    check(answered < 1.0, "it wakes at once for a player");
     for (int i = 0; i < 600; ++i) {
         again.update(0.01f, {});
         nextStep();

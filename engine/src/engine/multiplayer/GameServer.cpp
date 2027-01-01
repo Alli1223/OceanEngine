@@ -27,6 +27,7 @@ constexpr float kMaxBudget = 20.0f; // steps saved up for after a network hiccup
 constexpr int kMaxPacketsPerStep = 512; // several times what a full server gets; a flood must not stop the clock
 constexpr float kStray = 90.0f, kNearby = 250.0f; // seconds without anybody within so many metres, and a rowing boat goes back to her ship
 constexpr float kPierBoats = 260.0f, kPierBoatsGone = 420.0f; // metres from somebody: they are there, and no longer
+constexpr std::chrono::milliseconds kIdleWait{250}; // between steps while paused, unless a packet comes
 constexpr double kChoiceTime = 90.0; // seconds the first player may keep others waiting for the choice of a ship
 constexpr double kRefloatInterval = 2.0; // seconds; finding a berth is expensive
 }
@@ -477,6 +478,7 @@ void GameServer::run(std::stop_token stop) {
     const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(kServerStep));
     auto next = Clock::now();
     while (!stop.stop_requested()) {
+        bool idle = false;
         {
             std::scoped_lock lock(m_mutex);
             Stopwatch watch;
@@ -485,10 +487,15 @@ void GameServer::run(std::stop_token stop) {
             m_stepMs += (ms - m_stepMs) * 0.02f;
             m_slowestMs = std::max(m_slowestMs, ms);
             ++m_steps;
+            idle = m_pauseWhenEmpty && m_clients.empty();
         }
         next += period;
         if (Clock::now() > next + std::chrono::milliseconds(250)) next = Clock::now(); // was suspended: don't race to catch up
-        std::this_thread::sleep_until(next);
+        std::this_thread::sleep_until(next); // also when idle: a flood of packets must not make it spin
+        if (idle) {
+            m_socket.wait(kIdleWait);
+            next = Clock::now();
+        }
     }
     std::scoped_lock lock(m_mutex);
     for (const auto& [address, client] : m_clients) {

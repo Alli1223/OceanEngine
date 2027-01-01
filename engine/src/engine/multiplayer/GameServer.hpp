@@ -31,7 +31,7 @@ public:
     bool start(uint16_t port, bool anyFree = false);
     uint16_t port() const { return m_socket.port(); }
     void setConditions(const NetConditions& c) { m_socket.setConditions(c); } // before start()
-    void setPauseWhenEmpty(bool pause) { m_pauseWhenEmpty = pause; }             // before start(): time stands still while nobody is there
+    void setPauseWhenEmpty(bool pause) { m_pauseWhenEmpty = pause; }             // before start(): time stands still while nobody is there, and it hardly wakes
     // Before start(): go on where that server stopped. If its world was a different one, only the
     // gold and the furniture come along; returns whether it was the same.
     bool resume(WorldSave save);
@@ -53,7 +53,7 @@ public:
     std::vector<std::pair<BoatState, TradeFleet::Report>> traders() const; // tests and tools
     float stepMilliseconds() const;
     struct Stats {
-        uint64_t steps = 0;        // since the start, also while paused
+        uint64_t steps = 0;        // since the start; a few a second while paused
         float stepMs = 0.0f;       // average
         float slowestStepMs = 0.0f; // since the last call
         double time = 0.0;         // of the sea clock
