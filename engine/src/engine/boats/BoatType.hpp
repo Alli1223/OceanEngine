@@ -6,6 +6,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vector_relational.hpp>
 #include <glm/vec4.hpp>
 
 #include <algorithm>
@@ -141,6 +142,14 @@ enum class ShipStyle : uint8_t {
     Cute80s, // bright paint, tiles and hearts
 };
 
+// A room to live in, seen as a box
+struct Cabin {
+    std::string name;
+    glm::vec3 lo{0.0f}, hi{0.0f};
+    bool holds(glm::vec3 p) const { return glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi)); }
+    glm::vec3 middle() const { return {0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z)}; }
+};
+
 struct BoatType {
     std::string family;    // types that are the same ship in another style share this
     std::string id, name;
@@ -184,6 +193,7 @@ struct BoatType {
     std::vector<CabinLight> cabinLights;
     std::vector<Furnishing> furnishings; // what she is delivered with; people move it about
     std::vector<Room> rooms;    // at most kHullRooms
+    std::vector<Cabin> cabins;  // for the crew, one each, if there is one for everybody; none = they share the bunks
     std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
     Flood flood;
     std::vector<GunSpec> guns; // at most kMaxGuns; addCannon()

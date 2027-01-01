@@ -29,6 +29,7 @@ public:
         float radius = kRadius;           // of whoever walks there
         float climb = kClimb;             // the highest step they take; in the narrow stairs of ships a cell may skip one
         float knee = 0.0f;                // things no higher than this may be brushed against: without it nobody gets up the stairs of houses
+        float step = 0.0f;                // the highest single step they can really take, if that is less than `climb`: then there has to be a tread in between
         float toes = 0.0f;                // ...and so far over the edge of something they can stand: the last step up is a gap
     };
     explicit WalkMap(const Site& site);
@@ -48,16 +49,19 @@ private:
         float cost;
         int32_t cell;
         bool reached;
+        uint8_t shut = 0; // bit per direction, as in kAround: too high a step
     };
     int cellAt(glm::vec2 p) const; // -1 = outside
     glm::vec3 position(const Node& n) const;
     uint32_t nodeAt(glm::vec2 p, float height, float tolerance) const;
     uint32_t nodeNear(glm::vec3 p, float reach) const;
+    uint32_t beside(uint32_t node, int direction) const; // the level of the next cell that is nearest in height
     template <class F> void neighbours(uint32_t node, F&& visit) const;
     bool straight(glm::vec3 a, glm::vec3 b, float cost) const;
 
     glm::vec2 m_min;
     float m_climb;
+    bool m_strict; // Site::step matters
     int m_nx = 0, m_nz = 0;
     std::vector<uint32_t> m_first; // of each cell, and one more
     std::vector<Node> m_nodes;

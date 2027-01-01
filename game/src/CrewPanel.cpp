@@ -106,8 +106,9 @@ std::optional<uint16_t> CrewPanel::hand(Ui& ui, const GameClient& client, Rect r
         draw.text({gauges.lo.x + 34.0f, y}, name, {.size = 15.0f, .color = kFaded, .align = 1.0f});
         gauge(draw, {gauges.lo.x + 78.0f, y}, 34.0f, 0.0f, full, color);
     };
-    share(line, "mood", 0.01f * static_cast<float>(h.mood), h.mood < 35 ? kRed : Color(72, 128, 60));
-    share(line + 25.0f, "food", 1.0f - 0.01f * static_cast<float>(h.hunger), h.hunger > 60 ? kRed : Color(178, 124, 40));
+    share(line - 4.0f, "mood", 0.01f * static_cast<float>(h.mood), h.mood < 35 ? kRed : Color(72, 128, 60));
+    share(line + 15.0f, "food", 1.0f - 0.01f * static_cast<float>(h.hunger), h.hunger > 60 ? kRed : Color(178, 124, 40));
+    share(line + 34.0f, "rest", 1.0f - 0.01f * static_cast<float>(h.tired), h.tired > 75 ? kRed : Color(70, 104, 150));
     const bool mutiny = client.crew().mutiny;
     if (!plank) {
         Rect top = side.cutTop(29.0f);
@@ -121,7 +122,9 @@ std::optional<uint16_t> CrewPanel::hand(Ui& ui, const GameClient& client, Rect r
     }
     const Rect more = row.cutTop(24.0f);
     const std::string wish = h.wish.kind == CrewWish::Kind::None ? "" : capital(wishWords(h.wish, *client.world()));
-    draw.text({more.lo.x + 6.0f, more.centre().y}, wish.empty() ? company(client.crew(), h) : wish, {.size = 17.0f, .color = wish.empty() ? kFaded : kGilt});
+    const BoatState* home = client.boats().empty() ? nullptr : &client.boats().front();
+    const Cabin* cabin = home ? cabinOf(home->spec(), h.id) : nullptr;
+    draw.text({more.lo.x + 6.0f, more.centre().y}, (wish.empty() ? company(client.crew(), h) : wish) + (cabin ? ". Lives in " + cabin->name : ""), {.size = 17.0f, .color = wish.empty() ? kFaded : kGilt});
     if (!plank) {
         const BoatState* ship = client.boats().empty() ? nullptr : &client.boats().front();
         if (const auto task = tasks(ui, row, h, ship && !ship->spec().guns.empty(), !mutiny)) order = orderFor(Order::AssignHand, assignment(h.id, *task));

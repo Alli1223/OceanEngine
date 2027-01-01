@@ -24,7 +24,7 @@ const CrewTaskInfo& crewTask(CrewTask task) {
         {"relax", "Time off", "Wanders about the ship, sits down with the others, sleeps in a bunk"},
         {"navigate", "Navigate", "Sails to the next mark on the chart, round islands and shoals, and anchors there"},
         {"sails", "Sails", "Sets the sails when she is free, keeps them trimmed, furls them at anchor"},
-        {"galley", "Fish and cook", "Catches fish, cooks it below and fills the fish chest for everybody"},
+        {"galley", "Fish and cook", "Catches fish, cooks it and fills the ice box for everybody, however tired"},
         {"lookout", "Lookout", "Climbs to the crow's nest and calls out islands, ships, whales and storms"},
         {"carpenter", "Carpenter", "Patches holes, pumps and bails, and looks after the hull"},
         {"gunner", "Gunner", "Keeps the cannons loaded, and fires a broadside when you say so"},
@@ -99,9 +99,9 @@ Appearance inUniform(Appearance a, Uniform u) {
 const char* doingWords(CrewDoing doing) {
     static constexpr std::array<const char*, static_cast<size_t>(CrewDoing::Count)> kWords{
         "having a look round", "coming aboard", "casting off", "weighing anchor", "setting the sails", "at the helm", "letting go the anchor", "waiting for a mark on the chart", "waiting for you to come aboard", "leaving the helm to you",
-        "trimming the sails", "furling the sails", "fishing", "cooking", "stowing the food", "the fish chest is full enough", "on the way up", "keeping a lookout", "eating", "asleep", "taking a stroll", "having a rest", "up to no good!", "walking the plank", "overboard",
+        "trimming the sails", "furling the sails", "fishing", "cooking", "stowing the food", "there is food enough", "on the way up", "keeping a lookout", "eating", "asleep", "taking a stroll", "having a rest", "up to no good!", "walking the plank", "overboard",
         "nailing planks over a hole", "bailing", "at the pump", "the hull is sound", "loading the cannons", "the cannons are loaded", "firing!", "ashore with you", "digging", "carrying something", "gathering", "having a chat", "having a quarrel", "sulking",
-        "making music", "dancing", "refusing to work!", "washed up on a beach"};
+        "making music", "dancing", "refusing to work!", "washed up on a beach", "too tired to work, off to bed", "too hungry to work", "at dinner with the others"};
     return kWords[std::min(static_cast<size_t>(doing), kWords.size() - 1)];
 }
 
@@ -159,6 +159,57 @@ std::vector<Bunk> bunksOf(std::span<const Fitting> fittings) {
             if (const FurnitureUse& u = uses()[i]; u.kind == piece.kind && (u.variant < 0 || u.variant == piece.variant) && u.stance == Stance::Lie && !cooksOn(u)) all.push_back({f.id, static_cast<uint8_t>(i)});
     }
     return all;
+}
+
+std::optional<Mess> messOf(std::span<const Fitting> fittings) {
+    const auto kindOf = [](const Fitting& f) { return f.spec().furniture() ? std::optional(kPieces[static_cast<size_t>(f.spec().piece)].kind) : std::nullopt; };
+    struct Place {
+        Bunk seat;
+        glm::vec3 at;
+    };
+    std::vector<glm::vec3> tables;
+    for (const Fitting& f : fittings)
+        if (kindOf(f) == Furniture::MessTable) tables.push_back(f.position);
+    std::vector<Place> places;
+    for (const Fitting& f : fittings) {
+        const auto kind = kindOf(f);
+        if (kind != Furniture::Bench && kind != Furniture::Chair && kind != Furniture::Stool) continue;
+        for (size_t i = 0; i < uses().size(); ++i) {
+            const FurnitureUse& u = uses()[i];
+            if (u.kind != kind || u.stance != Stance::Sit) continue;
+            const float c = std::cos(f.yaw), s = std::sin(f.yaw);
+            const glm::vec3 at = f.position + glm::vec3(c * u.at.x + s * u.at.z, 0.0f, c * u.at.z - s * u.at.x);
+            if (std::ranges::any_of(tables, [&](const glm::vec3& t) { return std::abs(t.y - at.y) < 0.5f && glm::length(t - at) < 1.9f; })) places.push_back({{f.id, static_cast<uint8_t>(i)}, at});
+        }
+    }
+    const auto away = [](glm::vec3 table, const Place& p) { return glm::length(p.at - table) + 20.0f * std::abs(p.at.y - table.y); };
+    std::optional<Mess> best;
+    size_t most = 0;
+    for (const glm::vec3& table : tables)
+        if (const auto n = static_cast<size_t>(std::ranges::count_if(places, [&](const Place& p) { return away(table, p) < 6.0f; })); n > most) most = n, best = Mess{table, {}};
+    if (!best) return best;
+    std::ranges::stable_sort(places, {}, [&](const Place& p) { return away(best->table, p); });
+    for (size_t i = 0; i < most; ++i) best->seats.push_back(places[i].seat);
+    return best;
+}
+
+const Cabin* cabinOf(const BoatType& type, uint8_t hand) {
+    const size_t slot = static_cast<size_t>(hand - kFirstHand);
+    return type.cabins.size() >= kMostHands && slot < kMostHands ? &type.cabins[slot] : nullptr;
+}
+
+std::optional<Bunk> bedOf(const BoatType& type, std::span<const Fitting> fittings, uint8_t hand, std::span<const uint16_t> but) {
+    if (const Cabin* own = cabinOf(type, hand))
+        for (const Fitting& f : fittings) {
+            if (!f.spec().furniture() || !own->holds(f.position) || std::ranges::contains(but, f.id)) continue;
+            const FurniturePiece& piece = kPieces[static_cast<size_t>(f.spec().piece)];
+            for (size_t i = 0; i < uses().size(); ++i)
+                if (const FurnitureUse& u = uses()[i]; u.kind == piece.kind && (u.variant < 0 || u.variant == piece.variant) && u.stance == Stance::Lie && !cooksOn(u)) return Bunk{f.id, static_cast<uint8_t>(i)};
+        }
+    const std::vector<Bunk> bunks = bunksOf(fittings);
+    for (size_t i = 0; i < bunks.size(); ++i)
+        if (const Bunk& b = bunks[(static_cast<size_t>(hand - kFirstHand) + i) % bunks.size()]; !std::ranges::contains(but, b.fitting)) return b;
+    return std::nullopt;
 }
 
 bool available(const Applicant& who, const CrewBook& book) { return !std::ranges::contains(book.gone, who.key) && std::ranges::none_of(book.hands, [&](const Hand& h) { return h.key == who.key || h.name == who.name; }); }

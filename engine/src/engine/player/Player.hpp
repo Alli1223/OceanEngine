@@ -54,7 +54,7 @@ struct PlayerInput {
 };
 
 // With Use, PlayerInput::target can say what for, if several things are in reach. Any: what comes first.
-enum class Gear : uint16_t { Any, Tender, Mooring, Rigging, Bell, Station };
+enum class Gear : uint16_t { Any, Tender, Mooring, Rigging, Bell, Station, Rope };
 inline bool usesGear(const PlayerInput& in, Gear gear) { return (in.buttons & buttons::Use) && (in.target == static_cast<uint16_t>(Gear::Any) || in.target == static_cast<uint16_t>(gear)); }
 
 inline constexpr uint16_t kTownsperson = 0x8000;

@@ -455,12 +455,12 @@ void OceanGame::showAtOnce() {
         const ocean::BoatState* ship = self.boat ? ocean::findBoat(m_client->boats(), self.boat) : nullptr;
         const auto fitted = ship ? std::ranges::find(m_client->ships(), ship->id, &ocean::FittedBoat::boat) : m_client->ships().end();
         if (fitted == m_client->ships().end() || m_client->crew().hands.empty()) return;
-        const auto bunks = ocean::bunksOf(fitted->fittings);
-        const auto bed = bunks.empty() ? fitted->fittings.end() : std::ranges::find(fitted->fittings, bunks.front().fitting, &ocean::Fitting::id);
-        if (bed == fitted->fittings.end()) return;
+        const auto own = ocean::bedOf(ship->spec(), fitted->fittings, m_client->crew().hands.front().id);
+        if (!own) return;
+        const auto bed = std::ranges::find(fitted->fittings, own->fitting, &ocean::Fitting::id);
         const glm::quat q = glm::angleAxis(bed->yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-        const glm::vec3 heels = bed->position + q * ocean::uses()[bunks.front().use].at;
-        const glm::vec3 there = heels + q * glm::angleAxis(ocean::uses()[bunks.front().use].yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(ocean::uses()[bunks.front().use].at.x > 0.5f ? -1.2f : 0.0f, 0.0f, ocean::uses()[bunks.front().use].at.x > 0.5f ? -0.3f : 1.3f);
+        const glm::vec3 heels = bed->position + q * ocean::uses()[own->use].at;
+        const glm::vec3 there = heels + q * glm::angleAxis(ocean::uses()[own->use].yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(ocean::uses()[own->use].at.x > 0.5f ? -1.2f : 0.0f, 0.0f, ocean::uses()[own->use].at.x > 0.5f ? -0.3f : 1.3f);
         if (m_showStep == 0) {
             m_server->movePlayer(m_client->id(), {there.x, bed->position.y + 0.1f, there.z}), m_showStep = 1;
             return;
@@ -971,7 +971,7 @@ void OceanGame::updatePlayer(float dt) {
         for (auto& h : m_holders) h.placing = h.id == m_client->id();
     }
     for (const ocean::Hand& hand : m_client->crew().hands)
-        if (const auto h = std::ranges::find(m_holders, hand.id, &ocean::ItemView::Person::id); h != m_holders.end()) h->pose = ocean::poseOf(hand, m_client->viewTime()), h->talking = hand.saying.until > m_client->viewTime(), h->instrument = hand.doing == ocean::CrewDoing::Playing ? 0 : -1;
+        if (const auto h = std::ranges::find(m_holders, hand.id, &ocean::ItemView::Person::id); h != m_holders.end()) h->pose = ocean::poseOf(hand, m_client->viewTime()), h->talking = hand.saying.until > m_client->viewTime(), h->instrument = hand.doing == ocean::CrewDoing::Playing ? 0 : -1, h->eating = hand.doing == ocean::CrewDoing::Dining && h->state.use && std::fmod(m_client->viewTime() + 3.7 * hand.id, 14.0) < 9.0;
     for (const ocean::Castaway& c : m_client->crew().castaways)
         if (const auto h = std::ranges::find(m_holders, c.hand.id, &ocean::ItemView::Person::id); h != m_holders.end()) h->pose = ocean::poseOf(c.hand, m_client->viewTime()), h->talking = c.hand.saying.until > m_client->viewTime();
     for (auto& [id, left] : m_eating) left -= dt;

@@ -110,6 +110,7 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Range, {-2.88f, kSaloon, -7.60f}, kStarboard},
         {F::FarmSink, {-3.00f, kSaloon, -5.90f}, kStarboard},
         {F::IceBox, {-1.05f, kSaloon, -8.27f}},
+        {F::FishChest, {-1.96f, kSaloon, -8.33f}},
         {F::MessTable, {-1.72f, kSaloon, -4.55f}, kStarboard},
         {F::Bench, {-2.52f, kSaloon, -4.45f}, kStarboard},
         {F::Bench, {-1.02f, kSaloon, -5.35f}, kStarboard},
@@ -147,7 +148,6 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Plant, {0.85f, kAftDeck, -3.55f}, 0.0f, 2},
         {F::Plant, {-0.85f, kAftDeck, -3.55f}, 0.0f, 2},
         {F::RodRack, {1.45f, kAftDeck, -14.55f}},
-        {F::FishChest, {-1.40f, kAftDeck, -14.45f}},
         {F::Barrel, {-3.25f, kMain, 7.6f}},
     };
     return f;
