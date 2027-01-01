@@ -416,12 +416,17 @@ void OceanGame::showAtOnce() {
         m_showStep = 3;
         return m_tacklePanel.open(page == "tackle" ? 0 : 1);
     }
-    if (page == "chart") {
+    if (page == "chart" || page == "chart-port") { // with a course: round to the far side of the island, and back into port
         for (const ocean::FittedBoat& ship : m_client->ships())
             for (const ocean::Fitting& f : ship.fittings)
                 if (m_showStep == 0 && ship.boat == self.boat && f.spec().furniture() && ocean::chartSheet(ocean::kPieces[static_cast<size_t>(f.spec().piece)].kind)) {
                     m_server->movePlayer(m_client->id(), f.position + glm::vec3(0.0f, 0.0f, 0.9f));
                     m_showStep = 1;
+                    if (page == "chart-port")
+                        m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) {
+                            a.addMark(m_homeIsland.center - 0.8f * m_homeIsland.radius * m_homeIsland.villageDir);
+                            if (const auto port = ocean::portOf(m_homeIsland, nullptr)) a.addMark(*port, true);
+                        });
                 }
         if (m_showStep == 1 && ocean::atChart(self, m_client->ships())) m_chart.open(), m_showStep = 3;
         return;
@@ -944,7 +949,7 @@ void OceanGame::updatePlayer(float dt) {
 
     const float wind = glm::radians(m_config.sea.waves.windDirectionDeg);
     if (m_client) m_boatView.setYard(m_client->adventure().yard);
-    m_boatView.setCourse(m_client && !m_client->chart().course.empty() ? std::optional(m_client->chart().course.front()) : std::nullopt);
+    m_boatView.setCourse(m_client && !m_client->chart().course.empty() ? std::optional(m_client->chart().course.front().at) : std::nullopt);
     m_boatView.update(m_client && m_client->playing() ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, m_clock, dt,
                       {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr, m_camera.position());
     m_shotView.update(m_options.salvo ? std::span<const ocean::Shot>(salvo(*m_options.salvo)) : started ? std::span<const ocean::Shot>(m_client->shots()) : std::span<const ocean::Shot>{}, m_client ? std::span<const ocean::BoatState>(m_client->boats()) : std::span<const ocean::BoatState>{}, m_clock, {std::cos(wind), std::sin(wind)}, m_client ? m_client->sea() : nullptr);
@@ -1731,7 +1736,8 @@ void OceanGame::onUpdate(float dt) {
             if (colon != std::string::npos) m_drill = asked.substr(colon + 1);
         }
         for (const std::string& what : std::exchange(m_options.hire, {}))
-            m_server->modifyCrew([&](ocean::CrewMind& crew, double time) {
+            if (what == "anybody") hireAnybody();
+            else m_server->modifyCrew([&](ocean::CrewMind& crew, double time) {
                 const auto n = static_cast<uint32_t>(crew.book().hands.size());
                 constexpr std::array kNames{"Rook", "Hattie", "Tam", "Marlow", "Bess", "Cobb", "Una", "Salty"};
                 crew.hire({.key = n + 1, .name = kNames[n % kNames.size()], .look = ocean::Appearance::random(n * 77u + 9u)}, time, static_cast<ocean::Temper>((n * 3 + 4) % static_cast<uint32_t>(ocean::Temper::Count)));
@@ -2097,6 +2103,10 @@ void OceanGame::fillStore() {
     });
 }
 
+void OceanGame::hireAnybody() {
+    m_server->modifyCrew([](ocean::CrewMind& crew, double time) { crew.hire(ocean::anybody(crew.book(), std::random_device{}()), time); });
+}
+
 void OceanGame::drawAdventureSettings() {
     const Section section("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen);
     if (!section.open) return;
@@ -2111,6 +2121,11 @@ void OceanGame::drawAdventureSettings() {
         });
     ImGui::SameLine();
     if (ImGui::Button("500 gold")) m_server->modifyAdventure([](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(500); });
+    ImGui::SameLine();
+    const bool full = m_client->crew().hands.size() >= ocean::kMostHands;
+    ImGui::BeginDisabled(full);
+    if (ImGui::Button(full ? "Crew full" : "Hire anybody")) hireAnybody();
+    ImGui::EndDisabled();
     if (ImGui::Button("One of all furniture in the store")) fillStore();
     if (ImGui::Button("Knock a hole in the ship")) holeShip(1 + static_cast<int>(m_frameNumber % 3));
     if (ImGui::Button("A chest at my feet")) handOut(static_cast<uint8_t>(m_frameNumber % 3));

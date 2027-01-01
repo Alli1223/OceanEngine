@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/boats/Mooring.hpp"
+#include "engine/items/SeaChart.hpp"
+#include "engine/traffic/Harbour.hpp"
 #include "engine/core/Hash.hpp"
 #include "engine/core/NonCopyable.hpp"
 #include "engine/crew/Crew.hpp"
@@ -10,6 +12,7 @@
 #include "engine/world/WalkMap.hpp"
 
 #include <atomic>
+#include <deque>
 #include <map>
 #include <memory>
 #include <optional>
@@ -76,11 +79,15 @@ public:
 
     // Lines to cast off that nobody could get at from where they stood
     std::vector<uint8_t> takeCastOff() { return std::exchange(m_castOff, {}); }
+    // Hauled in or out of a harbour, or off a shoal
+    const std::optional<Warping>& warping() const { return m_warping; }
+    std::optional<float> takeTie() { return std::exchange(m_tie, {}); } // she lies alongside: lines out on that side, 1 = port
     struct Report { // tests and tools
         bool voyage = false, planned = false;
         size_t legs = 0;
         float left = 0.0f; // metres of the way
         float canvas = 0.0f;
+        bool warping = false;
         int shoves = 0; // how often somebody had to be helped past something
         bool mapped = false;
     };
@@ -147,15 +154,24 @@ private:
     struct Plan {
         std::atomic<bool> done{false};
         std::vector<glm::vec2> way;
+        std::optional<Harbour> home, port; // that she lies in; that she is to go to
+        bool blind = false;                // nobody knows yet what the port looks like
     };
     struct Voyage {
-        glm::vec2 mark{0.0f};
+        CourseMark mark;
         std::shared_ptr<Plan> plan;
         std::vector<glm::vec2> way; // nothing until it has been worked out
         bool ending = false;        // that mark has been struck off: only to the end of the way
         bool stopping = false;
         bool anchored = false;
         float trimmed = 1e9f;       // seconds since the sails were last seen to
+        std::optional<Harbour> home, port; // as in Plan
+        bool blind = false;
+        enum class Warp : uint8_t { None, Out, In, Off } warp = Warp::None; // Off: a shoal
+        std::deque<WarpLeg> legs;
+        float side = 1.0f;          // at the pier
+        Outline lies;
+        float waited = 0.0f, tying = 0.0f, slow = 0.0f, planned = 0.0f; // seconds
     };
     struct Broadside {
         float side = 1.0f;
@@ -242,7 +258,11 @@ private:
     bool clearAhead(const BoatState& boat, const Around& around, float reach) const;
     std::optional<std::pair<uint16_t, uint8_t>> choosePiece(Act& a, bool bed);
     const Fitting* fitting(const Act& a, uint16_t id) const;
-    std::shared_ptr<Plan> plan(const BoatState& boat, glm::vec2 mark, const Around& around);
+    std::shared_ptr<Plan> plan(const BoatState& boat, const CourseMark& mark, const Around& around);
+    void setOut(const BoatState& boat, const CourseMark& mark, const Around& around);
+    bool warp(const BoatState& boat, const Around& around, float dt); // true: she is being warped
+    bool findBerth(const BoatState& boat, const Around& around);
+    void watchTheWay(const BoatState& boat, const Around& around, float dt);
     bool onDuty(CrewTask task) const; // is anybody seeing to that?
 
     JobSystem& m_jobs;
@@ -252,7 +272,10 @@ private:
     std::shared_ptr<Floor> m_floor, m_nextFloor;
     std::shared_ptr<const std::vector<Solid>> m_floorOf;
     std::optional<Voyage> m_voyage;
-    std::optional<glm::vec2> m_refused; // a mark there is no way to
+    std::optional<Warping> m_warping;
+    std::optional<float> m_tie;
+    std::optional<std::pair<CourseMark, double>> m_layover; // she has just put in: that mark has time until then
+    std::optional<CourseMark> m_refused; // a mark there is no way to
     float m_canvas = 0.0f;              // how much sail she is to carry
     bool m_held = true;                 // by her anchor or her lines
     bool m_helmTaken = false;           // by a player

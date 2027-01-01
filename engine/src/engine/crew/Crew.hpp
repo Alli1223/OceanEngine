@@ -57,12 +57,12 @@ enum class Mischief : uint8_t { None, Nap, Bell, Raid, Alarm, Count };
 enum class CrewDoing : uint8_t { Idle, ComingAboard, CastingOff, Weighing, Setting, Steering, Anchoring, WaitingForMark, WaitingForCaptain, HelmTaken, Trimming, Furling,
                                  Fishing, Cooking, Stowing, LarderFull, Climbing, LookingOut, Eating, Sleeping, Strolling, Resting, Misbehaving, Plank, Overboard,
                                  Patching, Bailing, Pumping, AllSound, Loading, GunsReady, Firing, Following, Digging, Carrying, Gathering, Chatting, Quarrelling, Sulking, Playing, Dancing, Striking, Castaway,
-                                 Retiring, Starving, Dining, Count };
+                                 Retiring, Starving, Dining, Mooring, Count };
 const char* doingWords(CrewDoing doing);
 
 // Something they say, over their heads for everybody to read.
 enum class CrewTopic : uint8_t { Hired, Task, Idle, Hungry, Meal, NoFood, Storm, Sight, Mischief, Scolded, PlankPlea, LastWords, NoMark, SettingOff, Arrived, HelmTaken, Caught, FoodReady, Greeting, Shocked,
-                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Tired, Starving, Dinner, Plate, Count };
+                                 Learned, Chat, Quarrel, Leak, Mended, Fire, Ashore, Heave, Song, Wish, WishDone, Praised, Unpaid, Paid, Mutiny, Peace, Sorry, Angry, Tired, Starving, Dinner, Plate, Docked, HarbourFull, PierTooSmall, NoWay, Count };
 struct CrewSaying {
     CrewTopic topic = CrewTopic::Idle;
     uint8_t about = 0;  // the CrewTask, SightKind or Mischief it is about
@@ -148,6 +148,7 @@ std::array<Applicant, kApplicants> applicantsAt(const Island& island, int day);
 std::vector<Applicant> onTheBoard(const Island& island, int day, const CrewBook& book, double time);
 uint32_t demands(const CrewBook& book); // gold that ends a mutiny at once
 bool available(const Applicant& who, const CrewBook& book);
+Applicant anybody(const CrewBook& book, uint32_t dice); // tools: somebody who is not aboard yet, as they might be on any board
 int dayOf(const SimulationWorld& sim, double time);
 
 inline constexpr float kBoardReach = 3.2f;

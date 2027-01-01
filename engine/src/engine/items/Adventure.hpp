@@ -150,7 +150,8 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              BuyBeast,         // the kind; extra: the pen
                              SellBeast,        // extra: Beast::id
                              StrokePet, CallPet, // extra: ItemState::id. CallPet: to come along, or to stay
-                             Emote, Play, StopPerforming }; // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
+                             Emote, Play, StopPerforming,
+                             AddPort };        // at the chart: PlayerInput::mark is the port of an island (portOf()) // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
 
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
@@ -274,7 +275,7 @@ public:
     bool useHere(uint8_t id, PlayerState& player, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim); // sits them down there, or puts them to work: false if it is taken
     bool pay(uint32_t gold) { return m_state.gold >= gold && (m_state.gold -= gold, true); }
     void report(uint8_t id, const Sight& sight, double now); // called out to the whole crew
-    void addMark(glm::vec2 at) { if (m_chart.course.size() < kMaxCourse) m_chart.course.push_back(at), ++m_chart.revision; } // tests and tools
+    void addMark(glm::vec2 at, bool port = false) { if (m_chart.course.size() < kMaxCourse) m_chart.course.push_back({at, port}), ++m_chart.revision; } // tests and tools
     void strikeMark();                                      // the first one off the chart
     void stockGalley(size_t cooked); // tests and tools: that many fish into the first ship's ice box
     bool dishUp(); // a cooked fish out of the chests, for the crew's table; false: there is none
@@ -376,7 +377,7 @@ private:
     void stepForaging(std::span<const Person> people, SimulationWorld& sim, float dt);
     void salvage(uint8_t id, PlayerState& player, uint16_t target, SimulationWorld& sim);
     void showPicked(SimulationWorld& sim) const; // to everybody who asks what there is
-    void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats);
+    void draw(const PlayerState& player, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats, const SimulationWorld& sim);
     void keepChart(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim);
 
     AdventureState m_state;

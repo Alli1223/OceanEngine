@@ -5,6 +5,7 @@
 #include "engine/core/JobSystem.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/traffic/Harbour.hpp"
+#include "engine/world/Scatter.hpp"
 #include "engine/world/Undersea.hpp"
 #include "engine/world/WorldColliders.hpp"
 
@@ -23,23 +24,38 @@ using namespace mind;
 
 namespace {
 
-// Water to anchor in, near a mark: off the village of its island, or off the shore they come from.
-vec2 roadstead(const WorldGenerator& world, vec2 from, vec2 mark, float room) {
-    const auto island = world.nearestIsland(mark, 1.0f);
-    if (!island) return mark;
+// Water to anchor in, near a mark. On an island: on that side of it; if the mark is in its very middle,
+// off the village, or off the shore they come from.
+std::optional<vec2> roadstead(const WorldGenerator& world, vec2 from, vec2 mark, uint16_t type, bool anySide) {
+    // She drifts on a little while the anchor goes down, swings round it, and the swell sets her down
+    const BoatModel& ship = boatModel(type);
+    const float room = ship.halfLength + (ship.halfLength > 38.0f ? 45.0f : 22.0f), deep = std::min(ship.lowest - 2.9f, -5.5f);
     const auto roomy = [&](vec2 p) {
-        if (world.height(p) > -6.5f) return false;
-        for (int i = 0; i < 10; ++i) {
-            const float a = 0.1f * static_cast<float>(i) * glm::two_pi<float>();
-            if (world.height(p + room * vec2(std::cos(a), std::sin(a))) > -5.5f) return false;
+        if (world.height(p) > deep - 1.0f) return false;
+        for (int i = 0; i < 16; ++i) {
+            const float a = 0.125f * static_cast<float>(i) * glm::pi<float>();
+            for (const float share : {1.0f, 0.5f})
+                if (world.height(p + share * room * vec2(std::cos(a), std::sin(a))) > deep) return false;
         }
         return true;
     };
+    const auto island = world.nearestIsland(mark, 400.0f);
+    if (roomy(mark) || !island) return mark;
+    if (!anySide && glm::length(mark - island->center) > kHeart * island->radius) {
+        for (float r = 10.0f; r < 1.2f * island->radius + 300.0f; r += 10.0f) {
+            const int round = std::max(static_cast<int>(r / 3.0f), 10);
+            for (int i = 0; i < round; ++i) {
+                const float a = glm::two_pi<float>() * static_cast<float>(i) / static_cast<float>(round);
+                if (const vec2 p = mark + r * vec2(std::cos(a), std::sin(a)); roomy(p)) return p;
+            }
+        }
+        return std::nullopt;
+    }
     const vec2 to = from - island->center;
     const vec2 start = island->village ? island->bay : island->center, way = island->village ? island->villageDir : to / std::max(glm::length(to), 1.0f);
     for (float r = 0.0f; r < 2.0f * island->radius + 400.0f; r += 8.0f)
         if (roomy(start + way * r)) return start + way * r;
-    return mark;
+    return std::nullopt;
 }
 
 } // namespace
@@ -72,6 +88,7 @@ void CrewMind::clear() {
 }
 void CrewMind::forgetShip() {
     m_voyage.reset();
+    m_warping.reset(), m_tie.reset(), m_layover.reset();
     m_refused.reset();
     m_floor = m_nextFloor = nullptr;
     m_floorOf = nullptr;
@@ -228,7 +245,7 @@ bool CrewMind::obey(uint8_t player, const PlayerState& p, uint16_t order, const 
 // --- All of them together
 
 CrewMind::Report CrewMind::report() const {
-    return {m_voyage.has_value(), m_voyage && !m_voyage->way.empty(), m_voyage ? m_voyage->way.size() : 0, m_voyage && !m_voyage->way.empty() ? glm::length(m_voyage->way.back() - m_voyage->way.front()) : 0.0f, m_canvas, m_shoves, floor() != nullptr};
+    return {m_voyage.has_value(), m_voyage && !m_voyage->way.empty(), m_voyage ? m_voyage->way.size() : 0, m_voyage && !m_voyage->way.empty() ? glm::length(m_voyage->way.back() - m_voyage->way.front()) : 0.0f, m_canvas, m_warping.has_value(), m_shoves, floor() != nullptr};
 }
 
 void CrewMind::layFloor(const BoatState& boat) {
@@ -262,6 +279,7 @@ void CrewMind::wearOut(Hand& h, Mind& m, const Around& around, float dt) {
     Spent now = m.spent;
     if (h.task == CrewTask::Galley || m.plank || m_book.mutiny) now = Spent::No;
     else if (m.dining && m.spent != Spent::Hungry) return; // after dinner
+    else if (h.task == CrewTask::Navigate && m_voyage && m_voyage->warp != Voyage::Warp::None) return; // not between the piers
     else if (m.spent == Spent::No) now = m.tired > (bedtime ? kSleepy : kTired) ? Spent::Tired : m.starved > kStarvingSeconds ? Spent::Hungry : Spent::No;
     else if (m.spent == Spent::Tired ? m.tired < 0.03f : m.hunger < kHungry) now = Spent::No;
     if (now == m.spent) return;
@@ -302,13 +320,153 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     if (h.saying.until < around.time) h.saying = {};
 }
 
-std::shared_ptr<CrewMind::Plan> CrewMind::plan(const BoatState& boat, vec2 mark, const Around& around) {
+std::shared_ptr<CrewMind::Plan> CrewMind::plan(const BoatState& boat, const CourseMark& mark, const Around& around) {
     auto plan = std::make_shared<Plan>();
-    m_jobs.submit([plan, world = around.sim.world, from = flat(boat.position), mark, room = boatModel(boat.type).halfLength + 22.0f] {
-        plan->way = planRoute(*world, from, roadstead(*world, from, mark, room));
+    const WorldColliders& land = *around.sim.colliders;
+    std::optional<Island> here, there;
+    std::shared_ptr<const IslandLayout> hereLies, thereLies;
+    if (linesTied(boat) > 0 && (here = around.sim.world->nearestIsland(flat(boat.position), 200.0f))) hereLies = land.layoutSoon(*here);
+    if (mark.port && (there = around.sim.world->nearestIsland(mark.at, 150.0f))) thereLies = land.layoutSoon(*there), plan->blind = !thereLies;
+    const std::optional<Harbour> still = m_voyage ? m_voyage->home : std::nullopt; // on her way out already
+    m_jobs.submit([plan, world = around.sim.world, from = flat(boat.position), mark, type = boat.type, half = boatModel(boat.type).halfLength, here, there, hereLies, thereLies, still] {
+        plan->home = hereLies ? surveyHarbour(*world, *here, *hereLies) : still;
+        if (thereLies) plan->port = surveyHarbour(*world, *there, *thereLies);
+        const vec2 start = plan->home ? plan->home->mouth : from;
+        if (plan->port) plan->way = planRoute(*world, start, plan->port->mouth, {}, half);
+        for (const bool anySide : {false, true})
+            if (plan->way.empty())
+                if (const auto to = roadstead(*world, start, mark.at, type, anySide)) plan->port.reset(), plan->way = planRoute(*world, start, *to, {}, half);
         plan->done = true;
     });
     return plan;
+}
+
+void CrewMind::setOut(const BoatState& boat, const CourseMark& mark, const Around& around) {
+    auto way = plan(boat, mark, around);
+    if (!m_voyage) m_voyage.emplace();
+    m_voyage->mark = mark, m_voyage->plan = std::move(way), m_voyage->planned = 0.0f, m_voyage->blind = false;
+}
+
+// --- In and out of harbour, step by step. The sails are furled, and the crew hauls her along.
+
+bool CrewMind::findBerth(const BoatState& boat, const Around& around) {
+    Voyage& v = *m_voyage;
+    std::vector<Berth> berths = v.port->berths;
+    if (v.port->head) berths.insert(berths.begin(), *v.port->head);
+    const vec2 mouth = v.port->mouth;
+    for (const BoatState& o : around.boats) // one at a time
+        if (isTrader(o.id) && (o.trading.task == TradeTask::Entering || o.trading.task == TradeTask::Leaving) && glm::length(flat(o.position) - mouth) < 400.0f) return false;
+    for (const Berth& b : berths) {
+        const auto in = approachTo(*around.sim.world, *v.port, b, boat.type, boat.heading());
+        if (!in) continue;
+        const bool taken = std::ranges::any_of(around.boats, [&](const BoatState& o) {
+            if (o.id == boat.id || o.spec().tender) return false;
+            if (gap(in->lies, outline(o)) < 2.0f) return true;
+            for (size_t i = 2; i + 1 < in->legs.size(); ++i) // and the way there
+                if (gap({in->legs[i].to, in->legs[i + 1].to, boatModel(boat.type).halfBeam}, outline(o)) < 1.5f) return true;
+            return false;
+        });
+        if (taken) continue;
+        v.legs.assign(in->legs.begin() + 1, in->legs.end());
+        v.side = in->side, v.lies = in->lies;
+        return true;
+    }
+    return false;
+}
+
+bool CrewMind::warp(const BoatState& boat, const Around& around, float dt) {
+    using Warp = Voyage::Warp;
+    Voyage& v = *m_voyage;
+    if (v.warp == Warp::None) return false;
+    const vec2 p = flat(boat.position);
+    const float speed = glm::length(flat(boat.velocity));
+    m_canvas = 0.0f;
+    const bool furled = std::ranges::all_of(std::span(boat.sails).first(boat.spec().sails.size()), [](const SailState& s) { return s.lowered < 0.12f; });
+    if (v.warp == Warp::In && v.legs.empty()) { // off the harbour: which berth?
+        m_warping = Warping{v.port->mouth, boat.heading(), 2.0f};
+        v.waited += dt, v.tying += dt;
+        if (furled && v.tying > 1.0f) {
+            v.tying = 0.0f;
+            if (findBerth(boat, around)) v.waited = 0.0f;
+        }
+        std::vector<Berth> berths = v.port->berths;
+        if (v.port->head) berths.push_back(*v.port->head);
+        const bool none = furled && v.legs.empty() && std::ranges::none_of(berths, [&](const Berth& b) { return approachTo(*around.sim.world, *v.port, b, boat.type, 0.0f).has_value(); });
+        if (v.waited > 200.0f || none) {
+            for (Hand& h : m_book.hands)
+                if (h.task == CrewTask::Navigate) say(h, none ? CrewTopic::PierTooSmall : CrewTopic::HarbourFull, around.time);
+            if (const auto& course = around.adventure.chart().course; !course.empty() && course.front() == v.mark) around.adventure.strikeMark();
+            v.warp = Warp::None, v.stopping = true, v.port.reset(), m_warping.reset(); // she anchors out here
+        }
+        return true;
+    }
+    if (v.legs.empty()) return v.warp = Warp::None, m_warping.reset(), false;
+    const WarpLeg& leg = v.legs.front();
+    const vec2 to = leg.to - p;
+    const float far = glm::length(to), heading = leg.heading.value_or(far > 6.0f ? std::atan2(to.x, to.y) : boat.heading()), off = std::abs(turn(boat.heading(), heading));
+    const bool last = v.legs.size() == 1;
+    // Nobody is run down
+    const Outline lane{p, far > 1.0f ? p + to / far * std::min(far, boatModel(boat.type).halfLength + 12.0f) : p, boatModel(boat.type).halfBeam};
+    const bool blocked = std::ranges::any_of(around.boats, [&](const BoatState& o) { return o.id != boat.id && !o.spec().tender && linesTied(o) == 0 && gap(lane, outline(o)) < 3.0f; });
+    v.waited = blocked ? v.waited + dt : 0.0f;
+    const float pace = (blocked && v.waited < 60.0f) || (!furled && v.warp != Warp::Off) ? 0.0f : leg.heading ? leg.speed : leg.speed * std::max(1.0f - 1.6f * off, 0.04f);
+    m_warping = Warping{leg.to, heading, pace};
+    const bool there = last && v.warp == Warp::In ? far < 0.7f && off < 0.06f && speed < 0.4f : leg.heading ? far < 1.5f && off < 0.08f : far < (v.warp == Warp::In ? 6.0f : 14.0f);
+    if (last && v.warp == Warp::In) {
+        if (linesTied(boat) > 0) { // that's it
+            for (Hand& h : m_book.hands)
+                if (h.task == CrewTask::Navigate && h.doing == CrewDoing::Mooring) say(h, CrewTopic::Docked, around.time);
+            if (!around.adventure.chart().course.empty() && around.adventure.chart().course.front() == v.mark) around.adventure.strikeMark();
+            if (const auto& course = around.adventure.chart().course; !course.empty()) m_layover = {course.front(), around.time + kLayover};
+            m_warping.reset(), m_voyage.reset();
+            return true;
+        }
+        if (there) {
+            m_tie = v.side;
+            if ((v.tying += dt) > 8.0f) v.warp = Warp::None, v.stopping = true, m_warping.reset(); // not a bollard in reach
+        }
+        return true;
+    }
+    if (there) v.legs.pop_front(), v.waited = 0.0f, v.tying = 0.0f;
+    if (v.legs.empty()) {
+        if (v.warp == Warp::Out) v.home.reset();
+        v.warp = Warp::None, m_warping.reset();
+        m_canvas = 1.0f, v.trimmed = 1e9f, v.slow = 0.0f;
+        if (!v.way.empty()) v.way.front() = p;
+    }
+    return true;
+}
+
+// Blown far off her course, or fast on a shoal: another way from where she is
+void CrewMind::watchTheWay(const BoatState& boat, const Around& around, float dt) {
+    Voyage& v = *m_voyage;
+    v.planned += dt;
+    if (v.stopping || v.plan || v.way.size() < 2 || m_held || v.home) return void(v.slow = 0.0f);
+    if (v.mark.port && v.blind && !v.ending && v.planned > 3.0f) {
+        v.planned = 0.0f;
+        if (const auto there = around.sim.world->nearestIsland(v.mark.at, 150.0f); there && around.sim.colliders->layoutSoon(*there)) return setOut(boat, v.mark, around);
+    }
+    if (v.ending) return;
+    const vec2 p = flat(boat.position), a = v.way[0], d = v.way[1] - a;
+    const float length = std::max(glm::length(d), 0.1f), along = std::clamp(glm::dot(p - a, d) / length, 0.0f, length);
+    if (glm::length(p - a - d / length * along) > 110.0f && v.planned > 30.0f) return setOut(boat, v.mark, around);
+    const bool sails = std::ranges::any_of(std::span(boat.sails).first(boat.spec().sails.size()), [](const SailState& s) { return s.lowered > 0.5f; });
+    v.slow = sails && glm::length(flat(boat.velocity)) < 0.35f ? v.slow + dt : 0.0f;
+    if (v.slow < 30.0f) return;
+    v.slow = 0.0f;
+    // Towards the deepest water around
+    const float reach = boatModel(boat.type).halfLength + 30.0f;
+    std::optional<vec2> best;
+    float deepest = 1e9f;
+    for (int i = 0; i < 16; ++i) {
+        const vec2 way = vec2(std::cos(static_cast<float>(i) * glm::pi<float>() / 8.0f), std::sin(static_cast<float>(i) * glm::pi<float>() / 8.0f));
+        float bed = -1e9f;
+        for (const float s : {0.35f, 0.7f, 1.0f}) bed = std::max(bed, around.sim.world->height(p + way * (reach * s)));
+        if (bed < deepest) deepest = bed, best = p + way * reach;
+    }
+    v.warp = Voyage::Warp::Off;
+    v.legs = {{.to = *best, .heading = boat.heading(), .speed = 1.6f}};
+    setOut(boat, v.mark, around);
 }
 
 void CrewMind::step(const Around& around, float dt) {
@@ -369,35 +527,44 @@ void CrewMind::step(const Around& around, float dt) {
     if (held && (!m_voyage || m_voyage->stopping)) m_canvas = 0.0f;
 
     // Where to?
-    static const std::vector<vec2> kNowhere;
-    const std::vector<vec2>& course = m_book.mutiny ? kNowhere : around.adventure.chart().course;
+    static const std::vector<CourseMark> kNowhere;
+    if (!m_voyage || m_helmTaken) m_warping.reset();
+    const std::vector<CourseMark>& course = m_book.mutiny ? kNowhere : around.adventure.chart().course;
+    const bool nobody = std::ranges::none_of(m_book.hands, [](const Hand& h) { return h.task == CrewTask::Navigate; });
+    if (m_voyage && !m_helmTaken && !nobody && warp(*boat, around, dt) && !m_voyage) return; // made fast
     if (!m_book.mutiny && (!onDuty(CrewTask::Navigate) || m_helmTaken)) {
-        if (m_voyage && !m_helmTaken && !onDuty(CrewTask::Navigate) && std::ranges::none_of(m_book.hands, [](const Hand& h) { return h.task == CrewTask::Navigate; })) m_voyage.reset();
-        else if (m_helmTaken) m_voyage.reset();
+        if (m_voyage && !m_helmTaken && !onDuty(CrewTask::Navigate) && nobody) m_voyage.reset(), m_warping.reset();
+        else if (m_helmTaken) m_voyage.reset(), m_warping.reset();
         return;
     }
     const bool captain = std::ranges::any_of(around.players, [&](const Person& p) { return p.state->boat == boat->id; });
-    if (m_refused && (course.empty() || glm::length(course.front() - *m_refused) > 1.0f)) m_refused.reset();
+    if (m_refused && (course.empty() || course.front() != *m_refused)) m_refused.reset();
+    if (m_layover && (course.empty() || course.front() != m_layover->first || around.time > m_layover->second)) m_layover.reset();
     if (!m_voyage) {
-        if (course.empty() || m_refused || (held && !captain)) return;
-        m_voyage = Voyage{.mark = course.front(), .plan = plan(*boat, course.front(), around), .way = {}};
-        return;
+        if (course.empty() || m_refused || m_layover || (held && !captain)) return;
+        return setOut(*boat, course.front(), around);
     }
     Voyage& v = *m_voyage;
     v.trimmed += dt;
-    if (!v.stopping && !v.ending && (course.empty() || glm::length(course.front() - v.mark) > 1.0f)) {
-        std::vector<vec2> mark{v.mark};
-        if (!course.empty()) v.mark = course.front(), v.plan = plan(*boat, v.mark, around); // on to the next
-        else if (reachMarks(mark, flat(boat->position), *around.sim.world) > 0 && !v.way.empty()) v.ending = true;
+    const bool between = v.warp == Voyage::Warp::In && !v.legs.empty() && v.legs.size() < 3; // the piers: she goes on in, whatever they want now
+    if (between) return;
+    if (!v.stopping && !v.ending && (course.empty() || course.front() != v.mark)) {
+        if (v.warp == Voyage::Warp::In) v.warp = Voyage::Warp::None, v.legs.clear(), m_warping.reset(), m_canvas = 1.0f;
+        std::vector<CourseMark> mark{v.mark};
+        if (!course.empty()) setOut(*boat, course.front(), around); // on to the next
+        else if (reachMarks(mark, flat(boat->position), *around.sim.world, false) > 0 && !v.way.empty()) v.ending = true;
         else v.stopping = true; // somebody has rubbed it out
     } else if (v.ending && !course.empty()) {
-        v.mark = course.front(), v.plan = plan(*boat, v.mark, around), v.ending = false;
+        setOut(*boat, course.front(), around), v.ending = false;
     }
     if (v.plan && v.plan->done) {
         std::vector<vec2> way = std::move(v.plan->way);
+        v.home = std::move(v.plan->home), v.port = std::move(v.plan->port), v.blind = v.plan->blind;
         v.plan = nullptr;
         if (way.empty()) {
             m_refused = v.mark;
+            for (Hand& h : m_book.hands)
+                if (h.task == CrewTask::Navigate) say(h, CrewTopic::NoWay, around.time);
             if (v.way.empty()) return m_voyage.reset();
             v.stopping = true;
         } else {
@@ -405,6 +572,15 @@ void CrewMind::step(const Around& around, float dt) {
             v.way = std::move(way);
         }
     }
+    // Out of the harbour she lies in, once the lines are off
+    if (v.home && v.warp == Voyage::Warp::None && !held && !v.way.empty() && !v.stopping) {
+        const auto out = wayOut(*v.home, *boat);
+        v.legs.assign(out.begin(), out.end());
+        if (v.legs.empty()) v.home.reset();
+        else v.warp = Voyage::Warp::Out;
+    }
+    if (v.warp != Voyage::Warp::None) return;
+    watchTheWay(*boat, around, dt);
     // Legs that lie behind us
     while (v.way.size() > 2) {
         const vec2 a = v.way[0], b = v.way[1], d = b - a, p = flat(boat->position);
@@ -414,6 +590,15 @@ void CrewMind::step(const Around& around, float dt) {
     }
     if (v.way.empty()) return;
     const float speed = glm::length(flat(boat->velocity));
+    const auto straightIn = [&] { // she has lain off the harbour: no need to set sail for that
+        const vec2 p = flat(boat->position), d = v.port->mouth - p;
+        if (speed > 2.5f || glm::length(d) > 200.0f) return false;
+        for (int i = 0; i <= 10; ++i)
+            if (around.sim.world->height(p + d * (0.1f * static_cast<float>(i))) > -5.5f) return false;
+        return true;
+    };
+    if (!v.stopping && v.port && !held && (left(*boat) < std::max(9.0f * speed, 32.0f) || straightIn())) return v.warp = Voyage::Warp::In, v.legs.clear(), void(v.waited = v.tying = 0.0f);
+    if (v.mark.port && v.blind && !v.stopping && !v.ending && left(*boat) < 150.0f) return void(m_canvas = 0.0f); // nobody knows the harbour yet: a moment
     if (!v.stopping && left(*boat) < std::max(9.0f * speed, 32.0f)) {
         if (!v.ending && !course.empty()) around.adventure.strikeMark(); // this is as near as she can go
         if (course.empty()) v.stopping = true;
@@ -726,7 +911,7 @@ void CrewMind::navigate(Act& a) {
     }
     Voyage& v = *m_voyage;
     const bool help = onDuty(CrewTask::Sails) && !m_atRopes; // somebody else sees to the sails
-    if (v.stopping) {
+    if (v.stopping && v.warp == Voyage::Warp::None) {
         m_canvas = 0.0f;
         const bool shallow = a.around.sim.world->height(flat(a.boat.toWorld(type.hawse))) > -kAnchorDepth;
         if (!v.anchored && shallow && !m_held) {
@@ -772,8 +957,15 @@ void CrewMind::navigate(Act& a) {
         if (man(a, StationKind::Anchor, 0)) a.in.moveY = 1.0f;
         return;
     }
-    if (m_canvas <= 0.0f) m_canvas = 1.0f, say(h, CrewTopic::SettingOff, a.around.time), m.under = false, v.trimmed = 1e9f;
+    if (m_canvas <= 0.0f && v.warp == Voyage::Warp::None && !v.home && !(v.mark.port && v.blind && left(a.boat) < 150.0f)) m_canvas = 1.0f, say(h, CrewTopic::SettingOff, a.around.time), m.under = false, v.trimmed = 1e9f;
 
+    if (v.warp != Voyage::Warp::None || v.home) { // hauled along: sails furled, and an eye on everything
+        h.doing = CrewDoing::Mooring;
+        if (!help && !workSails(a, 0.0f, false)) return;
+        m.sail = -1;
+        if (man(a, StationKind::Helm, 0)) a.in.moveX = std::clamp(-7.0f * a.boat.wheel, -1.0f, 1.0f);
+        return;
+    }
     // On their own they set one sail to begin with, and leave the helm for the others when she goes where she should
     const float off = headingError(a.boat, a.around);
     if (!help && !m_atRopes && !type.sails.empty()) {
@@ -1108,7 +1300,7 @@ bool CrewMind::dine(Act& a) {
     Mind& m = a.mind;
     const bool steers = h.task == CrewTask::Navigate && m_voyage;
     if (m_dinner && steers && !m.served && h.doing == CrewDoing::Steering && m.said > 20.0f) serve(h, m, a.around);
-    const bool comes = m_dinner && !steers && !m.meal && (m.dining || (!a.body.carrying && !a.body.lineOut));
+    const bool comes = m_dinner && !steers && !m.meal && (m.dining || !a.body.carrying); // a line in the water is drawn in
     if (comes != m.dining) {
         m.dining = comes;
         m.stage = 0, m.clock = m.wait = m.pause = 0.0f, m.piece.reset(), m.tries = 0, m.sail = m.post = m.leak = m.gun = -1, m.pumping = m.batch = false, m.partner = 0, m.way.clear();

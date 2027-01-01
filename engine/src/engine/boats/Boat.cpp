@@ -301,6 +301,18 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         if (glm::length(pull) > 1.0f) boat.aground = 0.0f;
     }
 
+    // --- Warped along ------------------------------------------------------------------------------
+    if (env.warping) {
+        const glm::vec2 to = env.warping->to - glm::vec2(boat.position.x, boat.position.z);
+        const float far = glm::length(to);
+        const glm::vec2 want = far > 1e-3f ? to / far * std::min(env.warping->speed, std::sqrt(0.2f * far) + 0.4f * std::min(far, 1.0f)) : glm::vec2(0.0f);
+        glm::vec2 pull = 3.0f * (want - glm::vec2(boat.velocity.x, boat.velocity.z));
+        if (const float hard = glm::length(pull); hard > 1.6f) pull *= 1.6f / hard;
+        push(com, model.mass * glm::vec3(pull.x, 0.0f, pull.y));
+        const float off = std::remainder(env.warping->heading - boat.heading(), glm::two_pi<float>());
+        torque += up * (model.inertia.y * std::clamp(2.5f * (std::clamp(0.5f * off, -0.14f, 0.14f) - turning), -0.5f, 0.5f));
+    }
+
     // --- Mooring lines ---------------------------------------------------------------------------
     for (size_t i = 0; i < type.cleats.size(); ++i) {
         MooringLine& line = boat.lines[i];

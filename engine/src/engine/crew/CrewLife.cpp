@@ -243,7 +243,7 @@ void CrewMind::rise(const Around& around, const BoatState& boat) {
     // To the nearest harbour, where one can find a better captain
     m_voyage.reset();
     const auto villages = villagesAround(*around.sim.world, flat(boat.position));
-    if (!villages.empty()) m_voyage = Voyage{.mark = villages.front().center, .plan = plan(boat, villages.front().center, around), .way = {}, .ending = true};
+    if (!villages.empty()) setOut(boat, {villages.front().center, false}, around), m_voyage->ending = true;
     m_canvas = 1.0f;
 }
 

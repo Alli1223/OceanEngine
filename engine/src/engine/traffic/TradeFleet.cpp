@@ -24,7 +24,6 @@ constexpr float kFirstSeconds = 12.0f; // ... except at the very beginning
 constexpr size_t kHarbours = 10;
 constexpr float kCrateSeconds = 5.0f;  // to carry one aboard or ashore
 constexpr float kPause = 9.0f;         // while goods are carted away, or brought
-constexpr float kWarps = 5.0f;         // metres off her place where she comes to a stop, to be hauled in
 constexpr float kPatience = 240.0f;    // seconds at anchor before she tries another village
 constexpr float kDocile = 8.0f;        // seconds that something is in her way before she goes round it
 
@@ -33,44 +32,6 @@ float headingOf(glm::vec2 d) { return std::atan2(d.x, d.y); }
 float wrap(float a) { return std::remainder(a, glm::two_pi<float>()); }
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
 float approach(float from, float to, float most) { return from + std::clamp(to - from, -most, most); }
-
-// A ship from above: a line along her keel, and half her beam round it
-struct Outline {
-    glm::vec2 a{0.0f}, b{0.0f};
-    float radius = 0.0f;
-};
-Outline outline(glm::vec2 at, float heading, uint16_t type) {
-    const BoatModel& m = boatModel(type);
-    const glm::vec2 half = ahead(heading) * std::max(m.halfLength - 0.5f * m.halfBeam, 0.1f);
-    return {at - half, at + half, m.halfBeam};
-}
-Outline outline(const BoatState& b) { return outline(flat(b.position), b.heading(), b.type); }
-
-float pointToLine(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
-    const glm::vec2 ab = b - a;
-    return glm::length(p - a - ab * std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f));
-}
-float gap(const Outline& p, const Outline& q) { // between their sides; < 0 = they touch
-    auto cross = [](glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; };
-    const glm::vec2 u = p.b - p.a, v = q.b - q.a;
-    const bool crossing = cross(u, q.a - p.a) * cross(u, q.b - p.a) < 0.0f && cross(v, p.a - q.a) * cross(v, p.b - q.a) < 0.0f;
-    const float apart = crossing ? 0.0f : std::min({pointToLine(p.a, q.a, q.b), pointToLine(p.b, q.a, q.b), pointToLine(q.a, p.a, p.b), pointToLine(q.b, p.a, p.b)});
-    return apart - p.radius - q.radius;
-}
-
-// Where she lies at a pier: bow to the land, so that she can sail straight in.
-struct Place {
-    glm::vec2 at, abreast, gate; // made fast; off it, where she stops; and outside the piers
-    glm::vec2 basin;             // in the middle of the channel, with room to turn round
-    float heading;
-};
-Place placeAt(const Berth& b, uint16_t type) {
-    const BoatModel& m = boatModel(type);
-    const float off = m.halfBeam + 0.3f, lane = std::max(off + kWarps, b.arm + m.halfBeam + 3.0f);
-    const glm::vec2 edge = flat(b.edge);
-    const glm::vec2 outside = edge + b.sea * (b.head + m.halfLength + 12.0f);
-    return {edge + b.out * off, edge + b.out * lane, outside + b.out * lane, outside + b.out * 4.0f + b.sea * 14.0f, headingOf(-b.sea)};
-}
 
 float cruise(const BoatType& type) { return 0.62f * type.topSpeed; }
 
@@ -153,7 +114,7 @@ void TradeFleet::lookAround(const Surroundings& around) {
 // Does no ship lie moored across the way in and out? A very long one at the end of the pier does.
 bool TradeFleet::laneClear(const Harbour& h, int berth, uint16_t type, const Surroundings& around) const {
     const Berth& b = h.berths[static_cast<size_t>(berth)];
-    const Place place = placeAt(b, type);
+    const BerthPlace place = placeAt(b, type);
     const Outline lane{place.abreast, place.gate + b.sea * 18.0f, boatModel(type).halfBeam};
     return std::ranges::none_of(around.boats, [&](const BoatState& o) { return linesTied(o) > 0 && gap(lane, outline(o)) < 1.5f; });
 }
@@ -162,7 +123,7 @@ bool TradeFleet::berthFree(const Harbour& h, int berth, uint16_t type, const Sur
     const Port port{h.cellX, h.cellZ};
     if (std::ranges::any_of(m_traders, [&](const Trader& t) { return t.boat.id != self && t.port == port && t.berth == berth; })) return false;
     if (!laneClear(h, berth, type, around)) return false;
-    const Place place = placeAt(h.berths[static_cast<size_t>(berth)], type);
+    const BerthPlace place = placeAt(h.berths[static_cast<size_t>(berth)], type);
     return std::ranges::none_of(around.boats, [&](const BoatState& b) { return gap(outline(place.at, place.heading, type), outline(b)) < 1.5f; });
 }
 
@@ -309,7 +270,7 @@ void TradeFleet::keepNumbers(int wanted, const Surroundings& around) {
         const auto berth = freeBerth(h, type, around, 0);
         if (privatePort(port)) return; // there they only call
         if (!berth || busy(port, 0) || (!early && nearest(h.mouth) < kOutOfSight) || boundFor(port) >= h.berths.size()) return; // another time
-        const Place place = placeAt(h.berths[static_cast<size_t>(*berth)], type);
+        const BerthPlace place = placeAt(h.berths[static_cast<size_t>(*berth)], type);
         Trader t;
         t.berth = *berth;
         t.boat.trading.task = TradeTask::Loading;
@@ -436,7 +397,7 @@ void TradeFleet::chooseVoyage(Trader& t, glm::vec2 from, const Surroundings& aro
 }
 
 void TradeFleet::leave(Trader& t, const Harbour& h) {
-    const Place p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
+    const BerthPlace p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
     t.boat.lines = {};
     t.inHarbour = true;
     t.legs = {{.kind = Leg::Kind::Shift, .to = p.abreast, .heading = p.heading, .speed = 0.8f},
@@ -449,7 +410,7 @@ void TradeFleet::leave(Trader& t, const Harbour& h) {
 
 void TradeFleet::enter(Trader& t, const Harbour& h, int berth) {
     const Berth& b = h.berths[static_cast<size_t>(berth)];
-    const Place p = placeAt(b, t.boat.type);
+    const BerthPlace p = placeAt(b, t.boat.type);
     t.berth = berth;
     t.inHarbour = true;
     t.legs = {{.kind = Leg::Kind::Sail, .to = p.gate + b.sea * 18.0f, .speed = 3.2f},
@@ -464,7 +425,7 @@ void TradeFleet::enter(Trader& t, const Harbour& h, int berth) {
 
 // Somebody else was quicker: out again, and back to the queue at its head.
 void TradeFleet::backOut(Trader& t, const Harbour& h) {
-    const Place p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
+    const BerthPlace p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
     const bool inside = t.legs.front().kind == Leg::Kind::Line || t.legs.front().kind == Leg::Kind::Shift || (t.legs.front().kind == Leg::Kind::Sail && t.legs.size() == 3);
     t.berth = -1;
     toRoads(t, h);
