@@ -1,21 +1,27 @@
 #!/usr/bin/env python3
 """Status page of the Fairwinds game server: the machine's load and the game's own numbers.
 
-Needs nothing but Python. Reads files only; it cannot change anything.
+Needs nothing but Python. With a password it also has controls. It has no rights to carry them
+out itself: it leaves a request for ocean_control.py, which does only what is on its list.
 """
 import argparse
 import collections
+import hmac
+import http.cookies
 import http.server
 import ipaddress
 import json
 import os
 import pathlib
+import secrets
 import threading
 import time
 
 PERIOD = 2.0  # seconds between samples
 KEPT = 450    # samples: 15 minutes
 STALE = 5.0   # seconds after which the game's file is no longer believed
+SESSION = 12 * 3600 # seconds a login lasts
+PATIENCE = 180      # seconds to wait for a request to be carried out
 CGROUP = pathlib.Path("/sys/fs/cgroup")
 PAGE = pathlib.Path(__file__).with_name("index.html")
 HEADERS = {
@@ -23,7 +29,7 @@ HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 }
 
 
@@ -136,25 +142,160 @@ class Sampler:
             return dict(self.current, history=list(self.history)) if history else self.current
 
 
-def handler(sampler, public):
+def settings(path):
+    """What the server's options say, as the page shows it."""
+    out = {"seed": 1337, "ship": "", "weather": "dynamic", "traders": 6, "hour": None}
+    words, frozen, hour = [], False, 0.0
+    for line in read(path).splitlines():
+        if line.startswith("OCEAN_SERVER_ARGS="):
+            words = line.partition("=")[2].strip().strip("\"'").split()
+    for word, value in zip(words, words[1:] + [""]):
+        try:
+            if word in ("--seed", "--traders"):
+                out[word[2:]] = int(value)
+            elif word in ("--ship", "--weather"):
+                out[word[2:]] = value
+            elif word == "--time":
+                hour = float(value)
+            elif word == "--freeze-time":
+                frozen = True
+        except ValueError:
+            pass
+    if frozen:
+        out["hour"] = int(hour) % 24
+    return out
+
+
+class Control:
+    """Who may use the controls, and the one request under way."""
+
+    def __init__(self, password, folder, result, settings_file):
+        self.password = password
+        self.request = pathlib.Path(folder) / "request.json"
+        self.result, self.settings_file = result, settings_file
+        self.saves = pathlib.Path(result).with_name("saves.json")
+        self.lock = threading.Lock()
+        self.sessions = {}  # token: when it ends
+        self.failures = collections.deque()  # when, whoever it was
+        self.pending = None  # id, since when
+
+    def login(self, password):
+        """A session, None for a wrong password, False for too many tries."""
+        with self.lock:
+            now = time.monotonic()
+            while self.failures and now - self.failures[0] > 60:
+                self.failures.popleft()
+            if len(self.failures) >= 10:
+                return False
+            if not hmac.compare_digest(password.encode(), self.password.encode()):
+                self.failures.append(now)
+                return None
+            self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+            token = secrets.token_urlsafe(32)
+            self.sessions[token] = now + SESSION
+            return token
+
+    def known(self, token):
+        with self.lock:
+            return self.sessions.get(token, 0) > time.monotonic()
+
+    def logout(self, token):
+        with self.lock:
+            self.sessions.pop(token, None)
+
+    def state(self):
+        last, saves = None, None
+        try:
+            last = json.loads(read(self.result) or "null")
+            saves = json.loads(read(self.saves) or "null")
+        except ValueError:
+            pass
+        with self.lock:
+            if self.pending and ((last or {}).get("id") == self.pending[0] or time.monotonic() - self.pending[1] > PATIENCE):
+                self.pending = None
+            busy = self.pending[0] if self.pending else None
+        return {"settings": settings(self.settings_file), "busy": busy, "result": last, "saves": saves}
+
+    def ask(self, action, wanted):
+        """The number of the request, or None while another is under way."""
+        self.state()
+        with self.lock:
+            if self.pending:
+                return None
+            number = secrets.randbits(48)
+            fresh = self.request.with_name("request.new")
+            fresh.write_text(json.dumps({"id": number, "action": action, "settings": wanted}))
+            fresh.replace(self.request)
+            self.pending = (number, time.monotonic())
+            return number
+
+
+def handler(sampler, public, control=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version, sys_version = "ocean-status", ""
         timeout = 10
 
-        def do_GET(self):
+        def local(self):
             who = ipaddress.ip_address(self.client_address[0])
-            if not public and not (who.is_private or who.is_loopback):
+            return who.is_private or who.is_loopback
+
+        def token(self):
+            try:
+                return http.cookies.SimpleCookie(self.headers.get("Cookie", ""))["ocean"].value
+            except (KeyError, http.cookies.CookieError):
+                return ""
+
+        def do_POST(self):
+            """The controls: always for the local network only, and never for another site's page."""
+            origin = self.headers.get("Origin")
+            if not control or not self.local() or self.headers.get_content_type() != "application/json" or (origin and origin.partition("://")[2] != self.headers.get("Host")):
+                return self.say(403, {"error": "Not allowed"})
+            try:
+                size = int(self.headers.get("Content-Length", ""))
+                body = json.loads(self.rfile.read(size)) if 0 < size <= 4096 else None
+            except ValueError:
+                body = None
+            if not isinstance(body, dict):
+                self.close_connection = True
+                return self.say(400, {"error": "Cannot read that"})
+            if self.path == "/api/login":
+                token = control.login(str(body.get("password", "")))
+                if token is False:
+                    return self.say(429, {"error": "Too many tries. Wait a minute"})
+                if token is None:
+                    time.sleep(0.5)
+                    return self.say(401, {"error": "Wrong password"})
+                return self.say(200, control.state(), f"ocean={token}; Path=/; Max-Age={SESSION}; HttpOnly; SameSite=Strict")
+            if not control.known(self.token()):
+                return self.say(401, {"error": "Log in first"})
+            if self.path == "/api/logout":
+                control.logout(self.token())
+                return self.say(200, {}, "ocean=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+            if self.path == "/api/control":
+                number = control.ask(body.get("action"), body.get("settings"))
+                return self.say(202, {"id": number}) if number else self.say(409, {"error": "Something else is under way"})
+            return self.say(404, {"error": "Not found"})
+
+        def do_GET(self):
+            if not public and not self.local():
                 return self.reply(403, "text/plain", b"Only for the local network.\n")
             path = self.path.partition("?")[0]
             if path == "/":
                 return self.reply(200, "text/html; charset=utf-8", PAGE.read_bytes())
             if path in ("/api/stats", "/api/history"):
                 return self.reply(200, "application/json", json.dumps(sampler.answer(path == "/api/history")).encode())
+            if path == "/api/control":
+                if not control or not self.local():
+                    return self.say(404, {"error": "No controls"})
+                return self.say(200, control.state()) if control.known(self.token()) else self.say(401, {"error": "Log in first"})
             return self.reply(404, "text/plain", b"Not found.\n")
 
-        def reply(self, code, kind, body):
+        def say(self, code, what, cookie=None):
+            self.reply(code, "application/json", json.dumps(what).encode(), {"Set-Cookie": cookie} if cookie else {})
+
+        def reply(self, code, kind, body, more={}):
             self.send_response(code)
-            for name, value in {**HEADERS, "Content-Type": kind, "Content-Length": str(len(body))}.items():
+            for name, value in {**HEADERS, **more, "Content-Type": kind, "Content-Length": str(len(body))}.items():
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(body)
@@ -172,10 +313,19 @@ def main():
     p.add_argument("--status-file", default="/run/ocean-server/status.json")
     p.add_argument("--unit", default="ocean-server.service", help="whose memory and CPU time to show")
     p.add_argument("--public", action="store_true", help="also answer addresses outside the local network")
+    p.add_argument("--settings-file", default="/etc/default/ocean-server")
+    p.add_argument("--password-file", help="turns the controls on; the service gets it from systemd")
+    p.add_argument("--request-dir", default=os.environ.get("RUNTIME_DIRECTORY", "/run/ocean-status"))
+    p.add_argument("--result-file", default="/run/ocean-control/result.json")
     a = p.parse_args()
+    if not a.password_file and "CREDENTIALS_DIRECTORY" in os.environ:
+        a.password_file = os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "password")
+    password = read(a.password_file).strip() if a.password_file else ""
+    control = Control(password, a.request_dir, a.result_file, a.settings_file) if len(password) >= 8 else None
+    print("Controls are", "on" if control else "off: no password of 8 or more characters", flush=True)
     sampler = Sampler(a.status_file, a.unit)
     threading.Thread(target=sampler.run, daemon=True).start()
-    http.server.ThreadingHTTPServer((a.bind, a.port), handler(sampler, a.public)).serve_forever()
+    http.server.ThreadingHTTPServer((a.bind, a.port), handler(sampler, a.public, control)).serve_forever()
 
 
 if __name__ == "__main__":

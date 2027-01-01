@@ -1,0 +1,8 @@
+[Unit]
+Description=Requests from the Ocean status page
+
+[Path]
+PathExists=/run/ocean-status/request.json
+
+[Install]
+WantedBy=multi-user.target

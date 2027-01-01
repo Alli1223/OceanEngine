@@ -35,8 +35,20 @@ svg text { fill: var(--soft); font-size: 11px; font-variant-numeric: tabular-num
 #players { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; overflow-wrap: anywhere; }
 .scroll { overflow: auto; max-height: 340px; margin-top: 10px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+#saves button { padding: 3px 10px; margin-left: 6px; } #saves td:first-child { white-space: normal; overflow-wrap: anywhere; min-width: 130px; }
 th, td { text-align: right; padding: 4px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 th { color: var(--soft); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+button, input, select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--axis); border-radius: 7px; padding: 7px 12px; min-width: 0; }
+button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--series); } button:disabled { opacity: .45; cursor: default; }
+button.main { background: #2370cd; border-color: #2370cd; color: #fff; }
+button.risky { border-color: var(--bad); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); margin: 10px 0 14px; }
+.fields label { display: grid; gap: 4px; font-size: 13px; color: var(--soft); } .fields input, .fields select { font-size: 15px; width: 100%; }
+#said { min-height: 1.45em; margin-top: 10px; }
+#said[data-ok=true]::before { content: "✓ "; color: var(--good); } #said[data-ok=false]::before { content: "✕ "; color: var(--bad); }
+@media (max-width: 640px) { #saveList :is(th, td):nth-child(3), #saveList :is(th, td):nth-child(4) { display: none; } #saveList :is(th, td) { padding: 4px; } #saves td:nth-child(2) { white-space: normal; } #saves td:first-child { min-width: 0; } #saves button { display: block; width: 100%; margin: 3px 0; } }
+[hidden] { display: none !important; }
 details { margin-top: 28px; } summary { cursor: pointer; }
 </style>
 </head>
@@ -50,6 +62,61 @@ details { margin-top: 28px; } summary { cursor: pointer; }
   <div class="grid" id="game"></div>
   <div class="card" style="margin-top:12px"><div class="label">Aboard now</div><ul id="players"></ul></div>
   <div class="grid charts" id="gameCharts"></div>
+  <section id="controls" hidden>
+    <h2>Controls</h2>
+    <div class="card">
+      <form id="login" class="row" hidden>
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <button class="main">Log in</button>
+      </form>
+      <div id="desk" hidden>
+        <div class="row">
+          <button data-do="save">Save world now</button>
+          <button data-do="restart">Restart</button>
+          <button data-do="start">Start</button>
+          <button data-do="stop">Stop</button>
+          <button data-do="update">Check for updates</button>
+          <button id="logout" style="margin-left:auto">Log out</button>
+        </div>
+        <div class="note" id="saved" style="margin-top:8px"></div>
+        <form id="settings">
+          <h3 style="margin-top:18px">Settings</h3>
+          <div class="fields">
+            <label>Ship to start on<select name="ship"><option value="">First player chooses</option><option value="galleon">Galleon</option><option value="galleon-80s">Galleon, 80s</option><option value="sloop">Sloop</option><option value="barge">Barge</option><option value="junk">Junk</option><option value="war-galleon">War galleon</option><option value="great-britain">SS Great Britain</option></select></label>
+            <label>Weather<select name="weather"><option value="dynamic">Changing</option><option value="clear">Clear</option><option value="rain">Rain</option><option value="gale">Gale</option><option value="storm">Storm</option><option value="fog">Fog</option></select></label>
+            <label>Time of day<select name="hour"><option value="">Passes as usual</option></select></label>
+            <label>Trading ships (0–12)<input name="traders" type="number" min="0" max="12" step="1" required></label>
+          </div>
+          <div class="row"><button class="main">Save settings and restart</button><button type="button" id="undo">Undo changes</button></div>
+        </form>
+        <form id="saveAs">
+          <h3 style="margin-top:22px">Saves</h3>
+          <div class="row" style="margin-top:10px">
+            <label for="saveName">Save this world as</label>
+            <input id="saveName" maxlength="40" placeholder="name" required>
+            <button>Save</button>
+          </div>
+        </form>
+        <div class="note" id="noSaves" style="margin-top:8px">No other saves yet.</div>
+        <div class="scroll" id="saveList"><table><thead><tr><th>Save</th><th>Last saved</th><th>Sailed</th><th>Seed</th><th></th></tr></thead><tbody id="saves"></tbody></table></div>
+        <form id="world">
+          <h3 style="margin-top:22px">Start over</h3>
+          <div class="note" style="margin:4px 0 10px">Gold, furniture and ships begin again from nothing. The old world's save is kept on the server.</div>
+          <div class="row">
+            <label for="seed">New seed</label>
+            <input id="seed" type="number" min="0" max="4294967295" step="1" placeholder="random" style="width:150px">
+            <button class="risky">New world with this seed</button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button type="button" class="risky" id="again">Reset this world</button>
+            <button type="button" class="risky" id="defaults">Reset world and settings to defaults</button>
+          </div>
+        </form>
+      </div>
+      <div id="said" role="status"></div>
+    </div>
+  </section>
   <h2>Machine</h2>
   <div class="grid" id="system"></div>
   <div class="grid charts" id="systemCharts"></div>
@@ -150,11 +217,11 @@ function state(level, icon, text) { const s = $("state"); s.dataset.level = leve
 function show(d) {
   const g = d.game, s = d.system;
   if (!g) state("bad", "✕", "Game server is not running");
-  else if (g.tick_rate < 0.95 * g.tick_target) state("warn", "▲", "Running slowly");
+  else if (!g.paused && g.tick_rate < 0.95 * g.tick_target) state("warn", "▲", "Running slowly");
   else state("good", "●", g.paused ? "Online, waiting for players" : "Online");
   const G = g || {};
   tile("game", "Players", g ? `${G.players.length} of ${G.max_players}` : "–", g ? `UDP port ${G.port}` : "");
-  tile("game", "Tick rate", g ? num(G.tick_rate, 1) : "–", g ? `per second, target ${G.tick_target}` : "");
+  tile("game", "Tick rate", g ? (G.paused ? "Paused" : num(G.tick_rate, 1)) : "–", g ? (G.paused ? "until somebody joins" : `per second, target ${G.tick_target}`) : "");
   tile("game", "Time per tick", g ? num(G.step_ms, 2) + " ms" : "–", g ? `slowest ${num(G.slowest_step_ms, 2)} of ${num(1000 / G.tick_target, 1)} ms allowed` : "");
   tile("game", "Memory", bytes(G.memory), g ? "used by the game server" : "");
   tile("game", "CPU", G.cpu == null ? "–" : num(G.cpu, 1) + "%", g ? "of one core" : "");
@@ -173,13 +240,120 @@ function show(d) {
 function rows() {
   if (!document.querySelector("details").open) return;
   const head = el("tr"); head.append(el("th", "", "Time"), ...charts.map(c => el("th", "", c.unit ? `${c.name} (${c.unit})` : c.name)));
-  document.querySelector("thead").replaceChildren(head);
-  document.querySelector("tbody").replaceChildren(...history.slice().reverse().map(p => {
+  document.querySelector("details thead").replaceChildren(head);
+  document.querySelector("details tbody").replaceChildren(...history.slice().reverse().map(p => {
     const r = el("tr"); r.append(el("td", "", clock(p.t)), ...charts.map(c => el("td", "", p[c.key] == null ? "–" : c.show(p[c.key] / (c.scale || 1))))); return r;
   }));
 }
 document.querySelector("details").addEventListener("toggle", rows);
 addEventListener("resize", () => history.length && charts.forEach(draw));
+
+// --- Controls
+const form = $("settings"), fields = ["ship", "weather", "hour", "traders"];
+for (let h = 0; h < 24; ++h) form.elements.hour.append(new Option(`Always ${String(h).padStart(2, "0")}:00`, h));
+let inside = null, settings = null, busy = false, asked = null, game = null; // inside: null = not known, false = logged out
+const say = (text, ok) => { const s = $("said"); if (ok === undefined) delete s.dataset.ok; else s.dataset.ok = ok; s.textContent = text; };
+const changed = () => settings && fields.some(f => form.elements[f].value !== String(settings[f] ?? ""));
+function fill(s) {
+  for (const f of fields) {
+    const e = form.elements[f], v = String(s[f] ?? "");
+    if (e.options && ![...e.options].some(o => o.value === v)) e.append(new Option(v, v));
+    e.value = v;
+  }
+}
+let listed = "", lookedFor = false;
+function title(s) {
+  const kept = /^world-(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)(-\d+)?\.sav$/.exec(s.file);
+  return kept ? "Kept when changing worlds" : s.file.startsWith("world.sav.") ? "Kept by the server" : s.file.replace(/\.sav$/, "");
+}
+function showSaves(list) {
+  if (JSON.stringify(list) === listed) return;
+  listed = JSON.stringify(list);
+  $("noSaves").hidden = list.length > 0; $("saveList").hidden = !list.length;
+  $("saves").replaceChildren(...list.map(s => {
+    const r = el("tr"), name = el("td", "", title(s)), when = new Date(s.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }), acts = el("td");
+    if (s.older || s.newer) name.append(el("div", "note", s.newer ? "From a newer version: cannot be loaded" : "Older islands: only gold and furniture can be loaded"));
+    const load = el("button", "", "Load"), drop = el("button", "risky", "Delete"), what = `${title(s)} (${when})`;
+    load.dataset.blocked = s.newer ? "1" : ""; load.disabled = busy || s.newer; drop.disabled = busy;
+    load.setAttribute("aria-label", `Load ${what}`); drop.setAttribute("aria-label", `Delete ${what}`);
+    load.addEventListener("click", () => { if (confirm(`Load ${what}?\n\nThe world as it is now is kept in the list.` + (s.older ? "\n\nThe islands have changed since this save: only its gold and furniture come along." : "") + aboard())) ask("load", "Loading…", { file: s.file }); });
+    drop.addEventListener("click", () => { if (confirm(`Delete ${what}? This cannot be undone.`)) ask("delete", "Deleting…", { file: s.file }); });
+    acts.append(load, drop);
+    r.append(name, el("td", "", when), el("td", "", span(s.sailed)), el("td", "", String(s.seed)), acts);
+    return r;
+  }));
+}
+function desk() {
+  $("controls").hidden = inside === null; $("login").hidden = inside !== false; $("desk").hidden = !inside;
+  if (!inside) return;
+  for (const b of $("desk").querySelectorAll("button")) b.disabled = busy || !!b.dataset.blocked;
+  $("logout").disabled = false;
+  for (const b of $("desk").querySelectorAll("[data-do]")) {
+    if (b.dataset.do === "start") b.hidden = !!game;
+    if (["save", "restart", "stop"].includes(b.dataset.do)) b.hidden = !game;
+  }
+  $("undo").hidden = !changed();
+  $("again").textContent = `Reset this world (seed ${settings.seed})`;
+  const at = game && game.saved_at;
+  $("desk").querySelector("[data-do=save]").disabled = busy || !at;
+  $("saved").textContent = !game ? "" : at === undefined ? "This version of the server does not tell when it saves." : !at ? "The world is not being saved." : `World last saved at ${clock(at)}. It also saves every 30 seconds and when it stops.`;
+}
+async function call(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000) } : { signal: AbortSignal.timeout(8000) });
+  const d = await r.json();
+  if (r.status === 401 && path !== "/api/login") { inside = false; asked = null; busy = false; desk(); }
+  if (!r.ok) throw Object.assign(new Error(d.error), { code: r.status });
+  return d;
+}
+function take(d) {
+  const fresh = !settings || !changed() || JSON.stringify(settings) === JSON.stringify(d.settings);
+  if (!settings || (fresh && !changed())) fill(d.settings);
+  settings = d.settings; inside = true; busy = d.busy !== null;
+  if (asked && d.result && d.result.id === asked) { say(d.result.message, d.result.ok); asked = null; busy = false; }
+  else if (asked && !busy) { say("No answer. See: journalctl -u ocean-control", false); asked = null; }
+  showSaves(d.saves || []);
+  desk();
+  if (!lookedFor && !busy) { lookedFor = true; call("/api/control", { action: "list" }).catch(() => {}); } // the server keeps some by itself
+}
+async function look() {
+  if (inside === false) return;
+  try { take(await call("/api/control")); } catch (e) { if (e.code === 404) { inside = null; desk(); } }
+}
+async function ask(action, doing, wanted) {
+  busy = true; desk(); say(doing);
+  try { asked = (await call("/api/control", { action, settings: wanted })).id; } catch (e) { busy = false; desk(); say(e.message, false); }
+}
+const aboard = () => game && game.players.length ? `\n\n${game.players.length} playing now: they will be cut off for a few seconds.` : "";
+const doing = { save: "Saving the world…", restart: "Restarting…", start: "Starting…", stop: "Stopping…", update: "Asking for updates…" };
+const sure = {
+  restart: () => aboard() && "Restart the server? The world is saved first." + aboard(),
+  stop: () => "Stop the server? Nobody can play until it is started again." + (game && game.players.length ? `\n\n${game.players.length} playing now.` : ""),
+};
+for (const b of document.querySelectorAll("[data-do]")) b.addEventListener("click", () => {
+  const question = sure[b.dataset.do] && sure[b.dataset.do]();
+  if (!question || confirm(question)) ask(b.dataset.do, doing[b.dataset.do]);
+});
+$("login").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { settings = null; take(await call("/api/login", { password: $("password").value })); $("password").value = ""; say(""); } catch (e) { say(e.message, false); }
+});
+$("logout").addEventListener("click", async () => { try { await call("/api/logout", {}); } catch (e) { } inside = false; asked = null; settings = null; lookedFor = false; say(""); desk(); });
+form.addEventListener("input", desk);
+$("saveAs").addEventListener("submit", e => { e.preventDefault(); ask("save_as", "Saving…", { name: $("saveName").value.trim() }); $("saveName").value = ""; });
+$("undo").addEventListener("click", () => { fill(settings); desk(); });
+form.addEventListener("submit", e => {
+  e.preventDefault();
+  const f = form.elements;
+  if (confirm("Save these settings and restart the server?" + aboard())) ask("settings", "Saving settings and restarting…", { ship: f.ship.value, weather: f.weather.value, hour: f.hour.value === "" ? null : +f.hour.value, traders: +f.traders.value, seed: settings.seed });
+});
+const lost = "\n\nGold, furniture and ships begin again from nothing. The old world's save is kept on the server.";
+$("world").addEventListener("submit", e => {
+  e.preventDefault();
+  const seed = $("seed").value === "" ? crypto.getRandomValues(new Uint32Array(1))[0] : +$("seed").value;
+  if (confirm(`Start a new world with seed ${seed}?` + lost + aboard())) { $("seed").value = ""; ask("new_world", "Starting a new world…", { seed }); }
+});
+$("again").addEventListener("click", () => { if (confirm(`Reset this world? The islands stay the same (seed ${settings.seed}).` + lost + aboard())) ask("new_world", "Resetting the world…"); });
+$("defaults").addEventListener("click", () => { if (confirm("Reset the world and all settings to the defaults? That is seed 1337, changing weather, 6 trading ships, and the first player chooses the ship." + lost + aboard())) ask("defaults", "Resetting everything…"); });
 
 let whole = true;
 async function poll() {
@@ -191,9 +365,10 @@ async function poll() {
       period = d.period;
       if (whole) history = d.history;
       else if (!history.length || d.point.t > history.at(-1).t) { history.push(d.point); if (history.length > keep) { history.shift(); for (const c of charts) if (c.at) --c.at; } }
-      whole = false; show(d);
+      whole = false; game = d.game; show(d); desk();
     }
   } catch (e) { whole = true; state("bad", "✕", "Status page is not answering"); }
+  await look();
   setTimeout(poll, 2000);
 }
 poll();

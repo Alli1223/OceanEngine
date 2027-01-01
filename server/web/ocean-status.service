@@ -6,11 +6,14 @@ After=network.target
 [Service]
 # Options are in /etc/default/ocean-status
 EnvironmentFile=-/etc/default/ocean-status
+# For the controls: the password, and the place to leave requests (see ocean_control.py)
+LoadCredential=password:/etc/ocean-status.password
+RuntimeDirectory=ocean-status
 ExecStart=/usr/bin/python3 -I /usr/local/lib/ocean-status/ocean_status.py $OCEAN_STATUS_ARGS
 Restart=on-failure
 RestartSec=3
 
-# It only reads. The game must not suffer from it.
+# It may do nothing but read and leave a request. The game must not suffer from it.
 Nice=10
 DynamicUser=yes
 CapabilityBoundingSet=
