@@ -6,6 +6,8 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vector_relational.hpp>
+#include <glm/vec4.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -24,7 +26,7 @@
 // Boat space: +Z is the bow, +Y up, +X port (left); y = 0 is the waterline at rest.
 namespace ocean {
 
-inline constexpr size_t kMaxSails = 4;
+inline constexpr size_t kMaxSails = 5;
 inline constexpr size_t kMaxLines = 4; // mooring lines
 inline constexpr size_t kMaxLeaks = 8;
 inline constexpr size_t kMaxGuns = 12;
@@ -140,10 +142,25 @@ enum class ShipStyle : uint8_t {
     Cute80s, // bright paint, tiles and hearts
 };
 
+// A room to live in, seen as a box
+struct Cabin {
+    std::string name;
+    glm::vec3 lo{0.0f}, hi{0.0f};
+    bool holds(glm::vec3 p) const { return glm::all(glm::greaterThanEqual(p, lo)) && glm::all(glm::lessThanEqual(p, hi)); }
+    glm::vec3 middle() const { return {0.5f * (lo.x + hi.x), lo.y, 0.5f * (lo.z + hi.z)}; }
+};
+
+// How much she can carry of what she lives on (items/Stores.hpp)
+struct Stockpile {
+    uint16_t food = 0, wood = 0; // meals, planks
+    uint16_t of(size_t kind) const { return kind == 0 ? food : wood; }
+};
+
 struct BoatType {
     std::string family;    // types that are the same ship in another style share this
     std::string id, name;
     std::string about; // for those who choose a ship
+    bool bare = false; // delivered with empty rooms; there is another that is the same ship furnished
     HullShape hull;
 
     // Handling
@@ -175,6 +192,9 @@ struct BoatType {
     std::vector<LadderSpec> ladders;
     std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
+    std::optional<glm::vec4> crewBoard; // its foot on deck and which way it faces: who does what aboard (addCrewBoard)
+    std::optional<glm::vec4> manifest;  // likewise: what she has aboard (addManifest)
+    Stockpile stockpile;
     std::optional<glm::vec3> bell; // what it swings from: rung with "use" (addBell)
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
@@ -182,6 +202,7 @@ struct BoatType {
     std::vector<CabinLight> cabinLights;
     std::vector<Furnishing> furnishings; // what she is delivered with; people move it about
     std::vector<Room> rooms;    // at most kHullRooms
+    std::vector<Cabin> cabins;  // for the crew, one each, if there is one for everybody; none = they share the bunks
     std::vector<LeakSite> leakSites; // at most kMaxLeaks; none = she can't be holed
     Flood flood;
     std::vector<GunSpec> guns; // at most kMaxGuns; addCannon()
@@ -237,6 +258,10 @@ Shroud shroudOf(const HullShape& hull, const CrowsNest& nest, float side, float 
 void addCompass(BoatType& type, float deck, float wheelZ);
 // A bell in its little belfry, across the deck at `foot`.
 void addBell(BoatType& type, glm::vec3 foot);
+// The board with everybody's name and task on it.
+void addCrewBoard(BoatType& type, glm::vec3 foot, float yaw);
+// The board with the list of what she has aboard.
+void addManifest(BoatType& type, glm::vec3 foot, float yaw);
 
 // A cannon that looks out through the bulwark at z, on this deck, with the place to work it from.
 void addCannon(BoatType& type, float deck, float z, float side);
@@ -250,6 +275,7 @@ BoatType barge();
 BoatType junk();
 BoatType warGalleon();
 BoatType greatBritain();
+BoatType royalClipper(bool furnished = true);
 BoatType rowboat();
 // Every boat type in the game, tenders last. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();

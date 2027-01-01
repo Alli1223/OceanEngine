@@ -93,7 +93,6 @@ Skeletal solve(const Controls& c, const Build& build, const Reach& reach, const 
     const quat gaze = euler({-c.face.gazeY, c.face.gazeX, 0.0f});
     for (const BodySide s : kBothSides) {
         hang(sided(J::EyeL, s), gaze);
-        out[sided(J::EyeL, s)].position += out[J::Head].rotation * (glm::smoothstep(0.7f, 1.0f, c.face.lids) * vec3(-0.012f * sign(s), 0.0f, -0.020f)); // shut: nothing shows past the corners of the lids
         hang(sided(J::LidL, s), about(kX, 62.0f * c.face.lids - 0.35f * c.face.gazeY));
         hang(sided(J::BrowL, s), about(kZ, sign(s) * (9.0f * c.face.brows - 16.0f * c.face.frown)));
         out[sided(J::BrowL, s)].position += out[J::Head].rotation * vec3(-0.004f * sign(s) * c.face.frown, 0.014f * c.face.brows - 0.009f * c.face.frown, 0.0f);

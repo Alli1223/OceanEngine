@@ -20,7 +20,7 @@ struct Instance {
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer InstanceBuffer { Instance i[]; };
 
-const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u, kMatPoolBed = 19u, kMatTender = 20u, kMatPaper = 21u, kMatLantern = 22u;
+const uint kMatStandard = 0u, kMatFoliage = 1u, kMatLamp = 2u, kMatFlame = 3u, kMatWing = 4u, kMatFish = 5u, kMatGlow = 6u, kMatLeg = 7u, kMatSail = 8u, kMatMetal = 9u, kMatWood = 10u, kMatSmoke = 11u, kMatBilge = 12u, kMatHouseWall = 13u, kMatHouseTrim = 14u, kMatTurning = 15u, kMatCreature = 16u, kMatBending = 17u, kMatStrand = 18u, kMatPoolBed = 19u, kMatTender = 20u, kMatPaper = 21u, kMatLantern = 22u, kMatFluke = 23u;
 const float kPoolWater = 0.37; // world/RockPool.hpp
 
 layout(push_constant) uniform Push {
@@ -57,6 +57,8 @@ vec3 animatedWorldPosition(MeshVertex vtx, Instance inst, FrameData f, out vec3 
         p.x += sin(t * 11.0 + phase - p.z * 14.0) * vtx.sway * vtx.sway * 0.09;
     } else if (material == kMatCreature) { // hangs still, swims or flops
         p.x += sin(phase - p.z * 7.0) * vtx.sway * vtx.sway * 0.16 * inst.params.y;
+    } else if (material == kMatFluke) { // whales and dolphins
+        p.y += sin(phase + 1.6 * vtx.sway) * vtx.sway * vtx.sway * inst.params.y - inst.params.z * p.z * p.z;
     } else if (material == kMatBending) { // rodTip() in fishing/FishingView.cpp does the same
         float bend = inst.params.y, s = vtx.sway * vtx.sway;
         p.y -= bend * s;

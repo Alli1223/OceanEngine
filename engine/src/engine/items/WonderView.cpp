@@ -33,6 +33,11 @@ void ItemView::wonders(const SimulationWorld& sim, const Eye& eye, double time) 
     }
     if (const auto layout = sim.colliders->layoutIfReady(*island)) {
         const auto clock = static_cast<float>(std::fmod(time, 3600.0));
+        for (const SunkenSite& site : layout->sunken) { // the chests nobody has brought up yet
+            if (std::ranges::contains(sim.salvaged, site.key) || glm::length(site.chest() - eye.position) > 90.0f) continue;
+            const float tilt = site.kind == SunkenSite::Kind::Wreck ? 0.10f : 0.0f;
+            add(itemTypes()[site.tier].look(ShipStyle::Wooden), site.chest(), glm::angleAxis(site.yaw + 0.25f, glm::vec3(0, 1, 0)) * glm::angleAxis(tilt, glm::vec3(0, 0, 1)));
+        }
         for (const glm::vec3& pond : layout->ponds) {
             if (glm::length(pond - eye.position) > 60.0f) continue;
             for (int i = 0; i < 8; ++i) {

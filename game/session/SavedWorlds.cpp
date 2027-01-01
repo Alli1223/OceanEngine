@@ -52,7 +52,9 @@ std::vector<SavedWorld> savedWorlds(const std::filesystem::path& folder) {
     return all;
 }
 
-std::filesystem::path pathForWorld(const std::filesystem::path& folder, const std::string& name) {
+std::filesystem::path pathForWorld(const std::filesystem::path& folder, const std::string& name) { return freePath(folder, name, "world", kEnding); }
+
+std::filesystem::path freePath(const std::filesystem::path& folder, const std::string& name, const std::string& spare, const std::string& ending) {
     std::string plain;
     for (const char c : name) {
         const bool letter = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
@@ -61,10 +63,10 @@ std::filesystem::path pathForWorld(const std::filesystem::path& folder, const st
         else if (!plain.empty() && plain.back() != '-') plain += '-';
     }
     while (!plain.empty() && plain.back() == '-') plain.pop_back();
-    if (plain.size() < 5) plain = plain.empty() ? "world" : "world-" + plain; // Windows has its own ideas about "con" and "aux"
+    if (plain.size() < 5) plain = plain.empty() ? spare : spare + "-" + plain; // Windows has its own ideas about "con" and "aux"
     std::error_code error;
     for (int n = 1;; ++n) {
-        std::filesystem::path path = folder / (plain + (n > 1 ? "-" + std::to_string(n) : "") + kEnding);
+        std::filesystem::path path = folder / (plain + (n > 1 ? "-" + std::to_string(n) : "") + ending);
         if (!std::filesystem::exists(path, error)) return path;
     }
 }

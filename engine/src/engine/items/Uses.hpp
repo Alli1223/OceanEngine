@@ -59,6 +59,7 @@ struct UsePlace {
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
     float aim = 0.0f; // how straight at it they look, -1..1
+    glm::vec3 piece{0.0f}; // where the furniture itself stands
 };
 // What they look at, within reach and free. Client and server ask the same question.
 // clock: sea time, for the villagers who may be there first.

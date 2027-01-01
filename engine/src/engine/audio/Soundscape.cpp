@@ -35,6 +35,8 @@ Soundscape::Soundscape(Mixer& mixer) : m_mixer(mixer), m_stage(mixer) {
     m_layers.push_back(makeWildlifeLayer());
     m_layers.push_back(makeVillageLayer());
     m_layers.push_back(makeVolcanoLayer());
+    m_layers.push_back(makeAnimalLayer());
+    m_layers.push_back(makeMusicLayer());
 }
 Soundscape::~Soundscape() = default;
 

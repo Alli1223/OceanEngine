@@ -106,6 +106,9 @@ BoatType junk() {
         b.parts.push_back({K::JunkSail, M::BoomSail, b.sails[i].mast, i, 0.0f, scale});
     }
     addCompass(b, kPoop, kWheelZ);
+    addCrewBoard(b, {0.0f, kMain, kMainMast + 0.38f}, 0.0f); // before the mast: the hatch is behind it
+    addManifest(b, {0.0f, kMain, kMainMast - 0.38f}, 3.14159f); // on the other side of the mast: beside it they trim the sail
+    b.stockpile = {.food = 64, .wood = 24};
     addBell(b, {0.0f, kPoop, kCabin - 0.32f});
 
     // Paper lanterns: under the eaves, at the stern and beside the round door

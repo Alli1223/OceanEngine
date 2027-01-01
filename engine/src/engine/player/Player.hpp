@@ -27,9 +27,13 @@ inline constexpr uint16_t Grab = 32;  // act on PlayerInput::target: pick up, ta
 inline constexpr uint16_t Order = 128; // PlayerInput::target says what: buy, take out of the store, ... (items/Adventure.hpp)
 inline constexpr uint16_t Act = 64;    // held: use the tool in hand, or throw what is carried
 inline constexpr uint16_t Aim = 256;   // held: along the sights, or a blade up as a guard
+inline constexpr uint16_t Dive = 512;  // held, in the water: down. Jump: up
 } // namespace buttons
 
 inline constexpr float kPlayerStep = 1.0f / 60.0f;
+
+inline constexpr float kLungs = 45.0f, kHelmetLungs = 150.0f; // seconds under water, without and with a diving helmet
+inline constexpr float kLastGasp = 7.0f; // after that they are only carried up; so many seconds later somebody comes to the rescue
 
 // What a person does during one step. The same input produces the same movement
 // on the client (prediction) and on the server (truth).
@@ -44,11 +48,13 @@ struct PlayerInput {
     uint8_t weapon = 0;  // which one, if that is a weapon: index into weapons() (combat/Weapons.hpp)
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village; for Use: Gear
-    glm::vec2 mark{0.0f}; // with an Order about the chart: where
+    glm::vec2 mark{0.0f}; // with an Order about the chart, or an island of one's own: where
+    float height = 0.0f, angle = 0.0f; // likewise: how high, and facing where (homestead/Homesteads.cpp)
+    uint16_t extra = 0;                // likewise: which piece, or what kind of one
 };
 
 // With Use, PlayerInput::target can say what for, if several things are in reach. Any: what comes first.
-enum class Gear : uint16_t { Any, Tender, Mooring, Rigging, Bell, Station };
+enum class Gear : uint16_t { Any, Tender, Mooring, Rigging, Bell, Station, Rope };
 inline bool usesGear(const PlayerInput& in, Gear gear) { return (in.buttons & buttons::Use) && (in.target == static_cast<uint16_t>(Gear::Any) || in.target == static_cast<uint16_t>(gear)); }
 
 inline constexpr uint16_t kTownsperson = 0x8000;
@@ -71,6 +77,7 @@ struct PlayerState {
     Tool tool{};
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
+    uint8_t canful = 0;      // fields there is water for in the watering can (homestead/Crop.hpp); the server decides
     // Sitting, lying or busy at a piece of furniture: index into uses() + 1 (items/Uses.hpp). The
     // server says who gets the place; getting up again needs nobody's leave.
     uint8_t use = 0;
@@ -88,6 +95,9 @@ struct PlayerState {
     float ready = 0.0f;     // how far the hands are with that, 0..1
     float pull = 0.0f;      // how far a bow was drawn when it was last let go
     uint16_t loaded = 0;    // a bit for every weapon
+    // In the sea
+    bool under = false;     // swims where they look, not along the surface
+    float air = kLungs;     // seconds left; < 0: nothing left
     uint8_t salvo = 0;      // goes up whenever something goes off; never 0 again
     bool aiming = false;
     bool trigger = false;   // was held during the last step
@@ -100,9 +110,12 @@ struct PlayerEnvironment {
     const WorldColliders& colliders;
     std::function<bool(uint16_t boat, int station)> stationTaken; // by somebody else
     const Arsenal* arsenal = nullptr; // the crew's weapons
+    float lungs = kLungs;
 };
 
 void stepPlayer(PlayerState& player, const PlayerInput& input, const PlayerEnvironment& env, float dt);
+// They will be fetched out of the water at the next step.
+inline bool faints(const PlayerState& p) { return p.air <= -kLastGasp; }
 void placeOnBoat(PlayerState& player, const BoatState& boat, size_t spawn);
 
 const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);

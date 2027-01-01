@@ -5,6 +5,7 @@
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/net/UdpSocket.hpp"
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <optional>
@@ -21,6 +22,7 @@ struct PlayerControls {
     glm::vec2 look{0.0f}; // change of yaw and pitch, radians
     glm::vec2 move{0.0f}; // right, forward
     bool jump = false, run = false;
+    bool dive = false; // held
     bool use = false, returnAboard = false, refloat = false; // pressed this frame
     bool act = false; // held: dig, or throw what is carried
     bool aim = false; // held: along the sights
@@ -29,6 +31,8 @@ struct PlayerControls {
     int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
     uint16_t order = 0; // this frame: orderFor(...)
     glm::vec2 mark{0.0f}; // that goes with it
+    float height = 0.0f, angle = 0.0f; // likewise
+    uint16_t extra = 0;                // likewise
 };
 
 // One of the things that "use" would do here
@@ -57,6 +61,9 @@ public:
     const Appearance& look() const { return m_look; } // as everybody sees them
     uint8_t choosing() const { return m_choosing; } // the player who is picking the ship, or 0
     void chooseShip(uint16_t type, bool final);     // if that is us
+    void bringShip(const ShipDesign& design);       // one of our own; as the first if we are choosing her
+    bool bringing() const { return m_design.request != 0 && m_design.answer == BringResult::None; }
+    BringResult brought() const { return m_design.answer; } // what became of the last one
     void lookAround(glm::vec3 p); // also load what is around p: the view may be far from the player
 
     Status status() const { return m_status; }
@@ -99,6 +106,9 @@ public:
     const SeaChart& chart() const { return m_chart; } // revision 0: not heard of yet
     const ForageBox& forage() const { return m_forage; }  // likewise
     std::optional<FindSpot> find(uint16_t target) const;  // what Interaction::Kind::Gather is about
+    const std::vector<Homestead>& homesteads() const;            // islands of the crew's own
+    const Homestead* homestead() const;                          // the one they are on
+    const CrewBook& crew() const { return m_crew; }        // the hired hands; what they look like and where they are: others()
     const TackleBox& tackle() const { return m_tackle; }   // revision 0: likewise
     std::array<uint8_t, kRodCount> rack() const;           // rods that are there to be taken
     std::optional<FishingLine> line() const;               // their own, if it is out
@@ -143,6 +153,7 @@ private:
     void sendHello();
     void sendLook(double now);
     void sendShip(double now);
+    void sendDesign(double now);
     void updateAdventure();
     void updateShots();
     void learnOf(Shot shot);
@@ -159,6 +170,12 @@ private:
     uint8_t m_choosing = 0;
     std::optional<std::pair<uint16_t, bool>> m_ship; // asked for: which, and whether that is final
     double m_lastShip = 0.0;
+    struct {
+        uint16_t request = 0;
+        std::vector<uint8_t> data;
+        BringResult answer = BringResult::None;
+        double sent = 0.0;
+    } m_design;
     uint64_t m_session = 0;
     uint64_t m_token = 0; // from the server's challenge
     Status m_status = Status::Connecting;
@@ -199,6 +216,12 @@ private:
     SeaChart m_chart;
     TackleBox m_tackle;
     ForageBox m_forage;
+    CrewBook m_crew;
+    void followLand();
+    void rebuildLand(const Homestead& land);
+    std::map<WorldEdits::TileKey, uint32_t> m_tiles; // revisions of the ground
+    uint32_t m_felledRevision = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_dug; // what stands there is to be looked at again
     struct Fitted {
         uint32_t revision = 0;
         uint16_t type = 0xffff;
@@ -209,6 +232,8 @@ private:
     int m_turn = 0;
     uint16_t m_order = 0;
     glm::vec2 m_mark{0.0f};
+    float m_height = 0.0f, m_angle = 0.0f;
+    uint16_t m_extra = 0;
     std::deque<AdventureState> m_adventures; // received
     AdventureState m_adventure;               // shown
 

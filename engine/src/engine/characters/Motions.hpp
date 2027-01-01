@@ -26,9 +26,12 @@ enum class Motion : uint8_t {
     SwordRest, SwordGuard, SwordCut, SwordBackCut, SwordChop, RapierRest, RapierThrust, GreatswordRest, GreatswordGuard, GreatswordSweep, GreatswordChop,
     PistolRest, PistolAim, PistolFire, PistolLoad, MusketRest, MusketAim, MusketFire, MusketLoad, BowRest, BowDraw, BowLoose,
     // At a piece of furniture (items/Uses.hpp)
-    Privy, Cook, PlayPiano, Chess, Dance, Read, Eat, WashFace, WarmHands, Pet, Peer, Rummage,
+    Privy, Cook, PlayPiano, Chess, Dance, Read, Eat, WashFace, WarmHands, Pet, Peer, Rummage, Concertina,
     // To pass the time
     LookAround, HandsOnHips, ArmsFolded, ScratchHead, Stretch, Ponder, Admire,
+    Push, // a wagon before them
+    // Music and gestures (items/Music.hpp)
+    PlayFiddle, PlayWhistle, PlayDrum, Clap, Sway, Hornpipe, Point, Cheer, Bow, Laugh, SitDown,
     Count
 };
 

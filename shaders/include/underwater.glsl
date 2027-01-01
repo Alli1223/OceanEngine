@@ -26,14 +26,24 @@ float causticIntensity(vec3 P, FrameData f) {
     return mix(proceduralCaustics(P.xz, f.cameraPos.w), fromMap, mapWeight);
 }
 
+// Whoever is down there themselves: their eyes get used to it, and colours come back.
+float diving(FrameData f) { return smoothstep(0.0, 0.4, f.seaHere.x - f.cameraPos.y); }
+vec3 seenAbsorption(FrameData f) { return f.waterAbsorption.rgb * mix(vec3(1.0), vec3(0.22, 0.50, 0.55), diving(f)); }
+
 // Multiplies sunlight reaching a point `depth` metres below the surface.
 vec3 underwaterLight(vec3 P, float depth, FrameData f) {
     vec3 L = f.lightDir.xyz;
     float c = causticIntensity(P, f);
     float caustic = mix(1.0, c, smoothstep(0.0, 0.35, depth) * (1.0 - smoothstep(8.0, 18.0, depth)));
-    return caustic * exp(-f.waterAbsorption.rgb * depth * (1.0 + 1.0 / max(L.y, 0.2)) * 0.5);
+    return caustic * exp(-seenAbsorption(f) * depth * (1.0 + 1.0 / max(L.y, 0.2)) * 0.5);
 }
 
-vec3 underwaterAmbient(float depth, FrameData f) { return exp(-f.waterAbsorption.rgb * depth * 1.5); }
+vec3 underwaterAmbient(float depth, FrameData f) { return exp(-seenAbsorption(f) * depth * 1.5); }
+
+// Sunlight that the water around scatters into the shade.
+vec3 underwaterGlow(float depth, FrameData f) {
+    vec3 night = f.moonDir.w * vec3(0.10, 0.30, 0.38) / max(f.projParams.w, 1e-3);
+    return diving(f) * (mainLight(f) * max(f.lightDir.y, 0.0) * vec3(0.05, 0.085, 0.095) + night) * exp(-vec3(0.09, 0.045, 0.04) * depth);
+}
 
 #endif

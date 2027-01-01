@@ -1,5 +1,7 @@
 #include "Widgets.hpp"
 
+#include <engine/characters/Appearance.hpp>
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -268,6 +270,21 @@ void toolIcon(Canvas& draw, ocean::Tool tool, glm::vec2 at, float s, float alpha
         draw.polyline(hoop, dark, 0.24f * s, true), draw.polyline(hoop, wood, 0.11f * s, true);
         break;
     }
+    case ocean::Tool::Axe:
+        bar(p(-0.62f, 0.86f), p(0.34f, -0.62f), 0.17f, wood);
+        shape({p(0.10f, -0.56f), p(0.30f, -0.86f), p(0.92f, -0.62f), p(0.86f, 0.12f), p(0.46f, -0.26f)}, steel);
+        draw.line(p(0.90f, -0.56f), p(0.85f, 0.06f), c(232, 238, 240), 0.10f * s);
+        break;
+    case ocean::Tool::Pickaxe:
+        bar(p(-0.62f, 0.86f), p(0.30f, -0.52f), 0.17f, wood);
+        shape({p(-0.62f, -0.58f), p(-0.10f, -0.86f), p(0.44f, -0.72f), p(0.78f, -0.26f), p(0.86f, 0.36f), p(0.52f, -0.08f), p(0.18f, -0.42f), p(-0.16f, -0.58f)}, steel);
+        break;
+    case ocean::Tool::WateringCan:
+        bar(p(0.10f, 0.30f), p(0.78f, -0.42f), 0.15f, steel);
+        draw.line(p(0.62f, -0.56f), p(0.94f, -0.26f), steel, 0.22f * s);
+        shape({p(-0.68f, -0.16f), p(0.26f, -0.16f), p(0.34f, 0.72f), p(-0.76f, 0.72f)}, steel);
+        draw.line(p(-0.60f, -0.22f), p(-0.40f, -0.70f), steel, 0.12f * s), draw.line(p(-0.40f, -0.70f), p(0.02f, -0.70f), steel, 0.12f * s), draw.line(p(0.02f, -0.70f), p(0.18f, -0.22f), steel, 0.12f * s);
+        break;
     case ocean::Tool::Count: break;
     }
 }
@@ -547,5 +564,45 @@ std::string itemTitle(const ocean::ItemType& type) { // "a deep sofa" -> "Deep s
     s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
     return s;
 }
+
+Color onScreen(glm::vec4 linear) {
+    const auto channel = [](float v) { return static_cast<uint8_t>(std::lround(255.0f * std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.2f))); };
+    return Color(channel(linear.x), channel(linear.y), channel(linear.z));
+}
+void portrait(Canvas& draw, glm::vec2 at, float r, const ocean::Appearance& look, float mood) {
+    using namespace ocean;
+    const auto paints = paintsOf(look);
+    const auto of = [&](Paint p) { return onScreen(paints[static_cast<size_t>(p)]); };
+    const Rect frame = Rect::around(at, {2.0f * r, 2.0f * r});
+    draw.circle(at, r + 3.0f, kDarkWood);
+    draw.circle(at, r, Color(150, 186, 190));
+    draw.pushClip(frame);
+    draw.box(Rect::around(at + glm::vec2(0.0f, 0.98f * r), {1.36f * r, 0.80f * r}), of(Paint::Top), 0.3f * r);
+    const glm::vec2 head = at + glm::vec2(0.0f, 0.02f * r);
+    const bool hat = look[Feature::Hat] != 0;
+    if (look[Feature::Hair] != 0) draw.circle(head - glm::vec2(0.0f, 0.10f * r), 0.56f * r, of(Paint::Hair));
+    draw.circle(head + glm::vec2(0.0f, 0.06f * r), 0.47f * r, of(Paint::Skin));
+    if (look[Feature::Beard] != 0) draw.box(Rect::around(head + glm::vec2(0.0f, 0.40f * r), {0.62f * r, 0.32f * r}), of(Paint::Hair), 0.15f * r);
+    if (hat) {
+        draw.box(Rect::around(head - glm::vec2(0.0f, 0.55f * r), {0.80f * r, 0.42f * r}), of(Paint::Hat), 0.18f * r);
+        draw.box(Rect::around(head - glm::vec2(0.0f, 0.36f * r), {1.24f * r, 0.13f * r}), of(Paint::Hat), 0.06f * r);
+    }
+    for (const float side : {-1.0f, 1.0f}) draw.circle(head + glm::vec2(side * 0.18f * r, 0.02f * r), 0.055f * r, kIron);
+    const float curve = 0.16f * r * (std::clamp(mood, 0.0f, 1.0f) - 0.45f); // of the mouth
+    glm::vec2 last{};
+    for (int i = 0; i <= 6; ++i) {
+        const float x = static_cast<float>(i) / 3.0f - 1.0f;
+        const glm::vec2 p = head + glm::vec2(0.17f * r * x, 0.26f * r + 2.0f * curve * (0.5f - x * x));
+        if (i) draw.line(last, p, kIron, 2.0f);
+        last = p;
+    }
+    draw.popClip();
+}
+
+std::string capital(std::string words) {
+    if (!words.empty()) words[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(words[0])));
+    return words;
+}
+
 
 } // namespace game

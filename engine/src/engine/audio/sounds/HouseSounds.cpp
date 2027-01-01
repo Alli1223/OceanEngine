@@ -1,3 +1,4 @@
+#include "engine/audio/Scores.hpp"
 #include "engine/audio/Sounds.hpp"
 
 #include <array>
@@ -8,10 +9,6 @@ namespace ocean::sounds {
 using namespace synth;
 
 namespace {
-struct Note {
-    float beats;
-    int key; // MIDI number, 0 = a rest
-};
 float pitchOf(int key) { return 440.0f * std::exp2(static_cast<float>(key - 69) / 12.0f); }
 
 // A struck string: harmonics that are a little sharp, the high ones gone first.
@@ -110,12 +107,7 @@ Clip clack(Rng& rng, int) {
 // tempo is that of Motion::PlayPiano, a beat every half second.
 Clip piano(Rng& rng, int) {
     constexpr float kBeat = 0.5f, kLength = 32.0f;
-    constexpr std::array<Note, 36> kVerse{{{1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {1, 62}, {1, 65}, {1, 69},
-                                          {1, 67}, {.5f, 67}, {.5f, 67}, {1, 67}, {.5f, 67}, {.5f, 67}, {1, 67}, {1, 60}, {1, 64}, {1, 67},
-                                          {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {.5f, 69}, {.5f, 69}, {1, 69}, {1, 71}, {1, 72}, {1, 74},
-                                          {1, 72}, {1, 69}, {1, 67}, {1, 64}, {2, 62}, {2, 62}}};
-    constexpr std::array<Note, 26> kChorus{{{2, 69}, {1.5f, 69}, {.5f, 69}, {1, 69}, {1, 62}, {1, 65}, {1, 69}, {2, 67}, {1.5f, 67}, {.5f, 67}, {1, 67}, {1, 60}, {1, 64}, {1, 67},
-                                            {2, 69}, {1.5f, 69}, {.5f, 69}, {1, 69}, {1, 71}, {1, 72}, {1, 74}, {1, 72}, {1, 69}, {1, 67}, {1, 64}, {4, 62}}};
+    const std::span<const Note> kVerse = score(1).first, kChorus = score(1).second;
     constexpr std::array<int, 4> kDm{38, 57, 62, 65}, kC{36, 55, 60, 64};
     constexpr std::array<std::array<int, 4>, 8> kBars{kDm, kDm, kC, kC, kDm, kDm, kC, kDm};
     Samples out = silence(kLength + 3.0f);

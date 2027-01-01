@@ -108,6 +108,7 @@ struct BoatState {
     TowRope tow;
     Hanging hang;
     uint8_t refit = 0;      // what has been done to her (Shipyard.hpp)
+    uint16_t design = 0;    // whose furniture she has (Adventure::addDesign); 0 = that of her family; server only
     uint16_t home = 0;      // the ship she belongs to; server only, like the rest
     float aground = 0.0f;   // seconds she has lain on the beach
     float stray = 0.0f;     // seconds that nobody has been near her
@@ -167,11 +168,18 @@ struct TowLine {
     std::optional<glm::vec3> haul; // she is not pulled straight there, but walked along by way of this point
 };
 
+// Hauled along with warps by her own crew, slowly and with care: into a berth, or off a shoal.
+struct Warping {
+    glm::vec2 to{0.0f};
+    float heading = 0.0f, speed = 1.0f;
+};
+
 struct BoatEnvironment {
     const SeaSurface& sea; // at the time of the step
     const WorldGenerator& world;
     std::span<const Solid> solids; // docks and the like nearby
     const TowLine* tow = nullptr;
+    const Warping* warping = nullptr;
 };
 // Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);

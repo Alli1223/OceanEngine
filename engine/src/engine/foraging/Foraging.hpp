@@ -67,7 +67,7 @@ private:
     };
     static bool fill(const SimulationWorld& sim, int x, int z, std::vector<FindSpot>& spots);
     std::map<std::pair<int, int>, Cell> m_cells;
-    uint64_t m_calls = 0;
+    uint64_t m_calls = 0, m_edits = 0; // WorldEdits::changes()
 };
 
 // What the crew has gathered. Seldom changes, and is sent as a message of its own.
@@ -77,12 +77,14 @@ struct Picked {
 };
 inline constexpr size_t kMaxPicked = 250; // with more than that, the first ones are back early
 inline constexpr uint8_t kBasketRoom = 99; // of each kind
+inline constexpr size_t kMaxSalvaged = 400;
 struct ForageBox {
     uint32_t revision = 0;
     std::array<uint8_t, kFindKindCount> basket{};
     std::array<uint16_t, kFindKindCount> book{}; // how many so far
     uint8_t pages = 0; // a bit for each that has been completed
     std::vector<Picked> picked; // in that order
+    std::vector<uint32_t> salvaged; // sunken chests that are gone for good (world/Undersea.hpp)
 
     bool found(FindKind k) const { return book[static_cast<size_t>(k)] > 0; }
     uint8_t have(FindKind k) const { return basket[static_cast<size_t>(k)]; }

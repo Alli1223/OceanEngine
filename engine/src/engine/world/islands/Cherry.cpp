@@ -69,7 +69,7 @@ IslandType cherryIsland() {
         {.name = "deer", .kind = K::Deer, .behaviour = Behaviour::Walk, .groups = {3, 5}, .groupSize = {2, 4}, .height = {2.0f, 1000.0f}, .habitat = Habitat::Edge, .range = 11.0f, .speed = 0.8f, .scale = {0.7f, 0.95f}, .viewDistance = 350.0f},
         {.name = "rabbits", .kind = K::Rabbit, .behaviour = Behaviour::Walk, .groups = {4, 8}, .groupSize = {2, 4}, .height = {1.8f, 1000.0f}, .habitat = Habitat::Open, .range = 6.0f, .speed = 1.7f, .bounce = 0.13f, .viewDistance = 110.0f},
         {.name = "sea bream", .kind = K::Fish, .behaviour = Behaviour::School, .groups = {5, 9}, .groupSize = {10, 22}, .height = {-8.0f, -1.9f}, .range = 4.0f, .speed = 1.6f, .altitude = {0.7f, 1.4f}, .needsPlants = false, .viewDistance = 140.0f},
-        {.name = "sea turtles", .kind = K::Turtle, .behaviour = Behaviour::School, .groups = {0, 2}, .groupSize = {1, 2}, .height = {-9.0f, -2.4f}, .range = 8.0f, .speed = 0.7f, .altitude = {0.9f, 1.8f}, .scale = {0.9f, 1.3f}, .wingRate = 2.2f,
+        {.name = "sea turtles", .kind = K::Turtle, .behaviour = Behaviour::Breathe, .groups = {0, 2}, .groupSize = {1, 2}, .height = {-9.0f, -2.4f}, .range = 8.0f, .speed = 0.7f, .altitude = {0.9f, 1.8f}, .scale = {0.9f, 1.3f}, .wingRate = 2.2f,
          .needsPlants = false, .viewDistance = 140.0f},
     };
 

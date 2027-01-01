@@ -2,6 +2,9 @@
 
 #include <cmath>
 
+#include <algorithm>
+#include <string>
+
 namespace ocean {
 
 // Brunel's great iron steamship, with the four masts she carried on the run to Australia: three
@@ -139,6 +142,9 @@ BoatType greatBritain() {
     for (uint32_t i = 0; i < b.davits.size(); ++i)
         for (const float dz : {-kDavitZ, kDavitZ}) b.parts.push_back({K::Davit, M::Davit, {b.davits[i].post, kMain, b.davits[i].stowed.z + dz}, i});
     addCompass(b, kMain, kWheelZ);
+    addCrewBoard(b, {0.0f, kMain, -10.95f}, 3.14159f); // abaft the engine skylight, where people come aboard
+    addManifest(b, {1.32f, kMain, -10.95f}, 3.14159f);
+    b.stockpile = {.food = 160, .wood = 60};
     addBell(b, {1.7f, kMain, -39.6f});
 
     b.lanterns = {{0.0f, 7.6f, -48.0f}, {2.7f, 7.1f, -47.9f}, {-2.7f, 7.1f, -47.9f}, {0.0f, 6.9f, kMizzen + 0.5f}, {0.0f, 6.9f, kMainMast + 0.6f}, {0.0f, 6.9f, kForeMast + 0.5f}, {0.0f, 6.9f, kJigger + 0.45f}};
@@ -167,6 +173,16 @@ BoatType greatBritain() {
     light(0.0f, kHold, 8.6f, 1.6f, 7.5f), light(0.0f, kHold, 17.0f, 1.9f, 8.5f), light(0.0f, kHold, 26.6f, 1.8f, 8.0f);
     for (const float x : {-1.2f, 1.2f}) b.cabinLights.push_back({{x, kHold + 0.75f, kBoilerAft - 0.55f}, 2.0f, 5.0f, 0.8f}); // the furnaces
     b.rooms = {{-48.0f, 42.0f, kProm - 0.05f, kMain - 0.08f}, {-48.0f, 42.0f, kSaloon - 0.05f, kProm - 0.05f}, {-48.0f, 42.0f, -4.05f, kSaloon - 0.05f}};
+    // Two officers' cabins and ten staterooms: a room for everybody who works aboard
+    const auto cabin = [&](std::string name, float side, float wall, float aft, float fore) {
+        const float x0 = side * wall, x1 = side * 7.5f;
+        b.cabins.push_back({std::move(name), {std::min(x0, x1), kProm - 0.3f, aft}, {std::max(x0, x1), kProm + 2.3f, fore}});
+    };
+    cabin("the first officer's cabin", -1.0f, kSides, kMidRooms[1], kMidRooms[2]);
+    cabin("the engineer's cabin", -1.0f, kSides, kMidRooms[2], kMidRooms[3]);
+    int number = 0;
+    for (size_t i = kStaterooms.size() - 1; i-- > 0;) // the nearest first
+        for (const float side : {1.0f, -1.0f}) cabin("stateroom " + std::to_string(++number), side, kCabins, kStaterooms[i], kStaterooms[i + 1]);
     return b;
 }
 

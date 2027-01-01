@@ -35,7 +35,7 @@ const std::array<FeatureInfo, kFeatureCount>& table() {
         amount(F::Weight, "Weight", T::Body);
         amount(F::Shoulders, "Shoulders", T::Body);
         amount(F::Figure, "Figure", T::Body);
-        choice(F::Eyes, "Eyes", T::Face, {"Round", "Almond", "Sleepy", "Wide", "Long lashes"});
+        choice(F::Eyes, "Eyes", T::Face, {"Round", "Almond", "Sleepy", "Wide", "Long lashes", "Keen", "Kindly", "Button"});
         colour(F::EyeColour, "Eye colour", T::Face, kIrises);
         choice(F::Brows, "Brows", T::Face, {"Even", "Thick", "Thin", "Arched", "Bushy", "Fierce"});
         choice(F::Nose, "Nose", T::Face, {"Button", "Straight", "Broad", "Hooked", "Long", "Snub"});
@@ -161,7 +161,7 @@ std::array<glm::vec4, static_cast<size_t>(Paint::Count)> paintsOf(const Appearan
     set(Paint::Hair, of(F::HairColour));
     set(Paint::Top, of(F::TopDye)), set(Paint::Over, of(F::OverDye)), set(Paint::Bottom, of(F::BottomDye)), set(Paint::Shoes, of(F::ShoeDye)), set(Paint::Hat, of(F::HatDye)), set(Paint::Neck, of(F::NeckDye));
     set(Paint::White, {0.46f, 0.43f, 0.37f}), set(Paint::Ink, {0.020f, 0.014f, 0.012f}), set(Paint::Leather, {0.120f, 0.060f, 0.030f}), set(Paint::Metal, {0.620f, 0.400f, 0.120f});
-    set(Paint::Iris, of(F::EyeColour)), set(Paint::Straw, {0.560f, 0.400f, 0.170f}), set(Paint::Mouth, {0.200f, 0.045f, 0.040f}), set(Paint::Glass, {0.300f, 0.380f, 0.400f});
+    set(Paint::Iris, of(F::EyeColour), static_cast<float>(look[F::Eyes])), set(Paint::Straw, {0.560f, 0.400f, 0.170f}), set(Paint::Mouth, {0.200f, 0.045f, 0.040f}), set(Paint::Glass, {0.300f, 0.380f, 0.400f});
     return out;
 }
 
@@ -200,7 +200,7 @@ void partsOf(const Appearance& a, std::vector<uint16_t>& out) {
     };
     auto pick = [&](const char* kind, F f, const char* more = "") { put(std::format("{}/{}{}", kind, a[f], more)); };
     const bool hat = a[F::Hat] != 0, coat = a[F::Over] == 2 || a[F::Over] == 3;
-    pick("head", F::Nose), put("eyes"), pick("lids", F::Eyes), pick("brows", F::Brows), pick("mouth", F::Mouth);
+    pick("head", F::Nose), pick("brows", F::Brows), pick("mouth", F::Mouth);
     pick("eyewear", F::Eyewear), pick("earring", F::Earring);
     pick("hair", F::Hair, hat ? "+hat" : ""), pick("beard", F::Beard), pick("hat", F::Hat);
     const bool longSleeves = a[F::Top] == 0 || a[F::Top] == 2 || a[F::Top] == 3 || a[F::Top] == 5 || coat;

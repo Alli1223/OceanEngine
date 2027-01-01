@@ -1,5 +1,6 @@
 #include "engine/items/Adventure.hpp"
 
+#include "engine/crew/Crew.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
@@ -150,6 +151,24 @@ void Adventure::stowFish(uint8_t id, PlayerState& p, uint16_t fitting) {
     p.carrying = 0;
 }
 
+void Adventure::stockGalley(size_t cooked) {
+    if (m_ships.empty()) return;
+    FittedBoat& ship = m_ships.front();
+    const auto chest = std::ranges::find_if(ship.fittings, [](const Fitting& f) { return f.spec().furniture() && kPieces[static_cast<size_t>(f.spec().piece)].kind == Furniture::IceBox; });
+    if (chest == ship.fittings.end()) return;
+    if (!chest->worth) chest->worth = m_nextChest++, changed(ship);
+    for (size_t i = 0; i < cooked; ++i) m_tackle.larder.push_back({chest->worth, fishItem(FishKind::Cod), packFish(3.0f, Doneness::Cooked)});
+    ++m_tackle.revision;
+}
+
+bool Adventure::dishUp() {
+    const auto fish = std::ranges::find_if(m_tackle.larder, [](const Stowed& f) { return fishDone(f.worth) == Doneness::Cooked; });
+    if (fish == m_tackle.larder.end()) return false;
+    m_tackle.larder.erase(fish);
+    ++m_tackle.revision;
+    return true;
+}
+
 void Adventure::takeOffTheFire(uint8_t id, PlayerState& p, float done) {
     const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
     if (!p.carrying || fish == m_state.items.end() || !fish->spec().isFish()) return;
@@ -167,15 +186,17 @@ void Adventure::takeOffTheFire(uint8_t id, PlayerState& p, float done) {
 
 void Adventure::eat(uint8_t id, PlayerState& p, std::span<const BoatState> boats) {
     const auto fish = std::ranges::find(m_state.items, id, &ItemState::holder);
-    if (p.use || !p.carrying || fish == m_state.items.end() || !fish->spec().isFish() || fishDone(fish->worth) == Doneness::Raw) return;
-    const bool good = fishDone(fish->worth) == Doneness::Cooked, shared = good && fishWeight(fish->worth) >= kShared;
-    const float lasts = good ? kMealSeconds : 10.0f;
+    if (p.use || !p.carrying || fish == m_state.items.end()) return;
+    const float meal = fish->spec().meal; // from the oven: there is always enough for everybody
+    if (meal <= 0.0f && (!fish->spec().isFish() || fishDone(fish->worth) == Doneness::Raw)) return;
+    const bool good = meal > 0.0f || fishDone(fish->worth) == Doneness::Cooked, shared = good && (meal > 0.0f || fishWeight(fish->worth) >= kShared);
+    const float lasts = meal > 0.0f ? meal : good ? kMealSeconds : 10.0f;
     p.fed = std::max(p.fed, lasts);
     bool company = false;
     if (shared)
         for (const Person& other : m_crew)
             if (other.id != id && glm::length(worldPose(*other.state, boats).position - worldPose(p, boats).position) < 9.0f) other.state->fed = std::max(other.state->fed, lasts), company = true;
-    tell(company ? EventKind::SharedMeal : EventKind::Ate, id, static_cast<uint16_t>(fish->spec().fish | (good ? 0 : 0x100)));
+    tell(company ? EventKind::SharedMeal : EventKind::Ate, id, meal > 0.0f ? static_cast<uint16_t>(kWasMeal | fish->type) : static_cast<uint16_t>(fish->spec().fish | (good ? 0 : 0x100)));
     m_state.items.erase(fish);
     p.carrying = 0;
 }
@@ -186,7 +207,7 @@ void Adventure::stepFishing(std::span<const Person> people, std::span<const Boat
     m_rods.clear();
     for (const Person& p : people) {
         anglers.push_back({p.id, p.state});
-        if (p.state->rod) m_rods[p.id] = p.state->rod;
+        if (p.state->rod && !isHand(p.id)) m_rods[p.id] = p.state->rod; // hired hands bring their own
     }
     m_fishing.step(anglers, boats, sim, dt);
     for (const Fishing::News& n : m_fishing.news) tell(EventKind::LineLost, n.player, static_cast<uint16_t>(n.what));
@@ -195,12 +216,13 @@ void Adventure::stepFishing(std::span<const Person> people, std::span<const Boat
         if (who == people.end()) continue;
         PlayerState& p = *who->state;
         const uint16_t worth = packFish(l.weight);
-        CatchRecord& record = m_tackle.book[static_cast<size_t>(l.kind)];
+        CatchRecord spare; // what the hired hands catch is not for the book
+        CatchRecord& record = isHand(l.player) ? spare : m_tackle.book[static_cast<size_t>(l.kind)];
         const bool first = record.count == 0, best = worth > record.best;
         record.count = static_cast<uint16_t>(std::min(record.count + 1, 0xffff));
         record.best = std::max(record.best, worth);
-        ++m_tackle.revision;
-        tell(EventKind::Caught, l.player, static_cast<uint16_t>(static_cast<uint16_t>(l.kind) | (first ? kFirstOfItsKind : 0) | (best && !first ? kHeaviestYet : 0)));
+        if (!isHand(l.player)) ++m_tackle.revision;
+        if (!isHand(l.player)) tell(EventKind::Caught, l.player, static_cast<uint16_t>(static_cast<uint16_t>(l.kind) | (first ? kFirstOfItsKind : 0) | (best && !first ? kHeaviestYet : 0)));
         if (ItemState* item = spawn(fishItem(l.kind), arms(p), p.boat, worth); item && !p.carrying) {
             item->holder = l.player;
             item->yaw = p.yaw;

@@ -4,12 +4,14 @@
 #include "engine/world/IslandType.hpp"
 #include "engine/world/Noise.hpp"
 #include "engine/world/Settlement.hpp"
+#include "engine/world/WorldEdits.hpp"
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -104,13 +106,21 @@ struct Island {
 
 // Deterministic, unbounded procedural world: islands on a jittered cell grid,
 // each with a type, a cover and its own coastline, hills and shallow shelf. All
-// queries are pure functions of (parameters, position), safe from any thread.
+// queries are pure functions of (parameters, position), and of what people have done to the
+// land since (edits()); safe from any thread.
 class WorldGenerator {
 public:
     explicit WorldGenerator(const WorldParams& params);
 
     const WorldParams& params() const { return m_params; }
+    uint64_t id() const { return m_id; } // another one for every generator: for remembering what follows from it
     const IslandType& type(const Island& island) const { return m_params.types[island.type]; }
+
+    // What has been dug, felled and built. Heights and normals are those of today;
+    // asMade() is the same world before anybody came, for whatever must not depend on that.
+    WorldEdits& edits() const { return *m_edits; }
+    const WorldGenerator& asMade() const { return m_asMade ? *m_asMade : *this; }
+    void share(const WorldGenerator& other) { m_edits = other.m_edits; } // the same edits; before anybody else has this one
 
     std::optional<Island> islandInCell(int32_t cx, int32_t cz) const;
     // Islands whose influence circle touches the box [min, max].
@@ -155,8 +165,12 @@ private:
     void raiseVolcano(Island& island) const;
     float seabed(glm::vec2 p) const;
 
+    float lift(glm::vec2 p) const { return m_asMade ? m_edits->lift(p) : 0.0f; }
+
     WorldParams m_params;
-    uint64_t m_id; // of this world, for cell()
+    uint64_t m_id;
+    std::shared_ptr<WorldEdits> m_edits = std::make_shared<WorldEdits>();
+    std::shared_ptr<const WorldGenerator> m_asMade; // null in that one itself
     Noise2D m_noise, m_warpNoise, m_detailNoise, m_forestNoise;
 };
 

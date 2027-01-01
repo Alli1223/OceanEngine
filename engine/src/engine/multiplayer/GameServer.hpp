@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/core/JobSystem.hpp"
+#include "engine/crew/CrewMind.hpp"
+#include "engine/homestead/Homesteads.hpp"
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Gunnery.hpp"
 #include "engine/multiplayer/Protocol.hpp"
@@ -35,6 +37,7 @@ public:
     // Before start(): go on where that server stopped. If its world was a different one, only the
     // gold and the furniture come along; returns whether it was the same.
     bool resume(WorldSave save);
+    void setDesign(ShipDesign design); // before start(): the first ship is this one
 
     // Thread-safe.
     WorldSave save() const; // after start()
@@ -45,11 +48,20 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat = {}); // where they are aboard (of that ship, or the one they are on), or on land; tests and tools
+    void fillCan(uint8_t id, uint8_t fields); // tests and tools
     void giveRod(uint8_t id, RodKind rod); // tests and tools
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
     std::vector<Shot> shots() const;
+    void modifyCrew(const std::function<void(CrewMind&, double time)>& change); // tests and tools
+    void maroon(uint8_t hand, glm::vec3 beach, bool angry, double stay = kBeachSeconds); // likewise
+    CrewBook crew() const;
+    void modifyLand(const std::function<void(Homesteads&, SimulationWorld&)>& change); // tests and tools
+    std::vector<Homestead> homesteads() const;
+    CrewMind::Report crewReport() const;
+    std::optional<PlayerState> handState(uint8_t id) const; // where that hired hand is
+    void hurry(double seconds); // tests and tools: that much time goes by at once
     std::vector<std::pair<BoatState, TradeFleet::Report>> traders() const; // tests and tools
     float stepMilliseconds() const;
     struct Stats {
@@ -80,16 +92,29 @@ private:
         double joined = 0.0, lookedNew = 0.0; // when; the others are told for a while
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
+        uint16_t berth = 0;  // the ship they are about to go aboard: one of their own
+        struct Upload {
+            uint16_t request = 0;
+            std::vector<std::vector<uint8_t>> parts;
+        } upload;            // the design they are sending
+        uint16_t answered = 0; // the last request
+        BringResult answer = BringResult::None;
+        std::vector<uint16_t> brought; // their ships, by number
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted, tackled, foraged; // and of the chart, the tackle and the basket
+        std::pair<uint32_t, int> charted, tackled, foraged, mustered, felled; // and of the chart, the tackle, the basket, the hired hands and the trees that are gone
+        std::map<std::pair<int, int>, std::pair<uint32_t, int>> settled, yards; // of each island of the crew's own
+        std::map<uint8_t, std::pair<uint32_t, int>> settlers; // and everybody who lives there
+        std::map<WorldEdits::TileKey, std::pair<uint32_t, int>> dug;     // and each tile of the ground
     };
 
     void run(std::stop_token stop);
     void buildWorld();
     void refloat(size_t which);
     BoatState spawnBoat(uint16_t type, size_t berth) const;
+    uint16_t nextShip() const;     // a number that no ship or boat of the crew has
+    void addShip(BoatState ship); // before the rowing boats
     bool dock(BoatState& boat) const;
     void stepTraders();
     std::vector<BoatState> allShips() const; // the crew's own first
@@ -98,6 +123,10 @@ private:
     void receivePackets();
     void step();
     void stepClient(Client& client);
+    void stepCrew();
+    void muster(); // a body for everybody who has been hired
+    CrewMind::Around aroundCrew(std::span<const BoatState> ships, std::span<const CrewMind::Person> players, std::span<const CrewMind::Person> hands);
+    std::vector<CrewMind::Person> players(), hands();
     void stepShots();
     void stepTenders();
     void bringHome(BoatState& tender);
@@ -109,8 +138,14 @@ private:
     void score(const Shot& shot);
     void appointChooser();
     void chooseShip(uint16_t type, bool final);
+    void receiveDesign(Client& client, ByteReader& r);
+    BringResult bring(Client& client, const ShipDesign& design); // a ship of their own: as the first if they are to choose her, or else beside the others
+    std::optional<BoatState> berthBeside(uint16_t type) const;   // near the flagship
+    bool clearAt(glm::vec2 spot, uint16_t type) const;           // deep water, and nothing in the way
+    void sendAway(uint16_t boat);
     void sendConfig(const Client& client);
     void sendSnapshots();
+    void sendLand();
     void deliver(const NetAddress& to, uint64_t session, std::span<const uint8_t> message); // in parts if need be
 
     mutable std::mutex m_mutex; // guards everything below except the socket and the thread
@@ -126,14 +161,19 @@ private:
     BoatHistory m_history; // of all ships
     Rng m_rng{0x5ea5u}; // accidents
     Adventure m_adventure;
+    Homesteads m_land{m_adventure};
     Shots m_shots;
     std::map<NetAddress, Client> m_clients;
+    CrewMind m_crew{m_jobs};
+    std::map<uint8_t, Client> m_hands; // the hired ones: like clients, but nobody is connected
     double m_time = 0.0;
     uint64_t m_tick = 0;
     float m_stepMs = 0.0f, m_slowestMs = 0.0f;
     uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
     bool m_pauseWhenEmpty = false;
+    std::optional<ShipDesign> m_startDesign;    // until start()
+    uint16_t m_flagDesign = 0, m_flagType = 0; // BoatState::design of the first ship, and which type it is for
     bool m_choosing = false; // SessionConfig::chooseShip, and nobody has yet
     uint8_t m_chooser = 0;   // who may
     double m_waited = 0.0;   // seconds the others have been waiting for them

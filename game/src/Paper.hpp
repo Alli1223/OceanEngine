@@ -17,7 +17,7 @@ namespace game {
 
 void paper(Canvas& draw, glm::vec2 lo, glm::vec2 hi, uint32_t seed); // with an uneven edge
 void cross(Canvas& draw, glm::vec2 at, float size, float thick);
-enum class MapMark : uint8_t { Tree, Palm, House, Lighthouse, Stones, Statue, Camp };
+enum class MapMark : uint8_t { Tree, Palm, House, Lighthouse, Stones, Statue, Camp, Anchor };
 void mark(Canvas& draw, MapMark kind, glm::vec2 at, float size);
 void shipMark(Canvas& draw, glm::vec2 at, float heading, float size);
 const ocean::BoatState* shipOnChart(const ocean::GameClient& client); // the one they are on, or else the first

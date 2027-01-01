@@ -30,6 +30,18 @@ void LayoutContext::placeOnGround(PropKind kind, glm::vec2 p, float yaw, float s
     place(kind, {p.x, height(p) - sink, p.y}, yaw, scale);
 }
 
+void LayoutContext::lay(PropKind kind, glm::vec2 p, float yaw, glm::vec2 half, float lift) {
+    const glm::vec2 z{std::sin(yaw), std::cos(yaw)}, x{z.y, -z.x};
+    std::array<float, 9> ground{};
+    for (int i = 0; i < 9; ++i) ground[static_cast<size_t>(i)] = height(p + x * (half.x * static_cast<float>(i % 3 - 1)) + z * (half.y * static_cast<float>(i / 3 - 1)));
+    const auto g = [&](int across, int along) { return ground[static_cast<size_t>(across + 1 + 3 * (along + 1))]; };
+    const float slopeX = (g(1, -1) + g(1, 0) + g(1, 1) - g(-1, -1) - g(-1, 0) - g(-1, 1)) / (6.0f * half.x), slopeZ = (g(-1, 1) + g(0, 1) + g(1, 1) - g(-1, -1) - g(0, -1) - g(1, -1)) / (6.0f * half.y);
+    float y = -1e9f; // so that the ground comes through nowhere
+    for (int i = 0; i < 9; ++i) y = std::max(y, ground[static_cast<size_t>(i)] - slopeX * half.x * static_cast<float>(i % 3 - 1) - slopeZ * half.y * static_cast<float>(i / 3 - 1));
+    place(kind, {p.x, std::min(y, g(0, 0) + 0.12f) + lift, p.y}, yaw);
+    layout.props.back().instance.rotation = multiplyQuaternions(yawQuaternion(yaw), quaternionFromTo({0, 1, 0}, glm::normalize(glm::vec3(-slopeX, 1.0f, -slopeZ))));
+}
+
 void LayoutContext::light(glm::vec3 position, const LightStyle& style) {
     PointLight l;
     l.position = position;

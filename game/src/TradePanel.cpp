@@ -1,6 +1,7 @@
 #include "TradePanel.hpp"
 
 #include "BookPanel.hpp"
+#include "ManifestPanel.hpp"
 #include "TacklePanel.hpp"
 
 #include "Wayfinding.hpp"
@@ -81,13 +82,14 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
         for (const bool sold : {true, false}) // what they have first
             for (size_t t = 0; t < itemTypes().size(); ++t) {
                 Ware w{static_cast<uint8_t>(t), quote(world, *island, static_cast<uint8_t>(t), a.time, a.gluts, a.standings)};
-                if (w.price.sell == 0 || (w.price.buy > 0) != sold) continue;
+                if ((w.price.sell == 0 && w.price.buy == 0) || (w.price.buy > 0) != sold) continue;
                 for (const Island& v : m_villages) {
                     if (v.id() == m_island) continue;
                     if (const uint16_t pays = quote(world, v, w.type, a.time, a.gluts, a.standings).sell; pays > w.most) w.most = pays, w.best = &v;
                 }
                 wares.push_back(w);
             }
+        if (const auto more = ManifestPanel::shop(ui, client, r.cutTop(ManifestPanel::kShopHeight))) order = more;
         // Columns: name, what they pay, best price elsewhere, button
         const float pays = r.lo.x + 0.34f * r.width(), elsewhere = r.lo.x + 0.40f * r.width();
         const float top = r.cutTop(32.0f).centre().y;
@@ -103,7 +105,7 @@ std::optional<uint16_t> TradePanel::draw(Ui& ui, const GameClient& client) {
             stripe(row, i);
             const float y = row.centre().y;
             draw.text({row.lo.x + 10.0f, y}, itemTitle(itemTypes()[w.type]), plain);
-            goldTag(draw, {pays, y}, w.price.sell, plain.size, kInk);
+            if (w.price.sell > 0) goldTag(draw, {pays, y}, w.price.sell, plain.size, kInk);
             if (w.best) {
                 const glm::vec2 way = w.best->square - island->square;
                 const bool worth = w.price.buy > 0 && w.most > w.price.buy;

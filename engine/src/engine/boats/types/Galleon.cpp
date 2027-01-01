@@ -129,6 +129,9 @@ BoatType galleon(ShipStyle style) {
         {K::ShipFlag, M::Flag, {0.0f, 16.6f, kMizzen}, 0, 0.0f, 1.1f},
     };
     addCompass(b, kUpper, kWheelZ);
+    addCrewBoard(b, {0.0f, kMain, kFore - 0.20f}, 3.14159f); // between the doors under the foredeck
+    addManifest(b, {0.0f, kMain, 4.72f}, 0.0f); // across from it, at the rail of the hatch: there is no room between the doors
+    b.stockpile = {.food = 80, .wood = 30};
     addBell(b, {1.5f, kUpper, kCabin - 0.32f}); // at the break of the quarterdeck
     auto rig = [&](uint32_t i, float course, float topsail, float above) {
         const glm::vec3 low = b.sails[i].mast, high = low + glm::vec3(0.0f, above, -0.05f);

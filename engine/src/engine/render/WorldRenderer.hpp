@@ -23,6 +23,8 @@
 
 #include <array>
 #include <span>
+#include <optional>
+#include <chrono>
 #include <memory>
 #include <vector>
 
@@ -121,6 +123,8 @@ struct WaterState {
     double time = 0.0;          // sea clock, seconds
     float surfPeriod = 7.0f;    // seconds between breakers
     float surfHeight = 1.0f;    // breaker height before shoaling, metres
+    glm::vec3 seaHere{-1e4f, 0.0f, 0.0f}; // height of the sea at the camera, and its slope
+    std::array<glm::vec4, 8> spouts = [] { std::array<glm::vec4, 8> none; none.fill({0, 0, -1, 0}); return none; }(); // breath and splashes of whales (frame.glsl)
     std::array<glm::vec4, 4> splashes{glm::vec4(0, 0, -1, 0), glm::vec4(0, 0, -1, 0), glm::vec4(0, 0, -1, 0),
                                       glm::vec4(0, 0, -1, 0)}; // xy = position, z = age, w = strength
     glm::vec2 compression{0.0f}; // OceanWaves::compression()
@@ -241,6 +245,8 @@ private:
     // Terrain height and wave travel time to the shore around the camera (for the ocean's shoaling, caustics, fog).
     std::shared_ptr<const WorldGenerator> m_world;
     std::unique_ptr<AsyncHeightfield> m_regionJob;
+    uint64_t m_editsSeen = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_dug; // the land in the region was changed then, and it has not been made anew
     glm::vec4 m_regionInfo{0.0f};
     glm::vec4 m_pendingRegionInfo{0.0f};
     std::shared_ptr<std::vector<uint64_t>> m_pendingShoreMap; // written by the region job

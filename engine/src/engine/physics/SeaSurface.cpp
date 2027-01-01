@@ -85,17 +85,31 @@ const WeatherField& SeaSurface::weatherField(glm::vec2 p) const {
     return m_weather;
 }
 
+// The shore has moved where the land was changed. It takes a while to work out, so only once they have stopped digging for a moment.
+void SeaSurface::followEdits() {
+    if (m_world->edits().serial() == m_editsSeen) return;
+    for (const WorldEdits::Change& c : m_world->edits().changes(m_editsSeen)) {
+        if (!c.land) continue;
+        m_lastDug = std::chrono::steady_clock::now();
+        for (auto& [cell, r] : m_regions)
+            if (c.touches(r.origin, r.origin + kShoreRegionSize)) r.stale = true;
+    }
+}
+
 void SeaSurface::prefetch(glm::vec2 p, bool wait) {
+    followEdits();
     const glm::ivec2 cell = shoreRegionCell(p);
     Region& r = m_regions[{cell.x, cell.y}];
     r.lastUsed = m_time;
-    if (r.ready) return;
+    const bool again = r.stale && std::chrono::steady_clock::now() - m_lastDug > kDigPause;
+    if (r.ready && !r.job && !again) return;
     if (!r.job) {
+        r.stale = false;
         r.origin = shoreRegionOrigin(cell);
         r.job = std::make_unique<AsyncHeightfield>(m_jobs);
-        r.map = std::make_shared<std::vector<glm::vec3>>();
+        r.next = std::make_shared<std::vector<glm::vec3>>();
         r.job->request(m_world, r.origin, kShoreRegionSize, kShoreRegionResolution, 16,
-                       [map = r.map, seaLevel = m_world->seaLevel()](const Heightfield& hf) {
+                       [map = r.next, seaLevel = m_world->seaLevel()](const Heightfield& hf) {
                            const std::vector<uint64_t> packed = buildShoreMap(hf, seaLevel);
                            map->reserve(packed.size());
                            for (const uint64_t v : packed) map->push_back(glm::vec3(glm::unpackHalf4x16(v)));
@@ -104,11 +118,12 @@ void SeaSurface::prefetch(glm::vec2 p, bool wait) {
     if (wait) r.job->wait();
     if (r.job->take()) {
         r.ready = true;
+        r.map = std::move(r.next);
         r.job.reset();
         if (m_regions.size() > kMaxRegions) { // forget the one unused for longest
             auto oldest = m_regions.end();
             for (auto it = m_regions.begin(); it != m_regions.end(); ++it)
-                if (it->second.ready && &it->second != &r && std::abs(m_time - it->second.lastUsed) > kRegionInUse && (oldest == m_regions.end() || it->second.lastUsed < oldest->second.lastUsed)) oldest = it;
+                if (it->second.ready && !it->second.job && &it->second != &r && std::abs(m_time - it->second.lastUsed) > kRegionInUse && (oldest == m_regions.end() || it->second.lastUsed < oldest->second.lastUsed)) oldest = it;
             if (oldest != m_regions.end()) m_regions.erase(oldest);
         }
     }

@@ -21,6 +21,7 @@ struct VoiceState {
     glm::vec3 position{0.0f}; // relative to the listener: x = right, y = up, z = ahead
     float cutoff = 20000.0f;  // Hz: walls, distance and water take the high notes
     float reverb = 0.0f;
+    float from = -1.0f; // for a loop that begins: seconds into it; < 0: anywhere
 };
 
 struct MixerSettings {

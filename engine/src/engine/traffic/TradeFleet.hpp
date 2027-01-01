@@ -4,6 +4,7 @@
 #include "engine/core/Hash.hpp"
 #include "engine/core/NonCopyable.hpp"
 #include "engine/traffic/Harbour.hpp"
+#include "engine/world/WorldGenerator.hpp"
 
 #include <glm/vec2.hpp>
 
@@ -12,14 +13,33 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <utility>
 #include <vector>
 
 namespace ocean {
 
+inline constexpr float kYardSeconds = 14.0f; // that a porter takes from a port of the crew's to the yard, or back
+
 class JobSystem;
 struct SimulationWorld;
+
+// A port that belongs to the crew (homestead/Homesteads.hpp): what traders may bring there, and take away.
+class Storekeeper {
+public:
+    using Port = std::pair<int32_t, int32_t>; // the island's cell
+    virtual ~Storekeeper() = default;
+    virtual std::vector<Island> ports() const = 0;            // where a ship can lie; Island::square: where the goods are kept
+    virtual uint32_t version(Port port) const = 0;            // another one: the harbour may look different
+    using Lot = std::pair<uint8_t, int>;                      // a type of item, and how many
+    virtual std::vector<Lot> wanted(Port port) const = 0;
+    virtual Lot forSale(Port port) const = 0;                 // how many = 0: nothing
+    virtual bool take(Port port, uint8_t type) = 0;           // one of them, from the ship: false if it is not wanted (any more)
+    virtual bool give(Port port, uint8_t type) = 0;           // for the ship
+    virtual float callsOn(Port) const { return 1.0f; }        // how gladly ships come, 1 being as anywhere
+    virtual void settleUp(Port port) = 0;                     // she is about to leave
+};
 
 // The ships of the islanders. They lie at a pier, take on crates of what is made there, sail to
 // another village, wait outside until there is a free place, come in, unload and go on. They
@@ -41,6 +61,7 @@ public:
         std::span<const BoatState> boats; // the crew's own ships
         std::span<const glm::vec2> people;
         std::span<const uint16_t> boarded; // ships with people on them: these are not taken away
+        Storekeeper* store = nullptr;
     };
     void step(int wanted, const Surroundings& around, float dt);
     void clear(uint32_t seed); // for another world
@@ -55,10 +76,11 @@ public:
     std::vector<Report> reports() const;
 
 private:
-    using Port = std::pair<int32_t, int32_t>; // the island's cell
+    using Port = Storekeeper::Port;
     struct Survey {
         std::atomic<bool> done{false};
         std::optional<Harbour> harbour;
+        uint32_t version = 0; // Storekeeper::version()
     };
     struct Voyage {
         std::atomic<bool> done{false};
@@ -88,6 +110,7 @@ private:
         float clock = 0.0f;     // seconds at the present task
         float stopped = 0.0f;   // seconds that something has been in her way
         float held = 0.0f;      // seconds that she could not move at all without touching somebody
+        int cargo = 0; // how many crates she came with, or will leave with
         std::optional<Port> next;
         std::shared_ptr<Voyage> voyage;
     };
@@ -113,10 +136,15 @@ private:
     void launch(uint16_t type, glm::vec2 at, float heading, Port port, Trader&& t);
     uint16_t pickType();
     uint8_t pickGood(Port port, const Surroundings& around);
-    std::optional<Port> pickPort(Port from);
+    // What to load for that port, and how many crates: there the crew may have asked for something
+    void chooseCargo(Trader& t, Port to, Port from, const Surroundings& around);
+    std::optional<Port> pickPort(Port from, const Surroundings& around);
 
     // One ship
     void think(Trader& t, const Surroundings& around, float dt);
+    void deal(Trader& t, const Surroundings& around, float dt); // alongside at a port of the crew's
+    void stranded(Trader& t, const Surroundings& around);       // the harbour she was bound for is no more
+    bool privatePort(Port port) const { return m_private.contains(port); }
     void begin(Trader& t, TradeTask task);
     void chooseVoyage(Trader& t, glm::vec2 from, const Surroundings& around);
     void leave(Trader& t, const Harbour& h);
@@ -133,7 +161,8 @@ private:
 
     JobSystem& m_jobs;
     Rng m_rng{0x54ade5u};
-    std::map<Port, std::shared_ptr<Survey>> m_surveys;
+    std::map<Port, std::shared_ptr<Survey>> m_surveys, m_anew; // m_anew: of a port that has changed
+    std::set<Port> m_private;
     std::vector<Port> m_near;
     std::vector<Trader> m_traders;
     std::vector<Arrival> m_arrivals;

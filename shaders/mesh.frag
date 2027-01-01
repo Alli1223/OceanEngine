@@ -101,7 +101,8 @@ void main() {
         albedo = mix(inColor * (0.8 + 0.5 * pattern), vec3(0.42, 0.62, 0.62), 0.6 * smoothstep(0.76, 0.80, pattern));
     }
 
-    if (inParams.x >= kInPool) { // light that the ripples gather, and a wet edge
+    if (inParams.x >= 64.0) {} // kPlanned, kForbidden: see the end
+    else if (inParams.x >= kInPool) { // light that the ripples gather, and a wet edge
         float depth = inMaterial == kMatPoolBed ? (inGrain > 0.5 ? kPoolWater - inLocalPos.y : -1.0) : inMaterial == kMatTender || inMaterial == kMatFoliage ? kPoolWater - inLocalPos.y : 0.15;
         if (inMaterial == kMatPoolBed && inGrain > 0.02) albedo *= mix(0.50, 1.0, smoothstep(0.015, 0.075, -depth + 0.02 * (valueNoise3(P * 9.0) - 0.5)));
         if (depth > 0.0) {
@@ -134,7 +135,8 @@ void main() {
     if (foliage && dot(N, V) < 0.0) N = -N; // two-sided leaves
     if (!gl_FrontFacing && !foliage) N = -N;
 
-    vec3 color = litSurface(pc.frame, f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, inMaterial == kMatMetal ? 0.32 : 0.08, inMaterial == kMatMetal ? 24.0 : 40.0, 0.0);
+    vec3 color = litSurface(pc.frame, f, P, N, V, albedo, foliage, inMaterial == kMatFoliage, inMaterial == kMatMetal ? 0.32 : inMaterial == kMatStandard && inGrain < 0.0 ? 0.0 : 0.08, // < 0: earth, which does not shine
+                            inMaterial == kMatMetal ? 24.0 : 40.0, 0.0);
     if (inMaterial == kMatTender) color += inColor * inGrain * inGrain * f.moonDir.w * (0.24 + 0.10 * sin(1.3 * f.cameraPos.w + 5.0 * P.x + 3.0 * P.z));
     if (inMaterial == kMatPaper) { // thin: from outside the lamps shine through by night, from inside the day
         bool inside = houseRoom(P, f) != 0;
@@ -144,5 +146,12 @@ void main() {
     }
     if (inMaterial == kMatLantern) color = mix(color, inColor * vec3(0.42, 0.29, 0.20), 0.94 * f.moonDir.w * inParams.z); // its own lamp hangs inside: do not light it again
     if (inMaterial == kMatLamp) color += inColor * 4.5 * f.moonDir.w * inParams.z;
+    if (inParams.x >= 64.0) { // kPlanned, kForbidden (world/Props.hpp): chalk lines wander over what is not there yet
+        bool fits = inParams.x < 128.0;
+        vec3 ink = (fits ? vec3(0.16, 0.62, 0.58) : vec3(0.85, 0.12, 0.07)) * (0.25 + 0.75 * (1.0 - f.moonDir.w));
+        float line = smoothstep(0.80, 0.92, abs(fract((P.x + P.y + P.z) * 0.9 - 0.25 * f.cameraPos.w) * 2.0 - 1.0));
+        float edge = pow(1.0 - abs(dot(N, V)), 2.0);
+        color = mix(color, ink * (0.45 + 0.75 * edge + 0.55 * line), fits ? 0.62 : 0.74);
+    }
     outColor = vec4(color, 1.0);
 }

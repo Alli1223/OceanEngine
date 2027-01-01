@@ -72,6 +72,8 @@ struct TenderAction {
     uint8_t point = 0; // tie point; Lower, Raise, Hoist: davit; ClimbDown: ladder
 };
 std::optional<TenderAction> reachableTender(const PlayerState& player, std::span<const BoatState> boats, bool chosen = false); // chosen: even if a station is nearer
+// Under the davits she can be hoisted, which is what reachableTender() says, but her rope can be cast off as well.
+std::optional<TenderAction> reachableRope(const PlayerState& player, std::span<const BoatState> boats);
 // On a ship, a mooring line within reach comes before a rope to a boat.
 bool yieldsToMooring(const TenderAction& action, const PlayerState& player);
 void applyTender(std::span<BoatState> boats, const TenderAction& action);

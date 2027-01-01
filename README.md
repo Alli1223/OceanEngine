@@ -13,6 +13,9 @@ The game needs Vulkan 1.3 and a C++23 compiler:
     cmake --preset release && cmake --build --preset release
     build/release/bin/fairwinds
 
+Or `make run`, which builds what has changed and starts the game. Options go in `ARGS`:
+`make run ARGS="--host --ship royal-clipper"`.
+
 It starts with a menu: join a server, or host a game on this computer (`--host` does that
 at once). Esc opens the menu while playing. The player's name, the latest servers and
 what is chosen under Settings are kept in `~/.config/fairwinds/menu.conf`, or on Windows in
@@ -50,6 +53,26 @@ publishes the release if all of it passes:
     git tag v0.2.0 && git push origin v0.2.0
 
 A tag with a hyphen, such as `v0.2.0-beta1`, makes a pre-release.
+
+## Ships of your own
+
+"Your ships" in the title menu is where you design ships. "Design a new ship" takes you to a quiet
+bay with nothing to do but furnish her: choose which ship (the "Royal Clipper, unfurnished" has the most
+empty rooms), then press B aboard. Every piece of furniture is there, and free. In the pause menu, "Save
+your design" keeps her on this computer under a name, and can empty or furnish the whole ship at once.
+You can also save the ship of any game you are in, as she is furnished now.
+
+Bring her to any game, your own or somebody else's: in the pause menu, "Your ships", "Bring her". She
+drops anchor near the others and you go aboard; everybody sees her as you furnished her, and can sail her.
+Whoever is asked to choose the first ship finds their designs in that list as well.
+
+- Brought ships stay in the world, and are saved with it. Bring the same design again and you go back
+  aboard; if you have changed it at home since, she is refitted.
+- There is room for six in one game. After that, an empty one of your own, or of somebody who has left,
+  makes way for the next.
+- What comes with a brought ship can be moved about and put in the store, but not sold.
+- The files are in `~/.local/share/fairwinds/ships` (`%APPDATA%\Fairwinds\ships` on Windows), one `.ship`
+  for each. They can be copied and given to others.
 
 ## Saved worlds
 
@@ -130,7 +153,8 @@ Good to know:
 - While nobody is there, time stands still and the server sleeps; it wakes when somebody joins.
 - In a new world the first player to join chooses the ship at the pier; the others see who is
   choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
-  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon` or `great-britain` in the settings nobody is asked.
+  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon`,
+  `great-britain`, `royal-clipper` or `royal-clipper-bare` in the settings nobody is asked.
 - The world starts at a harbour town of 50 houses. `--world size=210` makes it a village.
 - The world is made from the settings. What the crew has changed is saved: see below.
 
@@ -197,12 +221,14 @@ anchor nearby. The host can change ships in the menu.
 | `war-galleon` | the galleon with ten cannons, see [Cannons and shots](#cannons-and-shots) |
 | `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
 | `great-britain` | the SS Great Britain of 1843: an iron ship 98 m long, three times the galleon, with four masts and a funnel. Four decks from end to end: ten staterooms, dining and promenade saloon, library, galley, second class, steerage, baths, engine room and holds, some 500 pieces of furniture |
+| `royal-clipper`, `royal-clipper-bare` | Royal Clipper: as long as the SS Great Britain, white with a dark blue band, five masts of square sails and three pools on the sun deck. Inside, an atrium three decks high with a glass pool floor for a ceiling, piano bar, library, observation lounge, eighteen cabins, dining room, a lounge with ports under the water, and galley. Or the same ship with empty rooms, to furnish yourself: see [Ships of your own](#ships-of-your-own) |
 
 **Rowing boats.** Each crew has one on a rope behind their ship; the SS Great Britain carries four in
 davits instead. F does all of it:
 
 - in the boat, amidships: take the oars (W / S, A / D). Two can row, and are faster for it
-- in the bow: make the rope fast to a ship nearby, cast it off, or have the boat hoisted into free davits
+- in the bow: make the rope fast to a ship nearby, cast it off, or have the boat hoisted into free davits.
+  Under the davits both are in the list: choose with the mouse wheel
 - at the stern of a ship: throw a rope to a loose boat, or cast one off
 - at the gap in the rail above a ladder: bring the boat there, then climb down into her. To get back
   aboard, walk against the ladder
@@ -226,7 +252,7 @@ at either end; the others have a beach with landing stages. Laid out in `world/V
 to the square. For gold one gets there (F at the counter):
 
 - up to three more rowing boats, and for all of the crew's own: better oars, a coppered bottom, a deeper
-  keel, a lantern in the bow, a coat of paint
+  keel, a lantern in the bow, diving helmets, a coat of paint
 - for the ship: another steering wheel, the colour of the sails, a pattern on them and its colour, flags, and
   the light of her lanterns
 
@@ -240,6 +266,102 @@ hangs from a yard. To look at one from outside, or from a spot aboard:
 
     fairwinds --host --ship junk --at-anchor --camera 9 --ship-angle 60
     fairwinds --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
+
+## Food, wood and the manifest
+
+Every ship carries food for the crew and wood for repairs, and sets out half full. Both are kept on shelves
+in her stockpile room (on the sloop in a locker on deck), which fill and empty with what there is.
+The manifest, a board at the mast near the crew board, lists it with everything else aboard (F). So do the shelves.
+
+- Nailing planks over a hole takes a plank for each of its sizes. Without wood scraps do as well, three times as slowly.
+- The crew eats cooked fish first, then from the stores. You can have a bite as well, at the manifest.
+- Merchants sell both, on top of their list of goods. Crates of fruit, vegetables or cheese, cooked food, timber and planks can go into the stores too:
+  carry them to the shelves (F), or send them there from the hold on the manifest.
+
+How much a ship holds is `stockpile` in her `BoatType`; lots and prices are in `engine/src/engine/items/Stores.cpp`.
+To look: `--show manifest`, `manifest-board` or `stores`, with `--ship`.
+
+## Hired hands
+
+Every harbour town has a job board on the square, opposite the merchant (F). Four people look for a
+ship there, others every day; one pays once to hire them, and lets them go at the same board. A
+ship has room for up to eight, and they are kept with the saved world.
+
+The crew board aboard shows who does what (F). A word with somebody face to face does the same.
+
+| Task | What they do |
+|---|---|
+| Time off | wander about the ship, sit down with the others, sleep at night |
+| Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there, on the side of the island that is marked. To a port they go alongside: click its anchor on the chart |
+| Sails | set the sails when the ship is free, trim them, furl them at anchor |
+| Fish and cook | catch fish into the fish chest, cook what is in there, and fill the ice box, from which the crew eats before it touches the stores |
+| Lookout | climb to the crow's nest and call out islands, ships, whales and storms |
+| Carpenter | nail planks over holes, man the pump or bail. In an emergency whoever has time off helps |
+| Gunner | load the cannons of a war galleon and fire a broadside where you look (K) |
+| Shore party | come ashore with you, gather, help to dig, and carry chests and goods aboard |
+| Trader's mate | in harbour: bring aboard what you have bought, and sell what fetches a good price there |
+
+There are eight characters, from the sunny one to the rascal. Each is good at other things, talks
+differently and gets into trouble more or less often: more when hungry or unhappy. Tell them off, and
+if that does not help there is the plank. It is only for those who have been told off or caught, and only out at sea.
+Whoever walked it washes up on the nearest beach, sorry or furious, and can be taken back there. Left
+alone, they turn up at the job boards, where the angry ones make new hands dearer.
+
+- They get better at what they do: up to five stars for each task.
+- Some are friends and some can't stand each other, which everybody's mood shows. They chat, quarrel and sulk.
+- Each has a bunk with a few things of their own; on the SS Great Britain, which has the room, a cabin.
+- They get tired. Worn out, or with nothing to eat for long, they go there and don't work until that is better.
+  Only whoever fishes and cooks goes on, and a leak gets everybody up. A navigator takes in the sails first.
+- From a quarter past five to seven they have dinner together at the table below. Whoever steers stays at
+  the wheel and is brought a plate.
+- In the evening somebody plays the concertina and the others dance.
+- Now and then somebody has a wish: another kind of island, their family's village, whales, a treasure.
+- A share of the gold you earn is theirs. Pay it out at the crew board, where you also choose what they wear.
+- A crew of three or more that is unhappy for long takes the ship and sails to the nearest village. Pay
+  them, praise them and feed them to get her back.
+
+Characters, tasks and prices are tables in `engine/src/engine/crew/Crew.cpp`, what they say is in
+`CrewTalk.cpp` and what they do in `CrewMind.cpp`, `CrewWork.cpp` and `CrewLife.cpp`, on the server. To try it out:
+
+    fairwinds --host --ship galleon --hire navigate,sails,galley,lookout,relax
+    fairwinds --host --ship galleon --at-anchor --hire trouble,plank
+    fairwinds --host --ship war-galleon --at-anchor --hire gunner,gunner,carpenter
+    fairwinds --host --ship galleon --at-anchor --time 19.3 --hire relax,relax,relax
+    fairwinds --host --ship galleon --at-anchor --hire sails,relax,mutiny
+
+## Life of the sea
+
+Humpback whales and dolphins live in the deep water between the islands, orcas near the snowy
+ones. They follow from the world and the clock, so everybody sees the same and nothing is sent.
+
+- Whales breathe a few times in a row and go down again; humpbacks show their tails as they do.
+  Now and then one leaps. They stay below while a ship is above them. Calling out (the lookout)
+  when they are up tells the crew: "There she blows!"
+- Dolphins travel in groups, and now and then some ride the bow wave of a ship under way by day.
+- Around tropical islands there are turtles, which come up for air and crawl up the beaches at
+  night, and manta rays.
+- Under water one hears the whales sing.
+- `SeaLife.cpp` has a row for every kind of the open sea; those that keep to an island are in its
+  `wildlife`. `--watch whales`, `orcas` or `pod` shows the nearest; `whales@20,3,-100` from 20 m
+  away, 3 m up and 100 degrees round from ahead.
+
+## Diving
+
+Left Ctrl dives. Under water one swims where one looks, Space goes up and Left Ctrl down. A breath
+lasts 45 seconds; the harbour master sells diving helmets for the crew, with which it lasts 150.
+Whoever has none left is carried up, and pulled out by the crew if that takes too long. What they
+carried floats.
+
+- Around more than half of the islands lies a wreck. Those in shallower water still show the top
+  of the mast. The chest is under what is left of the deck.
+- Hollow rocks stand off about half of the islands. The way in is under water, on the side of the
+  open sea; inside there is air, and a chest by the light of crystals.
+- Some treasure maps lead there: the X is out in the water. A chest that has been brought up is
+  gone for good, for everybody, and the saved world knows it.
+- Near the start there is always one of each. `--dive wreck` and `--dive cave` swim in by
+  themselves; with `:helmet` the crew has helmets. `--watch place:wreck@13,5,70` shows it.
+- The places follow from the world alone (`Undersea.cpp`; meshes in `Sunken.cpp`). Trading ships
+  sail round the rocks. The view from below is in `composite.frag`.
 
 ## Trading ships
 
@@ -258,6 +380,110 @@ one pier, larger ones and towns two, harbour towns three, where the bay is wide 
   `items/CrewView.cpp`. To look at one: `fairwinds --host --watch trader-at-pier` (or `trader`,
   `trader-at-sea`, `trader-waiting`).
 
+## An island of your own
+
+Islands where nobody lives can be claimed: stand on one, press B, choose a place and click. For gold the
+crew gets a main building (a small land office to begin with), a stockyard next to it and a stock board, with a little timber and stone.
+
+- **Materials.** The axe (0) fells trees and the pickaxe (-) breaks up rocks, on any island; hold the button.
+  Carry what falls to the ship and press X to stow it. Trees and rocks grow back after two and a half days.
+  At home, "Unload the ship" on the stock board brings all goods ashore, or carry them to the yard yourself (F).
+- **Wagons.** One lies in the ship's store. Take it by the handle (F), and it goes before you: F loads what lies
+  about, up to what it holds, and unloads it at the stockyard; aboard, X puts the load into the store; a merchant
+  buys all of it at once. The book on the table in the main building has more to order: a hand barrow, a freight
+  wagon on four wheels, a lantern wagon, a festival wagon with a canopy. A wagon is a row in `wagonTypes()`
+  (`engine/src/engine/items/ItemType.cpp`): its mesh, its load and its lamps follow from it.
+- **The main building** can be made larger (small, medium, large) or given another style (logs, stone, whitewash,
+  paper and tiles), from the same book. Its rooms are nearly empty, to be furnished. Furniture stays where it is
+  in another style, and goes to the yard for another size. Styles: `engine/src/engine/world/houses/Offices.cpp`.
+- **Ready-made harbours** come first in the Harbour group of the plans: from a fishing jetty to a grand harbour for
+  six ships. They turn to the sea by themselves and dig it deep enough, and once they stand every section, crane
+  and lamp can be moved or taken down by itself. A plan is a list of pieces: `engine/src/engine/homestead/HarbourPlan.cpp`.
+- **The plans** on the table in the main building (F) open creator mode: the view flies over the island (WASD,
+  Space / Ctrl, hold the right button to look), and one can build, move, take down, clear trees and shape the
+  land. Raise, lower, level and smooth work under the sea as well, so a harbour can be dug.
+- **A berth** is a pier with six sections in a row that have five metres of water beside them.
+- **Trading ships** call where there is a berth and business. The stock board says for every kind of goods
+  whether they leave it, buy what is over a number, or bring some until there are enough. Their people carry
+  it between the ship and the yard, crate by crate, and the gold follows each crate.
+- **Farming.** Fields are in the plans under Farm, and join on to each other. F on an empty one opens the seeds;
+  the watering can (=) is filled at a rain barrel, a well or a pond, and waters the field in front (hold the
+  button). Crops grow while the soil is wet and wait when it is dry; rain waters everything. F harvests what is
+  ripe, into crates to carry, or straight into the yard if a hand cart stands within 25 metres.
+  Tea and fire peppers bear again. The crops are a table too: `engine/src/engine/homestead/Crop.cpp`.
+- Nurseries, vegetable patches and beehives fill the yard slowly by themselves.
+- **Crafting and cooking.** A stove, a millstone, an anvil, a loom (they come with the houses) or a saw bench (in the
+  plans under Workshops): F there opens what can be made. What it takes comes out of the yard, and what is made goes
+  into it: wheat to flour, flour to bread and pies, vegetables to stew, timber to planks, planks to furniture, iron to
+  tools, wool to sailcloth. Order one, several, or as many as there can be. It goes on for as long as somebody works
+  there. Made things are worth more than what went in; a meal can be carried along and eaten (Z), by everybody near.
+  A recipe is a row in `engine/src/engine/homestead/Recipe.cpp`.
+- **Animals.** A hen run or a paddock (in the plans under Farm); at its trough, F shows who lives there, and buys,
+  sells and feeds. Hens lay eggs into the nests, goats and cows give milk, sheep are shorn. They want wheat, vegetables
+  or what else the yard has every twenty minutes, and give more to somebody they are fond of: stroke them (F). Two
+  that are happy have a young one if there is room. A herder does all of this by day. Eggs and milk make omelettes,
+  pancakes and cheese. An animal is a row in `livestock()` (`engine/src/engine/homestead/Livestock.cpp`), and where
+  each of them walks follows from the time, so nothing is sent for it.
+- **Villagers** come over the sea when a house has a free bed, one after the other, five in a camp and up to twenty-four in a port. They sleep at
+  night, eat from the yard (rather a meal than raw carrots) and work by day: farmer, woodcutter, quarry worker, fisher,
+  porter, cook, crafter, herder. F on one of them is a word with them and another trade; the stock board lists all of them, and
+  the orders at every workshop. With food, a bed and a pretty village they are happier, and quicker. A farmer pays for
+  the seed when sowing again. Who they are is in `engine/src/engine/homestead/Settler.cpp`, what they do next in
+  `HomesteadPeople.cpp`: the server plans one errand after the other, and everybody works out from the errand and the
+  time where they are.
+
+- **The town** grows from a camp to a hamlet, a village, a harbour town and a port. The stock board has a page for it: what
+  the next stage asks for (people, a good mood, food, goods made there, a building or two), what the villagers wish for,
+  and a button to hold the feast that makes it larger. Useful buildings wait for their stage; homes, paths, flowers,
+  lamps and furniture never do, and "Plans: everything" opens all of it at any time. Nothing is lost by being away.
+  Stages, wishes, people and prices: `engine/src/engine/homestead/Town.cpp`.
+- **What the buildings do.** A tavern has a job board with practised hands, and a round for everybody brings a rumour of
+  treasure once a day. A shipyard sells what a harbour master does and mends ships at the pier. In a school's town
+  everybody works quicker. A lighthouse brings more trading ships. Market stalls and a museum earn gold every morning.
+- **People with a story** come once something draws them there, and ask for something out of the yard (F on them).
+  Who gets it gives something back: a skill, or a plan that nobody else has.
+- **Fame.** Traders pay more for what an island has sold most of. Goods one island sells and another asks for
+  are taken across every morning.
+- **Rare plans** are found with treasure, or given by villages that trust the crew.
+- **Great works** (a great lighthouse, a cathedral) are put down for a little gold and built in three steps with what
+  anybody brings into the yard: "Give what there is" on the town's page.
+- **Paths**: stepping stones, paving, gravel, planks, each as a sparse one with grass between and as one that covers the
+  ground. Hold the button and draw: every piece goes on from the end of the last and lies as the ground does.
+- **Quays** of stone or wood are blocks of four by four metres from the sea bed up to the height of the piers. They join on
+  to each other and to piers on all sides, and the beach is cut and filled to meet them. Bollards and ladders come by
+  themselves; there are steps down to the water. Trading ships still want a pier with a berth, which can start on a quay.
+
+The crew can have three islands. They are saved with the world, and everybody on the server builds together.
+
+What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
+cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every
+house in `houseTypes()` and every piece of floor furniture that is for sale gets its row by itself. Pictures:
+`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing`, `land-hens`, `land-paddock`, `land-animals`, `land-pets`, `land-food`, `land-town`, `land-paths`, `land-quay`, `land-built-cathedral@2` and others).
+
+### Cats and dogs
+
+Merchants sell three cats and three dogs. F strokes one, calls it to come along or tells it to stay, or takes it up in
+your arms. A pet that comes along follows ashore, over fences and aboard; crews with one aboard are more cheerful, and a
+dog leads to buried treasure within thirty metres of it if you are looking for some. They are rows in `petTypes()`
+(`engine/src/engine/items/Pet.cpp`).
+
+## Music and gestures
+
+Merchants sell a concertina, a fiddle, a tin whistle and a hand drum. With one in your arms, click to play and click again
+to stop; T chooses the tune. Whoever starts within 13 metres of somebody who plays joins in on their own part, in time, and
+another tune takes the whole band along. With empty hands, T opens a ring of gestures: wave, point, cheer, clap, bow,
+laugh, dance, a hornpipe, think, sit down.
+
+People nearby clap, sway and dance, and wave back. Villagers on their way stop to listen, and toss a coin now and then: 60
+gold a day in one village, twice that at a festival. A crew with music aboard is more cheerful and dawdles less, dogs howl
+along, animals grow fond of it, and villagers of your own like it. Build them a bandstand (in the plans under Garden), and
+in the evening they play and dance there.
+
+The server only says who does what since when; everybody works out from the clock where in the tune that is. Tables are in
+`engine/src/engine/items/Music.cpp` (tunes, instruments, gestures), notes in `engine/src/engine/audio/Scores.cpp`, and what
+an instrument sounds like in `engine/src/engine/audio/sounds/Shanties.cpp`. Pictures: `--show gestures`, `tunes`, `busking`,
+`land-dance` or `emote0` to `emote9` with `--host`, and `--muster band` or `--muster gestures:SECONDS:DEGREES` without.
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`
@@ -266,9 +492,9 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1).
 
 `fairwinds --show PAGE` opens one screen at once: `title`, `worlds`, `join`, `connecting`, `pause`,
-`settings`, `trade`, `deliveries`, `shop`, `store`, `chart` or `ship` (the choice of a ship).
+`settings`, `trade`, `deliveries`, `shop`, `store`, `chart`, `ship` (the choice of a ship), `ships` (your own), `shipyard` or `shipyard-store` (designing one).
 
-`creator` and `barber` show the two places where players change how they look.
+`crew`, `crew-talk` and `jobs` show the hired hands' screens; `creator` and `barber` the two places where players change how they look.
 
 The fonts, Berkshire Swash and Overlock, are under the SIL Open Font License; the licences are
 beside them in `assets/fonts`.
@@ -314,8 +540,8 @@ To look at the work:
 
 ### Fishing
 
-Every ship has a rack of rods and a fish chest near the stern; both can be moved like other
-furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
+Every ship has a rack of rods near the stern, and a fish chest in the galley beside the ice box (on the
+sloop, which has none, on deck); all of them can be moved like other furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
 let go. When the bobber goes under, click to strike. Hold to wind the line in, let go before it
 snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
 fish from the stern: elsewhere the line gets under the hull.

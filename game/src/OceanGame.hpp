@@ -7,10 +7,20 @@
 #include "FurniturePanel.hpp"
 #include "CharacterStage.hpp"
 #include "BookPanel.hpp"
+#include "BuildMode.hpp"
 #include "ChartPanel.hpp"
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
+#include "CrewPanel.hpp"
+#include "ManifestPanel.hpp"
+#include "EstatePanel.hpp"
+#include "OfficePanel.hpp"
+#include "LivestockPanel.hpp"
+#include "GestureWheel.hpp"
+#include "SeedPanel.hpp"
+#include "CraftPanel.hpp"
+#include "VillagerPanel.hpp"
 #include "HarbourPanel.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
@@ -35,6 +45,7 @@
 #include <engine/render/WorldRenderer.hpp>
 #include <engine/world/DayNightCycle.hpp>
 #include <engine/world/Fauna.hpp>
+#include <engine/world/SeaLifeView.hpp>
 #include <engine/world/WorldGenerator.hpp>
 #include <engine/world/WorldStreamer.hpp>
 
@@ -98,8 +109,11 @@ struct LaunchOptions : SessionOptions {
     std::string rod;          // host: our player has this rod, or "all": one of everything for the crew
     std::string fish;         // host: this kind takes the bait next, and our player fishes for it by themselves, at the stern; "all" fills the book
     bool finds = false;       // host: some of everything that can be gathered in the basket
+    bool helmets = false;     // host: the crew has diving helmets ("--dive wreck:helmet")
+    std::string dive;         // host: our player swims into the "wreck" or the "cave" at home
     std::string gather;       // host: our player stands in front of one of these (FindType::id), at home
     std::string weapon;       // host: every weapon with its upgrades and ammunition in the chest, and this one in hand; "musket:fire", "longbow:aim" and "pistol:load" show it at work
+    std::vector<std::string> hire; // host: hands aboard from the start: their tasks (crewTask().id), "plank" for one who has to walk it, "trouble" for one up to no good
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
     bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
     std::string muster;       // free camera: a row of people, each with another weapon: "rest", "aim", "fire:0.1", "load:0.5:30", how far they are with it and turned how many degrees
@@ -128,7 +142,9 @@ protected:
 private:
     void host();                           // as the command line says; only kept with --save-file
     void hostWorld(const Menu::Choice& world); // from the menu
-    bool serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name);
+    bool serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name, const std::optional<ocean::ShipDesign>& design = {});
+    void designShip(const std::optional<ocean::ShipDesign>& design); // none: a new one
+    std::pair<const ocean::BoatState*, const ocean::FittedBoat*> shipToSave() const; // nothing if we are aboard of none
     void stopServing();                    // after a last save
     void join(const std::string& address); // as a guest; looks the address up in the background
     void connectTo(const ocean::NetAddress& server);
@@ -146,6 +162,7 @@ private:
     void meet();           // LaunchOptions::meet
     void showLooks(float dt); // whoever is being dressed, in front of the camera
     void goGathering(ocean::PlayerControls& controls); // LaunchOptions::gather
+    void goDiving(ocean::PlayerControls& controls);    // LaunchOptions::dive
     void showAtOnce();     // LaunchOptions::show
     void pushConfig();     // host: changed settings, for everybody
     void followSession();  // takes over what the server says
@@ -174,6 +191,7 @@ private:
     void drawSoundSettings();
     void drawAdventureSettings();
     void fillStore();
+    void hireAnybody();
     void holeShip(int size);
     std::vector<ocean::Shot> salvo(float age) const; // LaunchOptions::salvo
     void handOut(uint8_t type); // host: an item at the feet of our player
@@ -186,6 +204,7 @@ private:
     std::vector<std::unique_ptr<ocean::GameClient>> m_crew; // LaunchOptions::crew
     ocean::BoatView m_boatView;
     ocean::ShotView m_shotView;
+    ocean::SeaLifeView m_seaLife;
     ocean::Appearance m_look = ocean::Appearance::ordinary(); // of the player: chosen in the menu, or at a barber's
     std::optional<CharacterStage> m_stage; // LaunchOptions::stage
     size_t m_staged = 0;
@@ -215,9 +234,32 @@ private:
     BookPanel m_book;
     std::optional<ocean::FindSpot> m_gatherAt;
     int m_gatherStep = 0;
+    std::optional<ocean::SunkenSite> m_diveAt;
+    size_t m_diveStep = 0;
+    int m_diveWait = 0;
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
+    CrewPanel m_crewPanel;
+    ManifestPanel m_manifest;
+    BuildMode m_build; // claiming an island, and creator mode
+    EstatePanel m_estate;
+    OfficePanel m_office;
+    SeedPanel m_seeds;
+    GestureWheel m_wheel;
+    LivestockPanel m_livestock;
+    CraftPanel m_craft;
+    VillagerPanel m_villager;
+    void settlers();
+    std::vector<ocean::ItemView::Person> m_settlers;    // villagers of their own, near enough to be seen
+    std::optional<ocean::AdventureState> m_scene;       // everything there is to see, with what these have in their hands
+    bool showLand();   // LaunchOptions::show: on an island of one's own
+    int m_landWait = 0;
+    glm::vec2 m_showField{0.0f};
+    std::optional<ocean::Workplace> m_showBench;
+    std::optional<ocean::Built> m_showPen;
+    uint8_t m_showWho = 0;
+    std::optional<LandOrder> m_landOrder; // what goes with m_order
     WeaponSight m_sight;
     uint8_t m_weapon = 0; // in hand, with Tool::Weapon
     std::string m_drill;  // what our player does with it by themselves (LaunchOptions::weapon)

@@ -28,6 +28,8 @@ private:
     uint8_t m_use = 0;
     int8_t m_station = -1;
     float m_left = 0.0f, m_yaw = 0.0f; // seconds the view still turns by itself; where they face
+    bool m_performs = false;
+    ViewMode m_inside = ViewMode::FirstPerson;
     ViewMode m_before = ViewMode::FirstPerson, m_liked = ViewMode::ThirdPerson;
 };
 struct Following { // kept between frames

@@ -87,7 +87,30 @@ const Island* islandAt(const std::vector<Island>& islands, glm::vec2 p) {
     return best;
 }
 
-IslandLayout layoutIsland(const WorldGenerator& world, const Island& island) {
+Raw rawOf(PropKind kind) {
+    using K = PropKind;
+    switch (kind) {
+    case K::Palm0: case K::Palm1: case K::Palm2: case K::Kapok: case K::JungleTree: case K::Mangrove: case K::Bamboo: case K::TallBamboo:
+    case K::Oak: case K::Beech: case K::Birch: case K::Maple: case K::Pine: case K::Spruce: case K::Fir: case K::DeadTree:
+    case K::CherryTree: case K::WeepingCherry: case K::RedMaple: case K::Cedar: case K::Log: return Raw::Timber;
+    case K::Rock0: case K::Rock1: case K::Boulder: case K::Basalt: return Raw::Stone;
+    default: return Raw::None;
+    }
+}
+
+std::shared_ptr<const IslandLayout> withBuilt(std::shared_ptr<const IslandLayout> made, const std::shared_ptr<const IslandLayout>& built) {
+    if (!built) return made;
+    auto both = std::make_shared<IslandLayout>(*made);
+    const auto add = [](auto& to, const auto& from) { to.insert(to.end(), from.begin(), from.end()); };
+    if (!both->berth) both->berth = built->berth;
+    if (built->jobBoard) both->jobBoard = built->jobBoard;
+    add(both->berths, built->berths), add(both->piers, built->piers), add(both->boats, built->boats), add(both->people, built->people), add(both->hives, built->hives);
+    add(both->props, built->props), add(both->lights, built->lights), add(both->clearings, built->clearings), add(both->furniture, built->furniture);
+    return both;
+}
+
+IslandLayout layoutIsland(const WorldGenerator& today, const Island& island) {
+    const WorldGenerator& world = today.asMade();
     IslandLayout layout;
     const WorldParams& params = world.params();
     const IslandType& type = world.type(island);
@@ -107,6 +130,16 @@ IslandLayout layoutIsland(const WorldGenerator& world, const Island& island) {
     if (type.snow) // on roofs, benches and piers; not on what stands in the houses, or on smoke
         for (PlacedProp& prop : layout.props)
             if (prop.kind != PropKind::ChimneySmoke && prop.kind != PropKind::Campfire && prop.kind != PropKind::HotSpring && prop.kind != PropKind::Steam && !houseType(static_cast<PropKind>(static_cast<uint16_t>(prop.kind) - 1))) prop.instance.params.x += kSnowed;
+    layout.sunken = sunkenSites(world, island);
+    for (const SunkenSite& site : layout.sunken) {
+        const bool cave = site.kind == SunkenSite::Kind::Cave;
+        layout.props.push_back({cave ? PropKind::SeaCave : PropKind::Wreck, {glm::vec4(site.position, 1.0f), yawQuaternion(site.yaw), glm::vec4(0.5f, 0.0f, 0.0f, 0.0f)}});
+        layout.clearings.push_back({site.position.x, site.position.z, cave ? kCaveReach : 5.5f});
+        if (!cave) continue;
+        for (const glm::vec3 p : {glm::vec3(-4.0f, 1.9f, -5.1f), glm::vec3(4.4f, 1.9f, -4.6f), glm::vec3(5.4f, -2.6f, 2.1f), glm::vec3(-5.2f, -3.0f, 2.8f)}) // its crystals (meshSeaCave)
+            layout.lights.push_back({.position = site.toWorld(p), .radius = 13.0f, .color = {0.25f, 0.80f, 1.0f}, .intensity = 2.6f, .seed = 0.3f * p.x, .dayFactor = 4.2f});
+        layout.lights.push_back({.position = site.toWorld({0.0f, 4.2f, -0.8f}), .radius = 13.0f, .color = {0.80f, 0.95f, 1.0f}, .intensity = 0.6f, .dayFactor = 15.0f}); // daylight from the hole above
+    }
     return layout;
 }
 
@@ -127,6 +160,8 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
     auto inClearing = [&](glm::vec2 p, float margin) {
         return std::any_of(clearings.begin(), clearings.end(), [&](const glm::vec3& c) { return glm::length(p - glm::vec2(c)) < c.z + margin; });
     };
+
+    const auto felled = world.edits().felled();
 
     float lowest = 1e9f, highest = -1e9f;
     for (const float h : heights.heights) {
@@ -211,6 +246,11 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
                     inst.rotation = multiplyQuaternions(quaternionFromTo({0, 1, 0}, glm::mix(glm::vec3(0, 1, 0), n, layer.slopeAlign)), inst.rotation);
                 inst.params = {rng.uniform(), 0.0f, 0.0f, rng.range(0.0f, kTwoPi)};
                 if (type.snow && layer.group != FloraGroup::Marine) inst.params.x += kSnowed;
+                if (!felled->empty() && rawOf(kind) != Raw::None && felled->contains(Felled::keyAt(p))) {
+                    if (rawOf(kind) != Raw::Timber || h < 0.4f || kind == PropKind::Bamboo || kind == PropKind::TallBamboo || kind == PropKind::Log) return;
+                    kind = PropKind::Stump;
+                    inst.positionScale.y = h, inst.positionScale.w = std::clamp(0.8f * scale, 0.5f, 1.3f);
+                }
                 if (type.terrain.crater > 0.0f && layer.group == FloraGroup::Rock && kind != PropKind::Basalt) inst.params.x += kScorched;
                 add(kind, inst);
             });
@@ -220,7 +260,10 @@ void scatterChunk(const WorldGenerator& world, const Heightfield& heights, glm::
     // Villages and landmarks that fall inside this chunk.
     for (const auto& layout : layouts) {
         for (const PlacedProp& prop : layout->props)
-            if (inChunk(prop.instance.positionScale.x, prop.instance.positionScale.z)) add(prop.kind, prop.instance);
+            if (inChunk(prop.instance.positionScale.x, prop.instance.positionScale.z)) {
+                if (!felled->empty() && rawOf(prop.kind) != Raw::None && felled->contains(Felled::keyAt({prop.instance.positionScale.x, prop.instance.positionScale.z}))) continue;
+                add(prop.kind, prop.instance);
+            }
         for (const PointLight& light : layout->lights)
             if (inChunk(light.position.x, light.position.z)) out.lights.push_back(light);
     }

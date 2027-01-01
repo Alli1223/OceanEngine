@@ -66,6 +66,7 @@ const RefitType& refitType(Refit refit) {
         {"copper", "Coppered bottom", "Smooth and clean: she glides faster", 110},
         {"keel", "Deeper keel", "Rolls less in a sea, and turns quicker", 60},
         {"lantern", "Bow lantern", "Lights the way ashore at night", 35},
+        {"helmets", "Diving helmets", "One for everybody: more than three times as long under water", 160},
     }};
     return kTypes[static_cast<size_t>(refit)];
 }

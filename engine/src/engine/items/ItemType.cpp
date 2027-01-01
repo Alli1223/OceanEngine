@@ -1,3 +1,5 @@
+#include "engine/items/Music.hpp"
+#include "engine/items/Pet.hpp"
 #include "engine/items/ItemType.hpp"
 
 #include "engine/core/Assert.hpp"
@@ -6,6 +8,17 @@
 #include <cmath>
 
 namespace ocean {
+
+const std::vector<std::pair<std::string, WagonType>>& wagonTypes() {
+    static const std::vector<std::pair<std::string, WagonType>> all{
+        {"wagon", {.market = true, .about = "Stout, and good for anything."}},
+        {"barrow", {.holds = 6, .price = 25, .market = true, .about = "Small and light: nobody is slower for it.", .half = {0.36f, 0.48f}, .floor = 0.40f, .wheel = 0.27f, .pack = 0.48f, .paint = {0.40f, 0.26f, 0.13f}, .trim = {0.22f, 0.13f, 0.07f}, .wheels = {0.20f, 0.12f, 0.07f}}},
+        {"freight-wagon", {.holds = kMostLoad, .price = 180, .about = "On four wheels: a whole wood in one go.", .half = {0.62f, 1.05f}, .floor = 0.50f, .four = true, .pack = 0.52f, .paint = {0.33f, 0.075f, 0.045f}, .trim = {0.10f, 0.10f, 0.11f}, .wheels = {0.30f, 0.17f, 0.08f}}},
+        {"lantern-wagon", {.holds = 14, .price = 320, .about = "Painted blue and gold, with two lanterns to come home by.", .half = {0.52f, 0.80f}, .paint = {0.045f, 0.105f, 0.27f}, .trim = {0.74f, 0.45f, 0.08f}, .wheels = {0.74f, 0.45f, 0.08f}, .lamps = {{0.56f, 1.52f, 0.84f}, {-0.56f, 1.52f, 0.84f}}}},
+        {"festival-wagon", {.holds = 20, .price = 650, .about = "A canopy, flags and four lanterns: the pride of the island.", .half = {0.62f, 1.00f}, .floor = 0.50f, .four = true, .pack = 0.52f, .paint = {0.50f, 0.07f, 0.09f}, .trim = {0.78f, 0.50f, 0.10f}, .wheels = {0.78f, 0.50f, 0.10f}, .lamps = {{0.60f, 1.52f, 1.0f}, {-0.60f, 1.52f, 1.0f}, {0.60f, 1.52f, -1.0f}, {-0.60f, 1.52f, -1.0f}}, .canopy = true}},
+    };
+    return all;
+}
 
 const std::vector<ItemType>& itemTypes() {
     static const std::vector<ItemType> types = [] {
@@ -16,12 +29,12 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "bottle", .name = "a message in a bottle", .mesh = PropKind::Bottle, .use = ItemUse::Read, .radius = 0.12f, .height = 0.14f, .draught = 0.08f, .carrySpeed = 1.0f, .throwSpeed = 8.0f},
         // Merchandise
         {.id = "rum-keg", .name = "a keg of rum", .mesh = PropKind::RumKeg, .radius = 0.30f, .height = 0.43f, .grip = 0.30f, .draught = 0.3f, .carrySpeed = 0.70f, .throwSpeed = 3.5f, .price = 45, .home = "tropical"},
-        {.id = "fruit-crate", .name = "a crate of fruit", .mesh = PropKind::FruitCrate, .radius = 0.33f, .height = 0.33f, .carrySpeed = 0.80f, .price = 24, .home = "tropical"},
+        {.id = "fruit-crate", .name = "a crate of fruit", .mesh = PropKind::FruitCrate, .radius = 0.33f, .height = 0.33f, .carrySpeed = 0.80f, .price = 24, .home = "tropical", .food = true},
         {.id = "spice-box", .name = "a box of spices", .mesh = PropKind::SpiceBox, .radius = 0.26f, .height = 0.30f, .draught = 0.15f, .carrySpeed = 0.88f, .throwSpeed = 4.8f, .price = 72, .home = "tropical"},
         {.id = "wool-bale", .name = "a bale of wool", .mesh = PropKind::WoolBale, .radius = 0.36f, .height = 0.43f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.78f, .price = 34, .home = "temperate"},
-        {.id = "cheese-box", .name = "a box of cheeses", .mesh = PropKind::CheeseBox, .radius = 0.30f, .height = 0.26f, .carrySpeed = 0.80f, .price = 28, .home = "temperate"},
+        {.id = "cheese-box", .name = "a box of cheeses", .mesh = PropKind::CheeseBox, .radius = 0.30f, .height = 0.26f, .carrySpeed = 0.80f, .price = 28, .home = "temperate", .food = true},
         {.id = "honey-crate", .name = "a crate of honey", .mesh = PropKind::HoneyCrate, .radius = 0.28f, .height = 0.26f, .carrySpeed = 0.82f, .price = 62, .home = "temperate"},
-        {.id = "fish-barrel", .name = "a barrel of salt fish", .mesh = PropKind::FishBarrel, .radius = 0.29f, .height = 0.55f, .draught = 0.35f, .carrySpeed = 0.68f, .throwSpeed = 3.2f, .price = 20},
+        {.id = "fish-barrel", .name = "a barrel of salt fish", .mesh = PropKind::FishBarrel, .radius = 0.29f, .height = 0.55f, .draught = 0.35f, .carrySpeed = 0.68f, .throwSpeed = 3.2f, .price = 20, .food = true},
         {.id = "sailcloth", .name = "a bolt of sailcloth", .mesh = PropKind::Sailcloth, .radius = 0.36f, .height = 0.32f, .grip = 0.45f, .draught = 0.15f, .carrySpeed = 0.80f, .price = 40},
         // Parcels
         {.id = "mail-sack", .name = "a sack of mail", .mesh = PropKind::MailSack, .radius = 0.24f, .height = 0.52f, .grip = 0.5f, .draught = 0.15f, .carrySpeed = 0.90f, .throwSpeed = 5.0f, .parcel = true},
@@ -36,7 +49,42 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "ice-block", .name = "a block of ice", .mesh = PropKind::IceBlock, .radius = 0.30f, .height = 0.38f, .draught = 0.26f, .carrySpeed = 0.70f, .price = 30, .home = "snowy"},
         {.id = "tea-chest", .name = "a chest of tea", .mesh = PropKind::TeaChest, .radius = 0.27f, .height = 0.38f, .draught = 0.15f, .carrySpeed = 0.84f, .price = 58, .home = "cherry"},
         {.id = "silk-rolls", .name = "a bundle of silk", .mesh = PropKind::SilkRolls, .radius = 0.34f, .height = 0.44f, .grip = 0.45f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 76, .home = "cherry"},
+        // What one builds with (homestead/)
+        {.id = "timber", .name = "a bundle of timber", .mesh = PropKind::TimberBundle, .radius = 0.40f, .height = 0.33f, .grip = 0.42f, .draught = 0.18f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 8, .planks = 4},
+        {.id = "stone", .name = "a load of stone", .mesh = PropKind::StoneBlocks, .radius = 0.33f, .height = 0.43f, .grip = 0.55f, .draught = 0.38f, .carrySpeed = 0.66f, .throwSpeed = 2.6f, .price = 10},
+        {.id = "iron", .name = "a chest of ironware", .mesh = PropKind::IronChest, .radius = 0.29f, .height = 0.27f, .grip = 0.40f, .draught = 0.24f, .carrySpeed = 0.70f, .throwSpeed = 3.0f, .price = 32},
+        // What one's own fields give (homestead/Crop.cpp)
+        {.id = "carrot-crate", .name = "a crate of carrots", .mesh = PropKind::CarrotCrate, .radius = 0.33f, .height = 0.30f, .carrySpeed = 0.82f, .price = 16, .food = true},
+        {.id = "cabbage-crate", .name = "a crate of cabbages", .mesh = PropKind::CabbageCrate, .radius = 0.33f, .height = 0.29f, .carrySpeed = 0.82f, .price = 20, .food = true},
+        {.id = "wheat-sheaf", .name = "a sheaf of wheat", .mesh = PropKind::WheatSheaf, .radius = 0.34f, .height = 0.31f, .grip = 0.45f, .draught = 0.10f, .carrySpeed = 0.88f, .throwSpeed = 4.4f, .price = 18},
+        {.id = "sunflower-pail", .name = "a pail of sunflowers", .mesh = PropKind::SunflowerPail, .radius = 0.20f, .height = 0.56f, .draught = 0.12f, .carrySpeed = 0.88f, .price = 30},
+        {.id = "tomato-crate", .name = "a crate of tomatoes", .mesh = PropKind::TomatoCrate, .radius = 0.33f, .height = 0.26f, .carrySpeed = 0.82f, .price = 25, .food = true},
+        {.id = "pumpkin-crate", .name = "a crate of pumpkins", .mesh = PropKind::PumpkinCrate, .radius = 0.33f, .height = 0.36f, .draught = 0.22f, .carrySpeed = 0.74f, .throwSpeed = 3.2f, .price = 34, .food = true},
+        // To bring all that home in: wagonTypes(), in the same order
+        {.id = "wagon", .name = "a wagon", .mesh = PropKind::Wagon, .radius = 0.62f, .height = 0.85f, .grip = 0.95f, .draught = 0.30f, .carrySpeed = 0.92f, .throwSpeed = 0.0f, .wagon = &wagonTypes()[0].second},
+        {.id = "barrow", .name = "a hand barrow", .mesh = PropKind::Barrow, .radius = 0.45f, .height = 0.75f, .grip = 0.95f, .draught = 0.28f, .carrySpeed = 1.0f, .throwSpeed = 0.0f, .wagon = &wagonTypes()[1].second},
+        {.id = "freight-wagon", .name = "a freight wagon", .mesh = PropKind::FreightWagon, .radius = 0.90f, .height = 0.95f, .grip = 0.95f, .draught = 0.34f, .carrySpeed = 0.82f, .throwSpeed = 0.0f, .wagon = &wagonTypes()[2].second},
+        {.id = "lantern-wagon", .name = "a lantern wagon", .mesh = PropKind::LanternWagon, .radius = 0.72f, .height = 0.95f, .grip = 0.95f, .draught = 0.30f, .carrySpeed = 0.94f, .throwSpeed = 0.0f, .wagon = &wagonTypes()[3].second},
+        {.id = "festival-wagon", .name = "a festival wagon", .mesh = PropKind::FestivalWagon, .radius = 0.90f, .height = 1.90f, .grip = 0.95f, .draught = 0.34f, .carrySpeed = 0.90f, .throwSpeed = 0.0f, .wagon = &wagonTypes()[4].second},
+        // What is made there (homestead/Recipe.cpp)
+        {.id = "flour-sack", .name = "a sack of flour", .mesh = PropKind::FlourSack, .radius = 0.25f, .height = 0.50f, .grip = 0.5f, .draught = 0.24f, .carrySpeed = 0.80f, .price = 27},
+        {.id = "bread-basket", .name = "a basket of bread", .mesh = PropKind::BreadBasket, .radius = 0.30f, .height = 0.34f, .draught = 0.10f, .carrySpeed = 0.94f, .throwSpeed = 4.6f, .price = 42, .meal = 240.0f},
+        {.id = "pie-tray", .name = "a tray of pies", .mesh = PropKind::PieTray, .radius = 0.34f, .height = 0.24f, .draught = 0.10f, .carrySpeed = 0.90f, .price = 82, .meal = 360.0f},
+        {.id = "stew-pot", .name = "a pot of stew", .mesh = PropKind::StewPot, .radius = 0.27f, .height = 0.36f, .draught = 0.20f, .carrySpeed = 0.78f, .throwSpeed = 3.0f, .price = 56, .meal = 300.0f},
+        {.id = "fire-stew", .name = "a pot of fire stew", .mesh = PropKind::FireStewPot, .radius = 0.27f, .height = 0.36f, .draught = 0.20f, .carrySpeed = 0.78f, .throwSpeed = 3.0f, .price = 84, .meal = 480.0f},
+        {.id = "honey-cakes", .name = "a plate of honey cakes", .mesh = PropKind::HoneyCakes, .radius = 0.28f, .height = 0.26f, .draught = 0.08f, .carrySpeed = 0.94f, .price = 122, .meal = 420.0f},
+        {.id = "planks", .name = "a stack of planks", .mesh = PropKind::PlankStack, .radius = 0.40f, .height = 0.28f, .grip = 0.42f, .draught = 0.14f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 25, .planks = 10},
+        {.id = "tool-crate", .name = "a crate of tools", .mesh = PropKind::ToolCrate, .radius = 0.33f, .height = 0.40f, .draught = 0.26f, .carrySpeed = 0.72f, .throwSpeed = 3.0f, .price = 72},
+        {.id = "clothes-crate", .name = "a crate of warm clothes", .mesh = PropKind::ClothesCrate, .radius = 0.33f, .height = 0.34f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 145},
+        // From the animals there (homestead/Livestock.hpp), and what is cooked with it
+        {.id = "egg-basket", .name = "a basket of eggs", .mesh = PropKind::EggBasket, .radius = 0.25f, .height = 0.30f, .draught = 0.08f, .carrySpeed = 0.95f, .throwSpeed = 3.0f, .price = 18, .food = true},
+        {.id = "milk-churn", .name = "a churn of milk", .mesh = PropKind::MilkChurn, .radius = 0.21f, .height = 0.54f, .grip = 0.45f, .draught = 0.28f, .carrySpeed = 0.80f, .throwSpeed = 3.0f, .price = 16, .food = true},
+        {.id = "pancakes", .name = "a stack of pancakes", .mesh = PropKind::PancakePlate, .radius = 0.28f, .height = 0.30f, .draught = 0.08f, .carrySpeed = 0.94f, .price = 88, .meal = 420.0f},
+        {.id = "omelette", .name = "an omelette", .mesh = PropKind::OmelettePan, .radius = 0.28f, .height = 0.14f, .draught = 0.08f, .carrySpeed = 0.92f, .price = 52, .meal = 280.0f},
     };
+    for (const auto& [id, pet] : petTypes())
+        list.push_back({.id = id, .name = std::string("a ") + propDef(pet.stands).name, .mesh = pet.sits, .radius = pet.dog ? 0.20f : 0.14f, .height = pet.dog ? 0.55f : 0.36f, .grip = 0.95f, .draught = pet.dog ? 0.30f : 0.17f, .carrySpeed = pet.dog ? 0.85f : 0.97f, .throwSpeed = 0.0f, .pet = &pet});
+    for (const InstrumentType& i : instruments()) list.push_back({.id = std::string(i.id), .name = std::string(i.name), .mesh = i.mesh, .radius = 0.18f, .height = 0.20f, .grip = 0.5f, .draught = 0.06f, .carrySpeed = 0.97f, .throwSpeed = 3.0f, .instrument = &i});
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];
         const glm::vec3 e = furnitureExtent(p.kind, p.variant);
@@ -52,6 +100,10 @@ const std::vector<ItemType>& itemTypes() {
                         .grip = 0.22f, .draught = 0.05f, .carrySpeed = 1.0f - 0.38f * std::min(std::sqrt(kg / 100.0f), 1.0f), .throwSpeed = 6.0f - 2.5f * std::min(std::sqrt(kg / 100.0f), 1.0f), .fish = static_cast<int>(i)}); // slippery
     }
     OCEAN_ASSERT(list.size() < 255, "PlayerState::carrying is a byte");
+    std::vector<std::string_view> ids;
+    for (const ItemType& t : list) ids.push_back(t.id);
+    std::ranges::sort(ids);
+    OCEAN_ASSERT(std::ranges::adjacent_find(ids) == ids.end(), "two kinds of things with one id: saves would mix them up");
     return list;
     }();
     return types;
@@ -72,7 +124,7 @@ uint8_t fishItem(FishKind kind) {
 }
 std::string itemName(uint8_t type, uint16_t worth) {
     const ItemType& t = itemTypes()[type];
-    return t.isFish() ? fishName(t.fishKind(), worth) : t.name;
+    return t.isFish() ? fishName(t.fishKind(), worth) : t.pet && worth ? petName(worth) : t.name;
 }
 
 } // namespace ocean

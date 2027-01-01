@@ -108,6 +108,7 @@ struct FloraLayer {
 enum class Behaviour : uint8_t {
     Circle, // birds wheeling in a flock
     School, // swimming around a point under water
+    Breathe, // the same, but comes up for air now and then
     Hover,  // insects drifting around plants
     Walk,   // wandering and grazing on land
     Leap,   // jumping through the surface offshore
@@ -129,6 +130,7 @@ struct WildlifeSpec {
     Range scale{0.85f, 1.15f};
     float wingRate = 0.0f;         // wing or flipper beats, radians per second (0 = none)
     float bounce = 0.0f;           // walking: hops this high (metres)
+    float lift = 0.0f;             // walking: the middle of its body above the ground (metres)
     bool sideways = false;         // walks like a crab
     bool needsPlants = true;       // absent from barren islands
     float viewDistance = 200.0f;

@@ -125,7 +125,7 @@ void barrel(MeshBuilder& b, vec3 p, float s) {
 
 void meshWell(MeshBuilder& b) {
     const vec3 stone{0.36f, 0.34f, 0.31f}, wood{0.26f, 0.18f, 0.10f};
-    for (int r = 0; r < 3; ++r)
+    for (int r = -2; r < 3; ++r) // two courses in the ground, which may slope
         for (int i = 0; i < 11; ++i) {
             const float a = 2.0f * kPi * (static_cast<float>(i) + 0.5f * static_cast<float>(r % 2)) / 11.0f;
             b.box(aroundY(a, 0.95f, 0.1f + 0.27f * static_cast<float>(r)), {0.27f, 0.13f, 0.14f}, jitterColor(b.rng(), stone, 0.18f),

@@ -40,6 +40,7 @@ struct Berth {
     float arm = 0.0f;          // how far the pier's arm reaches out there, past her side
     bool across = false;       // at the very end of it: deep water both ways
 };
+float mooredFurther(uint16_t type, const Berth& berth); // metres out from the middle of it: a very long ship
 bool fits(uint16_t type, const Berth& berth); // short enough to lie clear of the arm
 // Port side to the pier, all lines on that side made fast, anchor up.
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders);

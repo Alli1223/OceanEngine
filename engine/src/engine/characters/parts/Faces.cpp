@@ -2,7 +2,7 @@
 
 #include <format>
 
-// Heads and what is in them: eyes, brows, noses, mouths, and what is worn on a face.
+// Heads and what is on them: brows, noses, mouths, and what is worn on a face.
 namespace ocean {
 
 using namespace parts;
@@ -19,8 +19,8 @@ Sculpt makeHead(size_t nose) {
     s.ball({0, 1.386f, 0.040f}, {0.112f, 0.094f, 0.116f}, jaw, 0.070f);                                   // jaw
     s.ball({0, 1.316f, 0.114f}, {0.040f, 0.030f, 0.034f}, jaw, 0.045f);                                   // chin
     for (const float x : {-1.0f, 1.0f}) s.ball({0.075f * x, 1.392f, 0.105f}, {0.047f, 0.042f, 0.040f}, head, 0.050f); // cheeks
-    s.ball({0, 1.505f, 0.128f}, {0.105f, 0.026f, 0.032f}, head, 0.045f);                                  // brow
-    for (const float x : {-1.0f, 1.0f}) s.cutBall({body::kEye.x * x, body::kEye.y, body::kEye.z + 0.028f}, {0.043f, 0.034f, 0.020f}, 0.030f); // sockets
+    s.ball({0, 1.505f, 0.122f}, {0.105f, 0.026f, 0.032f}, head, 0.055f);                                  // brow
+    for (const float x : {-1.0f, 1.0f}) s.cutBall({body::kEye.x * x, body::kEye.y, body::kEye.z + 0.040f}, {0.050f, 0.034f, 0.012f}, 0.040f); // sockets; the eyes in them are painted (shaders/include/eyes.glsl)
     const vec3 n{0, 1.420f, 0.176f};
     switch (nose) {
     case 0: s.ball(n, vec3(0.0235f, 0.021f, 0.023f), head, 0.026f); break;
@@ -57,42 +57,6 @@ Sculpt makeHead(size_t nose) {
         return std::min(1.0f, 0.75f * spot({0.088f, 1.398f, 0.128f}, 0.038f) + 0.75f * spot({-0.088f, 1.398f, 0.128f}, 0.038f) + 0.55f * spot({0, 1.418f, 0.196f}, 0.024f) + 0.4f * glm::smoothstep(0.155f, 0.178f, std::abs(p.x)));
     };
     return s;
-}
-
-Bind lid(BodySide s) { return to(sided(J::LidL, s)); }
-
-// Eyelids: caps of a sphere a little larger than the eye. The upper one turns with its joint.
-void lids(PartBuilder& b, float open, float lower, float lash, float slant) {
-    for (const BodySide side : kBothSides) {
-        const vec3 c = bindOf(sided(J::EyeL, side));
-        const float x = sign(side);
-        const vec3 r = vec3(body::kEyeRadius) + vec3(0.0028f, 0.0028f, 0.0030f);
-        auto edge = [&](float u, float height) { // direction of a point on the rim: u from the nose to the temple
-            const float a = glm::mix(-1.42f, 1.42f, u) * x;
-            const float h = glm::radians(height) * std::cos(0.72f * a) + 0.16f * slant * a * x;
-            return vec3(std::sin(a) * std::cos(h), std::sin(h), std::cos(a) * std::cos(h));
-        };
-        b.sheet(18, 8, [&](float u, float v) {
-            const vec3 e = edge(u, open), over = glm::normalize(vec3(0.0f, 1.0f, -0.35f));
-            return c + r * glm::normalize(glm::mix(e, over, std::pow(v, 0.9f)));
-        }, lid(side), {P::Skin, W::Skin, 0.93f});
-        b.sheet(18, 5, [&](float u, float v) { return c + r * glm::normalize(glm::mix(edge(u, lower), vec3(0, -1, -0.2f), v)); }, to(J::Head), {P::Skin, W::Skin, 0.95f});
-        if (b.lod() == 2) continue;
-        std::vector<vec3> line;
-        std::vector<float> width;
-        for (int i = 0; i <= 12; ++i) {
-            const float u = static_cast<float>(i) / 12.0f;
-            line.push_back(c + (r + 0.0006f) * edge(glm::mix(0.06f, 0.97f, u), open));
-            width.push_back(glm::mix(0.0010f, 0.0026f, glm::smoothstep(0.0f, 0.8f, u)) * lash * glm::smoothstep(1.08f, 0.85f, u));
-        }
-        b.tube(line, width, lid(side), {P::Ink, W::Plain}, 6);
-        if (lash > 1.4f)
-            for (int i = 0; i < 4; ++i) {
-                const float u = 0.62f + 0.11f * static_cast<float>(i);
-                const vec3 e = edge(u, open), from = c + r * e, out = glm::normalize(e + vec3(0.55f * x, 0.55f, 0.1f));
-                b.tube({from, from + 0.007f * out, from + 0.0135f * glm::normalize(out + vec3(0, 0.45f, 0))}, {0.0017f, 0.0012f, 0.0004f}, lid(side), {P::Ink, W::Plain}, 5);
-            }
-    }
 }
 
 void brows(PartBuilder& b, float thick, float arch, float slant, float length) {
@@ -180,15 +144,6 @@ vec3 onFace(float x, float y, float out) {
 
 void addFaces(PartList& list) {
     for (size_t n = 0; n < kNoses; ++n) list.push_back({std::format("head/{}", n), [n](PartBuilder& b) { b.sculpt(bareHead(n), 0.0092f); }});
-    list.push_back({"eyes", [](PartBuilder& b) {
-        for (const BodySide s : kBothSides) b.ball(bindOf(sided(J::EyeL, s)), vec3(body::kEyeRadius), to(sided(J::EyeL, s)), {P::White, W::Eye}, 14);
-    }});
-    //                                          upper edge, lower edge, lashes, slant
-    list.push_back({"lids/0", [](PartBuilder& b) { lids(b, 36.0f, -40.0f, 1.0f, 0.0f); }});
-    list.push_back({"lids/1", [](PartBuilder& b) { lids(b, 26.0f, -30.0f, 1.1f, 0.9f); }});
-    list.push_back({"lids/2", [](PartBuilder& b) { lids(b, 13.0f, -34.0f, 1.0f, -0.6f); }});
-    list.push_back({"lids/3", [](PartBuilder& b) { lids(b, 50.0f, -50.0f, 0.9f, 0.0f); }});
-    list.push_back({"lids/4", [](PartBuilder& b) { lids(b, 34.0f, -38.0f, 1.6f, 0.7f); }});
     //                                             thickness, arch, slant, length
     list.push_back({"brows/0", [](PartBuilder& b) { brows(b, 0.0062f, 0.007f, -0.004f, 0.070f); }});
     list.push_back({"brows/1", [](PartBuilder& b) { brows(b, 0.0092f, 0.006f, -0.004f, 0.074f); }});

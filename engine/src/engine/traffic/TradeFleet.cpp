@@ -24,7 +24,6 @@ constexpr float kFirstSeconds = 12.0f; // ... except at the very beginning
 constexpr size_t kHarbours = 10;
 constexpr float kCrateSeconds = 5.0f;  // to carry one aboard or ashore
 constexpr float kPause = 9.0f;         // while goods are carted away, or brought
-constexpr float kWarps = 5.0f;         // metres off her place where she comes to a stop, to be hauled in
 constexpr float kPatience = 240.0f;    // seconds at anchor before she tries another village
 constexpr float kDocile = 8.0f;        // seconds that something is in her way before she goes round it
 
@@ -34,44 +33,6 @@ float wrap(float a) { return std::remainder(a, glm::two_pi<float>()); }
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
 float approach(float from, float to, float most) { return from + std::clamp(to - from, -most, most); }
 
-// A ship from above: a line along her keel, and half her beam round it
-struct Outline {
-    glm::vec2 a{0.0f}, b{0.0f};
-    float radius = 0.0f;
-};
-Outline outline(glm::vec2 at, float heading, uint16_t type) {
-    const BoatModel& m = boatModel(type);
-    const glm::vec2 half = ahead(heading) * std::max(m.halfLength - 0.5f * m.halfBeam, 0.1f);
-    return {at - half, at + half, m.halfBeam};
-}
-Outline outline(const BoatState& b) { return outline(flat(b.position), b.heading(), b.type); }
-
-float pointToLine(glm::vec2 p, glm::vec2 a, glm::vec2 b) {
-    const glm::vec2 ab = b - a;
-    return glm::length(p - a - ab * std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f));
-}
-float gap(const Outline& p, const Outline& q) { // between their sides; < 0 = they touch
-    auto cross = [](glm::vec2 a, glm::vec2 b) { return a.x * b.y - a.y * b.x; };
-    const glm::vec2 u = p.b - p.a, v = q.b - q.a;
-    const bool crossing = cross(u, q.a - p.a) * cross(u, q.b - p.a) < 0.0f && cross(v, p.a - q.a) * cross(v, p.b - q.a) < 0.0f;
-    const float apart = crossing ? 0.0f : std::min({pointToLine(p.a, q.a, q.b), pointToLine(p.b, q.a, q.b), pointToLine(q.a, p.a, p.b), pointToLine(q.b, p.a, p.b)});
-    return apart - p.radius - q.radius;
-}
-
-// Where she lies at a pier: bow to the land, so that she can sail straight in.
-struct Place {
-    glm::vec2 at, abreast, gate; // made fast; off it, where she stops; and outside the piers
-    glm::vec2 basin;             // in the middle of the channel, with room to turn round
-    float heading;
-};
-Place placeAt(const Berth& b, uint16_t type) {
-    const BoatModel& m = boatModel(type);
-    const float off = m.halfBeam + 0.3f, lane = std::max(off + kWarps, b.arm + m.halfBeam + 3.0f);
-    const glm::vec2 edge = flat(b.edge);
-    const glm::vec2 outside = edge + b.sea * (b.head + m.halfLength + 12.0f);
-    return {edge + b.out * off, edge + b.out * lane, outside + b.out * lane, outside + b.out * 4.0f + b.sea * 14.0f, headingOf(-b.sea)};
-}
-
 float cruise(const BoatType& type) { return 0.62f * type.topSpeed; }
 
 } // namespace
@@ -79,7 +40,7 @@ float cruise(const BoatType& type) { return 0.62f * type.topSpeed; }
 void TradeFleet::clear(uint32_t seed) {
     m_rng = Rng(hashCombine(seed, 0x54ade5u));
     for (const Trader& t : m_traders) m_gone.push_back(t.boat.id);
-    m_surveys.clear();
+    m_surveys.clear(), m_anew.clear(), m_private.clear();
     m_near.clear();
     m_traders.clear();
     m_arrivals.clear();
@@ -117,17 +78,32 @@ void TradeFleet::lookAround(const Surroundings& around) {
             if (same == villages.end()) villages.emplace_back(away, island);
             else same->first = std::min(same->first, away);
         }
+    // Ports of the crew's own come first
+    m_private.clear();
+    if (around.store)
+        for (const Island& island : around.store->ports()) {
+            float away = 1e9f;
+            for (const glm::vec2 p : around.people) away = std::min(away, glm::length(island.square - p));
+            if (away < kReach) villages.emplace_back(-1.0f, island), m_private.insert({island.cellX, island.cellZ});
+        }
     std::ranges::sort(villages, {}, [](const auto& v) { return v.first; });
     if (villages.size() > kHarbours) villages.resize(kHarbours);
     m_near.clear();
     for (const auto& [away, island] : villages) {
         const Port port{island.cellX, island.cellZ};
         m_near.push_back(port);
-        if (m_surveys.contains(port)) continue;
+        const uint32_t version = m_private.contains(port) ? around.store->version(port) : 0;
+        if (const auto anew = m_anew.find(port); anew != m_anew.end()) { // not while a ship lies there, or is on her way in or out
+            if (anew->second->done && std::ranges::none_of(m_traders, [&](const Trader& t) { return t.port == port && (t.berth >= 0 || t.inHarbour); })) m_surveys[port] = anew->second, m_anew.erase(anew);
+            continue;
+        }
+        const auto known = m_surveys.find(port);
+        if (known != m_surveys.end() && (known->second->version == version || !known->second->done)) continue;
         const auto layout = around.sim.colliders->layoutSoon(island);
         if (!layout) continue; // next time
         auto survey = std::make_shared<Survey>();
-        m_surveys[port] = survey;
+        survey->version = version;
+        (known == m_surveys.end() ? m_surveys : m_anew)[port] = survey;
         m_jobs.submit([survey, world = around.sim.world, island, layout] {
             survey->harbour = surveyHarbour(*world, island, *layout);
             survey->done = true;
@@ -138,7 +114,7 @@ void TradeFleet::lookAround(const Surroundings& around) {
 // Does no ship lie moored across the way in and out? A very long one at the end of the pier does.
 bool TradeFleet::laneClear(const Harbour& h, int berth, uint16_t type, const Surroundings& around) const {
     const Berth& b = h.berths[static_cast<size_t>(berth)];
-    const Place place = placeAt(b, type);
+    const BerthPlace place = placeAt(b, type);
     const Outline lane{place.abreast, place.gate + b.sea * 18.0f, boatModel(type).halfBeam};
     return std::ranges::none_of(around.boats, [&](const BoatState& o) { return linesTied(o) > 0 && gap(lane, outline(o)) < 1.5f; });
 }
@@ -147,7 +123,7 @@ bool TradeFleet::berthFree(const Harbour& h, int berth, uint16_t type, const Sur
     const Port port{h.cellX, h.cellZ};
     if (std::ranges::any_of(m_traders, [&](const Trader& t) { return t.boat.id != self && t.port == port && t.berth == berth; })) return false;
     if (!laneClear(h, berth, type, around)) return false;
-    const Place place = placeAt(h.berths[static_cast<size_t>(berth)], type);
+    const BerthPlace place = placeAt(h.berths[static_cast<size_t>(berth)], type);
     return std::ranges::none_of(around.boats, [&](const BoatState& b) { return gap(outline(place.at, place.heading, type), outline(b)) < 1.5f; });
 }
 
@@ -179,6 +155,7 @@ uint16_t TradeFleet::pickType() {
 }
 
 uint8_t TradeFleet::pickGood(Port port, const Surroundings& around) {
+    if (privatePort(port)) return 0; // see deal()
     const auto island = around.sim.world->islandInCell(port.first, port.second);
     std::vector<uint8_t> made, any;
     for (size_t i = 0; i < itemTypes().size(); ++i) {
@@ -191,7 +168,7 @@ uint8_t TradeFleet::pickGood(Port port, const Surroundings& around) {
 }
 
 // Another village, preferably near and with nobody waiting there.
-std::optional<TradeFleet::Port> TradeFleet::pickPort(Port from) {
+std::optional<TradeFleet::Port> TradeFleet::pickPort(Port from, const Surroundings& around) {
     const Harbour* here = harbour(from);
     if (!here) return std::nullopt;
     std::vector<std::pair<Port, float>> choice;
@@ -200,7 +177,7 @@ std::optional<TradeFleet::Port> TradeFleet::pickPort(Port from) {
         const Harbour* h = harbour(p);
         const size_t bound = boundFor(p);
         if (p == from || bound >= h->berths.size() + h->roads.size()) continue;
-        const float way = glm::length(h->mouth - here->mouth) / 1000.0f, weight = (bound < h->berths.size() ? 1.0f : 0.35f) / (0.4f + way * way);
+        const float way = glm::length(h->mouth - here->mouth) / 1000.0f, business = !privatePort(p) || !around.store ? 1.0f : around.store->wanted(p).empty() && around.store->forSale(p).second == 0 ? 0.25f : 3.0f * around.store->callsOn(p), weight = business * (bound < h->berths.size() ? 1.0f : 0.35f) / (0.4f + way * way);
         choice.emplace_back(p, weight);
         total += weight;
     }
@@ -265,8 +242,9 @@ void TradeFleet::keepNumbers(int wanted, const Surroundings& around) {
             if (taken || nearest(at) < (early ? 150.0f : kOutOfSight)) return m_age > kFirstSeconds; // later perhaps
             Trader t;
             t.boat.trading.task = TradeTask::Sailing;
-            t.boat.trading.good = pickGood(ports[static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(ports.size()) - 1))], around);
-            t.boat.trading.aboard = static_cast<float>(boatTypes()[a.type].cargo.size());
+            t.boat.type = a.type;
+            chooseCargo(t, a.port, ports[static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(ports.size()) - 1))], around);
+            t.boat.trading.aboard = static_cast<float>(t.cargo);
             t.speed = cruise(boatTypes()[a.type]);
             for (size_t k = i; k < way.size(); ++k) t.legs.push_back({.kind = Leg::Kind::Sail, .to = way[k], .speed = t.speed});
             launch(a.type, at, headingOf(-d), a.port, std::move(t));
@@ -290,8 +268,9 @@ void TradeFleet::keepNumbers(int wanted, const Surroundings& around) {
         const Port port = ports[static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(ports.size()) - 1))];
         const Harbour& h = *harbour(port);
         const auto berth = freeBerth(h, type, around, 0);
+        if (privatePort(port)) return; // there they only call
         if (!berth || busy(port, 0) || (!early && nearest(h.mouth) < kOutOfSight) || boundFor(port) >= h.berths.size()) return; // another time
-        const Place place = placeAt(h.berths[static_cast<size_t>(*berth)], type);
+        const BerthPlace place = placeAt(h.berths[static_cast<size_t>(*berth)], type);
         Trader t;
         t.berth = *berth;
         t.boat.trading.task = TradeTask::Loading;
@@ -299,6 +278,7 @@ void TradeFleet::keepNumbers(int wanted, const Surroundings& around) {
         const auto crates = static_cast<float>(boatTypes()[type].cargo.size());
         t.boat.trading.aboard = std::floor(m_rng.uniform() * crates);
         t.boat.trading.ashore = crates - t.boat.trading.aboard;
+        t.cargo = static_cast<int>(crates);
         launch(type, place.at, place.heading, port, std::move(t));
     }
 }
@@ -314,18 +294,110 @@ std::shared_ptr<TradeFleet::Voyage> TradeFleet::plan(glm::vec2 from, glm::vec2 t
     return voyage;
 }
 
+void TradeFleet::chooseCargo(Trader& t, Port to, Port from, const Surroundings& around) {
+    t.cargo = static_cast<int>(t.boat.spec().cargo.size());
+    if (privatePort(to) && around.store) {
+        if (const auto wanted = around.store->wanted(to); !wanted.empty()) {
+            const auto [type, count] = wanted[static_cast<size_t>(m_rng.rangeInt(0, static_cast<int>(wanted.size()) - 1))];
+            t.boat.trading.good = static_cast<uint8_t>(type + 1), t.cargo = std::min(t.cargo, count);
+            return;
+        }
+        if (around.store->forSale(to).second > 0) { // she comes to fetch something
+            t.boat.trading.good = 0, t.cargo = 0;
+            return;
+        }
+    }
+    t.boat.trading.good = pickGood(from, around);
+}
+
+// Crate by crate, as far as the crew's rules for the yard go and their purse. What is not wanted stays aboard and is
+// sold elsewhere; when the hold is empty she takes something away, however little.
+void TradeFleet::deal(Trader& t, const Surroundings& around, float dt) {
+    Trading& trade = t.boat.trading;
+    const auto crates = static_cast<float>(t.boat.spec().cargo.size());
+    const float walk = dt / kYardSeconds;
+    const auto done = [&] { // nothing (more) to do
+        trade.ashore = 0.0f;
+        around.store->settleUp(t.port);
+        begin(t, TradeTask::Ready);
+    };
+    switch (trade.task) {
+    case TradeTask::Unloading: {
+        // A crate is paid for when it leaves the ship: `aboard` is a whole number just then
+        const float before = trade.aboard;
+        const bool fresh = before - std::floor(before) < 1e-3f;
+        if (before < 1e-3f || trade.good == 0) {
+            trade.aboard = 0.0f;
+            begin(t, TradeTask::Clearing);
+            break;
+        }
+        if (fresh && !around.store->take(t.port, static_cast<uint8_t>(trade.good - 1))) {
+            trade.aboard = std::round(before);
+            if (around.store->forSale(t.port).second > 0) trade.aboard = 0.0f, begin(t, TradeTask::Clearing); // the rest goes below
+            else done();
+            break;
+        }
+        trade.aboard = std::max(before - walk, std::ceil(before - 1e-3f) - 1.0f);
+        if (trade.aboard - std::floor(trade.aboard) < 1e-3f) trade.aboard = std::round(trade.aboard);
+        break;
+    }
+    case TradeTask::Clearing:
+        if (t.clock < 3.0f) break;
+        trade.good = 0;
+        if (const auto [kind, count] = around.store->forSale(t.port); count > 0) trade.good = static_cast<uint8_t>(kind + 1), t.cargo = std::min(count, static_cast<int>(crates));
+        if (trade.good == 0) done();
+        else begin(t, TradeTask::Stocking);
+        break;
+    case TradeTask::Stocking:
+        if (t.clock >= 2.0f) begin(t, TradeTask::Loading);
+        break;
+    case TradeTask::Loading: {
+        const float before = trade.aboard;
+        const bool fresh = before - std::floor(before) < 1e-3f;
+        if (fresh && (before >= static_cast<float>(t.cargo) - 1e-3f || !around.store->give(t.port, static_cast<uint8_t>(trade.good - 1)))) {
+            trade.aboard = std::round(before);
+            done();
+            break;
+        }
+        trade.aboard = std::min(before + walk, std::floor(before + 1e-3f) + 1.0f);
+        if (std::ceil(trade.aboard) - trade.aboard < 1e-3f) trade.aboard = std::round(trade.aboard);
+        break;
+    }
+    default: break;
+    }
+}
+
+void TradeFleet::stranded(Trader& t, const Surroundings& around) {
+    const auto survey = m_surveys.find(t.port);
+    if (survey == m_surveys.end() || !survey->second->done) return;
+    if (!t.next) {
+        float nearest = 1e9f;
+        for (const Port& p : usable())
+            if (const float d = glm::length(harbour(p)->mouth - t.at); p != t.port && d < nearest) nearest = d, t.next = p;
+        if (!t.next) return;
+        t.voyage = plan(t.at, harbour(*t.next)->mouth, {}, around);
+        t.legs.clear(), t.berth = -1, t.inHarbour = false;
+        begin(t, TradeTask::Sailing);
+    } else if (t.voyage && t.voyage->done) {
+        if (t.voyage->way.empty()) return t.next.reset(), t.voyage.reset();
+        t.port = *t.next;
+        for (const glm::vec2 p : t.voyage->way) t.legs.push_back({.kind = Leg::Kind::Sail, .to = p, .speed = cruise(t.boat.spec())});
+        t.next.reset(), t.voyage.reset();
+    } else if (!t.voyage) t.next.reset();
+}
+
 void TradeFleet::begin(Trader& t, TradeTask task) {
     t.boat.trading.task = task;
     t.clock = 0.0f;
 }
 
 void TradeFleet::chooseVoyage(Trader& t, glm::vec2 from, const Surroundings& around) {
-    t.next = pickPort(t.port);
+    t.next = pickPort(t.port, around);
     t.voyage = t.next ? plan(from, harbour(*t.next)->mouth, {}, around) : nullptr;
 }
 
 void TradeFleet::leave(Trader& t, const Harbour& h) {
-    const Place p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
+    const BerthPlace p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
     t.boat.lines = {};
     t.inHarbour = true;
     t.legs = {{.kind = Leg::Kind::Shift, .to = p.abreast, .heading = p.heading, .speed = 0.8f},
@@ -338,7 +410,7 @@ void TradeFleet::leave(Trader& t, const Harbour& h) {
 
 void TradeFleet::enter(Trader& t, const Harbour& h, int berth) {
     const Berth& b = h.berths[static_cast<size_t>(berth)];
-    const Place p = placeAt(b, t.boat.type);
+    const BerthPlace p = placeAt(b, t.boat.type);
     t.berth = berth;
     t.inHarbour = true;
     t.legs = {{.kind = Leg::Kind::Sail, .to = p.gate + b.sea * 18.0f, .speed = 3.2f},
@@ -353,7 +425,7 @@ void TradeFleet::enter(Trader& t, const Harbour& h, int berth) {
 
 // Somebody else was quicker: out again, and back to the queue at its head.
 void TradeFleet::backOut(Trader& t, const Harbour& h) {
-    const Place p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
+    const BerthPlace p = placeAt(h.berths[static_cast<size_t>(t.berth)], t.boat.type);
     const bool inside = t.legs.front().kind == Leg::Kind::Line || t.legs.front().kind == Leg::Kind::Shift || (t.legs.front().kind == Leg::Kind::Sail && t.legs.size() == 3);
     t.berth = -1;
     toRoads(t, h);
@@ -379,12 +451,14 @@ void TradeFleet::toRoads(Trader& t, const Harbour& h) {
 
 void TradeFleet::think(Trader& t, const Surroundings& around, float dt) {
     const Harbour* h = harbour(t.port);
-    if (!h) return;
+    if (!h || (t.berth >= 0 && static_cast<size_t>(t.berth) >= h->berths.size())) return stranded(t, around);
     Trading& trade = t.boat.trading;
     const BoatType& type = t.boat.spec();
-    const auto crates = static_cast<float>(type.cargo.size());
+    const auto crates = static_cast<float>(t.cargo);
     t.clock += dt;
-    switch (trade.task) {
+    const bool dealing = privatePort(t.port) && around.store && trade.task <= TradeTask::Loading;
+    if (dealing) deal(t, around, dt);
+    else switch (trade.task) {
     case TradeTask::Unloading:
         trade.aboard = std::max(trade.aboard - dt / kCrateSeconds, 0.0f);
         trade.ashore = crates - trade.aboard;
@@ -393,7 +467,12 @@ void TradeFleet::think(Trader& t, const Surroundings& around, float dt) {
     case TradeTask::Clearing:
         trade.ashore = std::max(crates * (1.0f - t.clock / kPause), 0.0f);
         if (t.clock < kPause) break;
-        trade.good = pickGood(t.port, around);
+        if (!t.voyage) chooseVoyage(t, h->mouth, around); // that decides what is worth taking there
+        chooseCargo(t, t.next.value_or(t.port), t.port, around);
+        if (trade.good == 0) {
+            begin(t, TradeTask::Ready);
+            break;
+        }
         begin(t, TradeTask::Stocking);
         break;
     case TradeTask::Stocking:
@@ -456,6 +535,7 @@ void TradeFleet::think(Trader& t, const Surroundings& around, float dt) {
     case TradeTask::Entering:
         if (t.legs.empty()) { // alongside
             t.inHarbour = false;
+            t.cargo = static_cast<int>(std::lround(trade.aboard));
             trade.side = glm::dot(h->berths[static_cast<size_t>(t.berth)].out, glm::vec2(std::cos(t.heading), -std::sin(t.heading))) < 0.0f ? 1.0f : -1.0f;
             begin(t, TradeTask::Unloading);
         } else if (!berthFree(*h, t.berth, t.boat.type, around, t.boat.id)) backOut(t, *h);

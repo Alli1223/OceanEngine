@@ -47,9 +47,10 @@ enum class PropKind : uint16_t {
     BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
     JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
     GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
+    RoyalClipperHull, RoyalClipperInterior, RoyalClipperRudder, RoyalClipperCourse, RoyalClipperTopsail,
     RowboatHull, Oar, Davit, BoatLantern,
     WheelBrass, WheelIron, WheelGilded, // instead of ShipWheel (boats/Shipyard.hpp)
-    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
+    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, CrewBoard, ManifestBoard, JobBoard, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
     FishingLine, // a length of it, along +Z: params.z = its length by its thickness
@@ -77,6 +78,35 @@ enum class PropKind : uint16_t {
     // Large harbours
     Warehouse, WarehouseInside, QuayWall, QuayStairs, QuayCrane, CargoStack, NetRack, AnchorPile, HarbourBeacon,
     PierLadder, // on the side of every pier
+    Humpback, Orca, Manta, // life of the sea (SeaLife.hpp)
+    Wreck, SeaCave, DivingHelmet, // Undersea.hpp
+    ConcertinaEnd, ConcertinaFold,
+    // One's own island (homestead/)
+    LandOffice, LandOfficeInside, SettlersCabin, SettlersCabinInside, SettlersHouse, SettlersHouseInside, Stockyard, StockBoard, TimberBundle, StoneBlocks, IronChest, Axe, Pickaxe, Chips, SaplingBed,
+    // Its fields (homestead/Crop.hpp)
+    Field, FieldWet, Sprout, Carrots, CarrotsRipe, Cabbages, CabbagesRipe, Wheat, WheatRipe, Sunflowers, SunflowersRipe, Tomatoes, TomatoesRipe, Peppers, PeppersRipe, Pumpkins, PumpkinsRipe, Tea, TeaRipe,
+    RainBarrel, CarrotCrate, CabbageCrate, WheatSheaf, SunflowerPail, TomatoCrate, PumpkinCrate,
+    Wagon, WagonWheel, Barrow, BarrowWheel, FreightWagon, FreightWheel, LanternWagon, LanternWheel, FestivalWagon, FestivalWheel, // each wheel after its own
+    // The main building there, in every style and size (homestead/Office.hpp)
+    StoneOffice, StoneOfficeInside, WhiteOffice, WhiteOfficeInside, PaperOffice, PaperOfficeInside, TimberLodge, TimberLodgeInside, StoneHall, StoneHallInside, WhiteVilla, WhiteVillaInside, TiledHouse, TiledHouseInside, GreatLodge, GreatLodgeInside, StoneManor, StoneManorInside, GrandVilla, GrandVillaInside, TiledHall, TiledHallInside,
+    // What is made there (homestead/Recipe.hpp), and the bench for boards
+    FlourSack, BreadBasket, PieTray, StewPot, FireStewPot, HoneyCakes, PlankStack, ToolCrate, ClothesCrate, SawBench,
+    // Its animals (homestead/Livestock.hpp), their pens and what comes of them
+    Goat, GoatHead, Cow, CowHead, SheepWoolly, SheepShorn, SheepHead, Egg, HenRun, Paddock, EggBasket, MilkChurn, PancakePlate, OmelettePan, Heart, HayHeap,
+    // Instruments (items/Music.hpp)
+    Concertina, Fiddle, FiddleBow, TinWhistle, HandDrum, Drumstick, Bandstand,
+    // Pets (items/Pet.hpp)
+    GingerCat, GingerCatSits, GingerCatLies, GingerCatTail,
+    TuxedoCat, TuxedoCatSits, TuxedoCatLies, TuxedoCatTail,
+    GreyCat, GreyCatSits, GreyCatLies, GreyCatTail,
+    GoldenDog, GoldenDogSits, GoldenDogLies, GoldenDogTail,
+    SpottedDog, SpottedDogSits, SpottedDogLies, SpottedDogTail,
+    BlackDog, BlackDogSits, BlackDogLies, BlackDogTail,
+    // Of a town that has grown (homestead/Town.hpp). The great works: one for every step
+    Schoolhouse, SchoolhouseInside, Museum, MuseumInside, Slipway, GreatLight0, GreatLight1, GreatLight2, GreatLight3, Cathedral0, Cathedral1, Cathedral2, Cathedral3,
+    // Paths, 1.2 m of each, and what fills the corners of those that cover the ground. Blocks of a quay (Paths.cpp)
+    SteppingStones, Flagstones, FlagstoneTurn, GravelTrail, GravelPath, GravelTurn, PlankTrail, Boardwalk, BoardwalkTurn,
+    StoneQuay, StoneQuayFoot, StoneQuaySteps, WoodenQuay, WoodenQuayFoot, WoodenQuaySteps,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
@@ -102,6 +132,7 @@ struct PropInstance {
 };
 static_assert(sizeof(PropInstance) == 48);
 inline constexpr float kScorched = 16.0f; // the same: a dark rock
+inline constexpr float kPlanned = 64.0f, kForbidden = 128.0f; // the same: something that is not there yet, and something that can't go there
 inline constexpr float kInPool = 32.0f;   // light plays on it, as under water
 inline constexpr float kSnowed = 8.0f; // added to params.x: snow lies on it (shaders/mesh.frag)
 

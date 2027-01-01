@@ -1,3 +1,5 @@
+#include "engine/homestead/Livestock.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/world/WorldColliders.hpp"
 
 #include "engine/core/JobSystem.hpp"
@@ -39,11 +41,21 @@ Solid propSolid(PropKind kind) {
     case K::PierDeck: return {{0.0f, -2.75f, 0.0f}, {3.75f, 2.75f, 2.0f}};
     case K::HarbourCrane: return {{0.0f, 1.6f, 0.0f}, {0.62f, 1.6f, 0.62f}};
     case K::QuayWall: return {{0.0f, -3.5f, -5.5f}, {2.13f, 3.5f, 5.5f}};
+    case K::StoneQuay:
+    case K::StoneQuayFoot:
+    case K::WoodenQuay:
+    case K::WoodenQuayFoot: return {{0.0f, -0.5f * kQuayBlock, 0.0f}, {2.0f, 0.5f * kQuayBlock, 2.0f}};
     case K::QuayCrane: return {{0.0f, 1.8f, -0.75f}, {0.85f, 2.0f, 1.85f}};
     case K::CargoStack: return {{0.0f, 0.55f, 0.0f}, {1.45f, 0.6f, 0.85f}};
     case K::NetRack: return {{0.0f, 0.9f, 0.0f}, {1.75f, 1.0f, 0.16f}};
     case K::AnchorPile: return {{0.0f, 0.35f, 0.0f}, {0.95f, 0.4f, 0.65f}};
     case K::HarbourBeacon: return {{0.0f, 2.2f, 0.0f}, {1.0f, 2.6f, 1.0f}};
+    case K::StockBoard: return {{0.0f, 1.0f, 0.0f}, {0.86f, 1.1f, 0.10f}};
+    case K::Stockyard: return {{0.0f, -0.12f, 0.0f}, {3.5f, 0.28f, 2.5f}};
+    case K::Field: return {{0.0f, -0.08f, 0.0f}, {1.98f, 0.20f, 1.48f}};
+    case K::RainBarrel: return {{0.0f, 0.45f, 0.0f}, {0.34f, 0.50f, 0.34f}};
+    case K::SawBench: return {{0.0f, 0.4f, 0.0f}, {0.98f, 0.48f, 0.26f}};
+    case K::SaplingBed: return {{0.0f, 0.0f, 0.0f}, {2.4f, 0.20f, 1.8f}};
     case K::Bollard: return {{0.0f, 0.28f, 0.0f}, {0.16f, 0.28f, 0.16f}};
     case K::BambooPole: return {{0.0f, 1.2f, 0.0f}, {0.20f, 1.2f, 0.20f}};
     case K::FestoonPole: return {{0.0f, 1.2f, 0.0f}, {0.24f, 1.2f, 0.24f}};
@@ -57,6 +69,7 @@ Solid propSolid(PropKind kind) {
     case K::TownBench: return {{0.0f, 0.2f, 0.0f}, {0.80f, 0.27f, 0.25f}};
     case K::Vegetables: return {{1.25f, 0.6f, -1.0f}, {0.15f, 0.7f, 0.15f}}; // the scarecrow
     case K::NoticeBoard: return {{0.28f, 1.0f, 0.03f}, {1.05f, 1.1f, 0.28f}};
+    case K::JobBoard: return {{0.0f, 1.0f, 0.0f}, {0.95f, 1.1f, 0.10f}};
     case K::SignPost: return {{0.0f, 1.0f, 0.0f}, {0.1f, 1.2f, 0.1f}};
     case K::WoodPile: return {{0.0f, 0.6f, 0.0f}, {1.05f, 0.75f, 0.30f}};
     case K::Cart: return {{0.0f, 0.6f, 0.0f}, {0.92f, 0.6f, 0.95f}};
@@ -75,6 +88,15 @@ Solid propSolid(PropKind kind) {
     case K::Tent: return {{0.0f, 0.8f, 0.0f}, {0.9f, 0.9f, 1.4f}};
     case K::Sailboat: return {{0.0f, 0.2f, 0.0f}, {1.0f, 0.7f, 3.1f}};
     case K::Rowboat: return {{0.0f, 0.2f, 0.0f}, {0.6f, 0.35f, 1.6f}};
+    case K::Slipway: return {{0.0f, 1.6f, 0.2f}, {2.3f, 2.2f, 6.9f}};
+    case K::GreatLight0: return {{0.0f, -0.2f, 0.0f}, {3.5f, 1.3f, 3.5f}};
+    case K::GreatLight1:
+    case K::GreatLight2:
+    case K::GreatLight3: return {{0.0f, 14.0f, 0.0f}, {3.3f, 16.0f, 3.3f}};
+    case K::Cathedral0: return {{0.0f, -0.2f, 0.0f}, {5.9f, 0.56f, 10.7f}};
+    case K::Cathedral1:
+    case K::Cathedral2:
+    case K::Cathedral3: return {{0.0f, 7.0f, 0.0f}, {4.9f, 9.0f, 10.4f}};
     case K::Lighthouse: return {{0.0f, 7.0f, 0.0f}, {2.2f, 9.0f, 2.2f}};
     case K::StandingStone: return {{0.0f, 1.2f, 0.0f}, {0.5f, 1.7f, 0.3f}};
     case K::Statue: return {{0.0f, 1.4f, 0.1f}, {0.85f, 1.7f, 0.75f}};
@@ -157,6 +179,15 @@ std::vector<Solid> quayStairSolids() { // down along the wall into the water (me
     }
     return all;
 }
+std::vector<Solid> quayBlockSteps() { // meshQuayBlock
+    std::vector<Solid> all;
+    constexpr float kRun = 4.0f / kQuayBlockSteps;
+    for (int i = 0; i < kQuayBlockSteps; ++i) {
+        const float top = quayBlockStep(i);
+        all.push_back({{0.0f, 0.5f * (top - kQuayBlock), -2.0f + kRun * (static_cast<float>(i) + 0.5f)}, {2.0f, 0.5f * (top + kQuayBlock), 0.5f * kRun}});
+    }
+    return all;
+}
 std::vector<Solid> bridgeSolids() { // slabs along the arch (meshArchedBridge), and its rails
     std::vector<Solid> all;
     constexpr float kHalf = 4.1f, kRise = 0.95f;
@@ -183,11 +214,16 @@ struct WorldColliders::Shared {
             float yaw;
         };
         std::vector<House> houses;
+        std::vector<Felled> raw;
+        uint64_t edits = 0; // WorldEdits::serial() when it was begun
     };
     struct Slot {
         std::shared_ptr<const Chunk> chunk; // null while building
         Clock::time_point used = Clock::now(); // asked for last
+        bool stale = false; // built from a world that has been changed since
+        bool building = false;
     };
+    uint64_t seen = 0; // of the edits
     std::map<std::pair<int, int>, Slot> chunks;
     size_t roomFor = kKeptChunks;
 
@@ -205,16 +241,32 @@ struct WorldColliders::Shared {
         return it->second.chunk.get();
     }
     std::unordered_map<uint64_t, std::shared_ptr<const IslandLayout>> layouts;
+    struct Settled { // with what has been built there
+        std::shared_ptr<const IslandLayout> built, both;
+    };
+    std::unordered_map<uint64_t, Settled> settled;
     std::set<uint64_t> asked; // layouts on their way
+
+    // With the mutex held
+    std::shared_ptr<const IslandLayout> known(uint64_t island) {
+        const auto it = layouts.find(island);
+        if (it == layouts.end()) return nullptr;
+        const auto built = world->edits().built(island);
+        if (!built) return it->second;
+        Settled& s = settled[island];
+        if (s.built != built) s = {built, withBuilt(it->second, built)};
+        return s.both;
+    }
 
     std::shared_ptr<const IslandLayout> layout(const Island& island) {
         {
             std::scoped_lock lock(mutex);
-            if (const auto it = layouts.find(island.id()); it != layouts.end()) return it->second;
+            if (auto there = known(island.id())) return there;
         }
         auto made = std::make_shared<const IslandLayout>(layoutIsland(*world, island));
         std::scoped_lock lock(mutex);
-        return layouts.emplace(island.id(), std::move(made)).first->second;
+        layouts.emplace(island.id(), std::move(made));
+        return known(island.id());
     }
 
     std::map<uint64_t, std::shared_ptr<const VillageLife>> lives; // null while being worked out
@@ -222,6 +274,7 @@ struct WorldColliders::Shared {
     std::shared_ptr<const Chunk> build(int cx, int cz) {
         const glm::vec2 origin = glm::vec2(cx, cz) * kChunk;
         auto chunk = std::make_shared<Chunk>();
+        chunk->edits = world->edits().serial();
         std::vector<Island> islands;
         world->islandsInBox(origin, origin + kChunk, islands);
         if (!islands.empty()) {
@@ -241,7 +294,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : penType(kind) ? penType(kind)->walls : kind == PropKind::Bandstand ? bandstandSolids() : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind == PropKind::StoneQuaySteps || kind == PropKind::WoodenQuaySteps ? quayBlockSteps() : kind == PropKind::Wreck ? std::vector<Solid>(wreckSolids().begin(), wreckSolids().end()) : kind == PropKind::SeaCave ? std::vector<Solid>(caveSolids().begin(), caveSolids().end()) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);
@@ -249,16 +302,28 @@ struct WorldColliders::Shared {
                     if (kind == PropKind::PierLadder) chunk->ladders.push_back({position, {std::sin(yaw), std::cos(yaw)}});
                     if (const float r = thicket(kind); r > 0.0f) chunk->thickets.push_back({position.x, position.z, r * scale});
                     if (house) chunk->houses.push_back({house, position, yaw});
+                    if (rawOf(kind) != Raw::None) chunk->raw.push_back({{position.x, position.z}, kind, scale, yaw});
                     for (const Solid& shape : shapes) {
-                        if (shape.half.x <= 0.0f || (!house && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost && kind != PropKind::ArchedBridge)) continue; // saplings
+                        if (shape.half.x <= 0.0f || (!house && !penType(kind) && kind != PropKind::Bandstand && shape.half.x * scale < 0.1f && kind != PropKind::Lantern && kind != PropKind::SignPost && kind != PropKind::ArchedBridge)) continue; // saplings
                         const glm::vec2 offset = Solid{{}, {}, yaw}.directionToWorld({shape.center.x * scale, shape.center.z * scale});
                         chunk->solids.push_back({position + glm::vec3(offset.x, shape.center.y * scale, offset.y), shape.half * scale, yaw + shape.yaw});
                     }
                 }
             }
         }
+        for (const Island& is : islands)
+            for (const IslandLayout::Furnished& f : layout(is)->furniture) {
+                const glm::vec2 at{f.piece.at.x, f.piece.at.z};
+                const glm::vec3 size = furnitureSize(f.piece.kind);
+                if (size.y > 0.0f && glm::ivec2(glm::floor(at / kChunk)) == glm::ivec2(cx, cz))
+                    chunk->solids.push_back({f.piece.at + glm::vec3(0.0f, 0.5f * size.y, 0.0f), {size.x, 0.5f * size.y, size.z}, f.piece.yaw});
+            }
         std::scoped_lock lock(mutex);
-        return chunks[{cx, cz}].chunk = std::move(chunk);
+        Slot& slot = chunks[{cx, cz}];
+        slot.building = false;
+        if (slot.chunk && slot.chunk->edits > chunk->edits) return slot.chunk; // somebody was quicker, and knows more
+        if (chunk->edits < seen) slot.stale = true; // begun before somebody dug there
+        return slot.chunk = std::move(chunk);
     }
 
     void settle(const Island& island) {
@@ -292,8 +357,7 @@ std::shared_ptr<const IslandLayout> WorldColliders::layout(const Island& island)
 
 std::shared_ptr<const IslandLayout> WorldColliders::layoutIfReady(const Island& island) const {
     std::scoped_lock lock(m_shared->mutex);
-    const auto it = m_shared->layouts.find(island.id());
-    return it != m_shared->layouts.end() ? it->second : nullptr;
+    return m_shared->known(island.id());
 }
 
 std::shared_ptr<const IslandLayout> WorldColliders::layoutSoon(const Island& island) const {
@@ -317,6 +381,37 @@ std::shared_ptr<const VillageLife> WorldColliders::life(const Island& island, bo
         if (const auto& life = m_shared->lives[island.id()]) return life;
     }
     return nullptr;
+}
+
+void WorldColliders::followEdits() {
+    std::vector<std::pair<int, int>> again;
+    {
+        std::scoped_lock lock(m_shared->mutex);
+        for (const WorldEdits::Change& c : m_shared->world->edits().changes(m_shared->seen))
+            for (auto& [key, slot] : m_shared->chunks) {
+                const glm::vec2 low = glm::vec2(key.first, key.second) * kChunk;
+                if (c.touches(low - 1.0f, low + kChunk + 1.0f)) slot.stale = true;
+            }
+        for (auto& [key, slot] : m_shared->chunks)
+            if (slot.stale && slot.chunk && !slot.building) slot.stale = false, slot.building = true, again.push_back(key);
+    }
+    for (const auto& [x, z] : again) m_jobs.submit([shared = m_shared, x, z] { shared->build(x, z); });
+}
+
+void WorldColliders::forget() {
+    std::scoped_lock lock(m_shared->mutex);
+    m_shared->chunks.clear();
+    m_shared->world->edits().changes(m_shared->seen);
+}
+
+void WorldColliders::gatherRaw(glm::vec2 p, float radius, std::vector<Felled>& out) const {
+    const glm::ivec2 lo = glm::ivec2(glm::floor((p - radius) / kChunk)), hi = glm::ivec2(glm::floor((p + radius) / kChunk));
+    std::scoped_lock lock(m_shared->mutex);
+    for (int z = lo.y; z <= hi.y; ++z)
+        for (int x = lo.x; x <= hi.x; ++x)
+            if (const Shared::Chunk* chunk = m_shared->find(x, z))
+                for (const Felled& r : chunk->raw)
+                    if (glm::length(p - r.at) < radius) out.push_back(r);
 }
 
 bool WorldColliders::prefetch(glm::vec2 p, bool wait) {
@@ -346,8 +441,27 @@ bool WorldColliders::prefetch(glm::vec2 p, bool wait) {
     return true;
 }
 
+bool WorldColliders::current(glm::vec2 min, glm::vec2 max) {
+    bool there = true;
+    const glm::ivec2 lo = glm::ivec2(glm::floor(min / kChunk)), hi = glm::ivec2(glm::floor(max / kChunk));
+    std::vector<std::pair<int, int>> wanted;
+    {
+        std::scoped_lock lock(m_shared->mutex);
+        for (int z = lo.y; z <= hi.y; ++z)
+            for (int x = lo.x; x <= hi.x; ++x) {
+                const auto [it, fresh] = m_shared->chunks.try_emplace({x, z});
+                it->second.used = Clock::now();
+                there = there && it->second.chunk && !it->second.stale && !it->second.building;
+                if (fresh) wanted.push_back({x, z});
+            }
+        if (!wanted.empty()) m_shared->forgetUnused();
+    }
+    for (const auto& [x, z] : wanted) m_jobs.submit([shared = m_shared, x, z] { shared->build(x, z); });
+    return there;
+}
+
 void WorldColliders::gather(glm::vec2 p, float radius, std::vector<Solid>& out) const {
-    constexpr float kLargest = 9.0f; // boxes may stick out of the chunk they belong to
+    constexpr float kLargest = 14.0f; // boxes may stick out of the chunk they belong to
     const float reach = radius + kLargest;
     const glm::ivec2 lo = glm::ivec2(glm::floor((p - reach) / kChunk)), hi = glm::ivec2(glm::floor((p + reach) / kChunk));
     std::scoped_lock lock(m_shared->mutex);

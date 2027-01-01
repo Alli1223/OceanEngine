@@ -88,6 +88,7 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::Clack, "wood on wood", G::People, -27, 5, false, 2, 28, 0.2f, sounds::clack},
     {S::Piano, "piano", G::People, -20, 1, true, 3, 75, 0.3f, sounds::piano},
     {S::Gramophone, "gramophone", G::People, -22, 1, true, 3, 60, 0.25f, sounds::gramophone},
+    {S::Concertina, "concertina", G::People, -25, 4, true, 3, 80, 0.2f, sounds::concertina},
 
     {S::RodSwish, "casting a line", G::People, -26, 4, false, 2, 35, 0.05f, sounds::rodSwish},
     {S::Plop, "bobber", G::People, -25, 5, false, 5, 60, 0.1f, sounds::plop},
@@ -113,6 +114,19 @@ constexpr std::array<SoundDef, kSoundCount> kSounds{{
     {S::LavaBubble, "bubbling lava", G::Wildlife, -25, 2, true, 3, 60, 0.1f, sounds::lavaBubble},
     {S::Penguin, "penguin", G::Wildlife, -23, 6, false, 5, 130, 0.25f, sounds::penguin},
     {S::Seal, "seal", G::Wildlife, -21, 5, false, 7, 200, 0.35f, sounds::seal},
+    {S::WhaleBlow, "whale breathing out", G::Wildlife, -17, 5, false, 22, 650, 0.25f, sounds::whaleBlow},
+    {S::WhaleSong, "whale song", G::Wildlife, -22, 7, false, 90, 1400, 0.9f, sounds::whaleSong},
+    {S::DolphinCall, "dolphin", G::Wildlife, -26, 9, false, 7, 170, 0.3f, sounds::dolphinCall},
+    {S::Gasp, "coming up for air", G::People, -23, 4, false, 2, 45, 0.2f, sounds::gasp},
+    {S::Bubbles, "bubbles", G::People, -29, 5, false, 2, 30, 0.1f, sounds::breathBubbles},
+    {S::Goat, "goat", G::Wildlife, -22, 6, false, 5, 120, 0.2f, sounds::goat},
+    {S::Cow, "cow", G::Wildlife, -20, 4, false, 7, 190, 0.25f, sounds::cow},
+    {S::Meow, "cat", G::People, -25, 6, false, 3, 50, 0.1f, sounds::meow},
+    {S::Bark, "dog", G::People, -21, 5, false, 5, 130, 0.2f, sounds::bark},
+    {S::Fiddle, "fiddle", G::People, -25, 4, true, 3, 85, 0.25f, sounds::fiddle},
+    {S::Whistle, "tin whistle", G::People, -28, 4, true, 3, 90, 0.3f, sounds::whistle},
+    {S::HandDrum, "hand drum", G::People, -26, 4, true, 3, 85, 0.25f, sounds::handDrum},
+    {S::Howl, "howling dog", G::People, -24, 3, false, 5, 120, 0.3f, sounds::howl},
 }};
 constexpr bool inOrder() {
     for (size_t i = 0; i < kSounds.size(); ++i)

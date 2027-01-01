@@ -1,6 +1,8 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/crew/Crew.hpp"
+#include "engine/homestead/Homesteads.hpp"
 #include "engine/items/Adventure.hpp"
 
 #include <cstdint>
@@ -19,7 +21,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 8; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell
+inline constexpr uint32_t kWorldSaveVersion = 21; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are, 18: marks that are ports, 19: ships that players have designed, 20: food and wood, 21: towns that grow
 
 struct WorldSave {
     std::string name; // given by the player who hosts it; servers have none
@@ -30,6 +32,8 @@ struct WorldSave {
     std::vector<BoatState> boats;
     bool shipChosen = true; // the first of them, by a player
     AdventureSave adventure;
+    CrewBook crew;
+    HomesteadSave land; // islands of their own, trees that are gone, and where somebody has dug
 };
 
 std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version = kWorldSaveVersion); // older versions: for tests
@@ -46,6 +50,7 @@ LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out);
 
 // The old file stays until the new one is safely on the disk: a crash leaves one or the other.
 // Refuses data that could not be read back.
+bool writeFile(const std::filesystem::path& path, std::span<const uint8_t> data); // in the same way, whatever it is
 bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data);
 
 // Gives the file a second name, beside it, that is not in use yet: path.why, path.why-2, ...

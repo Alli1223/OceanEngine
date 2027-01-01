@@ -49,6 +49,10 @@ public:
         float sinceCast = 9.0f; // of a fishing line
         bool eating = false;
         float net = 9.0f; // seconds since it was swung
+        Motion pose = Motion::None; // with free hands: what they do meanwhile
+        Motion performs = Motion::None; // music or a gesture, whatever they hold (items/Music.hpp)
+        double since = 0.0;
+        bool still = false; // with the whole body
     };
     Person& sailor(uint32_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
 
@@ -64,6 +68,8 @@ struct Held {
     glm::vec3 position{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
 };
+// The wagon somebody pushes, in the world
+Held wagonPose(const PlayerState& by, std::span<const BoatState> boats, const SimulationWorld& sim);
 Held inFist(const Actor& who, BodySide side);                               // a handle through the fist: +Y out past the thumb, +Z the way the knuckles strike
 Held hanging(const Actor& who, BodySide side);                              // from the fist, upright
 Held between(const Actor& who, BodySide from, float reach, bool along);     // a long thing in both hands: from one fist towards the other, +Y along it (or +Z if along); reach: how far past the first fist its origin is

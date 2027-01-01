@@ -144,6 +144,8 @@ inline const std::vector<Furnishing>& furnishings() {
         // Galley and mess
         {F::Stove, {3.05f, kBerth, -5.3f}, kPort},
         {F::Counter, {3.30f, kBerth, -3.6f}, kPort, 0},
+        {F::IceBox, {1.78f, kBerth, -5.88f}},
+        {F::FishChest, {0.82f, kBerth, -5.92f}},
         {F::Counter, {3.32f, kBerth, -1.7f}, kPort, 1},
         {F::Dresser, {-3.35f, kBerth, -5.1f}, kStarboard},
         {F::Rug, {-1.9f, kBerth, -2.1f}, kStarboard, 4},
@@ -153,12 +155,11 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Apples, {3.15f, kBerth, 0.1f}},
         // Pantry
         {F::Apples, {-2.75f, kBerth, -10.6f}, 0.0f, 1},
-        {F::Barrel, {-2.95f, kBerth, -9.8f}},
-        {F::Sacks, {-2.95f, kBerth, -8.7f}, kStarboard},
+        {F::FoodShelf, {-3.02f, kBerth, -9.15f}, kStarboard}, // the stockpile room
         {F::Crate, {-3.05f, kBerth, -7.2f}, 0.2f, 1},
         {F::Barrel, {2.75f, kBerth, -10.6f}},
-        {F::Sacks, {2.95f, kBerth, -9.0f}, kPort},
-        {F::Crate, {2.95f, kBerth, -7.4f}, -0.15f},
+        {F::WoodRack, {2.95f, kBerth, -8.75f}, kPort},
+        {F::Crate, {2.95f, kBerth, -7.2f}, -0.15f},
         // Hold
         {F::Treasure, {0.0f, kHold, 5.0f}, kBack},
         {F::Crate, {1.95f, kHold, -4.0f}, 0.1f},
@@ -185,7 +186,6 @@ inline const std::vector<Furnishing>& furnishings() {
         {F::Plant, {-0.95f, kUpper, -13.2f}, 0.0f, 2},
         {F::FishingStep, {0.25f, kUpper, -13.0f}},
         {F::RodRack, {1.9f, kUpper, -13.1f}},
-        {F::FishChest, {-1.8f, kUpper, -13.1f}},
     };
     return f;
 }

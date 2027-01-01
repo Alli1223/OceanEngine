@@ -148,6 +148,7 @@ struct Rooms {
         put(F::Counter, -6.38f, 9.4f, kStarboard, 1);
         put(F::Dresser, -6.45f, 11.1f, kStarboard);
         put(F::IceBox, -6.35f, 12.7f, kStarboard);
+        put(F::FishChest, -4.95f, 13.58f, kBack);
         both(F::ButcherBlock, 3.5f, 9.6f, kPort);
         put(F::CoffeePot, 3.5f, 9.3f, kStarboard, 0, 0.92f);
         put(F::Apples, 5.7f, 6.55f, 0.0f, 0);
@@ -264,11 +265,10 @@ struct Rooms {
         put(F::Sacks, -5.35f, 11.2f, kStarboard);
         put(F::Sacks, -5.35f, 12.2f, kStarboard);
         put(F::ButcherBlock, -3.0f, 9.2f, kPort);
-        for (const float z : {6.7f, 7.5f, 8.3f, 9.1f}) put(F::Barrel, 5.35f, z);
+        for (const float z : {7.3f, 8.8f}) put(F::FoodShelf, 5.42f, z, kPort);
         put(F::Apples, 4.55f, 6.6f, 0.0f, 0);
         put(F::Apples, 3.8f, 6.6f, 0.0f, 1);
-        for (const float z : {10.4f, 11.25f, 12.1f, 13.0f}) put(F::Crate, 5.3f, z, 0.05f, z > 11.0f);
-        for (const float z : {10.8f, 12.5f}) put(F::Crate, 5.3f, z, -0.08f, 0, 0.72f);
+        for (const float z : {10.75f, 12.75f}) put(F::WoodRack, 5.35f, z, kPort);
         put(F::IceBox, -2.2f, 13.6f, kBack);
         put(F::IceBox, -3.2f, 13.6f, kBack);
     }
@@ -350,7 +350,6 @@ struct Rooms {
         deck = kMain;
         put(F::FishingStep, 0.25f, -46.95f);
         put(F::RodRack, 1.95f, -47.2f);
-        put(F::FishChest, -1.85f, -47.1f);
         both(F::Plant, 2.9f, -45.7f, 0.0f, 2);
         for (const float z : {-31.8f, -29.4f}) both(F::Bench, 1.28f, z, kStarboard);
         both(F::Bench, 1.18f, 26.6f, kStarboard);

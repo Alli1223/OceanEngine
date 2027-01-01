@@ -1,5 +1,6 @@
 #include "engine/multiplayer/WorldSave.hpp"
 
+#include "engine/homestead/Town.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/net/ByteStream.hpp"
 
@@ -100,6 +101,7 @@ template <class S> void ship(S& s, BoatState& b, uint32_t version) {
         s.value(b.tow.ship), s.value(b.tow.point), s.value(b.tow.length);
         s.value(b.hang.ship), s.value(b.hang.davit), s.value(b.hang.lowering), s.value(b.hang.turned), s.value(b.hang.out);
     }
+    if (version >= 19) s.value(b.design);
     if constexpr (S::kReading) {
         const float length = glm::length(b.rotation);
         if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
@@ -141,7 +143,7 @@ template <class S> void tackle(S& s, TackleBox& t) {
     if constexpr (S::kReading) std::erase_if(t.larder, [](const Stowed& v) { return v.type == kGone; });
 }
 
-template <class S> void forage(S& s, ForageBox& f) {
+template <class S> void forage(S& s, ForageBox& f, uint32_t version) {
     s.value(f.revision);
     rows(s, kFindKindCount, [](size_t i) { return findType(static_cast<FindKind>(i)).id; }, [&](size_t i) {
         uint8_t spare = 0;
@@ -155,6 +157,7 @@ template <class S> void forage(S& s, ForageBox& f) {
         if (done && i < bookPages().size()) f.pages = static_cast<uint8_t>(f.pages | 1u << i);
     });
     list(s, f.picked, [&](Picked& p) { s.value(p.key), s.value(p.until); });
+    if (version >= 9) list(s, f.salvaged, [&](uint32_t& key) { s.value(key); });
 }
 
 template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
@@ -164,8 +167,13 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     list(s, a.fitted, [&](FamilyFittings& f) {
         s.text(f.family, kNameLimit);
         list(s, f.fittings, [&](Fitting& v) { s.value(v.id), thing(s, v.type), s.value(v.worth), s.vec(v.position), s.value(v.yaw); });
+        if (version >= 19) s.text(f.title, kNameLimit), s.value(f.design), s.value(f.checksum), list(s, f.brought, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
     });
-    list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw); });
+    if (version >= 19) list(s, a.strays, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
+    list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw);
+        if (version >= 14) list(s, v.load, [&](Loaded& l) { thing(s, l.type), s.value(l.worth); });
+        if constexpr (S::kReading) std::erase_if(v.load, [](const Loaded& l) { return l.type == kGone || !l.spec().loadable(); }), v.load.resize(std::min(v.load.size(), v.spec().wagon ? v.spec().wagon->holds : size_t{0}));
+    });
     list(s, w.hunts, [&](Hunt& v) { s.value(v.id), s.value(v.cellX), s.value(v.cellZ), position(s, v.spot), s.value(v.tier); });
     list(s, w.holes, [&](Hole& v) { s.vec(v.position), s.value(v.depth); });
     list(s, w.deliveries, [&](Delivery& v) { s.value(v.id), thing(s, v.type), s.value(v.cellX), s.value(v.cellZ), s.value(v.reward), s.value(v.due), s.value(v.condition); });
@@ -175,7 +183,10 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.value(v.cellX), s.value(v.cellZ), s.value(v.known);
         if constexpr (S::kReading) if (v.known < Known::Heard || v.known >= Known::Count) s.fail();
     });
-    list(s, a.chart.course, [&](glm::vec2& v) { position(s, v); });
+    list(s, a.chart.course, [&](CourseMark& v) {
+        position(s, v.at);
+        if (version >= 18) s.value(v.port);
+    });
     s.value(a.chart.revision);
     list(s, a.visited, [&](uint64_t& v) { s.value(v); });
     for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);
@@ -187,13 +198,18 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.value(a.nextChest);
     }
     if (version >= 4) list(s, w.standings, [&](Standing& v) { s.value(v.cellX), s.value(v.cellZ), s.value(v.points), s.value(v.festival), s.value(v.thanked); });
+    if (version >= 20) s.value(w.stores.of(Provision::Food)), s.value(w.stores.of(Provision::Wood)), s.value(w.stores.fresh);
     if constexpr (S::kReading) {
         const auto gone = [](const auto& v) { return v.type == kGone; };
         std::erase_if(w.store, gone);
         std::erase_if(w.items, gone);
         std::erase_if(w.deliveries, gone);
         std::erase_if(w.gluts, gone);
-        for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
+        for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone), std::erase_if(f.brought, gone);
+        std::erase_if(a.strays, gone);
+        a.chestsOnDeck = version < 17;
+        a.noShelves = version < 20;
+        if (version < 14) w.store.push_back({itemType("wagon"), 1}); // a gift to those who sailed before there were any
     }
 }
 
@@ -254,6 +270,141 @@ template <class S> void shipyard(S& s, Shipyard& y) {
     if constexpr (S::kReading) y.boats = std::min(y.boats, kMostExtraBoats);
 }
 
+// By name, since version 10
+template <class S> void hired(S& s, Hand& h, uint32_t version) {
+    s.value(h.id), s.value(h.key), s.text(h.name, kNameLimit);
+    std::string temper = temperInfo(h.temper).id, task = crewTask(h.task).id;
+    s.text(temper, kNameLimit), s.text(task, kNameLimit);
+    serialize(s, h.look);
+    s.value(h.mood), s.value(h.hunger), s.value(h.strikes);
+    if (version >= 17) s.value(h.tired);
+    if constexpr (S::kReading) {
+        h.temper = Temper::Sunny, h.task = CrewTask::Relax;
+        for (int i = 0; i < static_cast<int>(Temper::Count); ++i)
+            if (temper == temperInfo(static_cast<Temper>(i)).id) h.temper = static_cast<Temper>(i);
+        for (size_t i = 0; i < kCrewTasks; ++i)
+            if (task == crewTask(static_cast<CrewTask>(i)).id) h.task = static_cast<CrewTask>(i);
+        if (!isHand(h.id)) s.fail();
+    }
+    if (version < 11) return;
+    auto tasks = static_cast<uint8_t>(kCrewTasks);
+    s.value(tasks);
+    for (uint8_t i = 0; i < tasks; ++i) {
+        uint8_t skill = i < kCrewTasks ? h.practice[i] : uint8_t{0};
+        s.value(skill);
+        if (i < kCrewTasks) h.practice[i] = skill;
+    }
+    s.value(h.wish.kind), s.value(h.wish.what), s.value(h.wish.at.x), s.value(h.wish.at.y), s.value(h.wish.until);
+    if constexpr (S::kReading)
+        if (h.wish.kind >= CrewWish::Kind::Count) h.wish = {};
+}
+template <class S> void crew(S& s, CrewBook& book, uint32_t version) {
+    s.value(book.revision);
+    list(s, book.hands, [&](Hand& h) { hired(s, h, version); });
+    list(s, book.gone, [&](uint32_t& key) { s.value(key); });
+    if (version >= 11) {
+        list(s, book.castaways, [&](Castaway& c) { hired(s, c.hand, version), s.value(c.beach.x), s.value(c.beach.y), s.value(c.beach.z), s.value(c.until), s.value(c.angry), s.value(c.price); });
+        s.value(book.uniform.style), s.value(book.uniform.dye), s.value(book.owed);
+    }
+    if constexpr (S::kReading) {
+        if (book.hands.size() > kMostHands) book.hands.resize(kMostHands);
+        if (book.gone.size() > kMostGone) book.gone.resize(kMostGone);
+        if (book.castaways.size() > kMostCastaways) book.castaways.resize(kMostCastaways);
+    }
+}
+
+template <class S> void settler(S& s, Settler& v, uint32_t version) {
+    constexpr int kUsedToBe = 210 - kFirstSettler; // their numbers began further up
+    if (version < 21) {
+        auto id = static_cast<uint8_t>(v.id + kUsedToBe);
+        s.value(id);
+        if constexpr (S::kReading) v.id = static_cast<uint8_t>(id - kUsedToBe);
+    } else s.value(v.id);
+    s.value(v.seed), s.text(v.name, kNameLimit);
+    std::string temper = temperInfo(v.temper).id, trade = settlerTrade(v.trade).id;
+    s.text(temper, kNameLimit), s.text(trade, kNameLimit);
+    s.value(v.home), s.value(v.bed), s.value(v.mood), s.value(v.fed), s.value(v.leaving);
+    glm::vec3 at = v.now.way.empty() ? glm::vec3(0.0f) : v.now.way.back(); // Homesteads::save() has them stand still
+    s.vec(at);
+    if (version >= 21) {
+        const Story* who = storyOf(v);
+        std::string story(who ? who->id : "");
+        s.text(story, kNameLimit), s.value(v.granted);
+        if constexpr (S::kReading)
+            for (size_t i = 0; i < stories().size(); ++i)
+                if (stories()[i].id == story) v.story = static_cast<uint8_t>(i + 1);
+    }
+    if constexpr (S::kReading) {
+        v.now = {.way = {at}};
+        for (int i = 0; i < static_cast<int>(Temper::Count); ++i)
+            if (temper == temperInfo(static_cast<Temper>(i)).id) v.temper = static_cast<Temper>(i);
+        for (size_t i = 0; i < kSettlerTrades; ++i)
+            if (trade == settlerTrade(static_cast<SettlerTrade>(i)).id) v.trade = static_cast<SettlerTrade>(i);
+        if (!isSettler(v.id)) s.fail();
+    }
+}
+template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
+    list(s, m.lands, [&](Homestead& h) {
+        s.value(h.cellX), s.value(h.cellZ), s.value(h.earned), s.value(h.spent);
+        list(s, h.stock, [&](StockLine& v) {
+            thing(s, v.type), s.value(v.count), s.value(v.rule), s.value(v.level);
+            if constexpr (S::kReading) if (v.rule >= StockRule::Count) s.fail();
+        });
+        list(s, h.pieces, [&](Built& v) { s.value(v.id), byName(s, buildables(), v.kind, kNoBuildable), s.vec(v.position), s.value(v.yaw); });
+        if constexpr (S::kReading) {
+            std::erase_if(h.stock, [](const StockLine& v) { return v.type == kGone; });
+            std::erase_if(h.pieces, [](const Built& v) { return v.kind == kNoBuildable; });
+        }
+        if (version >= 13) {
+            list(s, h.plots, [&](Plot& v) { s.value(v.piece), byName(s, crops(), v.crop, kNoCrop), s.value(v.grown), s.value(v.wet), s.value(v.since); });
+            if constexpr (S::kReading) std::erase_if(h.plots, [&](const Plot& v) { return v.crop == kNoCrop || !h.find(v.piece); });
+        }
+        if (version >= 15) {
+            list(s, h.jobs, [&](Job& v) { s.value(v.piece), byName(s, recipes(), v.recipe, kNoRecipe), s.value(v.left), s.value(v.begun), s.value(v.done), s.value(v.since); });
+            std::vector<std::pair<uint16_t, uint8_t>> sown(h.sown.begin(), h.sown.end());
+            list(s, sown, [&](std::pair<uint16_t, uint8_t>& v) { s.value(v.first), byName(s, crops(), v.second, kNoCrop); });
+            list(s, h.settlers, [&](Settler& v) { settler(s, v, version); });
+            if constexpr (S::kReading) {
+                std::erase_if(h.jobs, [&](const Job& v) { return v.recipe == kNoRecipe || !h.find(v.piece) || v.left == 0; });
+                std::erase_if(sown, [&](const auto& v) { return v.second == kNoCrop || !h.find(v.first); });
+                h.sown = {sown.begin(), sown.end()};
+                if (h.jobs.size() > kMostJobs) h.jobs.resize(kMostJobs);
+                if (h.settlers.size() > kMostSettlers) s.fail();
+            }
+        }
+        if (version >= 21) {
+            std::string stage(stageInfo(h.stage).id);
+            s.text(stage, kNameLimit), s.value(h.freely), s.value(h.roundDay), s.value(h.marketDay);
+            list(s, h.works, [&](Work& v) { s.value(v.piece), s.value(v.step); for (uint16_t& n : v.brought) s.value(n); });
+            list(s, h.sold, [&](Sold& v) { thing(s, v.type), s.value(v.count); });
+            if constexpr (S::kReading) std::erase_if(h.sold, [](const Sold& v) { return v.type == kGone; }), std::erase_if(h.works, [&](const Work& v) { return !h.find(v.piece); });
+            if constexpr (S::kReading)
+                for (uint8_t i = 0; i < static_cast<uint8_t>(TownStage::Count); ++i)
+                    if (stageInfo(static_cast<TownStage>(i)).id == stage) h.stage = static_cast<TownStage>(i);
+        } else if constexpr (S::kReading) h.stage = TownStage::Count; // Homesteads::restore() finds out
+        if (version >= 16) {
+            list(s, h.beasts, [&](Beast& v) { s.value(v.id), s.value(v.pen), byName(s, livestock(), v.kind, kNoLivestock), s.value(v.slot), s.value(v.love), s.value(v.seed), s.value(v.grown), s.value(v.fed), s.value(v.since), s.value(v.born); });
+            if constexpr (S::kReading) {
+                std::erase_if(h.beasts, [&](const Beast& v) { return v.kind == kNoLivestock || !h.find(v.pen) || !penOf(*h.find(v.pen)); });
+                if (h.beasts.size() > kMostBeasts) h.beasts.resize(kMostBeasts);
+            }
+        }
+    });
+    list(s, m.felled, [&](FelledTree& v) {
+        position(s, v.what.at), s.value(v.what.kind), s.value(v.what.scale), s.value(v.what.yaw), s.value(v.back);
+        if constexpr (S::kReading) if (static_cast<size_t>(v.what.kind) >= kWorldKindCount) v.what.kind = PropKind::Oak;
+    });
+    list(s, m.land, [&](std::pair<WorldEdits::TileKey, WorldEdits::Tile>& v) {
+        s.value(v.first.x), s.value(v.first.z);
+        for (int16_t& p : v.second) s.value(p);
+    });
+    s.value(m.nextPiece);
+    if (version >= 21) { // the bits of the plans are as good as names: they never change
+        s.value(m.plans), s.value(m.treasures);
+        if constexpr (S::kReading)
+            for (Homestead& h : m.lands) h.plans = m.plans;
+    }
+}
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
@@ -267,9 +418,11 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     if (version >= 6) {
         s.text(save.name, kNameLimit);
         if (!save.adventure.forage) save.adventure.forage.emplace();
-        forage(s, *save.adventure.forage);
+        forage(s, *save.adventure.forage, version);
     }
     if (version >= 8) shipyard(s, save.adventure.state.yard);
+    if (version >= 10) crew(s, save.crew, version);
+    if (version >= 12) homesteads(s, save.land, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 
@@ -355,7 +508,11 @@ LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out) {
 
 bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data) {
     WorldSave check;
-    if (path.empty() || decodeWorldSave(data, check) != LoadResult::Loaded) return false; // a good old file is worth more
+    return decodeWorldSave(data, check) == LoadResult::Loaded && writeFile(path, data); // a good old file is worth more
+}
+
+bool writeFile(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    if (path.empty()) return false;
     const std::filesystem::path folder = path.has_parent_path() ? path.parent_path() : ".";
     std::error_code error;
     std::filesystem::create_directories(folder, error);

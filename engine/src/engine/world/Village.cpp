@@ -653,6 +653,13 @@ struct Village {
             ctx.clear(spot, 2.6f);
             ctx.layout.people.push_back({TownRole::Merchant, {spot.x, std::max(ground(spot), 0.0f), spot.y}, yawFacing(face), hashCombine(is.seed, 79)});
         }
+        if (is.largeHarbour()) { // across from the merchant: who is looking for a ship
+            const glm::vec2 board = root - sea * 3.4f + along * 3.6f;
+            const float yaw = yawFacing(-along);
+            setDown(PropKind::JobBoard, board, yaw);
+            ctx.clear(board - along * 1.6f, 2.2f);
+            ctx.layout.jobBoard = glm::vec4(board.x, ground(board), board.y, yaw);
+        }
         if (festoons) {
             constexpr int kPoles = 6;
             std::array<glm::vec3, kPoles> hook{};

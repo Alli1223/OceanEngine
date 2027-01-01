@@ -14,12 +14,12 @@
 namespace {
 
 void printUsage() {
-    ocean::log::info("usage: fairwinds [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES|trader|trader-at-pier|trader-at-sea|trader-waiting] [--view 0-4]\n"
+    ocean::log::info("usage: fairwinds [--validation] [--seed N] [--spacing METRES] [--camera 0-9] [--watch SPECIES|trader|trader-at-pier|trader-at-sea|trader-waiting|whales|orcas|pod] [--view 0-4]\n"
                      "             [--time HOURS] [--freeze-time] [--fly M/S] [--probe] [--sim name=value] [--world name=value]\n"
                      "             [--quality low|medium|high] [--render-scale 0.25-1] [--no-vsync]\n"
-                     "             [--join HOST[:PORT] | --host | --saved WORLD | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--standing N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--weapon NAME[:aim|fire|load]] [--muster rest|aim|fire|load[:SHARE[:DEGREES]]] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--salvo SECONDS] [--crew N] [--lag MS] [--loss PERCENT]\n"
+                     "             [--join HOST[:PORT] | --host | --saved WORLD | --server (or --headless)] [--port N] [--name NAME] [--third-person] [--noclip] [--tool 0-5] [--gold N] [--standing N] [--full-store] [--holes N] [--flood 0-1] [--give ITEM] [--treasure-map] [--dive wreck|cave[:helmet]] [--weapon NAME[:aim|fire|load]] [--muster rest|aim|fire|load[:SHARE[:DEGREES]]] [--show PAGE] [--stage WHAT[:DEGREES[:FIRST[:SECONDS]]][:live]] [--mute] [--record-audio FILE.wav] [--autosail] [--at-anchor] [--salvo SECONDS] [--crew N] [--lag MS] [--loss PERCENT]\n"
                      "             [--save-file PATH] [--save-interval SECONDS]   (with --server or --host)\n"
-                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon|great-britain] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
+                     "             [--clock SECONDS] [--traders N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon|great-britain|royal-clipper|royal-clipper-bare] [--ship-angle DEGREES] [--aboard X Y Z DEGREES] [--house NAME X Y Z DEGREES TILT] [--ship-at X Z] [--weather dynamic|clear|rain|gale|storm|fog]\n"
                      "             [--screenshot FILE.png [--frames N] [--shots N] [--shot-interval FRAMES] [--hide-ui]]");
 }
 
@@ -98,6 +98,10 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             if (!options.cameraPreset) options.cameraPreset = 0; // against the sky
         } else if (arg == "--finds") {
             options.finds = true;
+        } else if (arg == "--dive") {
+            options.dive = std::string(next());
+            if (options.dive.ends_with(":helmet")) options.helmets = true, options.dive.resize(options.dive.size() - 7);
+            if (options.dive != "wreck" && options.dive != "cave") return false;
         } else if (arg == "--gather") {
             options.gather = std::string(next());
             bool known = false;
@@ -106,9 +110,20 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--fish") {
             options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship", "options"};
+            constexpr std::array kPages{"ships", "shipyard", "shipyard-store", "gestures", "tunes", "busking", "land-dance", "land", "land-plans", "land-place", "land-brush", "land-stock", "land-rules", "land-island", "land-board", "land-paths", "land-quay", "land-quay-side", "land-town", "land-claim", "land-chop", "land-farm", "land-hens", "land-paddock", "land-animals", "land-herder", "land-food", "land-arms", "land-pets", "land-pet", "land-dogs", "land-sow", "land-water", "land-wagon", "land-wagons", "land-building", "land-harbour", "land-grand", "land-park", "land-push", "land-village", "land-villagers", "land-villager", "land-craft", "land-workshops", "land-baker", "land-sawing", "land-mine", "land-yard", "land-pier", "land-office", "land-walk", "bunk", "castaway", "castaway-talk", "crew", "crew-board", "crew-talk", "jobs", "jobs-crew", "job-board", "title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "chart-port", "manifest", "manifest-board", "stores", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship", "options"};
             options.show = std::string(next());
-            if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
+            if (std::ranges::find(kPages, options.show) == kPages.end() && !options.show.starts_with("land-hall") && !options.show.starts_with("land-built-") && !options.show.starts_with("emote")) return false; // "land-hall7": that one of offices()
+        } else if (arg == "--hire") { // tasks, with commas between them
+            std::string all(next());
+            while (!all.empty()) {
+                const size_t comma = all.find(',');
+                const std::string one = all.substr(0, comma);
+                bool known = one == "anybody" || one == "plank" || one == "trouble" || one == "mutiny" || one == "uniform" || one == "wish";
+                for (size_t t = 0; t < ocean::kCrewTasks; ++t) known |= one == ocean::crewTask(static_cast<ocean::CrewTask>(t)).id;
+                if (!known) return false;
+                options.hire.push_back(one);
+                all = comma == std::string::npos ? std::string{} : all.substr(comma + 1);
+            }
         } else if (arg == "--salvo") {
             float seconds = 0.0f;
             if (!game::parseNumber(next(), seconds)) return false;

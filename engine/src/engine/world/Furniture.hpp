@@ -30,6 +30,8 @@ enum class Furniture : uint8_t {
     RodRack, FishChest, FishingStep,
     // Of Japanese houses
     Futon, Irori, Tansu, HangingScroll, Andon, Bonsai,
+    // For what a ship lives on (items/Stores.hpp): what is on them is drawn by ItemView
+    FoodShelf, WoodRack, StoreLocker,
 };
 struct Furnishing {
     Furniture kind;
@@ -107,6 +109,9 @@ inline glm::vec3 furnitureSize(Furniture kind) {
     case F::RodRack: return {0.62f, 1.00f, 0.17f};
     case F::FishChest: return {0.46f, 0.62f, 0.29f};
     case F::FishingStep: return {0.75f, 0.34f, 0.42f}; // low enough to walk onto
+    case F::FoodShelf: return {0.62f, 1.52f, 0.25f};
+    case F::WoodRack: return {0.80f, 1.42f, 0.28f};
+    case F::StoreLocker: return {0.74f, 0.56f, 0.34f};
     case F::Futon: return {0.80f, 0.20f, 1.05f};
     case F::Irori: return {0.55f, 0.07f, 0.55f};
     case F::Tansu: return {0.58f, 1.12f, 0.24f};
@@ -245,6 +250,9 @@ inline constexpr auto kPieces = std::to_array<FurniturePiece>({
     {Furniture::RodRack, 0, "rod-rack", "a rack of fishing rods", Area::Cargo, 60},
     {Furniture::FishChest, 0, "fish-chest", "a fish chest", Area::Cargo, 35},
     {Furniture::FishingStep, 0, "fishing-step", "a step to see over the rail", Area::Cargo, 20},
+    {Furniture::FoodShelf, 0, "food-shelf", "a shelf for the ship's food", Area::Cargo, 40},
+    {Furniture::WoodRack, 0, "wood-rack", "a rack for the ship's planks", Area::Cargo, 30},
+    {Furniture::StoreLocker, 0, "store-locker", "a locker for food and planks", Area::Cargo, 40},
     {Furniture::Treasure, 0, "treasure-heap", "a heap of treasure", Area::Cargo, 0},
 });
 inline constexpr size_t kPieceCount = kPieces.size();

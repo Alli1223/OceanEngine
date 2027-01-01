@@ -28,7 +28,7 @@ enum class Sound : uint8_t {
     // Weapons
     MusketFire, BlunderbussFire, GunLoad, BowDraw, BowLoose, ArrowHit, BallHit, BladeSwing, BladeHit, BladeDrawn,
     // People at a piece of furniture
-    Flush, Snore, Bite, Gulp, Clack, Piano, Gramophone,
+    Flush, Snore, Bite, Gulp, Clack, Piano, Gramophone, Concertina,
     // Fishing
     RodSwish, Plop, ReelClicks, LineSnap, CatchTune, Sizzle,
     // Wildlife
@@ -37,6 +37,13 @@ enum class Sound : uint8_t {
     Fire, CatPurr,
     // The far islands
     Rumble, LavaBubble, Penguin, Seal,
+    // Whales and dolphins
+    WhaleBlow, WhaleSong, DolphinCall,
+    Gasp, Bubbles,
+    // On a farm, and at one's heels
+    Goat, Cow, Meow, Bark,
+    // With the concertina: every one of them has a take for every tune (items/Music.hpp)
+    Fiddle, Whistle, HandDrum, Howl,
     Count
 };
 inline constexpr size_t kSoundCount = static_cast<size_t>(Sound::Count);
@@ -74,13 +81,16 @@ Clip dig(Rng&, int), paper(Rng&, int), cluck(Rng&, int), mumble(Rng&, int), hail
 // sounds/WeaponSounds.cpp
 Clip musketFire(Rng&, int), blunderbussFire(Rng&, int), gunLoad(Rng&, int), bowDraw(Rng&, int), bowLoose(Rng&, int), arrowHit(Rng&, int), ballHit(Rng&, int), bladeSwing(Rng&, int), bladeHit(Rng&, int), bladeDrawn(Rng&, int);
 // sounds/HouseSounds.cpp
-Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack(Rng&, int), piano(Rng&, int), gramophone(Rng&, int);
+Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack(Rng&, int), piano(Rng&, int), gramophone(Rng&, int), concertina(Rng&, int);
 // sounds/FishingSounds.cpp
 Clip rodSwish(Rng&, int), plop(Rng&, int), reelClicks(Rng&, int), lineSnap(Rng&, int), catchTune(Rng&, int), sizzle(Rng&, int);
 // sounds/NatureSounds.cpp
-Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), bees(Rng&, int), fire(Rng&, int), catPurr(Rng&, int);
+Clip gull(Rng&, int), songbird(Rng&, int), parrot(Rng&, int), crickets(Rng&, int), cicadas(Rng&, int), frog(Rng&, int), owl(Rng&, int), sheep(Rng&, int), bees(Rng&, int), fire(Rng&, int), catPurr(Rng&, int), goat(Rng&, int), cow(Rng&, int), meow(Rng&, int), bark(Rng&, int), fiddle(Rng&, int), whistle(Rng&, int), handDrum(Rng&, int), howl(Rng&, int);
 // sounds/FarSounds.cpp
 Clip rumble(Rng&, int), lavaBubble(Rng&, int), penguin(Rng&, int), seal(Rng&, int);
+// sounds/WhaleSounds.cpp
+Clip whaleBlow(Rng&, int), whaleSong(Rng&, int), dolphinCall(Rng&, int);
+Clip gasp(Rng&, int), breathBubbles(Rng&, int);
 } // namespace sounds
 
 } // namespace ocean

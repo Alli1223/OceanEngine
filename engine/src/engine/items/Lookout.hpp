@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/world/SeaLife.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <glm/vec2.hpp>
@@ -19,7 +20,7 @@ namespace ocean {
 class SeaSurface;
 struct PlayerState;
 
-enum class SightKind : uint8_t { Spot, Land, Ship, Storm, Fog, Count }; // Spot: nothing in particular, "over there"
+enum class SightKind : uint8_t { Spot, Land, Ship, Storm, Fog, Whales, Wreck, Count }; // Spot: nothing in particular, "over there". Wreck: only hired lookouts see one
 
 struct Sight {
     SightKind kind = SightKind::Spot;
@@ -28,6 +29,7 @@ struct Sight {
     bool clear = false;    // close enough to tell what exactly it is
     std::optional<Island> island;
     uint16_t boat = 0;
+    std::optional<Pod> pod;
 };
 // Called out: every one of the crew sees where, for a while.
 struct Sighting {

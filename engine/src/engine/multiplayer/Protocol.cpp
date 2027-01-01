@@ -76,6 +76,7 @@ template <class S> void serializeConfig(S& s, SessionConfig& c) {
     s.value(c.clockBase);
     s.value(c.hoursAtBase);
     s.value(c.clockPaused);
+    s.value(c.designing);
 }
 
 } // namespace
@@ -115,8 +116,8 @@ bool decodeWorld(std::span<const uint8_t> data, WorldParams& out) {
 
 bool sameWorld(const SessionConfig& a, const SessionConfig& b) { return encodeWorld(a.world) == encodeWorld(b.world); }
 
-SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& jobs)
-    : world(std::make_shared<const WorldGenerator>(config.world)),
+SimulationWorld::SimulationWorld(const SessionConfig& config, JobSystem& background)
+    : jobs(background), world(std::make_shared<const WorldGenerator>(config.world)),
       sea(std::make_unique<SeaSurface>(world, jobs, config.world.seed, config.sea)), clock(config.clock()),
       colliders(std::make_unique<WorldColliders>(world, jobs)), forage(std::make_unique<ForageMap>()) {}
 SimulationWorld::~SimulationWorld() = default;

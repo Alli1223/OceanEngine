@@ -96,31 +96,6 @@ void meshButterfly(MeshBuilder& b) {
         b.setSway(start, [](vec3 p) { return p.x * 1.4f; });
     }
 }
-void meshTurtle(MeshBuilder& b) {
-    const vec3 shell{0.17f, 0.15f, 0.06f}, skin{0.25f, 0.30f, 0.15f};
-    b.sphere({0, 0, 0}, {0.38f, 0.16f, 0.48f}, 2,
-             [&](vec3 d) { return d.y < -0.1f ? vec3(0.5f, 0.46f, 0.28f) : shell * (0.8f + 0.5f * std::abs(std::sin(d.x * 7.0f) * std::sin(d.z * 7.0f))); },
-             MeshMaterial::Standard);
-    b.sphere({0, 0.02f, 0.58f}, {0.1f, 0.08f, 0.13f}, 1, [&](vec3) { return skin; }, MeshMaterial::Standard);
-    for (float s : {-1.0f, 1.0f}) {
-        const uint32_t start = b.vertexCount();
-        b.flatQuad({s * 0.28f, 0, 0.35f}, {s * 0.85f, -0.02f, 0.1f}, {s * 0.8f, -0.02f, -0.05f}, {s * 0.32f, 0, 0.12f}, skin, MeshMaterial::Wing);
-        b.flatQuad({s * 0.2f, 0, -0.35f}, {s * 0.45f, 0, -0.58f}, {s * 0.36f, 0, -0.66f}, {s * 0.1f, 0, -0.45f}, skin, MeshMaterial::Wing);
-        b.setSway(start, [](vec3 p) { return p.x; });
-    }
-}
-void meshDolphin(MeshBuilder& b) {
-    const vec3 back{0.17f, 0.21f, 0.26f}, belly{0.62f, 0.64f, 0.66f};
-    auto col = [&](vec3 d) { return d.y > -0.25f ? back : belly; };
-    b.sphere({0, 0, 0.2f}, {0.27f, 0.3f, 0.95f}, 2, col, MeshMaterial::Standard);
-    b.sphere({0, 0.02f, -0.75f}, {0.13f, 0.15f, 0.6f}, 1, col, MeshMaterial::Standard);
-    b.sphere({0, -0.05f, 1.15f}, {0.08f, 0.06f, 0.22f}, 1, col, MeshMaterial::Standard);
-    b.flatTri({0, 0.25f, 0.2f}, {0, 0.62f, -0.22f}, {0, 0.22f, -0.2f}, back, MeshMaterial::Standard);
-    for (float s : {-1.0f, 1.0f}) {
-        b.flatTri({s * 0.03f, 0.02f, -1.2f}, {s * 0.42f, 0.02f, -1.55f}, {0, 0.02f, -1.38f}, back, MeshMaterial::Standard);
-        b.flatTri({s * 0.2f, -0.1f, 0.55f}, {s * 0.6f, -0.3f, 0.2f}, {s * 0.2f, -0.12f, 0.28f}, back, MeshMaterial::Standard);
-    }
-}
 void meshCrab(MeshBuilder& b) {
     const vec3 shell{0.62f, 0.16f, 0.06f};
     b.sphere({0, 0.09f, 0}, {0.1f, 0.05f, 0.075f}, 1, [&](vec3 d) { return shell * (0.8f + 0.3f * d.y); }, MeshMaterial::Standard);

@@ -331,6 +331,89 @@ HouseType barberShop() {
 
 // By the shore end of the pier, with a view of who comes in. The harbour master stands behind the
 // counter (Village.cpp).
+HouseType landOffice() {
+    HouseType h;
+    h.id = "land office";
+    h.outside = K::LandOffice;
+    h.use = HouseUse::Shop;
+    h.half = {2.9f, 2.4f};
+    h.floor = 0.42f;
+    h.storey = 2.5f;
+    h.finish = WallFinish::Logs;
+    h.wall = {0.36f, 0.215f, 0.115f};
+    h.trim = {0.20f, 0.115f, 0.06f};
+    h.door = {0.09f, 0.21f, 0.20f};
+    h.lining = {0.47f, 0.31f, 0.18f};
+    h.roof = {RoofShape::GableX, RoofCover::Shingles, {0.36f, 0.135f, 0.075f}, 1.9f, 0.45f};
+    h.porch = 1.3f;
+    h.weathervane = h.shutters = h.flowerBoxes = h.bunting = true;
+    h.addDoor(Side::Front, -1.0f);
+    h.addWindow(Side::Front, 1.15f, 1.1f, 0.95f, 1.0f);
+    h.addWindow(Side::Left, 0.0f, 0.95f, 0.95f, 1.0f);
+    h.addWindow(Side::Right, 0.3f, 0.95f, 0.95f, 1.0f);
+
+    h.put(F::ChartTable, 0.75f, -0.35f); // the plans of the island (homestead/Buildable.hpp, kPlanTable)
+    h.against(Side::Back, -1.9f, F::Bookshelf);
+    h.against(Side::Back, 0.75f, F::WallChart);
+    h.against(Side::Left, 1.45f, F::Stove);
+    h.against(Side::Right, -1.6f, F::SeaChest);
+    h.against(Side::Right, 1.5f, F::Plant, 2);
+    h.put(F::Rug, -0.9f, 0.6f, 0.0f, 0);
+    h.put(F::HangingLamp, 0.4f, 0.3f);
+    return h;
+}
+
+HouseType settlersCabin() {
+    HouseType h;
+    h.id = "settler's cabin";
+    h.outside = K::SettlersCabin;
+    h.half = {3.0f, 2.5f};
+    h.floor = 0.42f;
+    h.storey = 2.5f;
+    h.finish = WallFinish::Planks;
+    h.wall = {0.43f, 0.30f, 0.18f};
+    h.trim = {0.22f, 0.13f, 0.07f};
+    h.door = {0.30f, 0.09f, 0.05f};
+    h.lining = {0.52f, 0.36f, 0.21f};
+    h.roof = {RoofShape::GableX, RoofCover::Shingles, {0.27f, 0.17f, 0.10f}, 1.9f, 0.42f};
+    h.shutters = true;
+    h.addDoor(Side::Front, 0.0f);
+    for (const float x : {-1.85f, 1.85f}) h.addWindow(Side::Front, x, 1.0f, 0.9f, 1.0f);
+    h.addWindow(Side::Left, 0.0f, 1.0f, 0.95f, 1.0f);
+    h.addWindow(Side::Right, 0.0f, 1.0f, 0.95f, 1.0f);
+    h.against(Side::Back, 0.0f, F::Stove);
+    h.put(F::HangingLamp, 0.0f, 0.4f);
+    return h;
+}
+
+HouseType settlersHouse() {
+    HouseType h;
+    h.id = "settler's house";
+    h.outside = K::SettlersHouse;
+    h.half = {3.7f, 3.1f};
+    h.storeys = 2;
+    h.floor = 0.42f;
+    h.storey = 2.55f;
+    h.finish = WallFinish::Clapboard;
+    h.wall = {0.60f, 0.52f, 0.37f};
+    h.trim = {0.15f, 0.22f, 0.20f};
+    h.door = {0.08f, 0.23f, 0.22f};
+    h.lining = {0.56f, 0.44f, 0.29f};
+    h.roof = {RoofShape::GableX, RoofCover::Shingles, {0.20f, 0.23f, 0.24f}, 2.2f, 0.45f};
+    h.porch = 1.4f;
+    h.shutters = h.flowerBoxes = true;
+    h.addDoor(Side::Front, 0.0f, 1.15f);
+    for (const float x : {-2.2f, 2.2f}) h.addWindow(Side::Front, x, 1.1f, 0.9f, 1.05f), h.addWindow(Side::Front, x, 0.95f, 0.9f, 1.05f, 1);
+    h.addWindow(Side::Left, 0.5f, 1.0f, 0.95f, 1.0f);
+    h.addWindow(Side::Right, 0.5f, 1.0f, 0.95f, 1.0f);
+    h.addWindow(Side::Left, 0.5f, 0.95f, 0.95f, 1.0f, 1);
+    h.stairs = HouseStairs{.foot = 0.9f, .z = -2.42f};
+    h.against(Side::Right, -1.2f, F::Stove);
+    h.put(F::HangingLamp, -1.0f, 0.6f);
+    h.put(F::HangingLamp, 0.6f, 0.6f, 0.0f, 0, 1);
+    return h;
+}
+
 HouseType harbourOffice() {
     HouseType h;
     h.id = "harbour master's office";

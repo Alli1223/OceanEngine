@@ -85,6 +85,27 @@ void GameClient::sendShip(double now) {
     m_socket.send(m_server, w.data());
 }
 
+void GameClient::bringShip(const ShipDesign& design) {
+    m_design = {.request = static_cast<uint16_t>(m_design.request % 0xffff + 1), .data = encodeDesign(design)};
+    m_ship.reset();
+}
+
+void GameClient::sendDesign(double now) {
+    if (!bringing() || now - m_design.sent < 0.25) return;
+    m_design.sent = now;
+    const size_t parts = (m_design.data.size() + kPartSize - 1) / kPartSize;
+    for (size_t i = 0; i < parts; ++i) {
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Design, .session = m_session};
+        serialize(w, h);
+        w.value(m_design.request);
+        w.value(static_cast<uint8_t>(i));
+        w.value(static_cast<uint8_t>(parts));
+        w.bytes(std::span(m_design.data).subspan(i * kPartSize, std::min(kPartSize, m_design.data.size() - i * kPartSize)));
+        m_socket.send(m_server, w.data());
+    }
+}
+
 void GameClient::sendHello() {
     ByteWriter w;
     MessageHeader h{.type = MessageType::Hello, .session = m_session};
@@ -175,6 +196,12 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
         if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
         else if (f.revision > known->revision) *known = std::move(f);
+    } else if (h.type == MessageType::Brought) {
+        uint16_t request = 0;
+        BringResult answer = BringResult::None;
+        r.value(request);
+        r.value(answer);
+        if (r.ok() && request == m_design.request && answer <= BringResult::NotHere) m_design.answer = answer;
     } else if (h.type == MessageType::Chart) {
         SeaChart c;
         serialize(r, c);
@@ -195,7 +222,65 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
             m_forage = std::move(b);
             m_sim->picked.clear();
             for (const Picked& p : m_forage.picked) m_sim->picked.push_back(p.key);
+            m_sim->salvaged = m_forage.salvaged;
         }
+    } else if (h.type == MessageType::Crew) {
+        CrewBook b;
+        serialize(r, b);
+        if (r.ok() && m_sim && b.revision > m_crew.revision) m_crew = std::move(b);
+    } else if (h.type == MessageType::Homestead) {
+        Homestead land;
+        serialize(r, land);
+        if (!r.ok() || !m_sim) return;
+        auto known = std::ranges::find_if(m_sim->homesteads, [&](const Homestead& o) { return o.cellX == land.cellX && o.cellZ == land.cellZ; });
+        if (known != m_sim->homesteads.end() && known->revision >= land.revision) return;
+        const auto alike = [](const Built& a, const Built& b) { return a.id == b.id && a.kind == b.kind && a.position == b.position && a.yaw == b.yaw; };
+        const bool same = known != m_sim->homesteads.end() && std::ranges::equal(known->pieces, land.pieces, alike) && std::ranges::equal(known->works, land.works, {}, &Work::step, &Work::step); // only the yard is another
+        if (known == m_sim->homesteads.end()) known = m_sim->homesteads.insert(known, std::move(land));
+        else land.settlers = std::move(known->settlers), *known = std::move(land);
+        if (!same) rebuildLand(*known);
+    } else if (h.type == MessageType::Yard) {
+        Homestead yard;
+        serializeYard(r, yard);
+        uint8_t count = 0;
+        r.value(count);
+        std::vector<uint8_t> living(std::min<size_t>(count, kMostSettlers));
+        for (uint8_t& id : living) r.value(id);
+        if (!r.ok() || !m_sim) return;
+        const auto known = std::ranges::find_if(m_sim->homesteads, [&](const Homestead& o) { return o.cellX == yard.cellX && o.cellZ == yard.cellZ; });
+        if (known == m_sim->homesteads.end() || known->built != yard.built || known->revision > yard.revision) return; // the buildings are still on their way
+        yard.pieces = std::move(known->pieces), yard.settlers = std::move(known->settlers);
+        std::erase_if(yard.settlers, [&](const Settler& s) { return std::ranges::find(living, s.id) == living.end(); });
+        *known = std::move(yard);
+    } else if (h.type == MessageType::Settler) {
+        int16_t cellX = 0, cellZ = 0;
+        Settler s;
+        r.value(cellX), r.value(cellZ);
+        serialize(r, s);
+        if (!r.ok() || !m_sim) return;
+        const auto known = std::ranges::find_if(m_sim->homesteads, [&](const Homestead& o) { return o.cellX == cellX && o.cellZ == cellZ; });
+        if (known == m_sim->homesteads.end()) return;
+        const auto before = std::ranges::find(known->settlers, s.id, &Settler::id);
+        if (before == known->settlers.end()) known->settlers.push_back(std::move(s));
+        else if (before->revision < s.revision) *before = std::move(s);
+    } else if (h.type == MessageType::Felled) {
+        uint32_t revision = 0;
+        std::vector<Felled> all;
+        r.value(revision);
+        serializeList<uint16_t>(r, all, kMaxFelled);
+        if (!r.ok() || !m_sim || revision <= m_felledRevision) return;
+        m_felledRevision = revision;
+        m_sim->world->edits().setFelled(all);
+    } else if (h.type == MessageType::Land) {
+        WorldEdits::TileKey key;
+        uint32_t revision = 0;
+        WorldEdits::Tile tile{};
+        r.value(key.x), r.value(key.z), r.value(revision);
+        for (int16_t& p : tile) r.value(p);
+        if (!r.ok() || !m_sim || revision <= m_tiles[key]) return;
+        m_tiles[key] = revision;
+        m_sim->world->edits().setTile(key, tile);
+        m_dug = std::chrono::steady_clock::now();
     } else if (h.type == MessageType::Bye) {
         m_status = Status::Lost;
     } else if (h.type == MessageType::Challenge) {
@@ -221,6 +306,8 @@ void GameClient::applyConfig(SessionConfig config) {
         m_adventure = {};
         m_chart = {};
         m_forage = {};
+        m_crew = {};
+        m_tiles.clear(), m_felledRevision = 0, m_dug.reset();
         m_shots.clear();
         m_ownShots.clear();
         m_pending.clear();
@@ -248,6 +335,15 @@ void GameClient::forgetServer() {
     m_chart = {};
     m_tackle = {};
     m_forage = {};
+    m_crew = {};
+    if (m_sim) { // whatever was built there was another server's
+        for (const Homestead& h : m_sim->homesteads)
+            if (const auto island = m_sim->world->islandInCell(h.cellX, h.cellZ)) m_sim->world->edits().setBuilt(island->id(), island->center, island->radius, nullptr);
+        m_sim->homesteads.clear();
+        m_sim->world->edits().setFelled({});
+        for (const auto& [key, revision] : m_tiles) m_sim->world->edits().setTile(key, {});
+    }
+    m_tiles.clear(), m_felledRevision = 0, m_dug.reset();
     m_jitter = 0.0f;
     m_haveSelf = m_clockSet = false;
     m_revision = 0;
@@ -317,7 +413,7 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
             if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
-                expected->tool == truth.tool && expected->weapon == truth.weapon && expected->handling == truth.handling && expected->loaded == truth.loaded && expected->salvo == truth.salvo &&
+                expected->tool == truth.tool && expected->canful == truth.canful && expected->bucketFull == truth.bucketFull && expected->weapon == truth.weapon && expected->handling == truth.handling && expected->loaded == truth.loaded && expected->salvo == truth.salvo &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
                 if (truth.use) m_state.charge = truth.charge; // what is on the fire: only the server knows
                 m_pending.pop_front();
@@ -374,7 +470,7 @@ void GameClient::advanceClock(double now, float dt) {
 bool GameClient::stationTaken(uint16_t boat, int station) const {
     if (isTrader(boat)) return true; // her own crew
     if (m_received.empty()) return false;
-    return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
+    return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && !isHand(p.id) && p.state.boat == boat && p.state.station == station; }); // hired hands make room
 }
 
 std::optional<TenderAction> GameClient::tender() const {
@@ -399,7 +495,22 @@ GameClient::Options GameClient::options() const {
     if (!m_received.empty())
         for (const PlayerSnapshot& p : m_received.back().players)
             if (p.id != m_id && p.state.use) seats.push_back({p.state.boat, p.state.position});
-    const auto things = stacked(findInteractions(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats));
+    auto things = stacked(findInteractions(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats));
+    if (!state.carrying && !state.use && state.station < 0 && state.mode == PlayerMode::Walk) // the hired hands
+        for (const PlayerSnapshot& p : m_others) {
+            if (!isHand(p.id) || p.state.boat != state.boat) continue;
+            const glm::vec3 to = p.state.position + glm::vec3(0.0f, 1.25f, 0.0f) - state.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+            const float away = glm::length(to), aim = glm::dot(to / std::max(away, 0.01f), glm::vec3(std::sin(m_yaw) * std::cos(m_pitch), std::sin(m_pitch), std::cos(m_yaw) * std::cos(m_pitch)));
+            if (away < 2.6f && aim > 0.88f) things.push_back({Interaction::Kind::Hand, p.id, aim, worldPose(p.state, m_boats).position + glm::vec3(0.0f, 1.25f, 0.0f)});
+        }
+    if (!state.carrying && !state.use && state.mode == PlayerMode::Walk && !state.boat)
+        if (const Homestead* land = homestead())
+            for (const Settler& s : land->settlers) {
+                const SettlerBody body = bodyOf(s, m_viewTime);
+                const glm::vec3 chest = body.state.position + glm::vec3(0.0f, body.state.use && uses()[body.state.use - 1u].stance == Stance::Lie ? 0.3f : 1.25f, 0.0f), to = chest - state.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+                const float away = glm::length(to), aim = glm::dot(to / std::max(away, 0.01f), glm::vec3(std::sin(m_yaw) * std::cos(m_pitch), std::sin(m_pitch), std::cos(m_yaw) * std::cos(m_pitch)));
+                if (away < 2.8f && aim > 0.88f) things.insert(aim > 0.95f ? things.begin() : things.end(), {Interaction::Kind::Settler, s.id, aim, chest});
+            }
     for (const Interaction& what : things) o.list.push_back({what});
 
     // The ship's gear
@@ -413,6 +524,7 @@ GameClient::Options GameClient::options() const {
             if (there) o.list.push_back({std::nullopt, gear});
         };
         offer(Gear::Tender, reachableTender(state, m_boats, true).has_value());
+        offer(Gear::Rope, reachableRope(state, m_boats).has_value());
         offer(Gear::Mooring, reachableMooring(state, m_boats, *m_sim->colliders, true).has_value());
         offer(Gear::Rigging, rigging);
         offer(Gear::Bell, bell);
@@ -460,7 +572,7 @@ const Fitting* GameClient::fitting(uint16_t id) const {
 std::optional<Placement> GameClient::placement() const {
     const BoatState* boat = m_sim && m_state.carrying && m_state.boat && m_state.station < 0 && !m_state.use ? findBoat(m_boats, m_state.boat) : nullptr;
     const auto ship = std::ranges::find(m_fitted, m_state.boat, &FittedBoat::boat);
-    if (!boat || ship == m_fitted.end() || boat->spec().tender) return std::nullopt; // no room for furniture
+    if (!boat || ship == m_fitted.end() || boat->spec().tender || itemTypes()[m_state.carrying - 1u].wagon || itemTypes()[m_state.carrying - 1u].pet) return std::nullopt; // no room for furniture
     PlayerState state = m_state;
     state.yaw = m_yaw;
     state.pitch = m_pitch;
@@ -497,6 +609,23 @@ std::optional<FishingLine> GameClient::line() const {
     return it != m_adventure.lines.end() ? std::optional(*it) : std::nullopt;
 }
 
+void GameClient::rebuildLand(const Homestead& land) {
+    if (const auto island = m_sim->world->islandInCell(land.cellX, land.cellZ)) m_sim->world->edits().setBuilt(island->id(), island->center, island->radius, layoutOf(land, *m_sim->world, *island));
+}
+// Paths and fences follow the ground, and ships find room where it has been dug away: but not while they are still at it
+void GameClient::followLand() {
+    m_sim->colliders->followEdits();
+    if (!m_dug || std::chrono::steady_clock::now() - *m_dug < std::chrono::milliseconds(500)) return;
+    m_dug.reset();
+    for (const Homestead& h : m_sim->homesteads) rebuildLand(h);
+}
+const std::vector<Homestead>& GameClient::homesteads() const {
+    static const std::vector<Homestead> none;
+    return m_sim ? m_sim->homesteads : none;
+}
+const Homestead* GameClient::homestead() const {
+    return m_sim && m_haveSelf && !m_state.boat ? homesteadNear(m_sim->homesteads, *m_sim->world, {m_state.position.x, m_state.position.z}) : nullptr;
+}
 void GameClient::updateAdventure() {
     if (m_adventures.empty()) return;
     const AdventureState *a = &m_adventures.front(), *b = a;
@@ -523,7 +652,7 @@ void GameClient::updateAdventure() {
 void GameClient::predict(PlayerState& state, const PlayerInput& input) {
     const std::vector<BoatState> boats = m_history.at(input.viewTime);
     m_sim->sea->setTime(input.viewTime);
-    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }, &m_adventure.arsenal};
+    const PlayerEnvironment env{boats, *m_sim->sea, *m_sim->world, *m_sim->colliders, [this](uint16_t b, int s) { return stationTaken(b, s); }, &m_adventure.arsenal, m_adventure.yard.has(Refit::Helmets) ? kHelmetLungs : kLungs};
     stepPlayer(state, input, env, kPlayerStep);
 }
 
@@ -537,7 +666,7 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     if (glm::length(c.move) < 0.1f) m_still = false;
     in.moveX = m_still ? 0.0f : c.move.x;
     in.moveY = m_still ? 0.0f : c.move.y;
-    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | (c.aim ? buttons::Aim : 0) | m_oneShot);
+    in.buttons = static_cast<uint16_t>((c.jump ? buttons::Jump : 0) | (c.run ? buttons::Run : 0) | (c.act ? buttons::Act : 0) | (c.aim ? buttons::Aim : 0) | (c.dive ? buttons::Dive : 0) | m_oneShot);
     in.tool = static_cast<uint8_t>(c.tool);
     in.weapon = c.weapon;
     in.turn = static_cast<uint8_t>(m_turn);
@@ -545,7 +674,7 @@ void GameClient::stepInput(const PlayerControls& c, double when) {
     if (m_order && !(in.buttons & (buttons::Grab | buttons::Use))) {
         in.buttons |= buttons::Order;
         in.target = std::exchange(m_order, uint16_t{0});
-        in.mark = m_mark;
+        in.mark = m_mark, in.height = m_height, in.angle = m_angle, in.extra = m_extra;
     }
     m_oneShot = 0;
     m_previous = m_state;
@@ -636,14 +765,14 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         sendHello();
         m_lastHello = t;
     }
-    if (m_status == Status::Playing) sendLook(t), sendShip(t);
+    if (m_status == Status::Playing) sendLook(t), sendShip(t), sendDesign(t);
     advanceClock(t, dt);
     if (!playing() || !m_clockSet || m_history.empty()) return;
 
     m_yaw = wrapAngle(m_yaw + controls.look.x);
     m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
     m_turn = ((controls.turn % kTurnSteps) + kTurnSteps) % kTurnSteps;
-    if (controls.order) m_order = controls.order, m_mark = controls.mark;
+    if (controls.order) m_order = controls.order, m_mark = controls.mark, m_height = controls.height, m_angle = controls.angle, m_extra = controls.extra;
     uint16_t use = 0;
     const Options all = m_choice || controls.use ? options() : Options{};
     if (m_choice && !std::ranges::contains(all.list, *m_choice, &Option::key)) m_choice.reset(); // it is out of reach
@@ -653,6 +782,13 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         if (const auto what = all.list.empty() ? std::nullopt : all.list[all.chosen].what) {
             use = buttons::Grab;
             m_target = what->target;
+            if (what->kind == Interaction::Kind::Yard) use = 0, m_order = orderFor(Order::Deposit, 0);
+            if (what->kind == Interaction::Kind::Harvest) use = 0, m_order = orderFor(Order::Harvest, 0), m_extra = what->target;
+            if (what->kind == Interaction::Kind::TakeFrom) use = 0, m_order = orderFor(Order::TakeFromWagon, 0), m_extra = what->target;
+            const auto order = [&](Interaction::Kind kind, Order that, uint8_t which) { if (what->kind == kind) use = 0, m_order = orderFor(that, which), m_extra = what->target; };
+            order(Interaction::Kind::Beast, Order::Tend, 0), order(Interaction::Kind::Tend, Order::Tend, 1), order(Interaction::Kind::Feed, Order::FeedPen, 1);
+            order(Interaction::Kind::Pet, Order::StrokePet, 0), order(Interaction::Kind::CallPet, Order::CallPet, 0);
+            if (what->kind == Interaction::Kind::Pen || what->kind == Interaction::Kind::Sow || what->kind == Interaction::Kind::Craft || what->kind == Interaction::Kind::Settler) use = 0; // that takes a choice
             m_still = what->kind == Interaction::Kind::Use || what->kind == Interaction::Kind::Cook; // the keys that brought them here must not take them away again
         }
     }
@@ -681,6 +817,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     interpolateOthers(dt);
     updateAdventure();
     updateShots();
+    followLand();
 }
 
 } // namespace ocean

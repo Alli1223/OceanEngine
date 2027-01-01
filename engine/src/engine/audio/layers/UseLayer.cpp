@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <utility>
 
 // People at a piece of furniture (items/Uses.hpp): what they do can be heard, in time with how they
 // move (characters/Motions.cpp).
@@ -25,9 +26,13 @@ public:
             if (d.use != p.use) {
                 stage.stop(d.music);
                 if (!fresh && d.use) leave(stage, uses()[d.use - 1u], d);
-                d = {p.use, 0.0f, 0.0f, {}, p.boat, p.position};
+                d = {.use = p.use, .dance = d.dance, .boat = p.boat, .at = p.position};
                 if (p.use && !fresh) begin(stage, uses()[p.use - 1u], d);
             }
+            if (person.dances) {
+                const float before = std::exchange(d.dance, d.dance + scene.dt);
+                if (std::floor(d.dance / 0.5f) > std::floor(before / 0.5f)) stage.play(Sound::StepWood, p.position, 0.40f, 1.1f, p.boat);
+            } else d.dance = 0.0f;
             if (!p.use) continue;
             d.before = d.time;
             d.time += scene.dt;
@@ -45,6 +50,7 @@ private:
         uint8_t use = 0;
         float time = 0.0f, before = 0.0f; // since they began
         Loop music{};
+        float dance = 0.0f;
         uint16_t boat = 0;
         glm::vec3 at{0.0f};
     };
