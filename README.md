@@ -220,6 +220,20 @@ hangs from a yard. To look at one from outside, or from a spot aboard:
     fairwinds --host --ship junk --at-anchor --camera 9 --ship-angle 60
     fairwinds --host --ship barge --at-anchor --aboard 0.3 1.6 -8.4 25   # x y z, and degrees to port
 
+## Food, wood and the manifest
+
+Every ship carries food for the crew and wood for repairs, and sets out half full. Both are kept on shelves
+in her stockpile room (on the sloop in a locker on deck), which fill and empty with what there is.
+The manifest, a board at the mast near the crew board, lists it with everything else aboard (F). So do the shelves.
+
+- Nailing planks over a hole takes a plank for each of its sizes. Without wood scraps do as well, three times as slowly.
+- The crew eats cooked fish first, then from the stores. You can have a bite as well, at the manifest.
+- Merchants sell both, on top of their list of goods. Crates of fruit, vegetables or cheese, cooked food, timber and planks can go into the stores too:
+  carry them to the shelves (F), or send them there from the hold on the manifest.
+
+How much a ship holds is `stockpile` in her `BoatType`; lots and prices are in `engine/src/engine/items/Stores.cpp`.
+To look: `--show manifest`, `manifest-board` or `stores`, with `--ship`.
+
 ## Hired hands
 
 Every harbour town has a job board on the square, opposite the merchant (F). Four people look for a
@@ -233,7 +247,7 @@ The crew board aboard shows who does what (F). A word with somebody face to face
 | Time off | wander about the ship, sit down with the others, sleep at night |
 | Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there, on the side of the island that is marked. To a port they go alongside: click its anchor on the chart |
 | Sails | set the sails when the ship is free, trim them, furl them at anchor |
-| Fish and cook | catch fish into the fish chest, cook what is in there, and fill the ice box, from which the crew eats |
+| Fish and cook | catch fish into the fish chest, cook what is in there, and fill the ice box, from which the crew eats before it touches the stores |
 | Lookout | climb to the crow's nest and call out islands, ships, whales and storms |
 | Carpenter | nail planks over holes, man the pump or bail. In an emergency whoever has time off helps |
 | Gunner | load the cannons of a war galleon and fire a broadside where you look (K) |

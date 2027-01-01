@@ -49,7 +49,7 @@ enum class PropKind : uint16_t {
     GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
     RowboatHull, Oar, Davit, BoatLantern,
     WheelBrass, WheelIron, WheelGilded, // instead of ShipWheel (boats/Shipyard.hpp)
-    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, CrewBoard, JobBoard, Brace,
+    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, CrewBoard, ManifestBoard, JobBoard, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
     FishingLine, // a length of it, along +Z: params.z = its length by its thickness

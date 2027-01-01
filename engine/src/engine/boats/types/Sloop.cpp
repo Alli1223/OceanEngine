@@ -23,7 +23,6 @@ BoatType sloop() {
     b.solids.push_back({{0.0f, 4.0f, 1.0f}, {0.17f, 3.0f, 0.17f}});                   // mast
     b.solids.push_back({{0.0f, kQuarter + 0.5f, -4.75f}, {0.3f, 0.5f, 0.12f}});       // wheel
     b.solids.push_back({{0.0f, kDeck + 0.45f, 4.1f}, {0.32f, 0.45f, 0.32f}});         // capstan
-    b.solids.push_back({{-1.35f, kDeck + 0.45f, 2.75f}, {0.5f, 0.45f, 0.5f}});        // barrels
 
     b.sails = {{.mast = {0.0f, 8.6f, 1.25f}, .yardHalf = 3.5f, .brace = {b.hull.at(-4.6f).halfBeam - 0.05f, b.hull.at(-4.6f).rim, -4.6f}}};
     b.hawse = {-0.75f, 1.0f, 6.2f};
@@ -57,16 +56,18 @@ BoatType sloop() {
         {K::Capstan, M::Capstan, {0.0f, kDeck, 4.1f}},
         {K::Anchor, M::Anchor, b.hawse},
         {K::ShipFlag, M::Flag, {0.0f, 13.3f, 1.0f}},
-        {K::Barrels, M::Fixed, {-1.65f, kDeck, 2.95f}, 0, 0.0f, 0.75f},
     };
     for (const float y : {0.0f, 0.45f})
         for (const float z : {1.95f, 2.70f})
             for (const float x : {0.55f, 1.30f}) b.cargo.push_back({x, kDeck + y, z});
     b.furnishings = {{Furniture::ChartStand, {1.45f, kQuarter, -5.95f}, -1.5707963f}, // to port of the helm, with one's back to the wheel
                      {Furniture::RodRack, {-1.50f, kQuarter, -5.75f}, 1.5707963f},
-                     {Furniture::FishChest, {-1.40f, kDeck, 0.95f}, 1.5707963f}};
+                     {Furniture::FishChest, {-1.40f, kDeck, 0.95f}, 1.5707963f},
+                     {Furniture::StoreLocker, {-1.48f, kDeck, 2.75f}, 1.5707963f}};
     addCompass(b, kQuarter, -4.75f);
     addCrewBoard(b, {0.0f, kDeck, 0.50f}, 3.14159f); // at the mast, clear of its lantern
+    addManifest(b, {0.0f, kDeck, 1.32f}, 0.0f); // on the other side of it
+    b.stockpile = {.food = 40, .wood = 16};
     addBell(b, {-1.55f, kQuarter, -3.35f});
     b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};
     return b;

@@ -362,6 +362,35 @@ void meshJobBoard(MeshBuilder& b) {
     for (int i = 0; i < 4; ++i) portrait(b, {0.41f * (static_cast<float>(i) - 1.5f), 1.30f + (i % 2 ? 0.05f : -0.04f), 0.032f}, 0.165f, 0.27f, coats[i]);
 }
 
+// What the ship has in her stores: a long list on paper, a slate with tallies, and a quill. Facing +Z.
+void meshManifestBoard(MeshBuilder& b) {
+    const uint32_t index = b.indexCount();
+    for (const float x : {-0.56f, 0.56f}) b.box({x, 0.92f, 0}, {0.045f, 0.92f, 0.045f}, kDark * 1.6f, kStd);
+    for (const float x : {-0.56f, 0.56f}) b.box({x, 0.04f, 0}, {0.055f, 0.04f, 0.17f}, kDark * 1.4f, kStd);
+    for (int i = 0; i < 5; ++i) b.box({0, 0.88f + 0.18f * static_cast<float>(i), 0}, {0.52f, 0.086f, 0.020f}, jitterColor(b.rng(), kPine * 0.70f, 0.10f), kStd);
+    b.box({0, 1.80f, 0.01f}, {0.64f, 0.055f, 0.040f}, kDark * 1.8f, kStd);
+    b.box({0, 0.75f, 0.05f}, {0.60f, 0.025f, 0.085f}, kDark * 1.8f, kStd); // a ledge, for the ink
+    b.grainWood(index);
+    const vec3 paper{0.74f, 0.65f, 0.46f}, ink{0.10f, 0.06f, 0.04f};
+    b.box({-0.20f, 1.28f, 0.026f}, {0.27f, 0.42f, 0.005f}, paper, kStd);
+    b.box({-0.20f, 1.62f, 0.033f}, {0.15f, 0.018f, 0.002f}, {0.36f, 0.08f, 0.05f}, kStd);
+    for (int i = 0; i < 9; ++i) { // what, and how many
+        const float y = 1.55f - 0.072f * static_cast<float>(i);
+        b.box({-0.31f + 0.02f * static_cast<float>(i % 3), y, 0.033f}, {0.10f + 0.02f * static_cast<float>(i % 3), 0.008f, 0.002f}, ink, kStd);
+        b.box({0.00f, y, 0.033f}, {0.025f, 0.010f, 0.002f}, ink, kStd);
+    }
+    b.box({0.31f, 1.34f, 0.028f}, {0.165f, 0.27f, 0.008f}, kDark * 2.2f, kStd);
+    b.box({0.31f, 1.34f, 0.036f}, {0.145f, 0.25f, 0.004f}, {0.045f, 0.055f, 0.060f}, kStd); // the slate
+    for (int row = 0; row < 3; ++row) { // five at a time
+        const float y = 1.49f - 0.15f * static_cast<float>(row);
+        for (int i = 0; i < 4; ++i) b.box({0.22f + 0.042f * static_cast<float>(i), y, 0.042f}, {0.005f, 0.045f, 0.002f}, vec3(0.75f), kStd);
+        if (row < 2) b.box({0.283f, y, 0.043f}, {0.005f, 0.095f, 0.002f}, vec3(0.75f), kStd, {1, 0, 0}, glm::normalize(vec3(1.0f, 0.45f, 0.0f)));
+    }
+    b.sphere({-0.20f, 1.715f, 0.030f}, vec3(0.016f), 1, [](vec3) { return vec3(0.50f, 0.08f, 0.05f); }, kStd);
+    b.tube({{0.34f, 0.775f, 0.085f}, {0.34f, 0.82f, 0.085f}, {0.34f, 0.835f, 0.085f}}, {0.036f, 0.032f, 0.016f}, 10, [](int, int) { return vec3(0.05f, 0.10f, 0.16f); }, kStd, true, true);
+    b.tube({{0.34f, 0.82f, 0.085f}, {0.38f, 0.93f, 0.070f}, {0.44f, 1.04f, 0.055f}}, {0.004f, 0.016f, 0.003f}, 6, [](int, int) { return vec3(0.80f, 0.77f, 0.70f); }, kStd, true, true);
+}
+
 // Everybody's name on a wooden tag, hung under the task they have. Facing +Z.
 void meshCrewBoard(MeshBuilder& b) {
     const uint32_t index = b.indexCount();

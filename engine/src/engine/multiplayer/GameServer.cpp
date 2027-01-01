@@ -743,7 +743,10 @@ void GameServer::stepClient(Client& c) {
                 }
         // Hands on the ship's gear act on the ship as it is now.
         const auto under = std::ranges::find(m_boats, c.state.boat, &BoatState::id);
-        workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep);
+        const uint16_t planks = m_adventure.state().stores.of(Provision::Wood);
+        uint16_t left = planks;
+        workOnHull(c.work, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep, &left);
+        if (left < planks) m_adventure.useUp(Provision::Wood, static_cast<uint16_t>(planks - left));
         if (auto shot = workGun(c.gun, c.state, in, under != m_boats.end() ? &*under : nullptr, kPlayerStep)) shot->shooter = c.id, shot->fired = m_time, m_shots.fire(*shot);
         if (c.state.station >= 0)
             for (BoatState& boat : m_boats)

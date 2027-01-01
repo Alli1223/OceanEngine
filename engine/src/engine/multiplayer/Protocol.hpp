@@ -48,7 +48,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f76; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f77; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -652,6 +652,7 @@ template <class S> void serialize(S& s, AdventureState& m) {
     serializeList(s, m.holes, kMaxHoles);
     serializeList(s, m.events, kMaxEvents);
     serializeList(s, m.store, kMaxStored);
+    for (uint16_t& units : m.stores.have) s.value(units);
     serializeList(s, m.deliveries, kMaxDeliveries);
     serializeList(s, m.gluts, kMaxGluts);
     serializeList(s, m.taken, kMaxTaken);

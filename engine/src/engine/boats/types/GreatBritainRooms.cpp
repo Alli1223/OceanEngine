@@ -265,11 +265,10 @@ struct Rooms {
         put(F::Sacks, -5.35f, 11.2f, kStarboard);
         put(F::Sacks, -5.35f, 12.2f, kStarboard);
         put(F::ButcherBlock, -3.0f, 9.2f, kPort);
-        for (const float z : {6.7f, 7.5f, 8.3f, 9.1f}) put(F::Barrel, 5.35f, z);
+        for (const float z : {7.3f, 8.8f}) put(F::FoodShelf, 5.42f, z, kPort);
         put(F::Apples, 4.55f, 6.6f, 0.0f, 0);
         put(F::Apples, 3.8f, 6.6f, 0.0f, 1);
-        for (const float z : {10.4f, 11.25f, 12.1f, 13.0f}) put(F::Crate, 5.3f, z, 0.05f, z > 11.0f);
-        for (const float z : {10.8f, 12.5f}) put(F::Crate, 5.3f, z, -0.08f, 0, 0.72f);
+        for (const float z : {10.75f, 12.75f}) put(F::WoodRack, 5.35f, z, kPort);
         put(F::IceBox, -2.2f, 13.6f, kBack);
         put(F::IceBox, -3.2f, 13.6f, kBack);
     }

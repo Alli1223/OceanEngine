@@ -311,7 +311,7 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     if (boat && m.said > 25.0f && m.rng.chance(0.02f * dt)) {
         const bool storm = around.sim.sea->weather(flat(boat->position)).x > 0.6f;
         const bool wishes = h.wish.kind != CrewWish::Kind::None && m.rng.chance(0.35f);
-        const CrewTopic topic = m_book.mutiny ? CrewTopic::Mutiny : m_alarm ? CrewTopic::Leak : m.hunger > kHungry ? cookedIn(around.adventure.tackle()) ? CrewTopic::Hungry : CrewTopic::NoFood : storm ? CrewTopic::Storm : grudge() > 0.0f && m.rng.chance(0.5f) ? CrewTopic::Unpaid : wishes ? CrewTopic::Wish : CrewTopic::Idle;
+        const CrewTopic topic = m_book.mutiny ? CrewTopic::Mutiny : m_alarm ? CrewTopic::Leak : m.hunger > kHungry ? foodAboard(around.adventure) ? CrewTopic::Hungry : CrewTopic::NoFood : storm ? CrewTopic::Storm : grudge() > 0.0f && m.rng.chance(0.5f) ? CrewTopic::Unpaid : wishes ? CrewTopic::Wish : CrewTopic::Idle;
         say(h, topic, around.time, topic == CrewTopic::Wish ? static_cast<uint8_t>(h.wish.kind) : uint8_t{0});
     }
     h.mood = static_cast<uint8_t>(std::lround(100.0f * m.mood));
@@ -1289,9 +1289,10 @@ void CrewMind::retire(Act& a) {
 void CrewMind::serve(Hand& h, Mind& m, const Around& around) {
     m.served = true;
     if (m_plates == 0 && around.adventure.dishUp()) m_plates = kPlates;
-    if (m_plates == 0) return say(h, CrewTopic::NoFood, around.time);
-    --m_plates;
-    m.hunger = 0.0f, m.mood = std::min(m.mood + 0.08f, 1.0f); // it tastes better in company
+    const bool warm = m_plates > 0;
+    if (!warm && !around.adventure.ration()) return say(h, CrewTopic::NoFood, around.time);
+    if (warm) --m_plates;
+    m.hunger = 0.0f, m.mood = std::min(m.mood + (warm ? 0.08f : 0.03f), 1.0f); // it tastes better in company, and from the stove
     say(h, h.doing == CrewDoing::Steering ? CrewTopic::Plate : CrewTopic::Meal, around.time);
 }
 
@@ -1441,7 +1442,23 @@ bool CrewMind::eat(Act& a) {
         m.meal = true; // even a cook does not put this one back
         return true;
     }
-    return false;
+    // Nothing from the stove: then out of the ship's stores
+    if (adventure.state().stores.of(Provision::Food) == 0) return false;
+    const Fitting* shelf = nullptr;
+    std::optional<vec3> by;
+    for (const Fitting& f : boat->fittings) {
+        if (!pieceOf(f) || !keeps(pieceOf(f)->kind, Provision::Food) || (shelf && apart(f.position, p.position) >= apart(shelf->position, p.position))) continue;
+        if (const auto q = map->nearest(f.position + 0.95f * ahead(f.yaw) + vec3(0.0f, kLift, 0.0f), 1.2f)) shelf = &f, by = *q - vec3(0.0f, kLift, 0.0f);
+    }
+    a.hand.doing = CrewDoing::Eating;
+    if (shelf) {
+        if (!walk(a, *by, 0.5f)) return m.clock = 0.0f, true;
+        lookAt(a, shelf->position + vec3(0.0f, 0.6f, 0.0f));
+    }
+    if ((m.clock += a.dt) < 1.0f) return true;
+    m.clock = 0.0f, m.stage = 0;
+    if (adventure.ration()) m.hunger = 0.0f, say(a.hand, CrewTopic::Meal, a.around.time);
+    return true;
 }
 
 // --- No good

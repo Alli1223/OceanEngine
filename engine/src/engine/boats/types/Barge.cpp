@@ -104,13 +104,15 @@ BoatType barge() {
     };
     addCompass(b, kAftDeck, kWheelZ);
     addCrewBoard(b, {0.0f, kMain, kMast - 0.34f}, 3.14159f);
+    addManifest(b, {0.0f, kMain, kMast + 0.36f}, 0.0f); // on the other side of the mast: beside it they trim the sail
+    b.stockpile = {.food = 64, .wood = 24};
     addBell(b, {0.0f, kAftDeck, kBreak - 0.32f});
 
     b.lanterns = {{0.0f, 4.55f, -14.95f}, {1.98f, 4.05f, -7.0f}, {-1.98f, 4.05f, -7.0f}, {0.0f, 3.9f, kMast + 0.45f}};
     b.cabinLights = {
         {{0.0f, 1.86f, -12.9f}, 1.5f}, {{-1.7f, 1.86f, -9.9f}, 1.1f, 5.0f}, {{2.55f, 1.86f, -9.8f}, 1.0f, 4.5f}, // stateroom, bathroom, study
         {{1.9f, 1.80f, -6.4f}, 1.7f, 7.0f}, {{-1.9f, 1.80f, -6.3f}, 1.5f}, {{0.0f, 1.86f, -4.0f}, 0.9f},      // living room, galley
-        {{0.0f, 0.62f, -2.55f}, 1.2f}, {{0.0f, 0.62f, 2.6f}, 2.2f, 8.0f}, {{0.0f, 0.62f, 7.2f}, 1.8f, 7.0f},   // hold
+        {{0.0f, 0.62f, -1.7f}, 2.2f, 6.5f}, {{0.0f, 0.62f, 2.6f}, 2.2f, 8.0f}, {{0.0f, 0.62f, 7.2f}, 1.8f, 7.0f},   // hold
         {{0.0f, 0.62f, 10.4f}, 1.5f}, // crew
     };
     b.rooms = {{kStern - 0.2f, kBreak, kSaloon - 0.1f, kAftDeck - 0.08f}, {kPit - 0.1f, kCrewEnd, -1.75f, kMain - 0.08f}};

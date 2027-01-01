@@ -194,6 +194,7 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.value(a.nextChest);
     }
     if (version >= 4) list(s, w.standings, [&](Standing& v) { s.value(v.cellX), s.value(v.cellZ), s.value(v.points), s.value(v.festival), s.value(v.thanked); });
+    if (version >= 19) s.value(w.stores.of(Provision::Food)), s.value(w.stores.of(Provision::Wood)), s.value(w.stores.fresh);
     if constexpr (S::kReading) {
         const auto gone = [](const auto& v) { return v.type == kGone; };
         std::erase_if(w.store, gone);
@@ -202,6 +203,7 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         std::erase_if(w.gluts, gone);
         for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
         a.chestsOnDeck = version < 17;
+        a.noShelves = version < 19;
         if (version < 14) w.store.push_back({itemType("wagon"), 1}); // a gift to those who sailed before there were any
     }
 }

@@ -257,6 +257,7 @@ void meshShovel(MeshBuilder&);
 // Goods.cpp
 void meshNoticeBoard(MeshBuilder&);
 void meshCrewBoard(MeshBuilder&);
+void meshManifestBoard(MeshBuilder&);
 void meshConcertinaEnd(MeshBuilder&);
 void meshConcertinaFold(MeshBuilder&);
 // Homestead.cpp

@@ -13,6 +13,7 @@
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
 #include "CrewPanel.hpp"
+#include "ManifestPanel.hpp"
 #include "EstatePanel.hpp"
 #include "OfficePanel.hpp"
 #include "LivestockPanel.hpp"
@@ -238,6 +239,7 @@ private:
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
     CrewPanel m_crewPanel;
+    ManifestPanel m_manifest;
     BuildMode m_build; // claiming an island, and creator mode
     EstatePanel m_estate;
     OfficePanel m_office;

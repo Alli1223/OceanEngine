@@ -1,5 +1,7 @@
 #include "engine/boats/Damage.hpp"
 
+#include "engine/items/Stores.hpp"
+
 #include "engine/items/Fittings.hpp"
 
 #include <glm/common.hpp>
@@ -108,7 +110,7 @@ DamageEvent stepDamage(BoatState& boat, float storm, bool manned, Rng& rng, floa
     return event;
 }
 
-void workOnHull(HullWork& work, PlayerState& p, const PlayerInput& in, BoatState* boat, float dt) {
+void workOnHull(HullWork& work, PlayerState& p, const PlayerInput& in, BoatState* boat, float dt, uint16_t* planks) {
     const bool act = (in.buttons & buttons::Act) != 0, pressed = act && !work.held;
     work.held = act;
 
@@ -133,8 +135,9 @@ void workOnHull(HullWork& work, PlayerState& p, const PlayerInput& in, BoatState
     work.stroke += dt;
     if (work.stroke < kNailSeconds) return;
     work.stroke = 0.0f;
-    if (++work.nails < kNailsPerSize) return;
+    if (++work.nails < (planks && *planks == 0 ? static_cast<int>(kScrapsTake) : 1) * kNailsPerSize) return;
     work.nails = 0;
+    if (planks && *planks > 0) --*planks;
     uint8_t& hole = boat->leaks[static_cast<size_t>(leak)];
     hole = hole > 1 ? static_cast<uint8_t>(hole - 1) : kPatched;
 }

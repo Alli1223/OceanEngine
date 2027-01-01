@@ -12,6 +12,7 @@
 #include "engine/items/Lookout.hpp"
 #include "engine/items/Reputation.hpp"
 #include "engine/items/SeaChart.hpp"
+#include "engine/items/Stores.hpp"
 #include "engine/items/Trade.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/player/Player.hpp"
@@ -39,6 +40,7 @@ struct SimulationWorld;
 class JobSystem;
 
 inline constexpr size_t kMaxItems = 64, kMaxHunts = 4, kMaxHoles = 8, kMaxEvents = 4;
+inline constexpr float kRationSeconds = 120.0f; // that a meal from the ship's stores lasts
 inline constexpr int kDigStrokes = 4;       // to get down to a chest
 inline constexpr float kDigSeconds = 0.85f; // per stroke
 inline constexpr float kChopSeconds = 0.72f; // of an axe or a pickaxe; it strikes kChopLands into that
@@ -72,6 +74,7 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Tended, BeastStroked, BeastBought, BeastSold, BeastBorn, PenFed, // the kind and how many << 8, as with Harvested; Beast::id; likewise; the kind; Beast::id
                                 PetStroked, PetComes, PetStays, // ItemState::id
                                 Tipped, // gold, for music
+                                StoresLaidIn, StoresBought, StoresFull, StoresLow, AteStores, // the Provision << 8 and how many; likewise; the Provision; likewise, and kNoneLeft; what is left
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -83,6 +86,7 @@ struct AdventureEvent {
 // Gathered: a FindKind, and how many of them << 12. Both with
 inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
 inline constexpr uint16_t kIntoTheYard = 0x8000; // Harvested: the crop, how many crates << 8, and with it. WagonEmptied: how many things, and with it if not into the ship's store
+inline constexpr uint16_t kNoneLeft = 0x100; // StoresLow
 inline constexpr uint16_t kWasMeal = 0x200; // Ate, SharedMeal: the ItemType, not the kind of fish
 inline constexpr uint16_t kIsBobber = 0x100; // BoughtTackle: a BobberKind, not a RodKind
 // Furniture the crew owns that is not standing anywhere at the moment.
@@ -100,6 +104,7 @@ struct AdventureState {
     std::vector<Hole> holes;
     std::vector<AdventureEvent> events; // the latest, oldest first
     std::vector<Stored> store;          // in the order of the types
+    Stores stores;                      // food and wood, for the ship herself
     std::vector<Delivery> deliveries;
     std::vector<Glut> gluts;
     std::vector<uint32_t> taken; // offers that are gone and wishes that came true, latest last
@@ -150,8 +155,9 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              BuyBeast,         // the kind; extra: the pen
                              SellBeast,        // extra: Beast::id
                              StrokePet, CallPet, // extra: ItemState::id. CallPet: to come along, or to stay
-                             Emote, Play, StopPerforming,
-                             AddPort };        // at the chart: PlayerInput::mark is the port of an island (portOf()) // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
+                             Emote, Play, StopPerforming, // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
+                             AddPort,          // at the chart: PlayerInput::mark is the port of an island (portOf())
+                             BuyStores, UseAsStores, EatStores }; // at a merchant's: the Provision; out of the ship's store: the type of item; nothing
 
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
@@ -163,7 +169,7 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Plans, StockBoard, Yard, Office, Sow, Harvest,
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Manifest, Shelve, Plans, StockBoard, Yard, Office, Sow, Harvest,
                                Load, LoadUp, TakeFrom, // into a wagon: what they carry; what lies about, while they push it; and out again
                                Craft, // at a workplace on one's own island: target as with Use
                                Beast, Tend, Pen, Feed, // on one's own island: stroke it (Beast::id), take what it gives, look after the pen (Built::id), and feed them what they carry
@@ -215,6 +221,7 @@ struct AdventureSave {
     AdventureState state; // but no events, chats and sightings: they are over in a moment
     std::vector<FamilyFittings> fitted;
     bool chestsOnDeck = false; // from before the fish chests were in the galley
+    bool noShelves = false;    // from before there were any for food and wood
     SeaChart chart;
     std::vector<uint64_t> visited; // islands that have had their bottle
     uint16_t nextItem = 1, nextHunt = 1, nextEvent = 1, nextDelivery = 1;
@@ -279,6 +286,9 @@ public:
     void strikeMark();                                      // the first one off the chart
     void stockGalley(size_t cooked); // tests and tools: that many fish into the first ship's ice box
     bool dishUp(); // a cooked fish out of the chests, for the crew's table; false: there is none
+    bool ration() { return useUp(Provision::Food); } // one meal from the stores
+    bool useUp(Provision kind, uint16_t units = 1); // false: there is not that much
+    void setStores(uint16_t food, uint16_t wood); // tests and tools
     void putBy(uint8_t id, PlayerState& player, uint16_t fitting) { stowFish(id, player, fitting); } // the fish in their arms, into that chest
     void spend(Ammo ammo); // one of them
     void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools
@@ -362,6 +372,12 @@ private:
     std::map<uint16_t, Trotting> m_pets;
     bool petOrder(uint8_t id, PlayerState& player, Order what, uint16_t which, std::span<const BoatState> boats);
     void walkPet(ItemState& pet, std::span<const Person> people, std::span<const BoatState> boats, const ItemEnvironment& env, float dt);
+    // Food and wood (AdventureStores.cpp)
+    Stockpile m_room; // of the ship that is the crew's
+    uint16_t roomFor(Provision kind) const;
+    bool layIn(uint8_t id, Worth what, EventKind news);
+    void shelve(uint8_t id, PlayerState& player);
+    bool storesOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     void stowFish(uint8_t id, PlayerState& player, uint16_t fitting);
     void takeOffTheFire(uint8_t id, PlayerState& player, float done);
     void eat(uint8_t id, PlayerState& player, std::span<const BoatState> boats);
