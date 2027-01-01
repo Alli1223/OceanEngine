@@ -175,8 +175,8 @@ void ItemView::chart(const SeaChart& chart, std::span<const FittedBoat> ships, s
                 if (island->village && c.known == Known::Visited) lay(PropKind::ChartHouse, (island->square - here) * scale, 0.0026f, 0.0f, 1.0f, 0.012f);
             }
             glm::vec2 from{0.0f};
-            for (const glm::vec2 mark : chart.course) {
-                const glm::vec2 to = (mark - here) * scale, way = to - from;
+            for (const CourseMark& mark : chart.course) {
+                const glm::vec2 to = (mark.at - here) * scale, way = to - from;
                 const float length = glm::length(way);
                 for (float d = 0.022f; d < std::min(length, 6.0f) - 0.008f; d += 0.014f) lay(PropKind::ChartDot, from + way * (d / length), 0.0034f, 0.0f, 1.0f, 0.004f);
                 lay(PropKind::ChartPin, to, 0.0026f, 0.0f, 1.0f, 0.005f);

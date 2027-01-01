@@ -190,6 +190,7 @@ private:
     void drawSoundSettings();
     void drawAdventureSettings();
     void fillStore();
+    void hireAnybody();
     void holeShip(int size);
     std::vector<ocean::Shot> salvo(float age) const; // LaunchOptions::salvo
     void handOut(uint8_t type); // host: an item at the feet of our player

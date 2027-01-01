@@ -256,7 +256,7 @@ The crew board aboard shows who does what (F). A word with somebody face to face
 | Task | What they do |
 |---|---|
 | Time off | wander about the ship, sit down with the others, sleep at night |
-| Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there |
+| Navigate | sail to the next mark on the chart, round islands and shoals, and anchor there, on the side of the island that is marked. To a port they go alongside: click its anchor on the chart |
 | Sails | set the sails when the ship is free, trim them, furl them at anchor |
 | Fish and cook | catch fish into the fish chest, cook what is in there, and fill the ice box, from which the crew eats |
 | Lookout | climb to the crow's nest and call out islands, ships, whales and storms |

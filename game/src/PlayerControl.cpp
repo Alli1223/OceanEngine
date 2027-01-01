@@ -260,7 +260,7 @@ std::vector<std::string> describeAll(const GameClient& client, const Interaction
         break;
     }
     case Interaction::Kind::Browse: lines = {name, person && person->role == TownRole::Merchant ? std::string("F  goods and deliveries") : person && person->role == TownRole::Barber ? std::string("F  a new look") : person && person->role == TownRole::Weaponsmith ? std::string("F  weapons, upgrades and ammunition") : person && person->role == TownRole::HarbourMaster ? std::string("F  rowing boats, and a new look for the ship") : std::format("F  see what {} sells", name)}; break;
-    case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front() - glm::vec2(here.x, here.z))))}; break;
+    case Interaction::Kind::Chart: lines = {client.chart().course.empty() ? "F  look at the chart" : std::format("F  look at the chart     The next mark is {} away", distanceText(glm::length(client.chart().course.front().at - glm::vec2(here.x, here.z))))}; break;
     case Interaction::Kind::Talk:
     case Interaction::Kind::Give:
         if (const auto met = villagerFor(what.target, here, *client.simulation(), client.adventure().chats)) {

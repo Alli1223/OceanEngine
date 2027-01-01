@@ -100,7 +100,7 @@ template <class S> void ship(S& s, BoatState& b, uint32_t version) {
         s.value(b.tow.ship), s.value(b.tow.point), s.value(b.tow.length);
         s.value(b.hang.ship), s.value(b.hang.davit), s.value(b.hang.lowering), s.value(b.hang.turned), s.value(b.hang.out);
     }
-    if (version >= 18) s.value(b.design);
+    if (version >= 19) s.value(b.design);
     if constexpr (S::kReading) {
         const float length = glm::length(b.rotation);
         if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
@@ -166,9 +166,9 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     list(s, a.fitted, [&](FamilyFittings& f) {
         s.text(f.family, kNameLimit);
         list(s, f.fittings, [&](Fitting& v) { s.value(v.id), thing(s, v.type), s.value(v.worth), s.vec(v.position), s.value(v.yaw); });
-        if (version >= 18) s.text(f.title, kNameLimit), s.value(f.design), s.value(f.checksum), list(s, f.brought, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
+        if (version >= 19) s.text(f.title, kNameLimit), s.value(f.design), s.value(f.checksum), list(s, f.brought, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
     });
-    if (version >= 18) list(s, a.strays, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
+    if (version >= 19) list(s, a.strays, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
     list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw);
         if (version >= 14) list(s, v.load, [&](Loaded& l) { thing(s, l.type), s.value(l.worth); });
         if constexpr (S::kReading) std::erase_if(v.load, [](const Loaded& l) { return l.type == kGone || !l.spec().loadable(); }), v.load.resize(std::min(v.load.size(), v.spec().wagon ? v.spec().wagon->holds : size_t{0}));
@@ -182,7 +182,10 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.value(v.cellX), s.value(v.cellZ), s.value(v.known);
         if constexpr (S::kReading) if (v.known < Known::Heard || v.known >= Known::Count) s.fail();
     });
-    list(s, a.chart.course, [&](glm::vec2& v) { position(s, v); });
+    list(s, a.chart.course, [&](CourseMark& v) {
+        position(s, v.at);
+        if (version >= 18) s.value(v.port);
+    });
     s.value(a.chart.revision);
     list(s, a.visited, [&](uint64_t& v) { s.value(v); });
     for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);

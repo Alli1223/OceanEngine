@@ -3,7 +3,10 @@
 #include "HudText.hpp"
 #include "Wayfinding.hpp"
 
+#include <engine/homestead/Homestead.hpp>
 #include <engine/world/IslandName.hpp>
+#include <engine/world/Scatter.hpp>
+#include <engine/world/WorldColliders.hpp>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
@@ -93,16 +96,45 @@ std::optional<ChartPanel::Order> ChartPanel::draw(Ui& ui, const GameClient& clie
                 hudText(draw, {at(s.position).x, at(s.position).y + 18.0f}, fade(kInk, 0.8f), name, 0.74f, 0.5f, false);
             }
 
-        // Which of the marks is under the hand, or which island
+        // Which of the marks is under the hand, which port, or which island
         std::optional<size_t> touched;
         for (size_t i = 0; i < chart.course.size(); ++i)
-            if (const glm::vec2 p = at(chart.course[i]); over && std::hypot(p.x - mouse.x, p.y - mouse.y) < 13.0f) touched = i;
+            if (const glm::vec2 p = at(chart.course[i].at); over && std::hypot(p.x - mouse.x, p.y - mouse.y) < 13.0f) touched = i;
+        struct Port {
+            const Island* island;
+            glm::vec2 place;
+        };
+        std::vector<Port> ports;
+        for (const Island& i : m_islands.shown) {
+            const bool own = homesteadAt(client.homesteads(), i.cellX, i.cellZ);
+            if (!i.village && !own) continue;
+            const auto layout = !client.colliders() ? nullptr : own ? client.colliders()->layoutSoon(i) : client.colliders()->layoutIfReady(i);
+            if (const auto place = portOf(i, layout.get())) ports.push_back({&i, *place});
+        }
+        const Port* port = nullptr;
+        const auto badge = [&](const Port& p) { // along the shore from it: the town is behind, and ships lie in front
+            const glm::vec2 out = p.place - p.island->center;
+            return at(p.place) + (6.0f * out + 27.0f * glm::vec2(-out.y, out.x)) / std::max(glm::length(out), 1.0f);
+        };
+        float closest = 16.0f;
+        for (const Port& p : ports)
+            if (const glm::vec2 b = badge(p); over && glm::length(b - mouse) < closest) closest = glm::length(b - mouse), port = &p;
         const glm::vec2 hand = place(mouse);
         const Island* island = nullptr;
-        if (over)
+        if (over && !port)
             for (const Island& i : m_islands.shown)
                 if (glm::length(i.center - hand) < std::max(1.05f * i.radius, 9.0f / scale)) island = &i;
-        const glm::vec2 goal = !island ? hand : island->village ? island->square : island->center;
+        // A speck is meant as a whole. On a larger island it counts on which side the mark is
+        const bool speck = island && island->radius * scale < 16.0f;
+        const glm::vec2 goal = port ? port->place : speck ? island->center : hand;
+        for (const Port& p : ports) {
+            const glm::vec2 b = badge(p);
+            const bool held = &p == port && !touched;
+            draw.circle({b.x + 1.0f, b.y + 1.5f}, held ? 13.0f : 10.0f, Color(0, 0, 0, 60));
+            draw.circle(b, held ? 13.0f : 10.0f, held ? Color(255, 226, 150, 255) : Color(236, 214, 166, 255));
+            draw.ring(b, held ? 13.0f : 10.0f, held ? kRed : kInk, 1.4f);
+            mark(draw, MapMark::Anchor, b, held ? 8.5f : 6.5f);
+        }
 
         // The course
         const glm::vec2 bow = at(here);
@@ -110,26 +142,31 @@ std::optional<ChartPanel::Order> ChartPanel::draw(Ui& ui, const GameClient& clie
         glm::vec2 before = here;
         float way = 0.0f;
         for (size_t i = 0; i < chart.course.size(); ++i) {
-            const glm::vec2 p = at(chart.course[i]);
+            const glm::vec2 p = at(chart.course[i].at);
             dotted(draw, last, p);
-            const float leg = glm::length(chart.course[i] - before);
+            const float leg = glm::length(chart.course[i].at - before);
             way += leg;
             if (std::hypot(p.x - last.x, p.y - last.y) > 110.0f) hudText(draw, {0.5f * (p.x + last.x), 0.5f * (p.y + last.y) - 11.0f}, fade(kRed, 0.9f), distanceText(leg), 0.72f, 0.5f, false);
-            last = p, before = chart.course[i];
+            last = p, before = chart.course[i].at;
         }
         for (size_t i = 0; i < chart.course.size(); ++i) {
-            const glm::vec2 p = at(chart.course[i]);
+            const glm::vec2 p = at(chart.course[i].at);
             draw.circle({p.x + 1.5f, p.y + 2.5f}, 9.0f, Color(0, 0, 0, 70));
             draw.circle(p, 9.0f, touched == i ? Color(214, 70, 44, 255) : kRed);
             draw.ring(p, 9.0f, kInk, 1.4f);
             hudText(draw, p, Color(250, 236, 205, 255), std::to_string(i + 1), 0.74f, 0.5f, false);
+            if (chart.course[i].port) { // to go alongside there
+                draw.circle({p.x + 10.0f, p.y - 10.0f}, 7.5f, Color(236, 214, 166, 255));
+                draw.ring({p.x + 10.0f, p.y - 10.0f}, 7.5f, kInk, 1.2f);
+                mark(draw, MapMark::Anchor, {p.x + 10.0f, p.y - 10.0f}, 5.0f);
+            }
         }
         shipMark(draw, bow, ship->heading(), 1.3f);
         const bool room = chart.course.size() < kMaxCourse;
         if (over && !touched && room && !hold.dragging) {
             draw.ring(at(goal), 9.0f, fade(kRed, 0.7f), 1.6f);
             const glm::vec2 d = goal - before;
-            const std::string label = std::format("{} {}", distanceText(glm::length(d)), compassPoint(bearing(d)));
+            const std::string label = std::format("{}{} {}", port ? "Dock at " + islandName(world, *port->island) + ", " : "", distanceText(glm::length(d)), compassPoint(bearing(d)));
             hudText(draw, {mouse.x + 18.0f, mouse.y - 14.0f}, kInk, label, 0.82f, mouse.x > centre.x + 0.3f * size ? 1.15f : 0.0f, false);
         }
         draw.popClip();
@@ -142,7 +179,7 @@ std::optional<ChartPanel::Order> ChartPanel::draw(Ui& ui, const GameClient& clie
         for (const float e : {0.0f, grid * scale}) draw.line({rule.x + e, rule.y - 5.0f}, {rule.x + e, rule.y + 5.0f}, kInk, 2.0f);
         hudText(draw, {rule.x + 0.5f * grid * scale, rule.y - 12.0f}, kInk, distanceText(grid), 0.75f, 0.5f, false);
 
-        if (hold.clicked && room && !touched) order = Order{orderFor(ocean::Order::AddMark, 0), goal};
+        if (hold.clicked && room && !touched) order = Order{orderFor(port ? ocean::Order::AddPort : ocean::Order::AddMark, 0), goal};
         if (over && ui.rightClicked() && touched) order = Order{orderFor(ocean::Order::RemoveMark, static_cast<uint8_t>(*touched)), {}};
 
         // Below the sheet
@@ -155,7 +192,7 @@ std::optional<ChartPanel::Order> ChartPanel::draw(Ui& ui, const GameClient& clie
         below.cutLeft(10.0f);
         if (smallButton(ui, "find", below.cutLeft(134.0f), "Find the ship")) m_middle = here;
         const std::string known = std::format("{} island{} known, been to {}", chart.islands.size(), chart.islands.size() == 1 ? "" : "s", been);
-        draw.text({below.hi.x, below.centre().y}, chart.course.empty() ? known : std::format("The course is {}", distanceText(way)), {.size = 18.0f, .color = kInk, .align = 1.0f});
+        draw.text({below.hi.x, below.centre().y}, chart.course.empty() ? (ports.empty() ? known : "Click an anchor to dock in that port") : std::format("The course is {}", distanceText(way)), {.size = 18.0f, .color = kInk, .align = 1.0f});
         prompt(ui, keys.centre(), "Click  add a mark     Right click  rub one out     Drag  move     Wheel  closer or further     F  done", {.size = std::min(16.0f, 0.021f * size), .color = kInk, .backed = false});
     }
     return order;

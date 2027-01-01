@@ -199,7 +199,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             break;
         case EventKind::MarkReached: {
             const auto& course = client.chart().course;
-            const std::string next = e.value && !course.empty() ? std::format("  The next one lies {}, {}", compassPoint(bearing(course.front() - flat(worldPose(client.self(), client.boats()).position))), distanceText(glm::length(course.front() - flat(worldPose(client.self(), client.boats()).position)))) : "";
+            const std::string next = e.value && !course.empty() ? std::format("  The next one lies {}, {}", compassPoint(bearing(course.front().at - flat(worldPose(client.self(), client.boats()).position))), distanceText(glm::length(course.front().at - flat(worldPose(client.self(), client.boats()).position)))) : "";
             text = "That is the mark on the chart!" + next;
             break;
         }
@@ -529,7 +529,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
     }
 
     std::optional<glm::vec2> target;
-    if (!client.chart().course.empty()) target = client.chart().course.front();
+    if (!client.chart().course.empty()) target = client.chart().course.front().at;
     if (self.tool == Tool::Map && self.station < 0) {
         const size_t pages = a.hunts.size() + a.deliveries.size();
         if (pages == 0) prompt(ui, {0.5f * screen.x, 0.42f * screen.y}, "No maps yet. Look for bottles on the beach, or ask the trader in a village.");

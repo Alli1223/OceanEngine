@@ -20,12 +20,10 @@ concurrency:
 jobs:
   server:
     name: Server and simulation tests
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
       - name: Build
         run: cmake --preset server && cmake --build --preset server
       # One at a time: many tests run a server in real time, and would slow each other down.
@@ -34,15 +32,10 @@ jobs:
 
   linux:
     name: Linux game
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      # Vulkan to link with, and what GLFW needs to build for X11 and Wayland.
-      - name: Install Ninja, Vulkan and window system headers
-        run: >
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends
-          ninja-build libvulkan-dev xorg-dev libwayland-dev wayland-protocols libxkbcommon-dev
       - name: Build
         run: cmake --preset release && cmake --build --preset release
       # The other tests are the same as in the server job.
