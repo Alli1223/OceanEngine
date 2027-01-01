@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <utility>
 
 namespace ocean {
@@ -375,7 +376,11 @@ AdventureSave Adventure::save() const {
     s.state.swarms.clear();
     s.state.startled.clear();
     for (ItemState& item : s.state.items) item.holder = 0;
-    for (const auto& [family, own] : m_fitted) s.fitted.push_back({family, own.fittings.fittings});
+    for (const auto& [family, own] : m_fitted) {
+        FamilyFittings& f = s.fitted.emplace_back(FamilyFittings{.family = family, .fittings = own.fittings.fittings, .title = own.fittings.title, .design = own.design, .checksum = own.checksum, .brought = {}});
+        for (const auto& [type, count] : own.brought) f.brought.push_back({type, static_cast<uint16_t>(count)});
+    }
+    for (const auto& [type, count] : m_strays) s.strays.push_back({type, static_cast<uint16_t>(std::min(count, 0xffff))});
     s.chart = m_chart;
     s.visited.assign(m_visited.begin(), m_visited.end());
     s.nextItem = m_nextItem;
@@ -407,11 +412,17 @@ void Adventure::restore(const AdventureSave& s, bool sameWorld) {
     m_revision = s.revision + kRevisionsPerRestart;
     m_chart = {.revision = s.chart.revision + kRevisionsPerRestart, .islands = {}, .course = {}};
     for (const FamilyFittings& f : s.fitted) {
-        FittedBoat& own = m_fitted[f.family].fittings;
+        Fitted& fitted = m_fitted[f.family];
+        FittedBoat& own = fitted.fittings;
         own.fittings = f.fittings;
         keepLast(own.fittings, kMaxFittings);
         own.revision = ++m_revision;
+        own.title = f.title.substr(0, kMaxDesignName);
+        fitted.design = f.design, fitted.checksum = f.checksum;
+        for (const Pieces& p : f.brought) fitted.brought[p.type] = p.count;
     }
+    m_strays.clear();
+    for (const Pieces& p : s.strays) m_strays[p.type] = p.count;
     m_tackle = s.tackle.value_or(firstTackle());
     m_tackle.revision += kRevisionsPerRestart;
     m_nextChest = std::max<uint16_t>(s.nextChest, 1);
@@ -478,19 +489,99 @@ uint16_t Adventure::newId() {
 
 // --- Furniture
 
+namespace {
+std::string familyOf(const BoatState& boat) { return boat.design ? std::format("{}#{}", boat.spec().family, boat.design) : boat.spec().family; }
+uint64_t checksumOf(const ShipDesign& design) { // FNV-1a
+    uint64_t h = 0xcbf29ce484222325u;
+    for (const uint8_t b : encodeDesign(design)) h = (h ^ b) * 0x100000001b3u;
+    return h;
+}
+}
+
+int Adventure::Fitted::missing(uint8_t type) const {
+    const auto it = brought.find(type);
+    return it == brought.end() ? 0 : std::max(it->second - static_cast<int>(std::ranges::count(fittings.fittings, type, &Fitting::type)), 0);
+}
+int Adventure::notForSale(uint8_t type) const {
+    const auto stray = m_strays.find(type);
+    int all = stray != m_strays.end() ? stray->second : 0;
+    for (const auto& [family, own] : m_fitted) all += own.missing(type);
+    return all;
+}
+
+uint16_t Adventure::addDesign(const ShipDesign& design) {
+    const auto used = [&](uint16_t n) { return std::ranges::any_of(m_fitted, [&](const auto& e) { return e.first.ends_with(std::format("#{}", n)); }); };
+    uint16_t number = 1;
+    while (used(number)) ++number;
+    m_fitted[std::format("{}#{}", boatTypes()[design.type].family, number)];
+    refit(number, design);
+    return number;
+}
+
+std::optional<uint16_t> Adventure::knownDesign(uint64_t id, std::span<const BoatState> among) const {
+    for (const BoatState& boat : among)
+        if (const auto it = m_fitted.find(familyOf(boat)); boat.design && it != m_fitted.end() && it->second.design == id) return boat.design;
+    return std::nullopt;
+}
+
+void Adventure::refit(uint16_t number, const ShipDesign& design) {
+    const auto it = m_fitted.find(std::format("{}#{}", boatTypes()[design.type].family, number));
+    if (it == m_fitted.end()) return;
+    Fitted& own = it->second;
+    const uint64_t sum = checksumOf(design);
+    if (own.checksum == sum) return;
+    for (const auto& [type, count] : own.brought)
+        if (const int gone = own.missing(type); gone > 0) m_strays[type] += gone;
+    own.brought.clear();
+    own.design = design.id, own.checksum = sum;
+    own.fittings.title = design.name;
+    own.fittings.fittings = design.pieces;
+    for (Fitting& f : own.fittings.fittings) f.id = 0;
+    for (Fitting& f : own.fittings.fittings) f.id = newId(), ++own.brought[f.type];
+    own.fittings.revision = ++m_revision;
+    own.solids = nullptr;
+}
+
+void Adventure::forgetDesigns(std::span<const BoatState> boats) {
+    std::erase_if(m_fitted, [&](const auto& e) {
+        const auto& [family, own] = e;
+        if (!family.contains('#') || std::ranges::any_of(boats, [&](const BoatState& b) { return familyOf(b) == family; })) return false;
+        for (const auto& [type, count] : own.brought)
+            if (const int gone = own.missing(type); gone > 0) m_strays[type] += gone;
+        return true;
+    });
+}
+
+void Adventure::shipshape(uint8_t id, const PlayerState& p, Order what, std::span<const BoatState> boats) {
+    const BoatState* boat = p.boat ? findBoat(boats, p.boat) : nullptr;
+    FittedBoat* ship = shipOf(p.boat);
+    if (!m_designing || !boat || !ship || boat->spec().tender) return;
+    const auto used = [&](const auto& seat) { return seat.second.boat == p.boat; };
+    if (std::ranges::any_of(m_seats, used)) return tell(EventKind::ShipFull, id); // somebody is sitting there
+    ship->fittings.clear();
+    if (what == Order::FurnishShip) {
+        // An empty ship as her furnished sister comes
+        const auto sister = std::ranges::find_if(shipTypes(), [&](const BoatType& t) { return !t.bare && boat->spec().id.starts_with(t.id); });
+        ship->fittings = deliveredWith(boat->spec().bare && sister != shipTypes().end() ? *sister : boat->spec());
+        for (Fitting& f : ship->fittings) f.id = newId();
+    }
+    changed(*ship);
+}
+
 void Adventure::fitOut(std::span<BoatState> boats) {
     bool same = m_ships.size() == boats.size();
     for (size_t i = 0; i < boats.size(); ++i) {
         BoatState& boat = boats[i];
         const BoatType& type = boat.spec();
-        const auto [it, fresh] = m_fitted.try_emplace(type.family);
+        const std::string family = familyOf(boat);
+        const auto [it, fresh] = m_fitted.try_emplace(family);
         Fitted& own = it->second;
         if (fresh) {
             own.fittings.fittings = deliveredWith(type);
             for (Fitting& f : own.fittings.fittings) f.id = newId();
             own.fittings.revision = ++m_revision;
         }
-        else if (const auto last = m_family.find(boat.id); last == m_family.end() || last->second != type.family) own.fittings.revision = ++m_revision; // news to everybody
+        else if (const auto last = m_family.find(boat.id); last == m_family.end() || last->second != family) own.fittings.revision = ++m_revision; // news to everybody
         if (!own.solids) own.solids = solidsWith(type, own.fittings.fittings);
         boat.fitted = own.solids;
         same = same && m_ships[i].boat == boat.id && m_ships[i].revision == own.fittings.revision;
@@ -499,8 +590,8 @@ void Adventure::fitOut(std::span<BoatState> boats) {
     m_ships.clear();
     m_family.clear();
     for (const BoatState& boat : boats) {
-        m_family[boat.id] = boat.spec().family;
-        m_ships.push_back(m_fitted[boat.spec().family].fittings);
+        m_family[boat.id] = familyOf(boat);
+        m_ships.push_back(m_fitted[m_family[boat.id]].fittings);
         m_ships.back().boat = boat.id;
     }
 }
@@ -739,6 +830,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
         if (ItemState* item = spawn(last.type, arms(p), p.boat, last.worth)) item->holder = id, p.carrying = static_cast<uint8_t>(last.type + 1), p.tool = Tool::Hands;
         return;
     }
+    if (what == Order::EmptyShip || what == Order::FurnishShip) return shipshape(id, p, what, boats);
     if (type >= itemTypes().size() || !itemTypes()[type].kept()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
     const bool have = stored != m_state.store.end() && stored->count > 0;
@@ -756,16 +848,17 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     }
     case Order::SellBack:
         if (!have || furnitureReturn(type) == 0 || !nearTownsperson(p, TownRole::FurnitureSeller, boats, sim)) return;
+        if (stored->count <= notForSale(type)) return tell(EventKind::NotForSale, id, type);
         takeOne();
         m_state.gold += furnitureReturn(type);
         return tell(EventKind::SoldBack, id, type);
     case Order::TakeOut:
-        if (!have || !p.boat || p.carrying || p.station >= 0) return;
+        if (!(have || (m_designing && itemTypes()[type].furniture())) || !p.boat || p.carrying || p.station >= 0) return;
         if (ItemState* item = spawn(type, arms(p), p.boat)) {
             item->holder = id;
             p.carrying = static_cast<uint8_t>(type + 1);
             p.tool = Tool::Hands;
-            takeOne();
+            if (!m_designing) takeOne();
         }
         return;
     case Order::PutAway:
@@ -776,7 +869,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
                 return tell(count ? EventKind::WagonEmptied : EventKind::StoreFull, id, count ? static_cast<uint16_t>(count) : type);
             }
             if (item->worth && stowedIn(m_tackle, item->worth)) return tell(EventKind::ChestNotEmpty, id, type);
-            if (!stow(type)) return tell(EventKind::StoreFull, id, type);
+            if (!(m_designing && item->spec().furniture()) && !stow(type)) return tell(EventKind::StoreFull, id, type);
             m_state.items.erase(item);
             p.carrying = 0;
         }

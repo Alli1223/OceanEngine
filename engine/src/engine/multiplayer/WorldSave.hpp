@@ -21,7 +21,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 18; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are, 18: marks that are ports
+inline constexpr uint32_t kWorldSaveVersion = 19; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are, 18: marks that are ports, 19: ships that players have designed
 
 struct WorldSave {
     std::string name; // given by the player who hosts it; servers have none
@@ -50,6 +50,7 @@ LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out);
 
 // The old file stays until the new one is safely on the disk: a crash leaves one or the other.
 // Refuses data that could not be read back.
+bool writeFile(const std::filesystem::path& path, std::span<const uint8_t> data); // in the same way, whatever it is
 bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data);
 
 // Gives the file a second name, beside it, that is not in use yet: path.why, path.why-2, ...

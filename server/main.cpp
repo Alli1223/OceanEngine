@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         const bool help = arg == "--help" || arg == "-h";
         if (!help) std::fprintf(stderr, "fairwinds_server: cannot use '%s'\n", argv[i]);
         std::fprintf(help ? stdout : stderr,
-                     "usage: fairwinds_server [--port N] [--seed N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon|great-britain]\n"
+                     "usage: fairwinds_server [--port N] [--seed N] [--ship galleon|galleon-80s|sloop|barge|junk|war-galleon|great-britain|royal-clipper|royal-clipper-bare]\n"
                      "                    [--weather dynamic|clear|rain|gale|storm|fog] [--time HOURS] [--freeze-time]\n"
                      "                    [--world name=value]... [--sim name=value]...\n"
                      "                    [--traders N]          (ships of the islanders, 0 to 12; 6 unless told otherwise)\n"

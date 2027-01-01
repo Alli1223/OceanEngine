@@ -8,7 +8,7 @@
 namespace ocean {
 
 const std::vector<BoatType>& boatTypes() {
-    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon(), greatBritain(), rowboat()};
+    static const std::vector<BoatType> types{sloop(), galleon(ShipStyle::Wooden), galleon(ShipStyle::Cute80s), barge(), junk(), warGalleon(), greatBritain(), royalClipper(), royalClipper(false), rowboat()};
     return types;
 }
 std::span<const BoatType> shipTypes() {

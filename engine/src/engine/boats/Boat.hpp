@@ -108,6 +108,7 @@ struct BoatState {
     TowRope tow;
     Hanging hang;
     uint8_t refit = 0;      // what has been done to her (Shipyard.hpp)
+    uint16_t design = 0;    // whose furniture she has (Adventure::addDesign); 0 = that of her family; server only
     uint16_t home = 0;      // the ship she belongs to; server only, like the rest
     float aground = 0.0f;   // seconds she has lain on the beach
     float stray = 0.0f;     // seconds that nobody has been near her

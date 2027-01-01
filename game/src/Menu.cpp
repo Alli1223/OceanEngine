@@ -106,6 +106,12 @@ void Menu::open(Page page) {
         m_sinking.reset();
         m_worldName.clear();
     }
+    if (page == Page::Ships) {
+        if (m_page != Page::Ships) m_back = m_page;
+        m_designs = savedDesigns(designsFolder());
+        m_sinking.reset(), m_shipName.reset(), m_shipNote.clear();
+        m_asked = false;
+    }
     m_page = page;
     m_openFor = 0.0;
     m_appearing = true;
@@ -132,9 +138,10 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
     case Page::Pause: action = drawPause(ui, info); break;
     case Page::Settings: drawSettings(ui, settings); break;
     case Page::Look: action = drawLook(ui); break;
+    case Page::Ships: action = drawShips(ui, info); break;
     case Page::Closed: break;
     }
-    if ((action == Action::Host || action == Action::Join) && !preferences.look) { // nobody goes aboard without a face
+    if ((action == Action::Host || action == Action::Join || action == Action::Design) && !preferences.look) { // nobody goes aboard without a face
         m_after = std::exchange(action, Action::None);
         open(Page::Look);
     }
@@ -144,7 +151,7 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
         if (shown == Page::Join || shown == Page::Worlds) open(Page::Title);
         else if (shown == Page::Connecting) action = Action::Cancel;
         else if (shown == Page::Pause) action = Action::Resume;
-        else if (shown == Page::Settings) open(m_back);
+        else if (shown == Page::Settings || shown == Page::Ships) open(m_back);
     }
     if (shown == Page::Settings && m_page != shown) {
         settings.store(preferences);
@@ -155,10 +162,11 @@ Menu::Action Menu::draw(Ui& ui, const Info& info, PlayerSettings& settings) {
 
 Menu::Action Menu::drawTitle(Ui& ui, const Info& info) {
     Action action = Action::None;
-    Signpost post(ui, 5, true);
+    Signpost post(ui, 6, true);
     post.sign("Fairwinds");
     if (post.button("Host a game")) open(Page::Worlds);
     if (post.button("Join a server")) open(Page::Join);
+    if (post.button("Your ships")) open(Page::Ships);
     if (post.button("Your sailor")) m_after = Action::None, open(Page::Look);
     if (post.button("Settings")) open(Page::Settings);
     if (post.button("Quit")) action = Action::Quit;
@@ -185,14 +193,16 @@ Menu::Action Menu::drawLook(Ui& ui) {
 
 Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
     Action action = Action::None;
-    Signpost post(ui, 4, true);
+    Signpost post(ui, 5, true);
     post.sign("Fairwinds");
     if (post.button("Back to the game")) action = Action::Resume;
+    if (post.button(info.designing ? "Save your design" : "Your ships")) open(Page::Ships);
     if (post.button("Settings")) open(Page::Settings);
-    if (post.button(info.saved ? "Save and leave" : info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
+    if (post.button(info.designing ? "Leave the shipyard" : info.saved ? "Save and leave" : info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;
     if (post.button("Quit")) action = Action::Quit;
     std::string text = std::to_string(info.players) + (info.players == 1 ? " sailor" : " sailors") + " in this game, which goes on meanwhile.";
-    if (info.hostPort) text += "\nOthers join at this computer's address, port " + std::to_string(*info.hostPort) + ".";
+    if (info.designing) text = "Press B aboard for furniture, all of it free. Save your design before you leave.";
+    else if (info.hostPort) text += "\nOthers join at this computer's address, port " + std::to_string(*info.hostPort) + ".";
     if (info.failing) text = "This world cannot be saved. Is the disk full? Trying again every half minute.";
     else if (info.saved) text += "\nThe world is saved as you play.";
     post.note(text, info.failing);
@@ -268,6 +278,92 @@ Menu::Action Menu::drawWorlds(Ui& ui, const Info& info) {
         std::error_code error;
         std::filesystem::remove(m_worlds[*gone].path, error);
         m_worlds = savedWorlds(folder);
+        m_sinking.reset();
+    }
+    return action;
+}
+
+void Menu::shipSaved(bool worked) {
+    m_shipTrouble = !worked;
+    m_shipNote = worked ? std::format("\"{}\" is saved on this computer.", m_saveAs) : "She cannot be saved. Is the disk full?";
+    m_designs = savedDesigns(designsFolder());
+    m_sinking.reset();
+}
+
+// The ships this player has designed: from the title to work on them, in a game to save and to bring them.
+Menu::Action Menu::drawShips(Ui& ui, const Info& info) {
+    constexpr float kRow = 66.0f;
+    const bool canSave = !info.ship.empty(), canBring = info.playing && !info.designing;
+    std::string note = m_shipNote;
+    bool trouble = m_shipTrouble;
+    if (m_asked) {
+        using enum ocean::BringResult;
+        trouble = !info.bringing && info.brought != Welcome;
+        note = info.bringing ? "Sending word to the harbour..." : info.brought == NoRoom ? "There is no room here for another ship." : info.brought == Unusable ? "This game does not know how to build her." : info.brought == NotHere ? "Ships cannot be brought here now." : "She is here.";
+    }
+    if (note.empty()) note = m_designs.empty() ? canSave ? "Give her a name and save her. Then you can bring her to any game you join." : "Design a ship, room by room. Then you can bring her to any game you join." : canBring ? "A ship you bring drops anchor near the others, and you go aboard her." : "";
+    Rect r = panel(ui, middleOf(ui, {700.0f, 230.0f + (canSave ? 96.0f : info.playing ? 0.0f : 62.0f) + (info.designing && canSave ? 54.0f : 0.0f) + (m_designs.empty() ? 0.0f : 14.0f + kRow * std::min(static_cast<float>(m_designs.size()), 5.0f))}), "Your ships", 6.0f);
+    Canvas& draw = ui.canvas;
+    Action action = Action::None;
+
+    const Rect back = r.cutBottom(54.0f);
+    if (boardButton(ui, "back", back.inset(180.0f, 0.0f), "Back")) open(m_back);
+    r.cutBottom(10.0f);
+    const Rect says = r.cutBottom(40.0f);
+    draw.text({says.lo.x, says.centre().y}, note, {.size = 18.0f, .color = trouble ? kRed : kFaded});
+    if (!info.playing) {
+        if (boardButton(ui, "new", r.cutBottom(54.0f).inset(140.0f, 0.0f), "Design a new ship")) m_design.reset(), action = Action::Design;
+        r.cutBottom(8.0f);
+    }
+    if (canSave) {
+        const std::string spare = !info.title.empty() ? info.title : freeDesignName(m_designs, info.ship);
+        if (!m_shipName) m_shipName = info.title;
+        const Rect head = r.cutTop(32.0f);
+        draw.text({head.lo.x, head.centre().y}, std::format("The ship you are aboard: {}, {} pieces of furniture", info.ship, info.pieces), {.size = 19.0f, .color = kInk});
+        Rect row = r.cutTop(50.0f);
+        const std::string name = ocean::cleanName(m_shipName->empty() ? spare : *m_shipName);
+        const bool there = std::ranges::any_of(m_designs, [&](const SavedDesign& d) { return d.design.name == name; });
+        const Rect button = row.cutRight(190.0f).inset(0.0f, 3.0f);
+        row.cutRight(12.0f);
+        bool save = textField(ui, "ship name", row.inset(0.0f, 3.0f), *m_shipName, ocean::kMaxDesignName, spare).submitted;
+        save |= smallButton(ui, "save", button, there ? "Save over it" : "Save the design");
+        if (save && !name.empty()) m_saveAs = name, m_asked = false, action = Action::SaveShip;
+        if (info.designing) {
+            Rect whole = r.cutTop(54.0f).inset(0.0f, 7.0f);
+            if (smallButton(ui, "empty", whole.cutLeft(0.5f * whole.width() - 6.0f), "Clear out all furniture")) action = Action::EmptyShip;
+            whole.cutLeft(12.0f);
+            if (smallButton(ui, "furnish", whole, "Furnish her completely")) action = Action::FurnishShip;
+        }
+        r.cutTop(14.0f);
+    }
+    if (m_designs.empty()) return action;
+
+    const Scrolled scrolled(ui, "designs", r, kRow * static_cast<float>(m_designs.size()));
+    Rect rows = scrolled.rows;
+    std::optional<size_t> gone;
+    for (size_t i = 0; i < m_designs.size(); ++i) {
+        const SavedDesign& d = m_designs[i];
+        const Ui::Scope scope(ui, i);
+        Rect row = rows.cutTop(kRow);
+        const bool asked = m_sinking == i;
+        listRow(ui, r, row, d.design.name, asked ? "Delete this design for good?" : std::format("{}   {} pieces   {}", ocean::boatTypes()[d.design.type].name, d.design.pieces.size(), ageText(d.age)), 10.0f, asked ? 210.0f : 190.0f);
+        if (asked) {
+            Rect buttons = row.cutRight(200.0f).inset(0.0f, 15.0f);
+            if (smallButton(ui, "keep", buttons.cutRight(94.0f), "Keep it")) m_sinking.reset();
+            buttons.cutRight(8.0f);
+            if (smallButton(ui, "delete", buttons, "Delete")) gone = i;
+            continue;
+        }
+        const Rect cross = row.cutRight(40.0f);
+        const Rect button = row.cutRight(140.0f).inset(0.0f, 14.0f);
+        if (!info.playing && smallButton(ui, "work", button, "Work on her")) m_design = d.design, action = Action::Design;
+        if (canBring && smallButton(ui, "bring", button, "Bring her", !info.bringing)) m_design = d.design, m_asked = true, action = Action::BringShip;
+        if (crossButton(ui, "ask", cross.centre())) m_sinking = i;
+    }
+    if (gone) {
+        std::error_code error;
+        std::filesystem::remove(m_designs[*gone].path, error);
+        m_designs = savedDesigns(designsFolder());
         m_sinking.reset();
     }
     return action;

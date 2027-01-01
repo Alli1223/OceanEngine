@@ -47,6 +47,7 @@ enum class PropKind : uint16_t {
     BargeHull, BargeInterior, BargeRudder, BargeBoom, BargeFurled, BargeSail, BargePennant,
     JunkHull, JunkInterior, JunkRudder, JunkBoom, JunkFurled, JunkSail, JunkPennant,
     GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
+    RoyalClipperHull, RoyalClipperInterior, RoyalClipperRudder, RoyalClipperCourse, RoyalClipperTopsail,
     RowboatHull, Oar, Davit, BoatLantern,
     WheelBrass, WheelIron, WheelGilded, // instead of ShipWheel (boats/Shipyard.hpp)
     Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, CrewBoard, JobBoard, Brace,

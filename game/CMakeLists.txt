@@ -5,6 +5,7 @@ add_library(ocean_session STATIC
     session/Preferences.cpp session/Preferences.hpp
     session/SavedWorlds.cpp session/SavedWorlds.hpp
     session/SessionOptions.cpp session/SessionOptions.hpp
+    session/ShipDesigns.cpp session/ShipDesigns.hpp
     session/UserFolder.cpp session/UserFolder.hpp)
 target_include_directories(ocean_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/session)
 target_link_libraries(ocean_session PUBLIC Ocean::Core)

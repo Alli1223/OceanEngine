@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ShipDesigns.hpp"
 #include "Widgets.hpp"
 
 #include <engine/multiplayer/GameClient.hpp>
@@ -23,6 +24,7 @@ public:
     struct Wish {
         uint16_t type;
         bool final;
+        const ocean::ShipDesign* design; // one of their own, once they have taken her
     };
     std::optional<Wish> draw(Ui& ui, uint16_t there); // there: the type that lies at the pier now
     // From out at sea, with her and the town behind her in what the panel leaves free
@@ -30,7 +32,8 @@ public:
 
 private:
     bool m_open = false, m_taken = false;
-    uint16_t m_type = 0;
+    uint16_t m_type = 0;  // or, after all of those, a design
+    std::vector<SavedDesign> m_designs;
     float m_size = 0.0f; // of the ship, following slowly
 };
 

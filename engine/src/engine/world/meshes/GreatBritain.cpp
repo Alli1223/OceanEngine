@@ -80,48 +80,6 @@ vec3 wallColor(const Wall& w, vec3 p, float face) {
     return lining(p.y, z);
 }
 
-// Letters in strokes, on whatever surface `at` describes: u to the right, v up, as a reader sees them.
-void lettering(Painter& b, std::string_view text, float size, const std::function<vec3(float u, float v)>& at, vec3 color) {
-    using Line = std::vector<glm::vec2>;
-    const auto strokes = [](char c) -> std::vector<Line> {
-        switch (c) {
-        case 'G': return {{{1, .82f}, {.72f, 1}, {.28f, 1}, {0, .72f}, {0, .28f}, {.28f, 0}, {.72f, 0}, {1, .22f}, {1, .48f}, {.58f, .48f}}};
-        case 'R': return {{{0, 0}, {0, 1}, {.7f, 1}, {1, .86f}, {1, .64f}, {.7f, .5f}, {0, .5f}}, {{.5f, .5f}, {1, 0}}};
-        case 'E': return {{{1, 1}, {0, 1}, {0, 0}, {1, 0}}, {{0, .5f}, {.75f, .5f}}};
-        case 'A': return {{{0, 0}, {.5f, 1}, {1, 0}}, {{.2f, .36f}, {.8f, .36f}}};
-        case 'T': return {{{0, 1}, {1, 1}}, {{.5f, 1}, {.5f, 0}}};
-        case 'B': return {{{0, 0}, {0, 1}, {.7f, 1}, {.95f, .86f}, {.95f, .64f}, {.7f, .52f}, {0, .52f}}, {{.7f, .52f}, {1, .38f}, {1, .14f}, {.7f, 0}, {0, 0}}};
-        case 'I': return {{{.5f, 0}, {.5f, 1}}};
-        case 'N': return {{{0, 0}, {0, 1}, {1, 0}, {1, 1}}};
-        case 'S': return {{{1, .82f}, {.7f, 1}, {.28f, 1}, {0, .8f}, {.1f, .58f}, {.9f, .42f}, {1, .2f}, {.7f, 0}, {.28f, 0}, {0, .18f}}};
-        case 'O': return {{{.3f, 0}, {0, .3f}, {0, .7f}, {.3f, 1}, {.7f, 1}, {1, .7f}, {1, .3f}, {.7f, 0}, {.3f, 0}}};
-        case 'L': return {{{0, 1}, {0, 0}, {1, 0}}};
-        default: return {};
-        }
-    };
-    const float wide = 0.62f * size, step = 0.95f * size;
-    float u = -0.5f * (static_cast<float>(text.size()) * step - (step - wide));
-    for (const char c : text) {
-        for (const Line& line : strokes(c))
-            for (size_t i = 0; i + 1 < line.size(); ++i) rod(b, at(u + line[i].x * wide, (line[i].y - 0.5f) * size), at(u + line[i + 1].x * wide, (line[i + 1].y - 0.5f) * size), 0.065f * size, 0.065f * size, color, 5);
-        u += step;
-    }
-}
-
-// A gilded volute lying on a surface: a stalk that curls up.
-void volute(Painter& b, const std::function<vec3(float u, float v)>& at, glm::vec2 c, float size, float way, float turn, float thick) {
-    std::vector<vec3> line;
-    std::vector<float> radius;
-    constexpr int kSteps = 26;
-    for (int i = 0; i <= kSteps; ++i) {
-        const float t = static_cast<float>(i) / kSteps, a = turn + 4.0f * kPi * t * 0.8f, r = size * std::pow(1.0f - t, 1.25f) + 0.04f * size;
-        line.push_back(at(c.x + way * r * std::cos(a), c.y + r * std::sin(a)));
-        radius.push_back(thick * (0.55f + 0.45f * std::sin(kPi * std::min(t + 0.12f, 1.0f))));
-    }
-    b.tube(line, radius, 6, [](int, int k) { return kGilt * (k % 2 ? 0.92f : 1.08f); }, kStd);
-    ball(b, line.back(), vec3(thick * 1.9f), kGilt, 1);
-}
-
 void stern(Painter& b, const HullShape& hull) {
     const HullSection s = hull.at(hull.zMin());
     constexpr float kLow = 2.42f, kHigh = 3.58f, kWide = 2.35f; // the captain's windows
@@ -156,10 +114,10 @@ void stern(Painter& b, const HullShape& hull) {
     ring(b, c, {0, 0, 1}, 0.32f, 0.040f, kGilt, 28);
     for (int i = -2; i <= 2; ++i) b.cone(c + vec3(0.09f * static_cast<float>(i), 0.38f, 0), c + vec3(0.12f * static_cast<float>(i), 0.60f - 0.02f * std::abs(static_cast<float>(i)), 0), 0.05f, 6, kGilt, kStd);
     for (const float side : {1.0f, -1.0f}) {
-        volute(b, on, {side * 0.80f, 5.28f}, 0.30f, side, kPi, 0.040f);
-        volute(b, on, {side * 1.50f, 5.26f}, 0.27f, side, 0.0f, 0.036f);
-        volute(b, on, {side * 2.18f, 5.24f}, 0.24f, side, kPi, 0.032f);
-        volute(b, on, {side * 1.75f, 2.03f}, 0.24f, side, kPi, 0.030f);
+        volute(b, on, {side * 0.80f, 5.28f}, 0.30f, side, kPi, 0.040f, kGilt);
+        volute(b, on, {side * 1.50f, 5.26f}, 0.27f, side, 0.0f, 0.036f, kGilt);
+        volute(b, on, {side * 2.18f, 5.24f}, 0.24f, side, kPi, 0.032f, kGilt);
+        volute(b, on, {side * 1.75f, 2.03f}, 0.24f, side, kPi, 0.030f, kGilt);
         b.tube({{side * 2.45f, kHigh + 0.05f, z + 0.26f}, {side * 2.42f, 3.0f, z + 0.26f}, {side * 2.55f, 2.7f, z + 0.26f}, {side * 2.50f, 2.25f, z + 0.26f}}, {0.17f, 0.14f, 0.06f, 0.13f}, 10, [](int, int k) { return kCrimson * (k % 2 ? 1.8f : 1.4f); }, kStd);
     }
     for (const float y : {1.66f, 4.02f, 4.86f}) b.box({0, y, z - 0.01f}, {hull.halfWidth(z + 0.01f, y), 0.035f, 0.05f}, kGilt, kStd);
@@ -170,7 +128,7 @@ void bow(Painter& b, const HullShape& hull, float side) {
     const auto on = [&](float u, float v) { return onSkin(hull, u, v, side, -0.02f).first; };
     lettering(b, "GREAT BRITAIN", 0.40f, [&](float u, float v) { return on(40.6f - side * u, 4.86f + v); }, kGilt * 1.15f);
     // Trail boards run along the clipper bow to the figurehead
-    for (const auto& [z, y, size, turn] : {std::tuple(46.0f, 4.90f, 0.34f, kPi), std::tuple(46.9f, 5.05f, 0.30f, 0.0f), std::tuple(47.7f, 5.22f, 0.26f, kPi), std::tuple(48.4f, 5.42f, 0.22f, 0.0f)}) volute(b, on, {z, y}, size, 1.0f, turn, 0.036f);
+    for (const auto& [z, y, size, turn] : {std::tuple(46.0f, 4.90f, 0.34f, kPi), std::tuple(46.9f, 5.05f, 0.30f, 0.0f), std::tuple(47.7f, 5.22f, 0.26f, kPi), std::tuple(48.4f, 5.42f, 0.22f, 0.0f)}) volute(b, on, {z, y}, size, 1.0f, turn, 0.036f, kGilt);
     for (const float lift : {-0.44f, 0.46f}) {
         std::vector<vec3> line;
         for (int i = 0; i <= 10; ++i) { const float z = glm::mix(45.4f, 49.4f, static_cast<float>(i) / 10.0f); line.push_back(on(z, 4.92f + 0.055f * (z - 45.4f) * (z - 45.4f) + lift * glm::mix(1.0f, 0.5f, static_cast<float>(i) / 10.0f))); }
@@ -688,7 +646,9 @@ void meshGreatBritainRudder(MeshBuilder& builder) { // hinge at the origin, y as
     for (const float y : {-3.0f, -2.05f, -1.1f}) b.box({0, y, -0.45f}, {0.10f, 0.055f, 0.46f}, kBlack * 2.0f, kIronwork);
 }
 
-void meshGreatBritainSail(MeshBuilder& builder, bool course) {
+void meshGreatBritainSail(MeshBuilder& builder, bool course) { meshSquareSail(builder, course, kSail); }
+
+void meshSquareSail(MeshBuilder& builder, bool course, vec3 cloths) {
     Painter b(builder, paint());
     constexpr int kX = 24, kY = 14;
     constexpr float kHalf = 3.5f, kDrop = 5.0f;
@@ -699,7 +659,7 @@ void meshGreatBritainSail(MeshBuilder& builder, bool course) {
     const auto normal = [&](float u, float v) { return glm::cross(at(u, v + 0.02f) - at(u, v - 0.02f), at(u + 0.02f, v) - at(u - 0.02f, v)); };
     for (int i = 0; i < kX; ++i) { // cloth by cloth
         std::vector<uint32_t> id;
-        const vec3 cloth = kSail * (i % 2 ? 1.0f : 0.95f) * (0.985f + 0.03f * static_cast<float>(i * 7 % 3) / 2.0f);
+        const vec3 cloth = cloths * (i % 2 ? 1.0f : 0.95f) * (0.985f + 0.03f * static_cast<float>(i * 7 % 3) / 2.0f);
         for (int j = 0; j <= kY; ++j)
             for (int x = i; x <= i + 1; ++x) {
                 const float u = static_cast<float>(x) / kX * 2.0f - 1.0f, v = static_cast<float>(j) / kY;
@@ -715,13 +675,13 @@ void meshGreatBritainSail(MeshBuilder& builder, bool course) {
             b.quad(id[0], id[1], id[2], id[3]);
         };
         const auto row = [&](float v, float h, vec3 color) { for (int i = 0; i < kX; ++i) patch(static_cast<float>(i) * 2.0f / kX - 1.0f, v, 2.0f / kX, h, color); };
-        row(0.965f, 0.030f, kSail * 0.72f);
+        row(0.965f, 0.030f, cloths * 0.72f);
         for (const float v : course ? std::vector<float>{0.18f} : std::vector<float>{0.14f, 0.28f}) {
-            row(v, 0.016f, kSail * 0.80f);
+            row(v, 0.016f, cloths * 0.80f);
             for (int i = 0; i < 30; ++i) patch(-0.955f + 0.0655f * static_cast<float>(i), v - 0.02f, 0.006f, 0.06f, kRope * 0.75f);
         }
         for (const float side : {-1.0f, 0.985f})
-            for (int j = 0; j < kY; ++j) patch(side, static_cast<float>(j) / kY, 0.015f, 1.0f / kY, kSail * 0.70f);
+            for (int j = 0; j < kY; ++j) patch(side, static_cast<float>(j) / kY, 0.015f, 1.0f / kY, cloths * 0.70f);
     }
     for (const float side : {1.0f, -1.0f}) { // sheets
         const vec3 corner = at(side, 1.0f), to = course ? vec3(side * 2.9f, -5.75f, -0.8f) : vec3(side * 4.1f, -5.15f, 0.05f);

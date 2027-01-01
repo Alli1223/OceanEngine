@@ -8,6 +8,7 @@
 #include "engine/net/ByteStream.hpp"
 #include "engine/homestead/Homestead.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/ShipDesign.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/player/Player.hpp"
@@ -30,6 +31,8 @@
 //   server -> client  Adventure  30 / s, items, maps and gold: complete state too
 //   client -> server  Look       what they want to look like: only heard at a barber's, repeated until the snapshots show it
 //   client -> server  Ship       which ship it shall be, from whom Snapshot::choosing names; repeated until it is
+//   client -> server  Design     a ship of their own that they want to bring, in parts; all of them repeated until it is answered
+//   server -> client  Brought    the answer
 //   server -> client  Fittings   one ship's furniture, when it has changed and now and then
 //   server -> client  Shots      30 / s while any are in the air: what has been fired, and where it ended
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
@@ -48,7 +51,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f76; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f77; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -66,7 +69,12 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler, Design, Brought };
+
+// What becomes of a design that somebody has sent.
+enum class BringResult : uint8_t { None, Welcome, NoRoom, Unusable, NotHere };
+inline constexpr size_t kMaxDesignParts = (kMaxDesignBytes + kPartSize - 1) / kPartSize;
+inline constexpr size_t kMaxBrought = 6; // ships that players have brought, in one game
 
 struct MessageHeader {
     uint32_t magic = kProtocolMagic;
@@ -89,6 +97,7 @@ struct SessionConfig {
     double startTime = 0.0; // of the server's clock; not sent
     int traders = 0;        // ships of the islanders that sail between the villages around the crew; not sent
     bool chooseShip = false; // in a new world the first player picks the ship; until then it is `ship`. Not sent
+    bool designing = false;  // to furnish a ship, not to sail: every piece is there for the asking
     bool docked = false;    // the first ship starts alongside the nearest pier, not at anchor; not sent
 
     double hoursAt(double time) const { // total, not wrapped at midnight
@@ -688,6 +697,7 @@ template <class S> void serialize(S& s, Fitting& m) { // millimetres, and 65536t
 template <class S> void serialize(S& s, FittedBoat& m) {
     s.value(m.boat);
     s.value(m.revision);
+    s.text(m.title, kMaxDesignName);
     serializeList<uint16_t>(s, m.fittings, kMaxFittings);
 }
 
