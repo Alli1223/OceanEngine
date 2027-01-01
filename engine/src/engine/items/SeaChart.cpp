@@ -2,6 +2,7 @@
 
 #include "engine/items/Fittings.hpp"
 #include "engine/player/Player.hpp"
+#include "engine/world/Scatter.hpp"
 
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -34,17 +35,26 @@ bool SeaChart::learn(const Island& island, Known how) {
     return true;
 }
 
-int reachMarks(std::vector<glm::vec2>& course, glm::vec2 ship, const WorldGenerator& world) {
+std::optional<glm::vec2> portOf(const Island& island, const IslandLayout* layout) {
+    if (layout && !layout->berths.empty()) return glm::vec2(layout->berths.front().edge.x, layout->berths.front().edge.z);
+    return island.village && !layout ? std::optional(island.bay) : std::nullopt;
+}
+
+int reachMarks(std::vector<CourseMark>& course, glm::vec2 ship, const WorldGenerator& world, bool fast) {
     auto reached = [&](size_t i) {
-        const float away = glm::length(course[i] - ship);
+        const glm::vec2 mark = course[i].at;
+        const float away = glm::length(mark - ship);
+        if (course[i].port) return fast && away < 2.0f * kMarkReach;
         if (away < kMarkReach) return true;
         if (away > 2000.0f) return false;
-        if (const auto island = world.nearestIsland(course[i], 1.0f)) { // on land: anywhere along its shore will do
+        if (const auto island = world.nearestIsland(mark, 1.0f)) { // on land: along its shore, on that side of it
             const auto near = world.nearestIsland(ship, kMarkReach);
-            return near && near->id() == island->id();
+            if (!near || near->id() != island->id()) return false;
+            const glm::vec2 side = mark - island->center, here = ship - island->center;
+            return glm::length(side) < kHeart * island->radius || glm::dot(side, here) > 0.8f * glm::length(side) * glm::length(here);
         }
         // Cut the corner: already closer to the next one than this mark is
-        return i + 1 < course.size() && away < 3.0f * kMarkReach && glm::length(course[i + 1] - ship) < glm::length(course[i + 1] - course[i]);
+        return i + 1 < course.size() && away < 3.0f * kMarkReach && glm::length(course[i + 1].at - ship) < glm::length(course[i + 1].at - mark);
     };
     int gone = 0;
     while (!course.empty() && reached(0)) course.erase(course.begin()), ++gone;

@@ -670,13 +670,21 @@ void Adventure::report(uint8_t id, const Sight& sight, double now) {
 
 // --- The chart
 
-void Adventure::draw(const PlayerState& p, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats) {
+void Adventure::draw(const PlayerState& p, Order what, uint8_t which, glm::vec2 at, std::span<const BoatState> boats, const SimulationWorld& sim) {
     if (!atChart(p, m_ships)) return;
-    std::vector<glm::vec2>& course = m_chart.course;
-    if (what == Order::AddMark) {
+    std::vector<CourseMark>& course = m_chart.course;
+    if (what == Order::AddMark || what == Order::AddPort) {
         const glm::vec2 from = flat(worldPose(p, boats).position);
         if (course.size() >= kMaxCourse || !(glm::length(at - from) < kMarkFurthest)) return;
-        course.push_back(at);
+        CourseMark mark{at, false};
+        if (what == Order::AddPort) {
+            const auto island = sim.world->nearestIsland(at, 150.0f);
+            if (!island || !m_chart.find(*island)) return;
+            const auto port = portOf(*island, sim.colliders->layoutSoon(*island).get());
+            if (!port) return;
+            mark = {*port, true};
+        }
+        course.push_back(mark);
     } else if (what == Order::RemoveMark) {
         if (which >= course.size()) return;
         course.erase(course.begin() + which);
@@ -705,7 +713,7 @@ void Adventure::keepChart(std::span<const Person> people, std::span<const BoatSt
             if (shore < range) m_chart.learn(i, shore < 45.0f ? Known::Visited : Known::Seen);
         }
         const BoatState* boat = person.state->boat ? findBoat(boats, person.state->boat) : nullptr;
-        if (boat && reachMarks(m_chart.course, flat(boat->position), *sim.world) > 0) {
+        if (boat && reachMarks(m_chart.course, flat(boat->position), *sim.world, linesTied(*boat) > 0) > 0) {
             ++m_chart.revision;
             tell(EventKind::MarkReached, person.id, static_cast<uint16_t>(m_chart.course.size()));
         }
@@ -715,7 +723,7 @@ void Adventure::keepChart(std::span<const Person> people, std::span<const BoatSt
 void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats, const SimulationWorld& sim) {
     const auto what = static_cast<Order>(in.target >> 8);
     const auto type = static_cast<uint8_t>(in.target & 0xff);
-    if (what == Order::AddMark || what == Order::RemoveMark || what == Order::ClearCourse) return draw(p, what, type, in.mark, boats);
+    if (what == Order::AddMark || what == Order::RemoveMark || what == Order::ClearCourse || what == Order::AddPort) return draw(p, what, type, in.mark, boats, sim);
     if (what == Order::CallOut) return callOut(id, p, boats, sim);
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);

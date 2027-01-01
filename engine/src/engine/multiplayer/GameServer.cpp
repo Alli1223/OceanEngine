@@ -822,6 +822,7 @@ void GameServer::stepCrew() {
     }
     for (const uint8_t line : m_crew.takeCastOff())
         if (line < m_boats.front().lines.size()) m_boats.front().lines[line] = {};
+    if (const auto side = m_crew.takeTie()) tieAlongside(m_boats.front(), *side, *m_sim->colliders);
     now();
     m_crew.publish();
 }
@@ -916,7 +917,7 @@ void GameServer::step() {
             if (glm::length(other.position - boat.position) < boatModel(boat.type).halfLength + boatModel(other.type).halfLength + 3.0f) appendHullBoxes(other, solids);
         for (int i = 0; i < substeps; ++i) {
             m_sim->sea->setTime(m_time + (i + 1) * static_cast<double>(kBoatStep));
-            stepBoat(boat, {*m_sim->sea, *m_sim->world, solids}, kBoatStep);
+            stepBoat(boat, {*m_sim->sea, *m_sim->world, solids, nullptr, &boat == &m_boats.front() && !m_hands.empty() && m_crew.warping() ? &*m_crew.warping() : nullptr}, kBoatStep);
         }
         if (!m_config.damage) {
             boat.leaks = {};

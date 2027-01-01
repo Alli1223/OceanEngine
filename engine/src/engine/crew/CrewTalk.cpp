@@ -68,6 +68,10 @@ Lines anybody(T topic, uint8_t about) {
     case T::Leak: return {"She's leaking! All hands!", "Water! There's water coming in!"};
     case T::Tired: return {"I can't keep my eyes open. Good night, captain.", "*yawn* I'm off to bed.", "Not another step. I need some sleep."};
     case T::Starving: return {"No food, no work. I'll be in my bunk.", "I'm too hungry to lift a finger, captain.", "Call me when there's something to eat."};
+    case T::Docked: return {"Made fast, captain. Mind the gap.", "Alongside and all lines fast!", "Here's your pier, captain."};
+    case T::NoWay: return {"There's no way through to that mark for us, captain."};
+    case T::PierTooSmall: return {"That pier is too small for a ship like her. We'll anchor here, captain."};
+    case T::HarbourFull: return {"There's no free berth for us. We'll anchor off the harbour."};
     case T::Dinner: return {"Dinner's ready! Everybody to the table!", "Come and get it!", "Dinner time!"};
     case T::Plate: return {"Kept me a plate? You're a treasure.", "Dinner at the wheel. My favourite."};
     case T::Mended: return {"Tight as a drum again."};

@@ -61,6 +61,21 @@ void mark(Canvas& draw, MapMark kind, glm::vec2 p, float s) {
         draw.circle({p.x - 0.13f * s, p.y - 1.0f * s}, 0.08f * s, fill);
         draw.circle({p.x + 0.13f * s, p.y - 1.0f * s}, 0.08f * s, fill);
         break;
+    case M::Anchor: {
+        const float w = std::max(0.17f * s, 1.5f);
+        draw.ring({p.x, p.y - 0.72f * s}, 0.2f * s, kInk, w);
+        draw.line({p.x, p.y - 0.52f * s}, {p.x, p.y + 0.8f * s}, kInk, w);
+        draw.line({p.x - 0.42f * s, p.y - 0.28f * s}, {p.x + 0.42f * s, p.y - 0.28f * s}, kInk, w);
+        glm::vec2 last{p.x - 0.72f * s, p.y + 0.2f * s};
+        for (int i = 1; i <= 10; ++i) {
+            const float a = 3.0f - 2.86f * static_cast<float>(i) / 10.0f;
+            const glm::vec2 next{p.x + 0.72f * s * std::cos(a), p.y + 0.12f * s + 0.68f * s * std::sin(a)};
+            draw.line(last, next, kInk, w);
+            last = next;
+        }
+        for (const float side : {-1.0f, 1.0f}) draw.triangle({p.x + side * 0.95f * s, p.y + 0.3f * s}, {p.x + side * 0.48f * s, p.y + 0.22f * s}, {p.x + side * 0.76f * s, p.y - 0.14f * s}, kInk);
+        break;
+    }
     case M::Camp: outline({{p.x - 0.7f * s, p.y}, {p.x + 0.7f * s, p.y}, {p.x, p.y - s}}, kInk, 1.6f); break;
     }
 }

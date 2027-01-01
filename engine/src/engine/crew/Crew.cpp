@@ -22,7 +22,7 @@ namespace ocean {
 const CrewTaskInfo& crewTask(CrewTask task) {
     static constexpr std::array<CrewTaskInfo, kCrewTasks> kTasks{{
         {"relax", "Time off", "Wanders about the ship, sits down with the others, sleeps in a bunk"},
-        {"navigate", "Navigate", "Sails to the next mark on the chart, round islands and shoals, and anchors there"},
+        {"navigate", "Navigate", "Sails to the next mark on the chart, round islands and shoals, and anchors there. Ports are marks too: there the ship goes alongside"},
         {"sails", "Sails", "Sets the sails when she is free, keeps them trimmed, furls them at anchor"},
         {"galley", "Fish and cook", "Catches fish, cooks it and fills the ice box for everybody, however tired"},
         {"lookout", "Lookout", "Climbs to the crow's nest and calls out islands, ships, whales and storms"},
@@ -101,7 +101,7 @@ const char* doingWords(CrewDoing doing) {
         "having a look round", "coming aboard", "casting off", "weighing anchor", "setting the sails", "at the helm", "letting go the anchor", "waiting for a mark on the chart", "waiting for you to come aboard", "leaving the helm to you",
         "trimming the sails", "furling the sails", "fishing", "cooking", "stowing the food", "there is food enough", "on the way up", "keeping a lookout", "eating", "asleep", "taking a stroll", "having a rest", "up to no good!", "walking the plank", "overboard",
         "nailing planks over a hole", "bailing", "at the pump", "the hull is sound", "loading the cannons", "the cannons are loaded", "firing!", "ashore with you", "digging", "carrying something", "gathering", "having a chat", "having a quarrel", "sulking",
-        "making music", "dancing", "refusing to work!", "washed up on a beach", "too tired to work, off to bed", "too hungry to work", "at dinner with the others"};
+        "making music", "dancing", "refusing to work!", "washed up on a beach", "too tired to work, off to bed", "too hungry to work", "at dinner with the others", "warping the ship in or out of harbour"};
     return kWords[std::min(static_cast<size_t>(doing), kWords.size() - 1)];
 }
 

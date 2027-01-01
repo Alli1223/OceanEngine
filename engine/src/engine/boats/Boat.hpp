@@ -167,11 +167,18 @@ struct TowLine {
     std::optional<glm::vec3> haul; // she is not pulled straight there, but walked along by way of this point
 };
 
+// Hauled along with warps by her own crew, slowly and with care: into a berth, or off a shoal.
+struct Warping {
+    glm::vec2 to{0.0f};
+    float heading = 0.0f, speed = 1.0f;
+};
+
 struct BoatEnvironment {
     const SeaSurface& sea; // at the time of the step
     const WorldGenerator& world;
     std::span<const Solid> solids; // docks and the like nearby
     const TowLine* tow = nullptr;
+    const Warping* warping = nullptr;
 };
 // Advances the rigid body: buoyancy, drag, sails, rudder, anchor, mooring lines, grounding.
 void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt);

@@ -27,6 +27,7 @@ inline constexpr float kTired = 0.9f, kSleepy = 0.45f;  // off to bed, whatever 
 inline constexpr float kStarvingSeconds = 240.0f;       // with an empty stomach before they stop working
 inline constexpr int kPlates = 2;               // out of one fish, at dinner
 inline constexpr int kBatch = 3;                // fish in the chest before somebody lights the stove
+inline constexpr double kLayover = 90.0;         // seconds in a port before she goes on to the next mark
 inline constexpr float kAnchorDepth = 62.0f;
 
 inline vec2 flat(vec3 p) { return {p.x, p.z}; }

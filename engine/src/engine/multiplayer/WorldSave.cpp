@@ -179,7 +179,10 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.value(v.cellX), s.value(v.cellZ), s.value(v.known);
         if constexpr (S::kReading) if (v.known < Known::Heard || v.known >= Known::Count) s.fail();
     });
-    list(s, a.chart.course, [&](glm::vec2& v) { position(s, v); });
+    list(s, a.chart.course, [&](CourseMark& v) {
+        position(s, v.at);
+        if (version >= 18) s.value(v.port);
+    });
     s.value(a.chart.revision);
     list(s, a.visited, [&](uint64_t& v) { s.value(v); });
     for (uint16_t* v : {&a.nextItem, &a.nextHunt, &a.nextEvent, &a.nextDelivery}) s.value(*v);
