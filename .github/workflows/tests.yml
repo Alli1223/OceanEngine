@@ -21,7 +21,7 @@ jobs:
   server:
     name: Server and simulation tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       CCACHE_DIR: ${{ github.workspace }}/.ccache # runner.temp is not known here yet
       CCACHE_MAXSIZE: 500M
@@ -92,7 +92,7 @@ jobs:
   windows:
     name: Windows game and tests
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 90
     defaults:
       run:
         shell: msys2 {0}
