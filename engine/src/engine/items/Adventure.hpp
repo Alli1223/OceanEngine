@@ -12,6 +12,7 @@
 #include "engine/items/Lookout.hpp"
 #include "engine/items/Reputation.hpp"
 #include "engine/items/SeaChart.hpp"
+#include "engine/items/ShipDesign.hpp"
 #include "engine/items/Trade.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/player/Player.hpp"
@@ -72,6 +73,7 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Tended, BeastStroked, BeastBought, BeastSold, BeastBorn, PenFed, // the kind and how many << 8, as with Harvested; Beast::id; likewise; the kind; Beast::id
                                 PetStroked, PetComes, PetStays, // ItemState::id
                                 Tipped, // gold, for music
+                                ShipBrought, NotForSale, // the ship; the type
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -150,6 +152,7 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              BuyBeast,         // the kind; extra: the pen
                              SellBeast,        // extra: Beast::id
                              StrokePet, CallPet, // extra: ItemState::id. CallPet: to come along, or to stay
+                             EmptyShip, FurnishShip, // in SessionConfig::designing: nothing
                              Emote, Play, StopPerforming }; // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
 
  // assignment(...), which hand
@@ -206,13 +209,22 @@ bool nearTownsperson(const PlayerState& state, TownRole role, std::span<const Bo
 std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationWorld& sim);
 
 // What an Adventure keeps when the server stops (multiplayer/WorldSave.hpp).
+struct Pieces {
+    uint8_t type = 0;
+    uint16_t count = 0;
+};
 struct FamilyFittings {
     std::string family; // of ships: BoatType::family
     std::vector<Fitting> fittings;
+    // Of a ship that somebody has designed: whose family has "#" and BoatState::design behind it
+    std::string title;
+    uint64_t design = 0, checksum = 0; // ShipDesign::id, and of all of it
+    std::vector<Pieces> brought;       // what was in her
 };
 struct AdventureSave {
     AdventureState state; // but no events, chats and sightings: they are over in a moment
     std::vector<FamilyFittings> fitted;
+    std::vector<Pieces> strays; // see Adventure::m_strays
     bool chestsOnDeck = false; // from before the fish chests were in the galley
     SeaChart chart;
     std::vector<uint64_t> visited; // islands that have had their bottle
@@ -237,6 +249,13 @@ public:
     // known by her family, so a new coat of paint or a day on another ship changes nothing.
     void fitOut(std::span<BoatState> boats);
     std::span<const FittedBoat> ships() const { return m_ships; }
+    // Ships that players have designed have furniture of their own. Returns the number for BoatState::design.
+    // Nothing that comes with one can be sold: gold is not made by bringing ships.
+    uint16_t addDesign(const ShipDesign& design);
+    std::optional<uint16_t> knownDesign(uint64_t id, std::span<const BoatState> among) const;
+    void refit(uint16_t number, const ShipDesign& design); // unless she was brought exactly like that already
+    void forgetDesigns(std::span<const BoatState> boats);  // those of ships that are not there any more
+    void setDesigning(bool designing) { m_designing = designing; } // SessionConfig::designing
 
     // After a person has moved: what they do with their hands.
     void act(uint8_t id, PlayerState& player, const PlayerInput& input, std::span<const BoatState> boats, SimulationWorld& sim);
@@ -402,8 +421,15 @@ private:
     struct Fitted {
         FittedBoat fittings;
         std::shared_ptr<const std::vector<Solid>> solids;
+        uint64_t design = 0, checksum = 0; // as in FamilyFittings
+        std::map<uint8_t, int> brought;
+        int missing(uint8_t type) const; // of what was brought
     };
     std::map<std::string, Fitted> m_fitted; // by family, for good
+    std::map<uint8_t, int> m_strays; // pieces that came with a ship which has gone, and stayed
+    int notForSale(uint8_t type) const; // how many of those in the store may be somebody's
+    bool m_designing = false;
+    void shipshape(uint8_t id, const PlayerState& p, Order what, std::span<const BoatState> boats); // empties or furnishes her
     std::map<uint16_t, std::string> m_family; // of the boats there are now
     uint32_t m_revision = 0;
     struct Toes {

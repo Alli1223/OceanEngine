@@ -76,6 +76,7 @@ template <class S> void serializeConfig(S& s, SessionConfig& c) {
     s.value(c.clockBase);
     s.value(c.hoursAtBase);
     s.value(c.clockPaused);
+    s.value(c.designing);
 }
 
 } // namespace

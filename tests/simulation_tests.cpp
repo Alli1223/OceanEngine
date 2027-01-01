@@ -6,10 +6,12 @@
 #include "engine/items/Pet.hpp"
 #include "engine/world/RicePaddy.hpp"
 #include "engine/boats/types/GreatBritainLayout.hpp"
+#include "engine/boats/types/RoyalClipperLayout.hpp"
 #include "engine/boats/Damage.hpp"
 #include <DedicatedServer.hpp>
 #include <Keeper.hpp>
 #include <SavedWorlds.hpp>
+#include <ShipDesigns.hpp>
 #include <UserFolder.hpp>
 #include <Preferences.hpp>
 
@@ -228,6 +230,7 @@ void bigShip() { seaworthy("galleon"); }
 void bargeAtSea() { seaworthy("barge"); }
 void junkAtSea() { seaworthy("junk"); }
 void greatBritainAtSea() { seaworthy("great-britain"); }
+void royalClipperAtSea() { seaworthy("royal-clipper"); }
 
 // Sailing hard into and across big waves: how far does the sea climb up the hull?
 void slamming() {
@@ -902,6 +905,7 @@ void mooringGalleon() { mooringBig("galleon"); }
 void mooringBarge() { mooringBig("barge"); }
 void mooringJunk() { mooringBig("junk"); }
 void mooringGreatBritain() { mooringBig("great-britain"); }
+void mooringRoyalClipper() { mooringBig("royal-clipper"); }
 
 void grounding() {
     SessionConfig c;
@@ -1931,6 +1935,40 @@ void roomsOfGreatBritain() {
     go("past the stairs", 1.35f, kProm, 17.0f), go("forward", 1.2f, kProm, 20.6f), go("past the lower stairs", 1.4f, kProm, 25.6f), go("crew's door", 0.0f, kProm, 27.4f), go("crew's quarters", 0.0f, kProm, 29.0f), go("among the bunks", 0.8f, kProm, 31.6f), go("round the crew's stairs", 1.0f, kProm, 35.5f), go("foot of the stairs", 0.0f, kProm, 38.0f), go("on deck", 0.0f, kMain, 34.4f);
     go("past the foremast", 1.4f, kMain, 32.0f), go("beside the skylight", 2.2f, kMain, 27.0f), go("forward", 1.6f, kMain, 35.0f), go("round the capstan", 1.4f, kMain, 40.0f), go("bow", 0.0f, kMain, 44.2f), go("capstan", -1.4f, kMain, 40.0f), go("past the stairs", -1.6f, kMain, 35.0f), go("starboard side", -3.0f, kMain, 24.0f), go("waist", -3.0f, kMain, 8.0f), go("past the funnel", -3.0f, kMain, 0.0f), go("past the engine's skylight", -3.0f, kMain, -12.0f), go("aft", -3.0f, kMain, -34.0f), go("helm", -1.0f, kMain, -43.2f), go("stern", -0.9f, kMain, -45.9f);
     visit("great-britain", tour, {{0.0f, kProm, -39.6f}, {0.0f, kProm, -30.0f}, {4.0f, kProm, -29.45f}, {4.6f, kProm, -10.0f}, {0.0f, kProm, 8.0f}, {0.0f, kProm, 20.8f}, {0.0f, kProm, 38.6f}, {0.0f, kSaloon, -30.0f}, {3.3f, kSaloon, -5.0f}, {0.0f, kSaloon, 16.0f}, {0.0f, kSaloon, 33.0f}, {0.9f, kHold, -28.0f}, {1.8f, kHold, -3.0f}, {0.0f, kHold, 16.0f}, {0.0f, kHold, 27.0f}, {0.0f, kMain, 44.0f}, {1.5f, kMain, -44.5f}});
+}
+
+void roomsOfRoyalClipper() {
+    using namespace royal_clipper_layout;
+    std::vector<Stop> tour;
+    const auto go = [&](const char* name, float x, float y, float z) { tour.push_back({name, {x, y, z}}); };
+    const auto cabin = [&](const char* name, float side, float wall, float y, float z, float passage) { // in at the door and out again
+        go(name, side * passage, y, z), go(name, side * (wall - 0.55f), y, z), go(name, side * (wall + 0.75f), y, z), go(name, side * (wall - 0.55f), y, z), go(name, side * passage, y, z);
+    };
+    go("beside the main pool", 3.2f, kSunDeck, -5.9f), go("aft", 3.2f, kSunDeck, -16.6f), go("past the mast", 1.6f, kSunDeck, -22.6f), go("head of the stairs", 0.0f, kSunDeck, -24.2f), go("piano bar", 0.0f, kSalon, -28.6f);
+    go("past the piano", 1.5f, kSalon, -30.0f), go("past the piano", 1.5f, kSalon, -33.6f), go("past the mast", 1.2f, kSalon, -36.5f), go("the suite's door", 0.0f, kSalon, -37.3f), go("owner's suite", 0.0f, kSalon, -39.2f), go("by the tub", -1.6f, kSalon, -41.0f), go("by the bed", 1.8f, kSalon, -41.0f), go("out", 0.0f, kSalon, -39.2f), go("piano bar", 0.0f, kSalon, -37.3f), go("past the mast", -1.2f, kSalon, -36.5f), go("forward", -1.5f, kSalon, -30.0f), go("round the stairs", -1.5f, kSalon, -24.0f), go("past the mast", -1.5f, kSalon, -18.5f);
+    for (const float side : {-1.0f, 1.0f}) go("gallery", side * 3.6f, kSalon, -16.8f), go("gallery", side * 3.6f, kSalon, -5.5f), side < 0.0f ? (go("head of the grand staircase", 0.0f, kSalon, -5.45f), go("gallery", 3.6f, kSalon, -5.5f), go("gallery", 3.6f, kSalon, -16.8f)) : void();
+    go("hall", 1.2f, kSalon, -5.4f), go("hall", 1.2f, kSalon, kLibraryDoor);
+    for (const float side : {1.0f, -1.0f}) cabin("library, card room", side, kLibraryWall, kSalon, kLibraryDoor, 1.3f), side > 0.0f ? (go("hall", 1.3f, kSalon, 0.8f), go("hall", -1.3f, kSalon, 0.8f), go("hall", -1.3f, kSalon, kLibraryDoor)) : void();
+    go("hall", 0.0f, kSalon, 1.6f);
+    for (const float side : {1.0f, -1.0f}) {
+        go("deluxe cabins", 0.0f, kSalon, 4.6f);
+        for (size_t i = 0; i < 4; ++i) cabin("a deluxe cabin", side, kDeluxeWall, kSalon, kDeluxeCabins[i] + kDeluxeDoor, 1.55f);
+        if (side > 0.0f) go("foot of the stairs", 0.0f, kSalon, 24.8f), go("back", -1.55f, kSalon, 22.6f), go("back", -1.55f, kSalon, 5.0f);
+    }
+    go("lounge's door", 0.0f, kSalon, 26.0f), go("observation lounge", 0.0f, kSalon, 29.0f), go("past the mast", 1.0f, kSalon, 33.0f), go("the chart", 0.0f, kSalon, 37.3f), go("back", -1.0f, kSalon, 33.0f), go("back", 0.0f, kSalon, 28.0f), go("passage", 0.0f, kSalon, 25.0f);
+    go("aft", 1.55f, kSalon, 22.6f), go("aft", 1.55f, kSalon, 10.2f), go("down between the cabins", 0.0f, kSalon, 9.6f), go("cabin deck", 0.0f, kCabin, 5.6f), go("beside the stairs", 1.45f, kCabin, 5.6f);
+    for (const float side : {1.0f, -1.0f}) {
+        for (size_t i = 5; i-- > 0;) cabin("a cabin", side, kCabinWall, kCabin, kForeCabins[i] + kCabinDoor, 1.45f);
+        if (side > 0.0f) go("passage", 1.45f, kCabin, 19.0f), go("bosun's door", 0.0f, kCabin, 23.2f), go("bosun's store", 0.0f, kCabin, 26.0f), go("past the mast", 1.0f, kCabin, 33.0f), go("among the sails", 0.0f, kCabin, 38.0f), go("out", -1.0f, kCabin, 33.0f), go("out", 0.0f, kCabin, 26.0f), go("passage", 0.0f, kCabin, 23.0f), go("passage", -1.45f, kCabin, 19.0f);
+    }
+    go("atrium", -1.4f, kCabin, -4.4f), go("foot of the grand staircase", -1.5f, kCabin, -9.2f), go("gallery", -3.4f, kCabin, -9.4f), go("gallery", -3.4f, kCabin, -16.5f), go("aft", -1.45f, kCabin, -16.9f);
+    for (const float side : {-1.0f, 1.0f}) for (const float aft : {kAftCabins[1], kAftCabins[0]}) go("passage", side * 1.45f, kCabin, aft == kAftCabins[1] ? -18.0f : -24.0f), cabin("a cabin", side, kCabinWall, kCabin, aft + kCabinDoor, 1.45f), aft == kAftCabins[0] && side < 0.0f ? (go("passage", 1.45f, kCabin, -24.3f), go("passage", 1.45f, kCabin, -18.0f)) : void();
+    go("crew's door", 0.0f, kCabin, -27.2f), go("crew's quarters", 0.0f, kCabin, -29.0f), go("past the mast", 0.9f, kCabin, -36.5f), go("by the stove", 0.0f, kCabin, -38.4f), go("back", -0.9f, kCabin, -36.5f), go("back", 0.0f, kCabin, -29.0f), go("passage", 0.0f, kCabin, -27.0f), go("past the mast", 1.2f, kCabin, -19.5f), go("down to dinner", 0.0f, kCabin, -16.5f), go("dining room", 0.0f, kLower, -12.6f);
+    go("beside the stairs", 1.5f, kLower, -13.0f), go("the galley's door", 1.6f, kLower, -16.3f), go("galley", 1.7f, kLower, -18.0f), go("at the ranges", 1.7f, kLower, -23.0f), go("the stores' door", 0.0f, kLower, -25.3f), go("stores", 0.0f, kLower, -27.6f), go("treasure", 0.0f, kLower, -31.6f), go("back", 0.0f, kLower, -25.3f), go("round the block", -1.3f, kLower, -23.0f), go("out", -1.7f, kLower, -18.9f), go("out", -1.7f, kLower, -16.3f), go("beside the stairs", -1.5f, kLower, -13.0f);
+    go("between the tables", 0.0f, kLower, -8.0f), go("past the mast", 1.6f, kLower, -2.9f), go("Captain Nemo's door", 1.7f, kLower, -1.7f), go("Captain Nemo's lounge", 1.7f, kLower, 0.0f), go("chess", 1.2f, kLower, 6.0f), go("beside the stairs", 1.5f, kLower, 11.0f), go("foot of the stairs", 1.2f, kLower, 14.4f), go("past the mast", 0.9f, kLower, 15.5f), go("the hold's door", 0.0f, kLower, 16.4f), go("hold", 0.0f, kLower, 18.2f), go("hold", 0.0f, kLower, 31.0f), go("back", 0.0f, kLower, 18.0f), go("back", 0.0f, kLower, 16.4f), go("past the mast", 0.9f, kLower, 15.5f), go("foot of the stairs", 0.0f, kLower, 14.5f), go("cabin deck", 0.0f, kCabin, 10.4f);
+    go("passage", 1.45f, kCabin, 9.6f), go("foot of the stairs", 1.45f, kCabin, 5.6f), go("foot of the stairs", 0.0f, kCabin, 5.6f), go("salon deck", 0.0f, kSalon, 9.7f), go("past the mast", 1.5f, kSalon, 15.5f), go("past the stairs", 1.55f, kSalon, 18.5f), go("foot of the stairs", 1.55f, kSalon, 18.5f), go("foot of the stairs", 0.0f, kSalon, 18.5f), go("sun deck", 0.0f, kSunDeck, 22.7f);
+    go("past the pool", 2.6f, kSunDeck, 24.0f), go("past the pool", 2.6f, kSunDeck, 30.0f), go("past the mast", 1.2f, kSunDeck, 34.0f), go("past the hatch", 1.8f, kSunDeck, 36.6f), go("round the capstan", 1.5f, kSunDeck, 40.0f), go("bow", 0.0f, kSunDeck, 43.6f), go("starboard side", -1.5f, kSunDeck, 40.0f), go("starboard side", -1.8f, kSunDeck, 36.6f), go("starboard side", -2.6f, kSunDeck, 30.0f), go("starboard side", -2.8f, kSunDeck, 8.0f), go("past the bar", -2.8f, kSunDeck, 3.0f), go("past the main pool", -3.0f, kSunDeck, -8.0f), go("aft", -3.0f, kSunDeck, -17.0f), go("aft", -2.8f, kSunDeck, -33.0f), go("past the mast", -1.6f, kSunDeck, -37.6f), go("helm", -1.0f, kSunDeck, -43.2f), go("stern", -0.9f, kSunDeck, -45.9f);
+    visit("royal-clipper", tour, {{0.0f, kSalon, -39.6f}, {1.5f, kSalon, -30.0f}, {3.6f, kSalon, -11.0f}, {4.6f, kSalon, kLibraryDoor}, {3.6f, kSalon, 7.0f}, {0.0f, kSalon, 29.0f}, {0.0f, kCabin, -30.0f}, {0.0f, kCabin, -4.0f}, {0.0f, kCabin, 27.0f}, {0.0f, kLower, -28.0f}, {1.7f, kLower, -20.0f}, {0.0f, kLower, -9.0f}, {1.2f, kLower, 3.0f}, {0.0f, kLower, 26.0f}, {0.0f, kSunDeck, 43.6f}, {1.5f, kSunDeck, -44.5f}});
 }
 
 void ashore() {
@@ -6057,7 +6095,7 @@ void fishKeeping() {
     Tank t(openSea(0.2f));
     const auto ships = shipTypes();
     for (const BoatType& ship : ships)
-        for (const Furniture f : {Furniture::RodRack, Furniture::FishChest}) check(std::ranges::count(ship.furnishings, f, &Furnishing::kind) == 1, "every ship has a rack of rods and a fish chest");
+        for (const Furniture f : {Furniture::RodRack, Furniture::FishChest}) check(ship.bare || std::ranges::count(ship.furnishings, f, &Furnishing::kind) == 1, "every ship has a rack of rods and a fish chest");
     const auto galleon = static_cast<uint16_t>(std::ranges::find(ships, "galleon", &BoatType::id) - ships.begin());
     std::vector<BoatState> boats{makeBoat(galleon, 1, {4000.0f, 0.0f, 4000.0f}, 0.4f)};
     Adventure a(3);
@@ -6986,6 +7024,235 @@ void chosenShip() {
     check(unasked.resume(s) && unasked.start(0) && !unasked.save().shipChosen, "or still to be made");
 }
 
+// Ships that players have furnished: their files, and what strangers might send instead.
+void shipDesigns() {
+    const auto named = [](const char* id) { return static_cast<uint16_t>(std::ranges::find(shipTypes(), id, &BoatType::id) - shipTypes().begin()); };
+    const uint16_t bare = named("royal-clipper-bare"), full = named("royal-clipper");
+    check(boatTypes()[bare].name != boatTypes()[full].name && deliveredWith(boatTypes()[bare]).empty() && deliveredWith(boatTypes()[full]).size() > 200, "she comes furnished, or empty");
+    ShipDesign d = designOf(bare, deliveredWith(boatTypes()[full]));
+    d.id = 77, d.name = "Sea Cloud";
+    const std::vector<uint8_t> data = encodeDesign(d);
+    const auto back = decodeDesign(data);
+    std::printf("  %zu pieces in %zu bytes\n", d.pieces.size(), data.size());
+    if (!back) return check(false, "a design can be read again");
+    check(back->id == 77 && back->name == "Sea Cloud" && back->type == bare && back->pieces.size() == d.pieces.size(), "a design can be read again");
+    bool same = true;
+    for (size_t i = 0; i < d.pieces.size() && same; ++i) same = d.pieces[i].type == back->pieces[i].type && glm::length(d.pieces[i].position - back->pieces[i].position) < 0.002f;
+    check(same && encodeDesign(*back) == data, "with every piece in its place");
+    check(data.size() < kMaxDesignBytes, "and there is room to spare");
+
+    size_t cut = 0;
+    for (size_t n = 0; n < data.size(); n += 7) cut += decodeDesign(std::span(data).first(n)).has_value();
+    check(cut == 0 && !decodeDesign({}), "half a design is none");
+    std::mt19937 dice(5);
+    bool safe = true;
+    for (int i = 0; i < 3000; ++i) {
+        std::vector<uint8_t> bad = data;
+        for (int k = 0; k < 4; ++k) bad[dice() % (i % 2 ? 200 : bad.size())] = static_cast<uint8_t>(dice());
+        const auto got = decodeDesign(bad);
+        if (!got) continue;
+        safe &= got->type < shipTypes().size() && got->pieces.size() <= kMaxFittings && !got->name.empty() && got->name.size() <= kMaxDesignName;
+        for (const Fitting& f : got->pieces) safe &= f.type < itemTypes().size() && f.spec().furniture() && f.worth == 0 && std::abs(f.position.x) < 30.0f && std::abs(f.position.z) < 80.0f;
+    }
+    check(safe, "whatever arrives, it is a ship with furniture in her");
+    ShipDesign odd = d;
+    odd.pieces = {{.type = itemType("sofa") < itemTypes().size() ? itemType("sofa") : pieceType("sofa"), .position = {0.0f, 2.0f, 0.0f}}, {.type = pieceType("sofa"), .position = {0.0f, 2.0f, 400.0f}}, {.type = pieceType("sofa"), .position = {20.0f, 2.0f, 0.0f}}, {.type = 0, .position = {0.0f, 2.0f, 0.0f}}};
+    const auto kept = decodeDesign(encodeDesign(odd));
+    check(kept && kept->pieces.size() == 1, "nothing hangs in the air beside her, and no treasure comes with her");
+
+    const TestFolder folder;
+    const auto place = folder.path / "ships";
+    check(game::savedDesigns(place).empty() && game::saveDesign(place, d) && game::savedDesigns(place).size() == 1, "she is saved");
+    const uint64_t id = game::savedDesigns(place).front().design.id;
+    d.pieces.pop_back();
+    check(game::saveDesign(place, d) && game::savedDesigns(place).size() == 1 && game::savedDesigns(place).front().design.id == id && game::savedDesigns(place).front().design.pieces.size() == d.pieces.size(), "and saved over, as the same ship");
+    d.name = "../../Other";
+    check(game::saveDesign(place, d) && game::savedDesigns(place).size() == 2 && game::savedDesigns(place).front().design.id != id, "another name is another ship");
+    { std::ofstream(place / "ship-broken.ship") << "nothing"; }
+    check(game::savedDesigns(place).size() == 2, "a broken file does no harm");
+    check(!game::saveDesign({}, d) && game::freeDesignName(game::savedDesigns(place), "Royal Clipper") == "My Royal Clipper", "and she gets a name if nobody thinks of one");
+}
+
+// Somebody brings a ship of their own to the game of somebody else.
+void broughtShips() {
+    SessionConfig c;
+    c.docked = true;
+    c.world.homeVillage = true;
+    GameServer server(c);
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{3};
+    auto host = std::make_unique<GameClient>(jobs), guest = std::make_unique<GameClient>(jobs);
+    const auto run = [&](float seconds, const std::function<bool()>& until = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0f); ++i) {
+            if (host) host->update(0.01f, {});
+            if (guest) guest->update(0.01f, {});
+            nextStep();
+            if (until && until()) return true;
+        }
+        return false;
+    };
+    NetConditions rough;
+    rough.loss = 0.15f;
+    host->connect({0x7f000001, server.port()}, "Host");
+    guest->connect({0x7f000001, server.port()}, "Guest", rough);
+    if (!run(15.0f, [&] { return host->playing() && guest->playing(); })) return check(false, "both play");
+
+    const auto named = [](const char* id) { return static_cast<uint16_t>(std::ranges::find(shipTypes(), id, &BoatType::id) - shipTypes().begin()); };
+    const uint16_t bare = named("royal-clipper-bare"), full = named("royal-clipper");
+    ShipDesign mine = designOf(bare, deliveredWith(boatTypes()[full]));
+    mine.id = 4711, mine.name = "Sea Cloud";
+    const auto brought = [&] { return static_cast<size_t>(std::ranges::count_if(server.save().boats, [](const BoatState& b) { return b.design != 0; })); };
+    guest->bringShip(mine);
+    check(run(10.0f, [&] { return !guest->bringing(); }) && guest->brought() == BringResult::Welcome, "a guest brings a ship, over a bad line");
+    const auto hers = [&](const GameClient& who) { return std::ranges::find(who.ships(), std::string("Sea Cloud"), &FittedBoat::title); };
+    check(run(10.0f, [&] { return hers(*host) != host->ships().end() && hers(*guest) != guest->ships().end() && guest->predicted().boat == hers(*guest)->boat; }), "and stands aboard her");
+    if (hers(*host) == host->ships().end()) return;
+    const uint16_t boat = hers(*host)->boat;
+    check(hers(*host)->fittings.size() == mine.pieces.size() && std::ranges::equal(hers(*host)->fittings, mine.pieces, [](const Fitting& a, const Fitting& b) { return a.type == b.type && glm::length(a.position - b.position) < 0.01f; }), "furnished as at home, for everybody to see");
+    check(brought() == 1, "there is one more ship, and only one");
+    check(host->predicted().boat == 1, "the host stays where they were");
+    run(4.0f);
+    const auto lying = server.boatsAt(server.time());
+    const BoatState *own = findBoat(lying, boat), *flag = &lying.front();
+    const float apart = glm::length(own->position - flag->position);
+    std::printf("  she lies %.0f m from the other\n", static_cast<double>(apart));
+    check(apart > boatModel(own->type).halfLength && apart < 1200.0f && own->water < 0.01f && (own->rotation * glm::vec3(0.0f, 1.0f, 0.0f)).y > 0.98f, "she lies at anchor nearby, and dry");
+
+    // The same one again is not a second ship; with changes she is refitted
+    guest->bringShip(mine);
+    run(10.0f, [&] { return !guest->bringing(); });
+    check(guest->brought() == BringResult::Welcome && brought() == 1, "brought again she is the same ship");
+    mine.pieces.resize(50);
+    guest->bringShip(mine);
+    check(run(10.0f, [&] { return !guest->bringing() && hers(*host) != host->ships().end() && hers(*host)->fittings.size() == 50; }) && brought() == 1, "and changed at home she is refitted");
+    ShipDesign theirs = mine;
+    host->bringShip(theirs);
+    run(10.0f, [&] { return !host->bringing(); });
+    check(brought() == 2, "but nobody takes the ship of somebody else who is here");
+
+    // After a restart they are all there, with their furniture
+    WorldSave s;
+    check(decodeWorldSave(encodeWorldSave(server.save()), s) == LoadResult::Loaded, "the world is saved");
+    {
+        GameServer next(c);
+        check(next.resume(s) && next.start(0), "and goes on");
+        const WorldSave again = next.save();
+        const auto design = std::ranges::count_if(again.boats, [](const BoatState& b) { return b.design != 0; });
+        const auto fitted = std::ranges::count_if(again.adventure.fitted, [](const FamilyFittings& f) { return f.design == 4711 && f.fittings.size() == 50 && f.title == "Sea Cloud"; });
+        check(design == 2 && fitted == 2, "with the ships that were brought");
+    }
+
+    // There is an end to it, until somebody leaves
+    for (int i = 0; i < 6; ++i) {
+        ShipDesign more{.id = 9000u + static_cast<uint64_t>(i), .name = std::format("Number {}", i), .type = named("sloop"), .pieces = {}};
+        guest->bringShip(more);
+        run(10.0f, [&] { return !guest->bringing(); });
+    }
+    const auto titled = [&](const char* title) { return std::ranges::any_of(server.save().adventure.fitted, [&](const FamilyFittings& f) { return f.title == title; }); };
+    check(guest->brought() == BringResult::Welcome && brought() == kMaxBrought && titled("Number 5") && !titled("Number 0"), "there is not room for any number of them: the oldest of their own makes way");
+    check(std::ranges::any_of(server.save().boats, [&](const BoatState& b) { return b.id == host->predicted().boat && b.design != 0; }), "but never that of somebody else");
+    guest.reset();
+    run(1.0f);
+    host->bringShip({.id = 9100, .name = "Late", .type = named("sloop"), .pieces = {}});
+    run(10.0f, [&] { return !host->bringing(); });
+    check(host->brought() == BringResult::Welcome, "but one whose owner has gone makes way");
+
+    // Whoever chooses the ship can take one of their own
+    c.chooseShip = true;
+    GameServer fresh(c);
+    if (!fresh.start(0)) return check(false, "server starts");
+    host = std::make_unique<GameClient>(jobs);
+    host->connect({0x7f000001, fresh.port()}, "Host");
+    run(15.0f, [&] { return host->playing() && host->choosing() == host->id(); });
+    host->bringShip(mine);
+    check(run(10.0f, [&] { return host->choosing() == 0 && !host->ships().empty() && host->ships().front().title == "Sea Cloud"; }) && fresh.save().boats.front().design != 0 && fresh.save().boats.front().type == bare && host->predicted().boat == fresh.save().boats.front().id, "the first ship is one of their own");
+    check(std::ranges::count_if(fresh.save().boats, [](const BoatState& b) { return !b.spec().tender; }) == 1, "and the only one");
+}
+
+// Furnishing a ship, where nothing costs anything; and nobody gets rich by bringing one.
+void designing() {
+    SessionConfig c;
+    c.world.homeVillage = true;
+    Tank t(c);
+    const auto named = [](const char* id) { return static_cast<uint16_t>(std::ranges::find(shipTypes(), id, &BoatType::id) - shipTypes().begin()); };
+    const uint16_t bare = named("royal-clipper-bare"), full = named("royal-clipper");
+    const uint8_t sofa = pieceType("sofa");
+    std::vector<BoatState> boats{makeBoat(bare, 1, {9000.0f, 0.0f, 9000.0f}, 0.0f)};
+    Adventure a(5);
+    PlayerState p;
+    p.boat = 1, p.grounded = true;
+    const auto give = [&](Order order, uint8_t type) {
+        PlayerInput in;
+        in.buttons = buttons::Order;
+        in.target = orderFor(order, type);
+        a.act(1, p, in, boats, t.sim);
+        a.act(1, p, {}, boats, t.sim);
+    };
+    const auto stored = [&] {
+        const auto it = std::ranges::find(a.state().store, sofa, &Stored::type);
+        return it == a.state().store.end() ? 0 : static_cast<int>(it->count);
+    };
+    a.fitOut(boats);
+    give(Order::TakeOut, sofa);
+    give(Order::FurnishShip, 0);
+    check(!p.carrying && a.ships().front().fittings.empty(), "at sea there is nothing for free");
+    a.setDesigning(true);
+    give(Order::TakeOut, sofa);
+    check(p.carrying == sofa + 1, "in the shipyard there is");
+    give(Order::PutAway, sofa);
+    check(!p.carrying && stored() == 0, "and it goes back where it came from");
+    give(Order::FurnishShip, 0);
+    check(a.ships().front().fittings.size() == deliveredWith(boatTypes()[full]).size(), "she can be furnished at a stroke");
+    give(Order::EmptyShip, 0);
+    check(a.ships().front().fittings.empty(), "and emptied");
+    a.setDesigning(false);
+
+    // A ship full of sofas
+    ShipDesign rich{.id = 3, .name = "Sofas", .type = bare, .pieces = {}};
+    for (int i = 0; i < 20; ++i) rich.pieces.push_back({.type = sofa, .position = {0.0f, 2.0f, static_cast<float>(i)}});
+    boats.front().design = a.addDesign(rich);
+    a.fitOut(boats);
+    check(a.ships().front().fittings.size() == 20 && a.ships().front().title == "Sofas", "a ship of somebody's own");
+    const auto town = t.sim.colliders->layout(*t.sim.world->islandInCell(0, 0));
+    const auto seller = std::ranges::find(town->people, TownRole::FurnitureSeller, &Townsperson::role);
+    if (seller == town->people.end()) return check(false, "there is a furniture seller");
+    const auto ashore = [&] { p.boat = 0, p.position = seller->position + glm::vec3(1.2f, 0.0f, 0.0f), p.yaw = std::atan2(-1.0f, 0.0f); };
+    const auto strip = [&] {
+        p.boat = 1;
+        const Fitting f = a.ships().front().fittings.front();
+        p.position = f.position + glm::vec3(1.6f, 0.0f, 0.0f), p.tool = Tool::Hammer;
+        lookAt(p, boats[0], f.position + glm::vec3(0.0f, 0.4f, 0.0f));
+        const auto what = findInteraction(1, p, a.state().items, a.ships(), boats, t.sim);
+        if (!what || what->kind != Interaction::Kind::PickUp) return check(false, "a sofa can be taken up");
+        PlayerInput in;
+        in.buttons = buttons::Grab;
+        in.target = what->target;
+        a.act(1, p, in, boats, t.sim);
+        a.act(1, p, {}, boats, t.sim);
+        give(Order::PutAway, sofa);
+    };
+    strip(), strip();
+    ashore();
+    check(stored() == 2, "her furniture can be put in the store");
+    const uint32_t gold = a.state().gold;
+    give(Order::SellBack, sofa);
+    check(stored() == 2 && a.state().gold == gold && a.state().events.back().kind == EventKind::NotForSale, "but not sold");
+    a.stow(sofa);
+    give(Order::SellBack, sofa);
+    give(Order::SellBack, sofa);
+    check(stored() == 2 && a.state().gold == gold + furnitureReturn(sofa), "only what the crew had besides");
+    rich.pieces.resize(5);
+    a.refit(boats.front().design, rich);
+    give(Order::SellBack, sofa);
+    check(stored() == 2, "nor after she has been refitted");
+    a.forgetDesigns({});
+    give(Order::SellBack, sofa);
+    check(stored() == 2, "nor after she has gone");
+    Adventure later(5);
+    later.restore(a.save(), true);
+    check(later.save().strays.size() == 1 && later.save().strays.front().count == 2, "nor after a restart");
+}
+
 // The harbour towns: the biggest ship lies across the end of the main pier, out past the side piers, and
 // galleons at all the others, without touching each other, a pier or the ground.
 void bigHarbours() {
@@ -7828,6 +8095,7 @@ void galleys() {
     const uint8_t chest = itemType("fish-chest"), ice = itemType("ice-box");
     for (const BoatType& ship : shipTypes()) {
         const auto now = deliveredWith(ship);
+        if (ship.bare) { check(now.empty(), ship.id + ": comes with empty rooms"); continue; }
         const auto fish = std::ranges::find(now, chest, &Fitting::type);
         float fire = 1e9f, cold = 1e9f;
         for (const Fitting& f : now) {
@@ -7846,6 +8114,7 @@ void galleys() {
             for (const Solid& s : ship.solids)
                 if (const auto push = pushOut(room, s); push && glm::length(*push) > 0.12f) check(false, std::format("{}: {} stands in a wall at {:.2f} {:.2f} {:.2f}, by {:.2f}", ship.id, mine.spec().id, s.center.x, s.center.y, s.center.z, glm::length(*push)));
         }
+        if (ship.family == "royal-clipper") continue; // she never had it anywhere else
         // An old ship, with a fish in the chest
         const float z = ship.family == "barge" ? -14.45f : ship.family == "junk" ? -12.10f : ship.family == "great-britain" ? -47.1f : -13.1f, x = ship.family == "barge" ? -1.40f : ship.family == "junk" ? -1.55f : ship.family == "great-britain" ? -1.85f : -1.8f;
         WorldSave save;
@@ -10096,9 +10365,9 @@ void homesteadTrade() {
 }
 
 int main(int argc, char** argv) {
-    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
+    const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

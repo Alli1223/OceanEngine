@@ -3,6 +3,8 @@
 #include "engine/boats/types/ShipPlan.hpp"
 #include "engine/world/meshes/Decor.hpp"
 
+#include <string_view>
+
 // What the parts of a ship's floor plan look like (boats/types/ShipPlan.hpp).
 namespace ocean::plan_parts {
 
@@ -40,6 +42,10 @@ void endPanel(Painter& b, const HullShape& hull, float z, float face, float y0, 
 // Timber in the corners between such an end, seen from inside at z, and the sides, from y0 up to y1
 void cornerPosts(Painter& b, const HullShape& hull, float z, float y0, float y1, vec3 color);
 void mast(Painter& b, vec3 foot, vec3 top, float radius, vec3 wood, vec3 hoops);
+// Letters in strokes, on whatever surface `at` describes: u to the right, v up, as a reader sees them.
+void lettering(Painter& b, std::string_view text, float size, const std::function<vec3(float u, float v)>& at, vec3 color);
+// A gilded volute lying on a surface: a stalk that curls up.
+void volute(Painter& b, const std::function<vec3(float u, float v)>& at, glm::vec2 c, float size, float way, float turn, float thick, vec3 color);
 void ladderRungs(Painter& b, const BoatType& type, vec3 color);
 
 } // namespace ocean::plan_parts

@@ -166,9 +166,16 @@ void meshGreatBritainHull(MeshBuilder&);
 void meshGreatBritainInterior(MeshBuilder&);
 void meshGreatBritainRudder(MeshBuilder&);
 void meshGreatBritainSail(MeshBuilder&, bool course);
+void meshSquareSail(MeshBuilder&, bool course, glm::vec3 cloth); // of any colour, 7 m wide
 void meshGreatBritainBoom(MeshBuilder&);
 void meshGreatBritainFurled(MeshBuilder&);
 void meshGreatBritainSpanker(MeshBuilder&);
+
+// RoyalClipper.cpp
+void meshRoyalClipperHull(MeshBuilder&);
+void meshRoyalClipperInterior(MeshBuilder&);
+void meshRoyalClipperRudder(MeshBuilder&);
+void meshRoyalClipperSail(MeshBuilder&, bool course);
 // Galleon.cpp
 void meshGalleonHull(MeshBuilder&, ShipStyle, bool armed = false);
 void meshGalleonInterior(MeshBuilder&, ShipStyle);

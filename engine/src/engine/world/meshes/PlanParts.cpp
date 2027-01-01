@@ -207,4 +207,49 @@ void ladderRungs(Painter& b, const BoatType& type, vec3 color) {
     }
 }
 
+// Letters in strokes, on whatever surface `at` describes: u to the right, v up, as a reader sees them.
+void lettering(Painter& b, std::string_view text, float size, const std::function<vec3(float u, float v)>& at, vec3 color) {
+    using Line = std::vector<glm::vec2>;
+    const auto strokes = [](char c) -> std::vector<Line> {
+        switch (c) {
+        case 'G': return {{{1, .82f}, {.72f, 1}, {.28f, 1}, {0, .72f}, {0, .28f}, {.28f, 0}, {.72f, 0}, {1, .22f}, {1, .48f}, {.58f, .48f}}};
+        case 'R': return {{{0, 0}, {0, 1}, {.7f, 1}, {1, .86f}, {1, .64f}, {.7f, .5f}, {0, .5f}}, {{.5f, .5f}, {1, 0}}};
+        case 'E': return {{{1, 1}, {0, 1}, {0, 0}, {1, 0}}, {{0, .5f}, {.75f, .5f}}};
+        case 'A': return {{{0, 0}, {.5f, 1}, {1, 0}}, {{.2f, .36f}, {.8f, .36f}}};
+        case 'T': return {{{0, 1}, {1, 1}}, {{.5f, 1}, {.5f, 0}}};
+        case 'B': return {{{0, 0}, {0, 1}, {.7f, 1}, {.95f, .86f}, {.95f, .64f}, {.7f, .52f}, {0, .52f}}, {{.7f, .52f}, {1, .38f}, {1, .14f}, {.7f, 0}, {0, 0}}};
+        case 'I': return {{{.5f, 0}, {.5f, 1}}};
+        case 'N': return {{{0, 0}, {0, 1}, {1, 0}, {1, 1}}};
+        case 'S': return {{{1, .82f}, {.7f, 1}, {.28f, 1}, {0, .8f}, {.1f, .58f}, {.9f, .42f}, {1, .2f}, {.7f, 0}, {.28f, 0}, {0, .18f}}};
+        case 'O': return {{{.3f, 0}, {0, .3f}, {0, .7f}, {.3f, 1}, {.7f, 1}, {1, .7f}, {1, .3f}, {.7f, 0}, {.3f, 0}}};
+        case 'L': return {{{0, 1}, {0, 0}, {1, 0}}};
+        case 'C': return {{{1, .82f}, {.72f, 1}, {.28f, 1}, {0, .72f}, {0, .28f}, {.28f, 0}, {.72f, 0}, {1, .18f}}};
+        case 'P': return {{{0, 0}, {0, 1}, {.7f, 1}, {1, .86f}, {1, .64f}, {.7f, .5f}, {0, .5f}}};
+        case 'Y': return {{{0, 1}, {.5f, .5f}, {1, 1}}, {{.5f, .5f}, {.5f, 0}}};
+        default: return {};
+        }
+    };
+    const float wide = 0.62f * size, step = 0.95f * size;
+    float u = -0.5f * (static_cast<float>(text.size()) * step - (step - wide));
+    for (const char c : text) {
+        for (const Line& line : strokes(c))
+            for (size_t i = 0; i + 1 < line.size(); ++i) rod(b, at(u + line[i].x * wide, (line[i].y - 0.5f) * size), at(u + line[i + 1].x * wide, (line[i + 1].y - 0.5f) * size), 0.065f * size, 0.065f * size, color, 5);
+        u += step;
+    }
+}
+
+// A gilded volute lying on a surface: a stalk that curls up.
+void volute(Painter& b, const std::function<vec3(float u, float v)>& at, glm::vec2 c, float size, float way, float turn, float thick, vec3 color) {
+    std::vector<vec3> line;
+    std::vector<float> radius;
+    constexpr int kSteps = 26;
+    for (int i = 0; i <= kSteps; ++i) {
+        const float t = static_cast<float>(i) / kSteps, a = turn + 4.0f * kPi * t * 0.8f, r = size * std::pow(1.0f - t, 1.25f) + 0.04f * size;
+        line.push_back(at(c.x + way * r * std::cos(a), c.y + r * std::sin(a)));
+        radius.push_back(thick * (0.55f + 0.45f * std::sin(kPi * std::min(t + 0.12f, 1.0f))));
+    }
+    b.tube(line, radius, 6, [&](int, int k) { return color * (k % 2 ? 0.92f : 1.08f); }, kStd);
+    ball(b, line.back(), vec3(thick * 1.9f), color, 1);
+}
+
 } // namespace ocean::plan_parts

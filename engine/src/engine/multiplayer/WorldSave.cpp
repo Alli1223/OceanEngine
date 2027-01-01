@@ -100,6 +100,7 @@ template <class S> void ship(S& s, BoatState& b, uint32_t version) {
         s.value(b.tow.ship), s.value(b.tow.point), s.value(b.tow.length);
         s.value(b.hang.ship), s.value(b.hang.davit), s.value(b.hang.lowering), s.value(b.hang.turned), s.value(b.hang.out);
     }
+    if (version >= 18) s.value(b.design);
     if constexpr (S::kReading) {
         const float length = glm::length(b.rotation);
         if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
@@ -165,7 +166,9 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
     list(s, a.fitted, [&](FamilyFittings& f) {
         s.text(f.family, kNameLimit);
         list(s, f.fittings, [&](Fitting& v) { s.value(v.id), thing(s, v.type), s.value(v.worth), s.vec(v.position), s.value(v.yaw); });
+        if (version >= 18) s.text(f.title, kNameLimit), s.value(f.design), s.value(f.checksum), list(s, f.brought, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
     });
+    if (version >= 18) list(s, a.strays, [&](Pieces& v) { thing(s, v.type), s.value(v.count); });
     list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw);
         if (version >= 14) list(s, v.load, [&](Loaded& l) { thing(s, l.type), s.value(l.worth); });
         if constexpr (S::kReading) std::erase_if(v.load, [](const Loaded& l) { return l.type == kGone || !l.spec().loadable(); }), v.load.resize(std::min(v.load.size(), v.spec().wagon ? v.spec().wagon->holds : size_t{0}));
@@ -197,7 +200,8 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         std::erase_if(w.items, gone);
         std::erase_if(w.deliveries, gone);
         std::erase_if(w.gluts, gone);
-        for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
+        for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone), std::erase_if(f.brought, gone);
+        std::erase_if(a.strays, gone);
         a.chestsOnDeck = version < 17;
         if (version < 14) w.store.push_back({itemType("wagon"), 1}); // a gift to those who sailed before there were any
     }
@@ -469,7 +473,11 @@ LoadResult readWorldSave(const std::filesystem::path& path, WorldSave& out) {
 
 bool writeWorldSave(const std::filesystem::path& path, std::span<const uint8_t> data) {
     WorldSave check;
-    if (path.empty() || decodeWorldSave(data, check) != LoadResult::Loaded) return false; // a good old file is worth more
+    return decodeWorldSave(data, check) == LoadResult::Loaded && writeFile(path, data); // a good old file is worth more
+}
+
+bool writeFile(const std::filesystem::path& path, std::span<const uint8_t> data) {
+    if (path.empty()) return false;
     const std::filesystem::path folder = path.has_parent_path() ? path.parent_path() : ".";
     std::error_code error;
     std::filesystem::create_directories(folder, error);
