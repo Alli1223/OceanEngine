@@ -18,7 +18,9 @@ TimeoutStartSec=45min
 Nice=19
 CPUWeight=10
 IOSchedulingClass=idle
-MemoryMax=1500M
+MemoryMax=3000M
+# A compiler that needs more fails, and the script goes on to say so
+OOMPolicy=continue
 
 NoNewPrivileges=yes
 ProtectSystem=strict
