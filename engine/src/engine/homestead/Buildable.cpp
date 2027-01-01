@@ -148,6 +148,8 @@ std::vector<Buildable> handmade() {
              ctx.place(K::Torch, s.position, s.yaw), ctx.clear(flat(s.position), 0.6f);
              ctx.light(s.position + glm::vec3(0.0f, 2.05f, 0.0f), kFlame);
          }},
+        {.id = "bandstand", .name = "bandstand", .about = "In the evening the villagers play here, and dance around it.", .group = G::Garden, .footing = F::Level, .half = {2.3f, 2.3f}, .height = 3.8f, .cost = {{"timber", 10}, {"stone", 4}}, .gold = 40,
+         .build = just(K::Bandstand, 3.0f)},
         {.id = "campfire", .name = "campfire", .about = "To cook on, and to sit by.", .group = G::Lights, .footing = F::Ground, .half = {0.6f, 0.6f}, .height = 0.8f, .cost = {{"timber", 1}, {"stone", 1}},
          .build = [](LayoutContext& ctx, const Site& s) { ctx.campfire(flat(s.position)); }},
     };

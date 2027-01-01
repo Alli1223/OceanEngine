@@ -2,6 +2,7 @@
 
 #include "engine/core/Hash.hpp"
 #include "engine/items/ItemType.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Pet.hpp"
 
 #include <glm/geometric.hpp>
@@ -24,6 +25,7 @@ Quote quote(const WorldGenerator& world, const Island& island, uint8_t type, dou
     const ItemType& t = itemTypes()[type];
     if (t.wagon) return {t.wagon->market ? t.wagon->price : uint16_t{0}, 0};
     if (t.pet) return {t.pet->price, 0};
+    if (t.instrument) return {t.instrument->price, 0};
     if (!t.goods()) return {};
     const bool made = madeHere(world, island, type);
     Rng rng(hashCombine(hashCombine(island.seed, 0x9a1ceu), type));

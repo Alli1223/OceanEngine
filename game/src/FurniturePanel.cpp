@@ -54,7 +54,7 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
     std::vector<Piece> pieces;
     for (size_t t = 0; t < itemTypes().size(); ++t) {
         const ItemType& type = itemTypes()[t];
-        if (!type.furniture() && (shop || !(type.goods() || type.wagon))) continue;
+        if (!type.furniture() && (shop || !type.kept())) continue;
         const auto id = static_cast<uint8_t>(t);
         const FurniturePiece& piece = kPieces[static_cast<size_t>(std::max<int>(type.piece, 0))];
         const auto stored = std::ranges::find(a.store, id, &Stored::type);

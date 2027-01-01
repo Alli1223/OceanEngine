@@ -74,6 +74,10 @@ void ItemView::homesteads(const SimulationWorld& sim, const Eye& eye, double tim
             if (const Built* b = h.find(f.id); b && b->spec().furniture())
                 shine(itemTypes()[itemType(kPieces[static_cast<size_t>(b->spec().piece)].id)], f.piece.at, q, floorAt(h, *sim.world, {f.piece.at.x, f.piece.at.z}) > sim.world->height(glm::vec2(f.piece.at.x, f.piece.at.z)) + 0.2f, 0.01f * f.id);
         }
+        static const uint16_t stage = buildableIndex("bandstand");
+        const double hour = std::fmod(sim.clock.hoursAt(time), 24.0);
+        for (const Built& b : h.pieces)
+            if (b.kind == stage && (hour > 17.5 || hour < 6.5) && glm::length(b.position - eye.position) < 120.0f) m_lights.push_back({.position = b.position + glm::vec3(0.0f, 2.1f, 0.0f), .radius = 9.0f, .color = {1.0f, 0.62f, 0.30f}, .intensity = 3.2f, .flicker = 0.06f, .seed = 0.4f});
         for (const Plot& plot : h.plots) {
             const Built* field = h.find(plot.piece);
             if (!field || glm::length(field->position - eye.position) > 150.0f) continue;

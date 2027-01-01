@@ -1,6 +1,7 @@
 #include "engine/homestead/Settler.hpp"
 
 #include "engine/homestead/Homestead.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -72,6 +73,8 @@ const ChoreInfo& choreInfo(Chore chore) {
         {"fetching something for the animals", Tool::Hands, Motion::Rummage, true},
         {"feeding the animals", Tool::Hands, Motion::Rummage, true},
         {"seeing to the animals", Tool::Hands, Motion::Rummage, true},
+        {"playing at the bandstand"},
+        {"at the dance", Tool::Hands, Motion::Dance},
     }};
     return all[std::min(static_cast<size_t>(chore), all.size() - 1)];
 }
@@ -109,6 +112,7 @@ SettlerBody bodyOf(const Settler& s, double time) {
     }
     p.acting = info.tool != Tool::Hands && info.tool != Tool::Rod && !e.load;
     if (!e.load) body.pose = info.pose;
+    if (e.chore == Chore::Perform) body.instrument = instrumentOf(e.load);
     body.talking = e.chore == Chore::Chat && std::fmod(time + static_cast<double>(s.seed % 7u), 5.0) < 2.6;
     body.eating = e.chore == Chore::Eat;
     return body;
@@ -223,6 +227,8 @@ std::string remark(const Homestead& h, const Settler& s, double time, uint32_t d
     case Chore::Eat: return pick({"Mmh!", "That hits the spot."}, dice);
     case Chore::Chat: return pick({"And then the goat ate the map!", "You don't say!", "They pay double for honey cakes, I hear.", "I like the new house."}, dice);
     case Chore::Haul: return pick({"Make way!", "Who left this out here?"}, dice);
+    case Chore::Revel: return pick({"Once more round!", "My feet are ten years younger.", "Play that one again!"}, dice);
+    case Chore::Perform: return pick({"And a one, and a two...", "Everybody, now!"}, dice);
     case Chore::Craft: return pick({"Measure twice.", "Nearly there.", "This is a good one."}, dice);
     default: return settlerThought(h, s, time);
     }

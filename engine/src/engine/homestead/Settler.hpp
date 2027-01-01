@@ -41,7 +41,7 @@ struct SettlerTradeInfo {
 };
 const SettlerTradeInfo& settlerTrade(SettlerTrade trade);
 
-enum class Chore : uint8_t { Idle, Arrive, Stroll, Sit, Warm, Chat, Sleep, Eat, Harvest, FillCan, Water, Sow, Chop, Quarry, Fish, Fetch, Carry, TakeWagon, Haul, Craft, Leave, TakeFeed, Feed, Tend, Count };
+enum class Chore : uint8_t { Idle, Arrive, Stroll, Sit, Warm, Chat, Sleep, Eat, Harvest, FillCan, Water, Sow, Chop, Quarry, Fish, Fetch, Carry, TakeWagon, Haul, Craft, Leave, TakeFeed, Feed, Tend, Perform, Revel, Count };
 struct ChoreInfo {
     const char* words; // "is ..."
     Tool tool = Tool::Hands;      // in hand, on the way as well
@@ -92,6 +92,7 @@ struct SettlerBody {
     PlayerState state;
     Motion pose = Motion::None;
     bool talking = false, eating = false;
+    int instrument = -1; // that they play: index into instruments()
 };
 SettlerBody bodyOf(const Settler& s, double time);
 

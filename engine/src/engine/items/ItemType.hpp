@@ -47,6 +47,7 @@ inline constexpr size_t kMostLoad = 24; // in any of them
 const std::vector<std::pair<std::string, WagonType>>& wagonTypes(); // by the id of their item
 
 struct PetType; // Pet.hpp
+struct InstrumentType; // Music.hpp
 
 struct ItemType {
     std::string id;
@@ -66,6 +67,7 @@ struct ItemType {
     bool special = false;  // a parcel only friends are trusted with (Reputation.hpp)
     const WagonType* wagon = nullptr; // wheeled along instead of carried: goods and chests go into it (ItemState::load)
     const PetType* pet = nullptr;     // it walks by itself
+    const InstrumentType* instrument = nullptr; // it can be played
     bool food = false;     // villagers can live on it, if there is no meal
     float meal = 0.0f;     // cooked, and ready to eat (Order::Eat): seconds that it lasts, for everybody near
     int piece = -1;        // furniture: the row in kPieces
@@ -74,6 +76,8 @@ struct ItemType {
     bool goods() const { return price > 0; }
     bool furniture() const { return piece >= 0; }
     bool loadable() const { return goods() || treasure; } // into a wagon
+    bool lasting() const { return wagon || pet || instrument; } // never cleared away
+    bool kept() const { return goods() || furniture() || wagon || instrument; } // in the ship's store
     bool isFish() const { return fish >= 0; }
     FishKind fishKind() const { return static_cast<FishKind>(fish); }
     Mount mount() const { return piece >= 0 ? furnitureMount(kPieces[static_cast<size_t>(piece)].kind) : Mount::Floor; }

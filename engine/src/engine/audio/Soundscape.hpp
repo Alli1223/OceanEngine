@@ -53,5 +53,6 @@ std::unique_ptr<SoundLayer> makeWildlifeLayer();
 std::unique_ptr<SoundLayer> makeVillageLayer();
 std::unique_ptr<SoundLayer> makeVolcanoLayer();
 std::unique_ptr<SoundLayer> makeAnimalLayer();
+std::unique_ptr<SoundLayer> makeMusicLayer();
 
 } // namespace ocean

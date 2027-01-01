@@ -230,6 +230,12 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             default: break;
             }
         if (work.pose != None && !work.held && p.tool != Tool::Weapon && act.stance == Stance::Foot && glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.35f) act.hands = work.pose, act.rooted = work.pose == Dance;
+        if (work.performs != None && act.stance == Stance::Foot) {
+            const Clip& c = clip(work.performs);
+            const auto gone = static_cast<float>(std::fmod(std::max(work.time - work.since, 0.0), c.loops ? static_cast<double>(c.length) : 1e6));
+            act.hands = work.performs, act.rooted = work.still, act.handsTime = std::min(gone, c.length);
+            act.lookAt.reset();
+        }
         if (work.eating) act.hands = Eat;
         if (p.tool != Tool::Weapon && (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting))) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
     }

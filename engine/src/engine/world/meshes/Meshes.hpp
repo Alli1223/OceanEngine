@@ -348,6 +348,8 @@ void meshPancakes(MeshBuilder&);
 void meshOmelette(MeshBuilder&);
 void meshHeart(MeshBuilder&);
 void meshHayHeap(MeshBuilder&);
+// Music (Instruments.cpp)
+void meshConcertina(MeshBuilder&), meshFiddle(MeshBuilder&), meshFiddleBow(MeshBuilder&), meshTinWhistle(MeshBuilder&), meshHandDrum(MeshBuilder&), meshDrumstick(MeshBuilder&), meshBandstand(MeshBuilder&);
 // Pets.cpp. which: of petTypes(); pose: standing, sitting, lying, and the tail by itself
 void meshPet(MeshBuilder&, int which, int pose);
 

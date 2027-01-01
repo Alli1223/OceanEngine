@@ -294,6 +294,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
                 text = itemName(pet->type, pet->worth) + (e.kind == EventKind::PetComes ? " comes along" : e.kind == EventKind::PetStays ? " will wait here" : pet->spec().pet->dog ? " wags all over" : " purrs");
             break;
         case EventKind::BeastStroked: break;
+        case EventKind::Tipped: text = std::format("The people toss {} {} gold", me ? "you" : who, e.value); break;
         case EventKind::WagonLoaded: text = e.value ? who + std::format(" load{} {} {} into the wagon", me ? "" : "s", e.value, e.value == 1 ? "thing" : "things") : ""; break;
         case EventKind::WagonEmptied: text = who + std::format(" unload{} the wagon: {} into the {}", me ? "" : "s", e.value & 0xff, e.value & kIntoTheYard ? "yard" : "ship's store"); break;
         case EventKind::WagonBought: text = who + std::format(" order{} {}: it waits in front of the yard", me ? "" : "s", e.value < itemTypes().size() ? itemTypes()[e.value].name : "a wagon"); break;

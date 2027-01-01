@@ -30,6 +30,8 @@ enum class Motion : uint8_t {
     // To pass the time
     LookAround, HandsOnHips, ArmsFolded, ScratchHead, Stretch, Ponder, Admire,
     Push, // a wagon before them
+    // Music and gestures (items/Music.hpp)
+    PlayFiddle, PlayWhistle, PlayDrum, Clap, Sway, Hornpipe, Point, Cheer, Bow, Laugh, SitDown,
     Count
 };
 

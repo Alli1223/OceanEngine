@@ -5,6 +5,7 @@
 #include "engine/core/Hash.hpp"
 #include "engine/fishing/Fishing.hpp"
 #include "engine/foraging/Foraging.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Gossip.hpp"
 #include "engine/items/Item.hpp"
@@ -70,6 +71,7 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Crafted, SettlerCame, SettlerLeft, // the recipe; Settler::id
                                 Tended, BeastStroked, BeastBought, BeastSold, BeastBorn, PenFed, // the kind and how many << 8, as with Harvested; Beast::id; likewise; the kind; Beast::id
                                 PetStroked, PetComes, PetStays, // ItemState::id
+                                Tipped, // gold, for music
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -102,6 +104,7 @@ struct AdventureState {
     std::vector<Glut> gluts;
     std::vector<uint32_t> taken; // offers that are gone and wishes that came true, latest last
     std::vector<Chat> chats;
+    std::vector<Performance> performances; // music and gestures
     std::vector<Sighting> sightings; // what the lookouts have called, oldest first
     std::vector<Standing> standings; // what the villages think of the crew
     std::vector<FishingLine> lines;
@@ -146,7 +149,8 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              FeedPen,          // 1: what they carry, 0: out of the yard; extra: the pen
                              BuyBeast,         // the kind; extra: the pen
                              SellBeast,        // extra: Beast::id
-                             StrokePet, CallPet }; // extra: ItemState::id. CallPet: to come along, or to stay
+                             StrokePet, CallPet, // extra: ItemState::id. CallPet: to come along, or to stay
+                             Emote, Play, StopPerforming }; // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
 
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
@@ -245,6 +249,8 @@ public:
     void step(std::span<const Person> people, std::span<const BoatState> boats, SimulationWorld& sim, float dt);
 
     const AdventureState& state() const { return m_state; }
+    std::span<const MusicAt> music() const { return m_music; } // that players make
+    bool musicAboard(uint16_t boat) const;
     const SeaChart& chart() const { return m_chart; }
     // They have done a village a good turn.
     void please(const Island& island, int points, uint8_t player, const SimulationWorld& sim);
@@ -334,6 +340,15 @@ private:
     // Fishing (AdventureFishing.cpp)
     bool angle(uint8_t id, PlayerState& player, const PlayerInput& input, Hands& hands, std::span<const BoatState> boats); // true: their hands are busy with it
     bool tackleOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    // Music and gestures (AdventureMusic.cpp)
+    std::vector<MusicAt> m_music;
+    std::vector<uint16_t> m_musicAboard;
+    std::map<uint8_t, uint8_t> m_lastTune; // by player
+    std::map<uint64_t, std::pair<int32_t, uint32_t>> m_purses; // by island: the day, and what they have given
+    float m_sinceCoin = 0.0f;
+    bool performOrder(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, double now);
+    std::vector<MusicAt> music(std::span<const Person> people, std::span<const BoatState> boats) const;
+    void stepMusic(std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, float dt);
     // Pets (AdventurePets.cpp)
     struct Trotting {
         glm::vec2 at{0.0f};

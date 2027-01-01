@@ -92,6 +92,8 @@ enum class PropKind : uint16_t {
     FlourSack, BreadBasket, PieTray, StewPot, FireStewPot, HoneyCakes, PlankStack, ToolCrate, ClothesCrate, SawBench,
     // Its animals (homestead/Livestock.hpp), their pens and what comes of them
     Goat, GoatHead, Cow, CowHead, SheepWoolly, SheepShorn, SheepHead, Egg, HenRun, Paddock, EggBasket, MilkChurn, PancakePlate, OmelettePan, Heart, HayHeap,
+    // Instruments (items/Music.hpp)
+    Concertina, Fiddle, FiddleBow, TinWhistle, HandDrum, Drumstick, Bandstand,
     // Pets (items/Pet.hpp)
     GingerCat, GingerCatSits, GingerCatLies, GingerCatTail,
     TuxedoCat, TuxedoCatSits, TuxedoCatLies, TuxedoCatTail,

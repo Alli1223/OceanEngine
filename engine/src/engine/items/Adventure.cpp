@@ -1,3 +1,4 @@
+#include "engine/items/Music.hpp"
 #include "engine/items/Pet.hpp"
 #include "engine/items/Adventure.hpp"
 
@@ -369,6 +370,7 @@ AdventureSave Adventure::save() const {
     s.state = m_state;
     s.state.events.clear();
     s.state.chats.clear();
+    s.state.performances.clear();
     s.state.sightings.clear();
     s.state.swarms.clear();
     s.state.startled.clear();
@@ -554,7 +556,7 @@ bool Adventure::grip(uint16_t id, uint8_t by) {
 }
 
 bool Adventure::stow(uint8_t type, int count) {
-    if (type >= itemTypes().size() || !(itemTypes()[type].furniture() || itemTypes()[type].goods() || itemTypes()[type].wagon)) return false;
+    if (type >= itemTypes().size() || !itemTypes()[type].kept()) return false;
     auto it = std::ranges::lower_bound(m_state.store, type, {}, &Stored::type);
     if (it == m_state.store.end() || it->type != type) it = m_state.store.insert(it, {type, 0});
     if (it->count + count > 99) return false;
@@ -714,6 +716,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
     if (what == Order::BuyBoat || what == Order::BuyRefit || what == Order::ChooseLook) return shipyard(id, p, what, type, boats, sim);
     if (petOrder(id, p, what, in.extra, boats)) return;
+    if (performOrder(id, p, what, type, boats, sim.sea->time())) return;
     if (tackleOrder(id, p, what, type, boats, sim) || forageOrder(id, p, what, type, boats, sim)) return;
     if (what == Order::TakeFromWagon) {
         const auto wagon = std::ranges::find(m_state.items, in.extra, &ItemState::id);
@@ -723,7 +726,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
         if (ItemState* item = spawn(last.type, arms(p), p.boat, last.worth)) item->holder = id, p.carrying = static_cast<uint8_t>(last.type + 1), p.tool = Tool::Hands;
         return;
     }
-    if (type >= itemTypes().size() || !(itemTypes()[type].furniture() || itemTypes()[type].goods() || itemTypes()[type].wagon)) return;
+    if (type >= itemTypes().size() || !itemTypes()[type].kept()) return;
     const auto stored = std::ranges::find(m_state.store, type, &Stored::type);
     const bool have = stored != m_state.store.end() && stored->count > 0;
     auto takeOne = [&] {
@@ -1046,8 +1049,8 @@ void Adventure::shipGone(uint16_t boat) {
 
 ItemState* Adventure::spawn(uint8_t type, glm::vec3 position, uint16_t boat, uint16_t worth) {
     if (m_state.items.size() >= kMaxItems) { // the oldest thing lying ashore or adrift makes room, then the oldest of all
-        auto old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.boat && !i.spec().wagon && !i.spec().pet; });
-        if (old == m_state.items.end()) old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.spec().wagon && !i.spec().pet; });
+        auto old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.boat && !i.spec().lasting(); });
+        if (old == m_state.items.end()) old = std::ranges::find_if(m_state.items, [](const ItemState& i) { return !i.holder && !i.spec().lasting(); });
         if (old == m_state.items.end()) return nullptr;
         m_state.items.erase(old);
     }
@@ -1110,6 +1113,11 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
     if ((in.buttons & buttons::Grab) && in.target >= kUsable) return sitDown(id, p, static_cast<uint8_t>(in.target & 0xffu), boats, sim);
 
     if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in, boats, sim);
+    if (pressed && p.station < 0 && instrumentOf(p.carrying) >= 0) { // nobody throws a fiddle either
+        const bool playing = std::ranges::any_of(m_state.performances, [&](const Performance& x) { return x.player == id && x.tune != Performance::kNone; });
+        performOrder(id, p, playing ? Order::StopPerforming : Order::Play, kAnyTune, boats, sim.sea->time());
+        return;
+    }
     if (p.carrying && pressed && p.station < 0 && (itemTypes()[p.carrying - 1u].furniture() || itemTypes()[p.carrying - 1u].wagon || itemTypes()[p.carrying - 1u].pet)) { // nobody throws a piano
         if (p.boat && itemTypes()[p.carrying - 1u].furniture()) place(id, p, in.turn, boats);
         else drop(id, p, boats, sim);
@@ -1494,6 +1502,7 @@ void Adventure::step(std::span<const Person> people, std::span<const BoatState> 
         tell(EventKind::Knocked, 0, job->condition);
     }
     separateItems(m_state.items);
+    stepMusic(people, boats, sim, dt);
     stepFishing(people, boats, sim, dt);
     stepForaging(people, sim, dt);
 

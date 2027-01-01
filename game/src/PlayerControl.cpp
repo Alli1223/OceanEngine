@@ -8,6 +8,7 @@
 #include "HudText.hpp"
 #include "LookoutHud.hpp"
 
+#include "engine/items/Music.hpp"
 #include "engine/world/HouseType.hpp"
 #include "engine/world/WorldColliders.hpp"
 
@@ -89,6 +90,15 @@ void UseView::update(const GameClient& client, ViewMode& mode, PlayerControls& c
         m_use = p.use;
         m_left = kTurn;
     }
+    const auto show = std::ranges::find(client.adventure().performances, client.id(), &Performance::player);
+    const bool performs = show != client.adventure().performances.end();
+    if (performs != m_performs && !p.use) { // whoever plays or waves wants to see it
+        if (performs) m_inside = mode, mode = ViewMode::ThirdPerson;
+        else if (m_inside == ViewMode::FirstPerson) mode = m_inside;
+        m_performs = performs;
+        const bool stays = performs && (show->tune != Performance::kNone || emotes()[show->emote].seconds == 0.0f);
+        if (stays) m_left = kTurn, m_yaw = client.lookYaw() + 2.5f; // from the front
+    }
     if (const int8_t before = std::exchange(m_station, p.station); p.station >= 0 && before < 0) { // whoever takes a gun wants to see where it points
         const BoatState* boat = findBoat(client.boats(), p.boat);
         const StationSpec* s = boat ? &boat->spec().stations[static_cast<size_t>(p.station)] : nullptr;
@@ -141,6 +151,8 @@ void followPlayer(FlyCamera& camera, const GameClient& client, const WorldGenera
         wanted = glm::angleAxis(self.useYaw, up) * useEye(u);
         if (self.boat && u.kind == Furniture::Hammock && client.sea()) wanted += glm::angleAxis(self.useYaw, up) * glm::vec3(1.9f * std::sin(hammockSwing(self.position, self.useYaw, client.viewTime()).angle), 0.0f, 0.0f);
     }
+    for (const Performance& p : client.adventure().performances) // on the ground
+        if (p.player == client.id() && p.emote < emotes().size() && emotes()[p.emote].motion == Motion::SitDown) wanted = up * 0.95f;
     if (const BoatState* small = self.boat && self.station >= 0 ? findBoat(client.boats(), self.boat) : nullptr; small && small->spec().tender) wanted = up * 1.15f; // sitting at the oars
     eyes += (wanted - eyes) * (1.0f - std::exp(-9.0f * dt));
     glm::vec3 eye = pose.position + eyes;
@@ -220,7 +232,7 @@ std::string loadText(const ItemState& wagon) { // "Timber x4, stone x2: 6 of 12"
     text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
     return text + std::format(": {} of {}", wagon.load.size(), wagon.spec().wagon->holds);
 }
-std::vector<std::string> describe(const GameClient& client, const Interaction& what) {
+std::vector<std::string> describeAll(const GameClient& client, const Interaction& what) {
     const PlayerState& self = client.predicted();
     std::vector<std::string> lines;
     const auto held = std::ranges::find(client.adventure().items, client.id(), &ItemState::holder);
@@ -364,6 +376,16 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
         lines = {name, std::format("F  sell the chest for {} gold", held != client.adventure().items.end() ? salePrice(*held) : 0)}; break;
     }
     if ((what.kind == Interaction::Kind::PutDown || what.kind == Interaction::Kind::Place || what.kind == Interaction::Kind::Yard) && held != client.adventure().items.end() && held->spec().meal > 0.0f) lines.push_back("Z  eat it, with everybody around you");
+    return lines;
+}
+// Nobody throws a fiddle: a click plays it
+std::vector<std::string> describe(const GameClient& client, const Interaction& what) {
+    std::vector<std::string> lines = describeAll(client, what);
+    if (instrumentOf(client.predicted().carrying) < 0) return lines;
+    const bool plays = std::ranges::any_of(client.adventure().performances, [&](const Performance& p) { return p.player == client.id() && p.tune != Performance::kNone; });
+    constexpr std::string_view kThrow = "Click  throw it";
+    for (std::string& line : lines)
+        if (const size_t at = line.find(kThrow); at != std::string::npos) line.replace(at, kThrow.size(), plays ? "Click  stop     T  another tune" : "Click  play     T  choose a tune");
     return lines;
 }
 // The same for the ship's gear
