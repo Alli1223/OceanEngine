@@ -1,5 +1,6 @@
 #include "engine/multiplayer/WorldSave.hpp"
 
+#include "engine/homestead/Town.hpp"
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/net/ByteStream.hpp"
 
@@ -312,13 +313,27 @@ template <class S> void crew(S& s, CrewBook& book, uint32_t version) {
     }
 }
 
-template <class S> void settler(S& s, Settler& v) {
-    s.value(v.id), s.value(v.seed), s.text(v.name, kNameLimit);
+template <class S> void settler(S& s, Settler& v, uint32_t version) {
+    constexpr int kUsedToBe = 210 - kFirstSettler; // their numbers began further up
+    if (version < 21) {
+        auto id = static_cast<uint8_t>(v.id + kUsedToBe);
+        s.value(id);
+        if constexpr (S::kReading) v.id = static_cast<uint8_t>(id - kUsedToBe);
+    } else s.value(v.id);
+    s.value(v.seed), s.text(v.name, kNameLimit);
     std::string temper = temperInfo(v.temper).id, trade = settlerTrade(v.trade).id;
     s.text(temper, kNameLimit), s.text(trade, kNameLimit);
     s.value(v.home), s.value(v.bed), s.value(v.mood), s.value(v.fed), s.value(v.leaving);
     glm::vec3 at = v.now.way.empty() ? glm::vec3(0.0f) : v.now.way.back(); // Homesteads::save() has them stand still
     s.vec(at);
+    if (version >= 21) {
+        const Story* who = storyOf(v);
+        std::string story(who ? who->id : "");
+        s.text(story, kNameLimit), s.value(v.granted);
+        if constexpr (S::kReading)
+            for (size_t i = 0; i < stories().size(); ++i)
+                if (stories()[i].id == story) v.story = static_cast<uint8_t>(i + 1);
+    }
     if constexpr (S::kReading) {
         v.now = {.way = {at}};
         for (int i = 0; i < static_cast<int>(Temper::Count); ++i)
@@ -348,7 +363,7 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
             list(s, h.jobs, [&](Job& v) { s.value(v.piece), byName(s, recipes(), v.recipe, kNoRecipe), s.value(v.left), s.value(v.begun), s.value(v.done), s.value(v.since); });
             std::vector<std::pair<uint16_t, uint8_t>> sown(h.sown.begin(), h.sown.end());
             list(s, sown, [&](std::pair<uint16_t, uint8_t>& v) { s.value(v.first), byName(s, crops(), v.second, kNoCrop); });
-            list(s, h.settlers, [&](Settler& v) { settler(s, v); });
+            list(s, h.settlers, [&](Settler& v) { settler(s, v, version); });
             if constexpr (S::kReading) {
                 std::erase_if(h.jobs, [&](const Job& v) { return v.recipe == kNoRecipe || !h.find(v.piece) || v.left == 0; });
                 std::erase_if(sown, [&](const auto& v) { return v.second == kNoCrop || !h.find(v.first); });
@@ -357,6 +372,16 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
                 if (h.settlers.size() > kMostSettlers) s.fail();
             }
         }
+        if (version >= 21) {
+            std::string stage(stageInfo(h.stage).id);
+            s.text(stage, kNameLimit), s.value(h.freely), s.value(h.roundDay), s.value(h.marketDay);
+            list(s, h.works, [&](Work& v) { s.value(v.piece), s.value(v.step); for (uint16_t& n : v.brought) s.value(n); });
+            list(s, h.sold, [&](Sold& v) { thing(s, v.type), s.value(v.count); });
+            if constexpr (S::kReading) std::erase_if(h.sold, [](const Sold& v) { return v.type == kGone; }), std::erase_if(h.works, [&](const Work& v) { return !h.find(v.piece); });
+            if constexpr (S::kReading)
+                for (uint8_t i = 0; i < static_cast<uint8_t>(TownStage::Count); ++i)
+                    if (stageInfo(static_cast<TownStage>(i)).id == stage) h.stage = static_cast<TownStage>(i);
+        } else if constexpr (S::kReading) h.stage = TownStage::Count; // Homesteads::restore() finds out
         if (version >= 16) {
             list(s, h.beasts, [&](Beast& v) { s.value(v.id), s.value(v.pen), byName(s, livestock(), v.kind, kNoLivestock), s.value(v.slot), s.value(v.love), s.value(v.seed), s.value(v.grown), s.value(v.fed), s.value(v.since), s.value(v.born); });
             if constexpr (S::kReading) {
@@ -374,6 +399,11 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
         for (int16_t& p : v.second) s.value(p);
     });
     s.value(m.nextPiece);
+    if (version >= 21) { // the bits of the plans are as good as names: they never change
+        s.value(m.plans), s.value(m.treasures);
+        if constexpr (S::kReading)
+            for (Homestead& h : m.lands) h.plans = m.plans;
+    }
 }
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);

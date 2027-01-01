@@ -1,6 +1,7 @@
 #include "CrewPanel.hpp"
 
 #include <engine/crew/Crew.hpp>
+#include <engine/homestead/Town.hpp>
 
 #include <glm/geometric.hpp>
 
@@ -262,11 +263,18 @@ std::optional<uint16_t> CrewPanel::jobs(Ui& ui, const GameClient& client) {
     r.cutBottom(6.0f);
     const bool shut = smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 2.0f), "Close");
     goldTag(draw, {foot.hi.x - 12.0f, foot.centre().y}, gold, 24.0f, kInk);
-    draw.text({foot.lo.x, foot.centre().y}, m_page == 0 ? "Others come by tomorrow." : std::format("{} of {} bunks are taken.", crew.hands.size(), kMostHands), {.size = 18.0f, .color = kFaded});
+    const Homestead* land = harbour->village ? nullptr : client.homestead(); // in the tavern of one's own town
+    std::optional<uint16_t> round;
+    if (land && m_page == 0) {
+        const bool today = land->roundDay == dayOf(*client.simulation(), client.viewTime());
+        if (smallButton(ui, "round", foot.cutLeft(250.0f).inset(0.0f, 2.0f), today ? "They have had theirs today" : std::format("A round for all: {} gold", roundPrice(*land)), !today && gold >= roundPrice(*land))) round = orderFor(Order::BuyRound, 0);
+        foot.cutLeft(12.0f);
+    }
+    draw.text({foot.lo.x, foot.centre().y}, land && m_page == 0 ? "They talk of treasure." : m_page == 0 ? "Others come by tomorrow." : std::format("{} of {} bunks are taken.", crew.hands.size(), kMostHands), {.size = 18.0f, .color = kFaded});
     constexpr std::array<const char*, 2> kPages{"Looking for a ship", "Your crew"};
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
     r.cutTop(8.0f);
-    std::optional<uint16_t> order;
+    std::optional<uint16_t> order = round;
     const auto notice = [&](const Rect& row, const std::string& name, const TemperInfo& who, const Appearance& look, float mood, bool faded) {
         portrait(draw, {row.lo.x + kFace + 8.0f, row.centre().y}, kFace, look, mood);
         const float x = row.lo.x + 2.0f * kFace + 28.0f, y = row.lo.y + 20.0f;

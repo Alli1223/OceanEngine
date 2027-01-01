@@ -1,5 +1,7 @@
 #include "engine/crew/Crew.hpp"
 
+#include "engine/homestead/Town.hpp"
+
 #include "engine/core/Hash.hpp"
 #include "engine/items/Fittings.hpp"
 #include "engine/items/Uses.hpp"
@@ -140,6 +142,7 @@ std::vector<Applicant> onTheBoard(const Island& island, int day, const CrewBook&
     const auto about = [&](const Castaway& c) { return time > c.until && time < c.until + kTalkSeconds; };
     const bool talk = std::ranges::any_of(book.castaways, [&](const Castaway& c) { return c.angry && about(c); });
     for (Applicant& a : applicantsAt(island, day)) {
+        if (!island.village) a.practice = kPractised; // in the tavern of one's own town
         if (talk) a.price = static_cast<uint16_t>(5 * ((a.price * 5 / 4 + 4) / 5));
         all.push_back(std::move(a));
     }
@@ -227,7 +230,7 @@ int dayOf(const SimulationWorld& sim, double time) { return static_cast<int>(std
 std::optional<Island> atJobBoard(const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim) {
     const glm::vec3 p = worldPose(player, boats).position;
     const auto island = sim.world->nearestIsland({p.x, p.z}, 100.0f);
-    if (!island || !island->village) return std::nullopt;
+    if (!island || (!island->village && !homesteadAt(sim.homesteads, island->cellX, island->cellZ))) return std::nullopt;
     const auto layout = sim.colliders->layoutIfReady(*island);
     return layout && layout->jobBoard && glm::length(glm::vec3(*layout->jobBoard) - p) < kBoardReach ? island : std::nullopt;
 }

@@ -30,6 +30,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // What there is to do: things lying about, treasure maps, digging, gold and the
@@ -77,6 +78,8 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Tipped, // gold, for music
                                 ShipBrought, NotForSale, // the ship; the type
                                 StoresLaidIn, StoresBought, StoresFull, StoresLow, AteStores, // the Provision << 8 and how many; likewise; the Provision; likewise, and kNoneLeft; what is left
+                                TownReady, TownGrew, // the TownStage
+                                MarketDay, RoundStood, ShipMended, PacketCame, StoryCame, StoryThanks, PlanFound, WorkStep, WorkDone, // gold; gold; the ship; how many; Settler::id twice; of buildables() three times
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -160,7 +163,8 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              EmptyShip, FurnishShip, // in SessionConfig::designing: nothing
                              Emote, Play, StopPerforming, // which of emotes(); which of tunes(), or kAnyTune (Music.hpp)
                              AddPort,          // at the chart: PlayerInput::mark is the port of an island (portOf())
-                             BuyStores, UseAsStores, EatStores }; // at a merchant's: the Provision; out of the ship's store: the type of item; nothing
+                             BuyStores, UseAsStores, EatStores, // at a merchant's: the Provision; out of the ship's store: the type of item; nothing
+                             HoldFeast, BuildFreely, BuyRound, GrantStory, GiveToWork }; // GrantStory: extra: Settler::id. GiveToWork: extra: the piece. BuyRound: at the board of one's own tavern. The others at the stock board: nothing; 1: everything is in the plans, 0: what the stage allows (homestead/Town.hpp)
 
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
@@ -312,6 +316,12 @@ public:
     void spend(Ammo ammo); // one of them
     void arm(const Arsenal& arsenal) { m_state.arsenal = arsenal; } // for tests and tools
     void fitRefit(Refit refit) { m_state.yard.refits = static_cast<uint8_t>(m_state.yard.refits | 1u << static_cast<unsigned>(refit)); } // likewise
+    void rumour(uint8_t tier, uint8_t player, glm::vec2 from) { sendForMap(tier, player, from, false, 0); }
+    struct Luck { // something has been dug up, or a village has come to trust the crew: there may be a rare plan in it (homestead/Town.hpp)
+        uint8_t player = 0, tier = 0;
+        bool treasure = false;
+    };
+    std::vector<Luck> takeLuck() { return std::exchange(m_luck, {}); }
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
@@ -446,6 +456,7 @@ private:
     std::map<uint8_t, int> m_strays; // pieces that came with a ship which has gone, and stayed
     int notForSale(uint8_t type) const; // how many of those in the store may be somebody's
     bool m_designing = false;
+    std::vector<Luck> m_luck;
     void shipshape(uint8_t id, const PlayerState& p, Order what, std::span<const BoatState> boats); // empties or furnishes her
     std::map<uint16_t, std::string> m_family; // of the boats there are now
     uint32_t m_revision = 0;

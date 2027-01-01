@@ -300,6 +300,9 @@ void meshToolCrate(MeshBuilder&);
 void meshClothesCrate(MeshBuilder&);
 void meshSawBench(MeshBuilder&);
 void meshJobBoard(MeshBuilder&);
+void meshSteppingStones(MeshBuilder&), meshFlagstones(MeshBuilder&, bool turn), meshGravel(MeshBuilder&, bool full, bool turn), meshPlankTrail(MeshBuilder&), meshBoardwalk(MeshBuilder&, bool turn); // Paths.cpp
+void meshQuayBlock(MeshBuilder&, bool stone, int part); // the same: 0 its top, 1 what stands below that in deep water, 2 steps
+void meshGreatLight(MeshBuilder&, int step), meshCathedral(MeshBuilder&, int step), meshSlipway(MeshBuilder&); // GreatWorks.cpp
 void meshRumKeg(MeshBuilder&);
 void meshFruitCrate(MeshBuilder&);
 void meshSpiceBox(MeshBuilder&);

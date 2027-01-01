@@ -18,6 +18,9 @@ std::optional<Landing> findLanding(const WorldGenerator& world, const Island& is
 // The nearest island that can be claimed and has such a place
 std::optional<std::pair<Island, Landing>> nearestLanding(const WorldGenerator& world, glm::vec2 from, float reach = 3000.0f);
 // Office, yard and pier; and with `all`, houses, paths, a garden and goods in the yard.
+// Every kind of path side by side, winding away from `from`; and a harbour front of stone on one side of the pier, of wood on the other
+int showPaths(Homesteads& lands, const Island& island, glm::vec2 from, float yaw);
+int showQuay(Homesteads& lands, const Island& island, const Landing& at);
 bool showHomestead(Homesteads& lands, const WorldGenerator& world, const Island& island, const Landing& where, bool all);
 
 } // namespace ocean

@@ -51,7 +51,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f78; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f79; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -572,6 +572,15 @@ template <class S> void serialize(S& s, Beast& m) {
     if constexpr (S::kReading)
         if (m.kind >= livestock().size()) m = {}, s.fail();
 }
+template <class S> void serialize(S& s, Work& m) {
+    s.value(m.piece), s.value(m.step);
+    for (uint16_t& n : m.brought) s.value(n);
+}
+template <class S> void serialize(S& s, Sold& m) {
+    s.value(m.type), s.value(m.count);
+    if constexpr (S::kReading)
+        if (m.type >= itemTypes().size()) m.type = 0, s.fail();
+}
 template <class S> void serializeYard(S& s, Homestead& m) {
     s.value(m.cellX);
     s.value(m.cellZ);
@@ -579,6 +588,16 @@ template <class S> void serializeYard(S& s, Homestead& m) {
     s.value(m.built);
     s.value(m.earned);
     s.value(m.spent);
+    s.value(m.stage);
+    s.value(m.freely);
+    s.value(m.feast);
+    s.value(m.plans);
+    s.value(m.roundDay);
+    s.value(m.marketDay);
+    serializeList(s, m.works, kMostWorks);
+    serializeList(s, m.sold, kMaxStockLines);
+    if constexpr (S::kReading)
+        if (m.stage >= TownStage::Count) m.stage = TownStage::Camp, s.fail();
     serializeList(s, m.stock, kMaxStockLines);
     serializeList<uint16_t>(s, m.plots, kMaxPieces);
     serializeList(s, m.jobs, kMostJobs);
@@ -620,6 +639,8 @@ template <class S> void serialize(S& s, Settler& m) {
     s.value(m.mood);
     s.value(m.fed);
     s.value(m.leaving);
+    s.value(m.story);
+    s.value(m.granted);
     serialize(s, m.now);
     if constexpr (S::kReading)
         if (!isSettler(m.id) || m.temper >= Temper::Count || m.trade >= SettlerTrade::Count) m.id = 0, m.temper = Temper::Sunny, m.trade = SettlerTrade::Rest, s.fail();

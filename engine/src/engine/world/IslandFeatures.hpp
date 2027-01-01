@@ -30,6 +30,7 @@ struct LayoutContext {
     // Local +Z faces along (sin yaw, cos yaw); yawFacing() converts a direction.
     void place(PropKind kind, glm::vec3 position, float yaw, float scale = 1.0f, float tint = 0.0f);
     void placeOnGround(PropKind kind, glm::vec2 p, float yaw, float scale = 1.0f, float sink = 0.05f);
+    void lay(PropKind kind, glm::vec2 p, float yaw, glm::vec2 half, float lift); // flat on the ground, however that slopes; half: of what it covers
     void light(glm::vec3 position, const LightStyle& style = {});
     void lantern(glm::vec3 position, float yaw); // lamp post with its light
     void campfire(glm::vec2 p);

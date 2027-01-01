@@ -1,5 +1,10 @@
 #include "engine/homestead/Homesteads.hpp"
 
+#include "engine/boats/Damage.hpp"
+#include "engine/boats/Mooring.hpp"
+#include "engine/crew/Crew.hpp"
+#include "engine/homestead/Town.hpp"
+
 #include "engine/homestead/HarbourPlan.hpp"
 #include "engine/homestead/Office.hpp"
 #include "engine/items/Adventure.hpp"
@@ -133,6 +138,7 @@ void Homesteads::work(uint8_t id, PlayerState& p, std::span<const BoatState>, fl
 
 void Homesteads::attach(SimulationWorld& sim) {
     m_sim = &sim;
+    m_plans = m_treasures = 0;
     m_lands.clear(), m_yards.clear(), m_felled.clear(), m_tiles.clear(), m_blows.clear(), m_strokes.clear(), m_pours.clear(), m_folk.clear(), m_pushers.clear();
     ++m_felledRevision;
 }
@@ -144,7 +150,7 @@ std::vector<std::pair<WorldEdits::TileKey, WorldEdits::Tile>> Homesteads::landSa
 }
 
 void Homesteads::restore(const HomesteadSave& save) {
-    m_lands = save.lands, m_folk.clear(), m_felled = save.felled, m_nextPiece = save.nextPiece;
+    m_lands = save.lands, m_folk.clear(), m_felled = save.felled, m_nextPiece = save.nextPiece, m_plans = save.plans, m_treasures = save.treasures;
     for (const auto& [key, tile] : save.land) m_sim->world->edits().setTile(key, tile), m_tiles.push_back({key, ++m_revision});
     std::vector<Felled> all;
     for (const FelledTree& t : m_felled) all.push_back(t.what);
@@ -153,6 +159,7 @@ void Homesteads::restore(const HomesteadSave& save) {
     for (Homestead& h : m_lands) {
         for (Settler& s : h.settlers) s.revision = ++m_revision, s.now.start = m_sim->sea->time();
         h.revision = h.built = ++m_revision, rebuild(h);
+        if (h.stage >= TownStage::Count) h.stage = earnedStage(h, berthsOf(h, *m_sim->world)), m_sim->homesteads = m_lands;
     }
 }
 
@@ -170,6 +177,9 @@ void Homesteads::changed(Homestead& h, bool pieces) {
     if (pieces) {
         h.built = h.revision;
         std::erase_if(h.plots, [&](const Plot& p) { return !h.find(p.piece); });
+        std::erase_if(h.works, [&](const Work& w) { return !h.find(w.piece); });
+        for (const Built& p : h.pieces)
+            if (!p.spec().work.empty() && !h.work(p.id) && h.works.size() < kMostWorks) h.works.push_back({.piece = p.id});
         for (const Beast& b : h.beasts) // somebody else has room for them
             if (!h.find(b.pen)) m_adventure.earn(worthOf(b, m_sim->sea->time()));
         std::erase_if(h.beasts, [&](const Beast& b) { return !h.find(b.pen); });
@@ -216,6 +226,7 @@ void Homesteads::move(const std::vector<std::array<int, 3>>& points, Homestead* 
 const Homestead* Homesteads::settle(const Island& island, glm::vec2 where, float yaw) {
     Homestead h{.cellX = static_cast<int16_t>(island.cellX), .cellZ = static_cast<int16_t>(island.cellZ)};
     h.stock = firstStock();
+    h.freely = std::ranges::any_of(m_lands, &Homestead::freely), h.plans = m_plans;
     // All of it at one height, so that nobody trips over a step with a crate in their arms
     std::vector<Built> first = firstPieces(where, yaw);
     float height = 0.0f;
@@ -241,6 +252,7 @@ bool Homesteads::shipAt(const Homestead& h, const Built& pier, std::span<const B
 
 Obstacle Homesteads::build(Homestead& h, const Island& island, const Buildable& b, uint16_t kind, Site s, float floor, bool pay) {
     if (b.fixed) return Obstacle::Fixed;
+    if (pay && !opened(h, b)) return Obstacle::NotYet;
     if (b.plan) return buildHarbour(h, island, b, s, pay);
     s = settled(h, *m_sim->world, b, s, floor);
     if (const Obstacle o = roomFor(h, *m_sim->world, island, b, s); o != Obstacle::None) return o;
@@ -254,6 +266,7 @@ Obstacle Homesteads::build(Homestead& h, const Island& island, const Buildable& 
         }
     }
     if (b.footing == Footing::Level) move(levelPoints(h, *m_sim->world, b, s, s.position.y), &h);
+    if (b.quay) move(quayPoints(h, *m_sim->world, b, s), &h);
     while (h.find(m_nextPiece) || m_nextPiece < 100) ++m_nextPiece;
     h.pieces.push_back({m_nextPiece++, kind, s.position, s.yaw});
     changed(h, true);
@@ -281,6 +294,9 @@ Obstacle Homesteads::buildHarbour(Homestead& h, const Island& island, const Buil
 void Homesteads::giveBack(Homestead& h, const Built& piece) {
     const Buildable& b = piece.spec();
     if (b.furniture()) return addStock(h, itemType(kPieces[static_cast<size_t>(b.piece)].id), 1); // the piece itself, for another place
+    if (const Work* w = h.work(piece.id))
+        for (size_t step = 0; step <= w->step && step < b.work.size(); ++step)
+            for (size_t i = 0; i < b.work[step].size(); ++i) addStock(h, b.work[step][i].type(), step < w->step ? b.work[step][i].count : w->brought[i]);
     for (const Material& m : b.cost) addStock(h, m.type(), m.count);
     m_adventure.earn(b.gold);
 }
@@ -316,7 +332,7 @@ Obstacle Homesteads::rebuildOffice(Homestead& h, const Island& island, const Off
 bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats) {
     const auto what = static_cast<Order>(in.target >> 8);
     const auto which = static_cast<uint8_t>(in.target & 0xff);
-    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SellBeast)) return false;
+    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SellBeast) && (what < Order::HoldFeast || what > Order::GiveToWork)) return false;
     if (p.boat || !m_sim) return true;
     const WorldGenerator& world = *m_sim->world;
     const auto refuse = [&](Obstacle o) { m_adventure.announce(EventKind::CannotBuild, static_cast<uint16_t>(o), id); };
@@ -397,6 +413,7 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
         const Site s = settled(without, world, b, {{in.mark.x, 0.0f, in.mark.y}, in.angle}, in.height);
         if (const Obstacle o = roomFor(without, world, *island, b, s); o != Obstacle::None) return refuse(o), true;
         if (b.footing == Footing::Level) move(levelPoints(without, world, b, s, s.position.y), h);
+        if (b.quay) move(quayPoints(without, world, b, s), h);
         for (Built& o : h->pieces)
             if (along(o)) {
                 const float by = s.yaw - old.yaw, c = std::cos(by), n = std::sin(by);
@@ -492,7 +509,133 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
         else h->plots.erase(plot);
         return changed(*h), true;
     }
+    case Order::HoldFeast:
+        if (atYard && readyToGrow(*h, berthsOf(*h, world))) grow(*h, m_folk[{h->cellX, h->cellZ}], id);
+        return true;
+    case Order::BuildFreely:
+        if (atYard)
+            for (Homestead& o : m_lands) o.freely = which != 0, changed(o);
+        return true;
+    case Order::BuyRound: {
+        const int today = dayOf(*m_sim, m_sim->sea->time());
+        if (h->roundDay == today || !h->first("house:tavern") || !atJobBoard(p, boats, *m_sim)) return true;
+        if (!m_adventure.pay(roundPrice(*h))) return m_adventure.announce(EventKind::CannotAfford, 0, id), true;
+        h->roundDay = today;
+        for (Settler& s : h->settlers) s.mood = static_cast<uint8_t>(std::min(s.mood + 8, 100)), moved(*h, s);
+        m_adventure.announce(EventKind::RoundStood, static_cast<uint16_t>(roundPrice(*h)), id);
+        m_adventure.rumour(blessed(*h, "cartographer") || m_dice.chance(0.3f) ? 2 : 1, id, flat(p.position));
+        return changed(*h), true;
+    }
+    case Order::GrantStory: {
+        const auto s = std::ranges::find(h->settlers, in.extra, &Settler::id);
+        if (s == h->settlers.end() || !canGrant(*h, *s) || (!atYard && glm::length(s->position(m_sim->sea->time()) - p.position) > 6.0f)) return true;
+        const Story& story = *storyOf(*s);
+        for (const Material& m : story.wants) addStock(*h, m.type(), -m.count);
+        s->granted = true, s->mood = 100;
+        moved(*h, *s);
+        m_adventure.announce(EventKind::StoryThanks, s->id, id);
+        if (!story.plan.empty()) learn(buildables()[buildableIndex(story.plan)], id);
+        return changed(*h), true;
+    }
+    case Order::GiveToWork:
+        if (atYard || atPlans) giveToWork(*h, in.extra, id);
+        return true;
     default: return true;
+    }
+}
+
+// --- What a town that has grown does by itself
+
+bool Homesteads::giveToWork(Homestead& h, uint16_t piece, uint8_t player) {
+    const auto w = std::ranges::find(h.works, piece, &Work::piece);
+    const Built* p = h.find(piece);
+    if (w == h.works.end() || !p || w->step >= p->spec().work.size()) return false;
+    const std::vector<Material>& takes = p->spec().work[w->step];
+    bool any = false, all = true;
+    for (size_t i = 0; i < takes.size(); ++i) { // all there is of it
+        const int give = std::min(missingFor(h, *w, i), h.stocked(takes[i].type()));
+        if (give) addStock(h, takes[i].type(), -give), w->brought[i] = static_cast<uint16_t>(w->brought[i] + give), any = true;
+        all = all && missingFor(h, *w, i) == 0;
+    }
+    if (!any && !all) return false;
+    if (all) ++w->step, w->brought = {}, m_adventure.announce(w->step >= p->spec().work.size() ? EventKind::WorkDone : EventKind::WorkStep, p->kind, player);
+    changed(h, all);
+    return true;
+}
+bool Homesteads::finishStep(int cellX, int cellZ, uint16_t work) {
+    Homestead* h = at(cellX, cellZ);
+    const Work* w = h ? h->work(work) : nullptr;
+    const Built* p = h ? h->find(work) : nullptr;
+    if (!w || !p || w->step >= p->spec().work.size()) return false;
+    for (size_t i = 0; i < p->spec().work[w->step].size(); ++i) addStock(*h, p->spec().work[w->step][i].type(), missingFor(*h, *w, i));
+    return giveToWork(*h, work, 0);
+}
+
+void Homesteads::learn(const Buildable& plan, uint8_t player) {
+    if (plan.rare < 0 || (m_plans >> plan.rare & 1u)) return;
+    found(m_plans | 1u << plan.rare, m_treasures);
+    m_adventure.announce(EventKind::PlanFound, buildableIndex(plan.id), player);
+}
+void Homesteads::found(uint32_t plans, uint32_t treasures) {
+    m_plans = plans, m_treasures = treasures;
+    for (Homestead& h : m_lands)
+        if (h.plans != m_plans) h.plans = m_plans, changed(h);
+}
+void Homesteads::luck() {
+    for (const Adventure::Luck& l : m_adventure.takeLuck()) {
+        if (l.treasure) ++m_treasures;
+        const std::vector<uint16_t> left = plansToFind(m_plans);
+        constexpr std::array<float, 3> kChance{0.35f, 0.6f, 1.0f};
+        if (left.empty() || !m_dice.chance(kChance[std::min<size_t>(l.tier, 2)])) continue;
+        learn(buildables()[left[static_cast<size_t>(m_dice.rangeInt(0, static_cast<int>(left.size()) - 1))]], l.player);
+    }
+}
+
+void Homesteads::visitors(Homestead& h) {
+    const double now = m_sim->sea->time();
+    const int today = dayOf(*m_sim, now);
+    if (h.marketDay < 0 || h.marketDay > today) h.marketDay = today; // nobody on the very first day
+    if (h.marketDay == today || std::fmod(m_sim->clock.hoursAt(now), 24.0) < 9.0) return;
+    h.marketDay = today;
+    const int gold = visitorsGold(h, static_cast<int>(std::ranges::count_if(m_adventure.forage().book, [](uint16_t n) { return n > 0; })));
+    if (gold) m_adventure.earn(static_cast<uint32_t>(gold)), m_adventure.announce(EventKind::MarketDay, static_cast<uint16_t>(gold));
+    changed(h);
+}
+
+void Homesteads::packets() {
+    int moved = 0;
+    for (Homestead& from : m_lands)
+        for (Homestead& to : m_lands) {
+            if (&from == &to || from.stage < TownStage::Village || !yard(from).deep || !yard(to).deep) continue;
+            int room = 20; // on the boat
+            const std::vector<StockLine> lines = from.stock;
+            for (const StockLine& l : lines) {
+                const StockLine* there = l.rule == StockRule::Sell ? to.line(l.type) : nullptr;
+                if (!there || there->rule != StockRule::Buy) continue;
+                const int count = std::min({static_cast<int>(l.count) - l.level, there->level - there->count, room});
+                if (count <= 0) continue;
+                addStock(from, l.type, -count), addStock(to, l.type, count);
+                room -= count, moved += count;
+            }
+            if (room < 20) changed(from), changed(to);
+        }
+    if (moved) m_adventure.announce(EventKind::PacketCame, static_cast<uint16_t>(moved));
+}
+
+void Homesteads::mend(std::span<BoatState> boats, float dt) {
+    m_sinceMend += dt;
+    if (!m_sim || m_sinceMend < 1.0f) return;
+    const float gone = std::exchange(m_sinceMend, 0.0f);
+    for (BoatState& b : boats) {
+        if ((openLeaks(b) == 0 && b.water <= 0.0f) || linesTied(b) == 0) continue;
+        const Homestead* h = homesteadNear(m_lands, *m_sim->world, flat(b.position));
+        if (!h || !hasShipyard(*h)) continue;
+        const float pace = blessed(*h, "shipwright") ? 2.0f : 1.0f;
+        b.water = std::max(b.water - 0.02f * pace * gone, 0.0f);
+        if (!m_dice.chance(0.1f * pace * gone)) continue;
+        const auto hole = std::ranges::find_if(b.leaks, [](uint8_t l) { return l > 0 && l < kPatched; });
+        if (hole != b.leaks.end()) *hole = 0;
+        if (openLeaks(b) == 0) m_adventure.announce(EventKind::ShipMended, b.id);
     }
 }
 
@@ -519,7 +662,10 @@ void Homesteads::step(std::span<const Person> people, float dt) {
     if (m_sinceLook < 0.5f) return;
     const float gone = std::min(std::exchange(m_sinceLook, 0.0f), kLongestStride);
     const double now = m_sim->sea->time();
+    luck();
+    if (std::ranges::any_of(m_lands, [&](const Homestead& h) { return h.marketDay >= 0 && h.marketDay < dayOf(*m_sim, now); }) && std::fmod(m_sim->clock.hoursAt(now), 24.0) >= 9.0) packets(); // in the morning, before the visitors
     for (Homestead& h : m_lands) {
+        visitors(h);
         Yard& y = yard(h);
         if (y.changed && now > y.at) rebuild(h);
         bool more = false;
@@ -541,6 +687,7 @@ void Homesteads::step(std::span<const Person> people, float dt) {
         }
         more = multiply(h, gone) || more;
         if (more) changed(h);
+        if (const TownStage next = after(h.stage); next > y.told && readyToGrow(h, berthsOf(h, *m_sim->world))) y.told = next, m_adventure.announce(EventKind::TownReady, static_cast<uint16_t>(next));
     }
     std::erase_if(m_blows, [&](const auto& b) { return now - b.second.last > 60.0; });
     // Not while somebody stands on the stump
@@ -600,8 +747,12 @@ bool Homesteads::give(Port port, uint8_t type) {
     const StockLine* l = h ? h->line(type) : nullptr;
     if (!l || l->rule != StockRule::Sell || l->count <= l->level) return false;
     addStock(*h, type, -1);
-    m_adventure.earn(traderPays(type));
-    yard(*h).sold += traderPays(type), h->earned += traderPays(type);
+    const uint16_t gold = paysHere(*h, type);
+    m_adventure.earn(gold);
+    yard(*h).sold += gold, h->earned += gold;
+    const auto sold = std::ranges::find(h->sold, type, &Sold::type);
+    if (sold == h->sold.end()) h->sold.push_back({type, 1});
+    else if (sold->count < 0xffff) ++sold->count;
     changed(*h);
     return true;
 }
@@ -612,6 +763,11 @@ void Homesteads::settleUp(Port port) {
     if (y.sold) m_adventure.announce(EventKind::YardSold, static_cast<uint16_t>(std::min(y.sold, 65535)));
     if (y.bought) m_adventure.announce(EventKind::YardBought, static_cast<uint16_t>(std::min(y.bought, 65535)));
     y.sold = y.bought = 0;
+}
+
+float Homesteads::callsOn(Port port) const {
+    const Homestead* h = homesteadAt(m_lands, port.first, port.second);
+    return h ? ocean::callsOn(*h) : 1.0f;
 }
 
 // --- Tests and tools

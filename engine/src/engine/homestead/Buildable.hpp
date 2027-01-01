@@ -34,9 +34,13 @@ enum class Footing : uint8_t {
     Floor, // on whatever there is: floors, piers, the ground
 };
 
+// How large a town on an island of one's own has become (Town.hpp)
+enum class TownStage : uint8_t { Camp, Hamlet, Village, Harbour, Port, Count };
+
 struct Site {
     glm::vec3 position{0.0f};
     float yaw = 0.0f; // its front faces (sin yaw, cos yaw)
+    int step = 99;    // of a great work: how many are done
 };
 
 struct Material { // of an ItemType
@@ -50,6 +54,9 @@ struct Produce { // comes into the yard by itself
     float seconds = 300.0f; // for one
 };
 
+// A great work: put down for nothing, and then finished step by step with what anybody brings (Town.hpp)
+using WorkSteps = std::vector<std::vector<Material>>;
+
 struct Buildable {
     std::string id;    // saves know it by this
     std::string name;  // "stone path"
@@ -59,12 +66,15 @@ struct Buildable {
     glm::vec2 half{0.5f}; // of the ground it takes up
     float ahead = 0.0f;   // how far in front of the site the middle of that is
     float height = 2.0f;  // to see it by
+    TownStage stage = TownStage::Camp; // not in the plans before: only for what is of use
     std::vector<Material> cost{};
     uint32_t gold = 0;
     std::function<void(LayoutContext& ctx, const Site& at)> build{};
     float step = 0.0f;    // metres along its own Z: many are put down in a row
     std::optional<Produce> produce{};
     bool field = false;   // things are sown in it (Crop.hpp)
+    bool path = false;    // its ends join on to those of others
+    bool quay = false;    // a block of one: fills the water, cuts off the beach, and joins on to piers on all four sides
     bool joins = false;   // edge to edge with others of its kind, at the same height
     bool water = false;   // a watering can is filled there
     bool fixed = false;   // comes with the island, and stays
@@ -72,6 +82,8 @@ struct Buildable {
     const HouseType* house = nullptr;
     const HarbourPlan* plan = nullptr; // many pieces at once; never stands there itself (HarbourPlan.hpp)
     const PenType* pen = nullptr;      // animals live in it (Livestock.hpp)
+    WorkSteps work{};                  // what each of its steps takes
+    int rare = -1;                     // its plan has to be found: which bit of Homestead::plans
 
     bool furniture() const { return piece >= 0; }
 };

@@ -59,7 +59,7 @@ uint16_t furnitureReturn(uint8_t type) { return static_cast<uint16_t>(furnitureP
 
 std::shared_ptr<const IslandLayout> villageAround(glm::vec3 p, const SimulationWorld& sim) {
     const auto island = sim.world->nearestIsland(flat(p), 100.0f);
-    return island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
+    return island && (island->village || homesteadAt(sim.homesteads, island->cellX, island->cellZ)) ? sim.colliders->layoutIfReady(*island) : nullptr;
 }
 
 std::shared_ptr<const IslandLayout> seabedAround(glm::vec3 p, const SimulationWorld& sim) {
@@ -1063,7 +1063,10 @@ void Adventure::please(const Island& island, int points, uint8_t player, const S
     const int before = it->points, after = std::min(before + points, 0xffff);
     it->points = static_cast<uint16_t>(after);
     const auto which = static_cast<uint16_t>(it - all.begin());
-    if (regardFor(after) != regardFor(before)) tell(EventKind::RegardRose, player, which);
+    if (regardFor(after) != regardFor(before)) {
+        tell(EventKind::RegardRose, player, which);
+        if (regardFor(after) >= Regard::Dear && regardFor(after) > regardFor(before)) m_luck.push_back({player, 2, false});
+    }
     if (festivalsEarned(after) <= festivalsEarned(before)) return;
     const double hours = sim.clock.hoursAt(sim.sea->time());
     if (it->festival != kNoFestival && hours < 24.0 * it->festival + static_cast<double>(kFestivalUntil)) return; // they are looking forward to one already
@@ -1448,6 +1451,7 @@ void Adventure::strike(uint8_t id, const PlayerState& p, const SimulationWorld& 
     }
     hole->depth = kDigStrokes + 1;
     tell(EventKind::TreasureFound, id, hunt->tier);
+    m_luck.push_back({id, hunt->tier, true});
     m_state.hunts.erase(hunt);
 }
 

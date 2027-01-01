@@ -3,6 +3,7 @@
 #include "BuildMode.hpp"
 
 #include <engine/homestead/Homestead.hpp>
+#include <engine/homestead/Town.hpp>
 
 #include <glm/geometric.hpp>
 
@@ -34,7 +35,8 @@ std::optional<LandOrder> villagerRow(Ui& ui, const GameClient& client, const Set
     }
     const float y = row.lo.y;
     draw.text({row.lo.x, y + 15.0f}, s.name, {.size = 22.0f, .color = kInk});
-    draw.text({row.lo.x + draw.measure(s.name, {.size = 22.0f}).x + 10.0f, y + 16.0f}, uncapital(temperInfo(s.temper).name), {.size = 17.0f, .color = kFaded});
+    const Story* story = storyOf(s);
+    draw.text({row.lo.x + draw.measure(s.name, {.size = 22.0f}).x + 10.0f, y + 16.0f}, story ? story->title : uncapital(temperInfo(s.temper).name), {.size = 17.0f, .color = story ? kGilt : kFaded});
     draw.text({row.lo.x, y + 37.0f}, capital(settlerDoing(s, now)), {.size = 17.0f, .color = kFaded});
     gauge(draw, {row.lo.x + 42.0f, y + 57.0f}, 42.0f, 0.0f, 0.01f * static_cast<float>(s.mood), moodColor(s));
     draw.text({row.lo.x + 96.0f, y + 57.0f}, settlerMood(s, now), {.size = 16.0f, .color = now > s.fed || !s.home ? kRed : kFaded});
@@ -52,8 +54,9 @@ std::optional<LandOrder> VillagerPanel::draw(Ui& ui, const GameClient& client) {
     Canvas& draw = ui.canvas;
     std::optional<LandOrder> order;
     constexpr float kRow = 52.0f;
+    const Story* story = storyOf(*s);
     const float height = 262.0f + kRow * static_cast<float>(kSettlerTrades);
-    Rect r = panel(ui, Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(760.0f, height), ui.screen() - glm::vec2(60.0f, 90.0f))), std::format("{}, {}", s->name, settlerTrade(s->trade).name), 37.0f);
+    Rect r = panel(ui, Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(760.0f, height), ui.screen() - glm::vec2(60.0f, 90.0f))), story ? std::format("{} {}", s->name, story->title) : std::format("{}, {}", s->name, settlerTrade(s->trade).name), 37.0f);
     Rect head = r.cutTop(86.0f);
     portrait(draw, {head.lo.x + 42.0f, head.centre().y}, 34.0f, s->look(), 0.01f * static_cast<float>(s->mood));
     head.cutLeft(92.0f);
@@ -69,6 +72,16 @@ std::optional<LandOrder> VillagerPanel::draw(Ui& ui, const GameClient& client) {
     } else {
         if (smallButton(ui, "sure", foot.cutLeft(200.0f).inset(0.0f, 3.0f), "Yes, for good")) order = LandOrder{.order = orderFor(Order::SendAway, 0), .extra = s->id}, m_sure = false;
         if (smallButton(ui, "stay", foot.cutLeft(130.0f).inset(4.0f, 3.0f), "No, stay")) m_sure = false;
+    }
+    if (story && !s->granted && !s->leaving) { // what they have come for
+        Rect row = r.cutTop(54.0f);
+        draw.box(row.inset(0.0f, 3.0f), fade(kGilt, 0.18f), 6.0f, 1.3f, kGilt);
+        std::string wants;
+        for (const ocean::Material& m : story->wants) wants += std::format("{}{} {} ({})", wants.empty() ? "" : ",  ", m.count, itemTypes()[m.type()].name, land->stocked(m.type()));
+        if (smallButton(ui, "grant", row.cutRight(150.0f).inset(8.0f, 10.0f), "Here you are", canGrant(*land, *s), true)) order = LandOrder{.order = orderFor(Order::GrantStory, 0), .extra = s->id};
+        draw.text({row.lo.x + 12.0f, row.lo.y + 15.0f}, "Out of the yard, and how many there are:", {.size = 15.5f, .color = kFaded});
+        draw.text({row.lo.x + 12.0f, row.lo.y + 36.0f}, wants, {.size = 17.5f, .color = kInk});
+        r.cutTop(6.0f);
     }
     const Scrolled list(ui, "trades", r, kRow * static_cast<float>(kSettlerTrades));
     Rect rows = list.rows;

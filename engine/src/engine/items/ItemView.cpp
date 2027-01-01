@@ -1,4 +1,5 @@
 #include "engine/items/Pet.hpp"
+#include "engine/homestead/Homestead.hpp"
 #include "engine/items/ItemView.hpp"
 
 #include "engine/boats/Damage.hpp"
@@ -281,7 +282,7 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         }
 
     const auto island = sim.world->nearestIsland({eye.position.x, eye.position.z}, 250.0f);
-    const auto village = island && island->village ? sim.colliders->layoutIfReady(*island) : nullptr;
+    const auto village = island && (island->village || homesteadAt(sim.homesteads, island->cellX, island->cellZ)) ? sim.colliders->layoutIfReady(*island) : nullptr;
     if (!village) return;
     for (const Townsperson& t : village->people) {
         if (glm::length(t.position - eye.position) > 220.0f) continue;

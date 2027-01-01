@@ -60,6 +60,17 @@ struct StockLine {
 
 struct IslandLayout;
 
+struct Work { // a great work that stands there, finished or not
+    uint16_t piece = 0;
+    uint8_t step = 0; // so many are done
+    std::array<uint16_t, 4> brought{}; // for the next, in the order of what it takes
+};
+struct Sold { // to trading ships, since the claim
+    uint8_t type = 0;
+    uint16_t count = 0;
+};
+inline constexpr size_t kMostWorks = 6;
+
 struct Homestead {
     int16_t cellX = 0, cellZ = 0; // of the island
     uint32_t revision = 0;
@@ -71,6 +82,13 @@ struct Homestead {
     uint32_t earned = 0, spent = 0; // by trading, since the claim
     std::vector<Job> jobs;         // to be made at the workshops, in the order they were asked for
     std::vector<Settler> settlers; // who lives there; clients hear of each of them separately
+    TownStage stage = TownStage::Camp;
+    bool freely = false; // everything is in the plans, whatever the stage
+    double feast = 0.0;  // they celebrate until this sea time
+    uint32_t plans = 0;  // the rare ones the crew has found, a bit for each: the same on all its islands
+    int32_t roundDay = -1, marketDay = -1; // when somebody last stood everybody a drink, and when visitors last came
+    std::vector<Work> works;
+    std::vector<Sold> sold;
     std::map<uint16_t, uint8_t> sown; // the crop each field had last: what a farmer sows again. The server's business
 
     const StockLine* line(uint8_t type) const;
@@ -80,6 +98,7 @@ struct Homestead {
     const Plot* plot(uint16_t piece) const; // null: nothing grows there
     const Beast* beast(uint16_t id) const;
     const Settler* settler(uint8_t id) const;
+    const Work* work(uint16_t piece) const;
 };
 const Homestead* homesteadAt(std::span<const Homestead> all, int cellX, int cellZ);
 const Homestead* homesteadNear(std::span<const Homestead> all, const WorldGenerator& world, glm::vec2 p); // of the island there
@@ -92,7 +111,7 @@ std::vector<Built> firstPieces(glm::vec2 at, float yaw);
 std::vector<StockLine> firstStock();
 
 // --- Building
-enum class Obstacle : uint8_t { None, NotHere, Occupied, TooSteep, UnderWater, NeedsShore, TooDeep, TooMany, NoMaterial, NoGold, Fixed, ShipThere, Count };
+enum class Obstacle : uint8_t { None, NotHere, Occupied, TooSteep, UnderWater, NeedsShore, TooDeep, TooMany, NoMaterial, NoGold, Fixed, ShipThere, NotYet, Count };
 const char* obstacleText(Obstacle o);
 glm::vec3 footprint(const Buildable& b, const Site& s); // xz of its middle, and the radius round it
 bool overlap(const Buildable& a, const Site& s, const Buildable& b, const Site& t, float margin = 0.0f);
@@ -132,6 +151,7 @@ struct LandStroke {
 };
 // The points of the grid this moves (WorldEdits::setPoints()). What stands on level ground keeps it.
 std::vector<std::array<int, 3>> strokePoints(const Homestead& h, const WorldGenerator& world, const LandStroke& stroke);
+std::vector<std::array<int, 3>> quayPoints(const Homestead& h, const WorldGenerator& world, const Buildable& b, const Site& s); // for a block of a quay: nothing of the beach looks over it
 std::vector<std::array<int, 3>> levelPoints(const Homestead& h, const WorldGenerator& world, const Buildable& b, const Site& s, float height); // the ground under something new
 float givesWay(const Homestead& h, glm::vec2 p); // how much the ground may be moved there: 0 under what stands on level ground, 1 away from it
 float levelFor(const WorldGenerator& world, const Buildable& b, const Site& s); // a height that takes little digging

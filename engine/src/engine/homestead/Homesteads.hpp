@@ -31,6 +31,7 @@ struct HomesteadSave {
     std::vector<FelledTree> felled;
     std::vector<std::pair<WorldEdits::TileKey, WorldEdits::Tile>> land;
     uint16_t nextPiece = 100;
+    uint32_t plans = 0, treasures = 0; // rare plans found so far, a bit for each, and chests dug up
 };
 
 inline constexpr double kGrowsAgain = 2.5 * 24.0 * 60.0; // seconds, except on an island of one's own
@@ -77,6 +78,11 @@ public:
     void dig(int cellX, int cellZ, const LandStroke& stroke);
     void stock(int cellX, int cellZ, std::string_view item, int count);
     void rule(int cellX, int cellZ, std::string_view item, StockRule rule, uint16_t level);
+    void stage(int cellX, int cellZ, TownStage stage);
+    void found(uint32_t plans, uint32_t treasures);
+    bool finishStep(int cellX, int cellZ, uint16_t work); // of a great work, for nothing
+    void mend(std::span<BoatState> boats, float dt); // those tied up at an island with a shipyard: one hole after the other
+    bool feast(int cellX, int cellZ); // if everything for it is there
     bool order(int cellX, int cellZ, uint16_t piece, std::string_view recipe, uint16_t count);
     uint8_t welcome(int cellX, int cellZ, SettlerTrade trade); // somebody new, at the yard; 0 = no room
     void setMind(uint8_t settler, uint8_t mood, float fedFor);
@@ -91,6 +97,7 @@ public:
     bool take(Port port, uint8_t type) override;
     bool give(Port port, uint8_t type) override;
     void settleUp(Port port) override;
+    float callsOn(Port port) const override;
 
 private:
     struct Blows {
@@ -104,6 +111,7 @@ private:
         double at = 0.0;                 // ...then: not while they are digging
         uint32_t version = 1;
         bool deep = false;               // a ship can come
+        TownStage told = TownStage::Camp; // the crew knows that it could be that
     };
     // --- The villagers, and what is made at the workshops (HomesteadPeople.cpp)
     struct Grounds { // where one can walk there, and what there is to fell. Made in the background
@@ -133,6 +141,7 @@ private:
         uint32_t version = 0;    // of the yard, that they are of
         double since = 0.0;      // when it last changed
         double nextArrival = -1.0;
+        int guests = 0;          // who come right after a feast, to stay
         int portions = 0;        // left of what was opened last...
         bool cooked = false;     // ...and was it a proper meal?
         std::map<uint8_t, Mind> minds;
@@ -154,6 +163,14 @@ private:
     void live(Homestead& h, Folk& folk, Settler& s, std::span<const Person> people);
     void finish(Homestead& h, Folk& folk, Settler& s, Mind& mind);
     bool set(Homestead& h, Folk& folk, Settler& s, Mind& mind, Wanted wanted); // off to it, or at least to find the way
+    void visitors(Homestead& h);  // once a day
+    void packets();               // what one island has over goes to another that asks for it
+    void luck();
+    void learn(const Buildable& plan, uint8_t player);
+    bool giveToWork(Homestead& h, uint16_t piece, uint8_t player);
+    uint32_t m_plans = 0, m_treasures = 0;
+    float m_sinceMend = 0.0f;
+    void grow(Homestead& h, Folk& folk, uint8_t player);
     std::optional<Wanted> dance(const Homestead& h, const Folk& f, const Settler& s);
     std::optional<Wanted> errandFor(Homestead& h, Folk& folk, Settler& s, Mind& mind, std::span<const Person> people);
     std::optional<Wanted> choreFor(Homestead& h, Folk& folk, Settler& s, Mind& mind, std::span<const Person> people);
@@ -169,7 +186,7 @@ private:
     bool multiply(Homestead& h, float dt);
     std::map<std::pair<uint16_t, uint8_t>, float> m_courting; // seconds, by pen and kind
     void moved(Homestead& h, Settler& s) { s.revision = ++m_revision; (void)h; }
-    uint8_t newcomer(Homestead& h, glm::vec3 at, SettlerTrade trade);
+    uint8_t newcomer(Homestead& h, glm::vec3 at, SettlerTrade trade, uint8_t story = 0);
     std::map<Port, Folk> m_folk;
     std::vector<PlayerState> m_pushing;
     std::vector<Person> m_pushers;

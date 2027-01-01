@@ -26,9 +26,9 @@ namespace ocean {
 struct Homestead;
 class WorldGenerator;
 
-inline constexpr size_t kMostSettlers = 12; // on one island
-inline constexpr uint8_t kFirstSettler = 210; // numbered on from the hired hands (Crew.hpp), in all the islands together
-inline constexpr size_t kSettlerIds = 36;
+inline constexpr size_t kMostSettlers = 24; // on one island
+inline constexpr uint8_t kFirstSettler = 120; // between the players and the hired hands (Crew.hpp), in all the islands together
+inline constexpr size_t kSettlerIds = 72; // three islands full of them
 constexpr bool isSettler(uint8_t id) { return id >= kFirstSettler && id < kFirstSettler + kSettlerIds; }
 
 enum class SettlerTrade : uint8_t { Rest, Farmer, Woodcutter, Quarryman, Fisher, Porter, Cook, Crafter, Herder, Count };
@@ -80,6 +80,8 @@ struct Settler {
     uint8_t mood = 60;  // 0..100
     double fed = 0.0;   // until this sea time
     bool leaving = false;
+    uint8_t story = 0;    // somebody special: index into stories() (Town.hpp) + 1
+    bool granted = false; // ...who has been given what they asked for
     Errand now;
 
     Appearance look() const { return dress(settlerTrade(trade).outfit, seed); }

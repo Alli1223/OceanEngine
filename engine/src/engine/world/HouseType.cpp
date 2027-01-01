@@ -68,7 +68,7 @@ const std::vector<HouseType>& houseTypes() {
     static const std::vector<HouseType> types{fishermansHut(), stiltHouse(), beachBar(), boatShed(), cottage(), bakery(), townHouse(), tavern(), generalStore(),
                                               logCabin(), farmhouse(), captainsHouse(), longhouse(), whitewashedHouse(), beachHouse(), tallHut(), bookshop(), smithy(), windmill(), weaversHouse(), netLoft(), tradingPost(), barberShop(), barberHut(), harbourOffice(), basaltHouse(), teaHouse(), minka(),
                                               paperHouse(), machiya(), ryokan(), silkHouse(), scrollShop(), merchantHouse(), hairHouse(), warehouse(), landOffice(), settlersCabin(), settlersHouse(),
-                                              stoneOffice(), whiteOffice(), paperOffice(), timberLodge(), stoneHall(), whiteVilla(), tiledHouse(), greatLodge(), stoneManor(), grandVilla(), tiledHall()};
+                                              stoneOffice(), whiteOffice(), paperOffice(), timberLodge(), stoneHall(), whiteVilla(), tiledHouse(), greatLodge(), stoneManor(), grandVilla(), tiledHall(), schoolhouse(), museum()};
     return types;
 }
 

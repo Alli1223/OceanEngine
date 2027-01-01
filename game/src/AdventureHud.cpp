@@ -9,6 +9,7 @@
 
 #include <engine/items/Pet.hpp>
 #include <engine/homestead/Office.hpp>
+#include <engine/homestead/Town.hpp>
 #include <engine/core/Hash.hpp>
 #include <engine/world/HouseType.hpp>
 #include <engine/world/IslandName.hpp>
@@ -318,6 +319,29 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::WagonEmptied: text = who + std::format(" unload{} the wagon: {} into the {}", me ? "" : "s", e.value & 0xff, e.value & kIntoTheYard ? "yard" : "ship's store"); break;
         case EventKind::WagonBought: text = who + std::format(" order{} {}: it waits in front of the yard", me ? "" : "s", e.value < itemTypes().size() ? itemTypes()[e.value].name : "a wagon"); break;
         case EventKind::OfficeRebuilt: text = who + (me ? " have" : " has") + " the main building rebuilt" + (e.value < offices().size() ? std::format(": a {}", offices()[e.value].house) : ""); break;
+        case EventKind::TownReady: text = std::format("Your town could become a {}: everything for the feast is there. See the stock board", uncapital(stageInfo(static_cast<TownStage>(e.value)).name)); break;
+        case EventKind::TownGrew: {
+            const auto stage = static_cast<TownStage>(e.value);
+            const auto open = newAt(stage);
+            text = std::format("Your town is a {} now!", uncapital(stageInfo(stage).name));
+            for (size_t i = 0; i < open.size(); ++i) text += (i == 0 ? " New in the plans: " : i + 1 == open.size() ? " and " : ", ") + open[i]->name;
+            break;
+        }
+        case EventKind::MarketDay: text = std::format("Visitors left {} gold in your town this morning", e.value); break;
+        case EventKind::RoundStood: text = who + std::format(" stand{} everybody a drink. Somebody leans over...", me ? "" : "s"); break;
+        case EventKind::ShipMended: text = "The shipyard has mended every hole in your ship"; break;
+        case EventKind::PacketCame: text = std::format("A boat has taken {} {} from one of your islands to another", e.value, e.value == 1 ? "crate" : "crates"); break;
+        case EventKind::StoryCame:
+        case EventKind::StoryThanks:
+            for (const Homestead& h : client.homesteads())
+                if (const Settler* s = h.settler(static_cast<uint8_t>(e.value)))
+                    if (const Story* story = storyOf(*s)) text = e.kind == EventKind::StoryCame ? std::format("{} {} has come to your town. Go and say hello!", story->name, story->title) : std::format("{}: \"{}\"", story->name, story->thanks);
+            break;
+        case EventKind::PlanFound: text = e.value < buildables().size() ? std::format("A rare plan: {}! It is with the others in your main building", buildables()[e.value].name) : ""; break;
+        case EventKind::WorkStep:
+        case EventKind::WorkDone:
+            if (e.value < buildables().size()) text = e.kind == EventKind::WorkDone ? std::format("The {} is finished! People will speak of it for a hundred years", buildables()[e.value].name) : std::format("The {} has grown by another step", buildables()[e.value].name);
+            break;
         case EventKind::Crafted: text = me && e.value < recipes().size() ? std::format("Done: {}. It is in the yard", recipes()[e.value].name) : ""; break;
         case EventKind::SettlerCame:
         case EventKind::SettlerLeft: {

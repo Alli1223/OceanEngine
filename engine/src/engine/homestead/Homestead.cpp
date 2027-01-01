@@ -45,7 +45,7 @@ struct Section {
     glm::vec2 at, way;
     bool done = false;
 };
-void harbour(LayoutContext& ctx, std::vector<Section> sections) {
+void harbour(LayoutContext& ctx, std::vector<Section> sections, const Homestead& h) {
     const auto find = [&](glm::vec2 p, glm::vec2 way) {
         return std::ranges::find_if(sections, [&](const Section& s) { return !s.done && glm::length(s.at - p) < 0.35f && std::abs(glm::dot(s.way, way)) > 0.99f; });
     };
@@ -62,8 +62,8 @@ void harbour(LayoutContext& ctx, std::vector<Section> sections) {
         const float length = kPierSection * static_cast<float>(count);
         ctx.layout.piers.push_back({{root.x, kPierDeck, root.y}, way, length, kPierHalf});
         const auto on = [&](float s, float side) { return root + way * (kPierSection * s) + across * side; };
-        const auto joined = [&](glm::vec2 p, float margin) { // does another pier stand there?
-            return std::ranges::any_of(all, [&](const Section& o) {
+        const auto joined = [&](glm::vec2 p, float margin) { // does another pier stand there, or a quay?
+            return std::ranges::any_of(h.pieces, [&](const Built& o) { return o.spec().quay && away(o.spec(), o.site(), p) < margin; }) || std::ranges::any_of(all, [&](const Section& o) {
                 const glm::vec2 d = p - o.at;
                 return std::abs(glm::dot(d, o.way)) < 0.5f * kPierSection + margin && std::abs(glm::dot(d, glm::vec2(-o.way.y, o.way.x))) < kPierHalf + margin;
             });
@@ -99,6 +99,21 @@ void harbour(LayoutContext& ctx, std::vector<Section> sections) {
     if (ctx.layout.berths.empty()) return;
     // The way out to sea is that of the longest pier with a berth
     ctx.layout.berth = ctx.layout.berths.front();
+}
+
+// Bollards along every edge of a quay where there is water, and here and there a ladder
+void quaysides(LayoutContext& ctx, const Homestead& h) {
+    for (const Built& p : h.pieces) {
+        if (!p.spec().quay || p.spec().step <= 0.0f) continue; // no use on stairs
+        for (int side = 0; side < 4; ++side) {
+            const float yaw = p.yaw + 0.5f * glm::pi<float>() * static_cast<float>(side);
+            const glm::vec2 out = facing(yaw), along{out.y, -out.x}, at = flat(p.position), beyond = at + out * 2.6f;
+            if (ctx.height(beyond) > -1.0f || std::ranges::any_of(h.pieces, [&](const Built& o) { return o.id != p.id && o.spec().footing == Footing::Deck && away(o.spec(), o.site(), beyond) < 0.0f; })) continue;
+            const glm::vec2 post = at + out * 1.72f, rung = at + out * 2.0f + along * 1.3f;
+            ctx.place(PropKind::Bollard, {post.x, kPierDeck, post.y}, yaw);
+            if ((p.id + side) % 3 == 0) ctx.place(PropKind::PierLadder, {rung.x, kPierDeck, rung.y}, yaw);
+        }
+    }
 }
 
 } // namespace
@@ -164,7 +179,7 @@ std::vector<StockLine> firstStock() { // enough for a first cabin, or half a pie
 
 const char* obstacleText(Obstacle o) {
     constexpr std::array<const char*, static_cast<size_t>(Obstacle::Count)> kTexts{"", "Too far from the island", "Something is in the way", "The ground is too steep", "It would stand in the water", "Start it on the beach, or at the end of another section",
-                                                                                   "The water is too deep for piles", "The island is full", "Not enough material in the yard", "Not enough gold", "This stays where it is", "A ship lies there"};
+                                                                                   "The water is too deep for piles", "The island is full", "Not enough material in the yard", "Not enough gold", "This stays where it is", "A ship lies there", "The town is not large enough for that yet"};
     return kTexts[std::min(static_cast<size_t>(o), kTexts.size() - 1)];
 }
 glm::vec3 footprint(const Buildable& b, const Site& s) { return {middle(b, s), glm::length(b.half)}; }
@@ -203,9 +218,11 @@ Site settled(const Homestead& h, const WorldGenerator& world, const Buildable& b
             for (const float side : {1.0f, -1.0f}) {
                 offer(at + z * (side * (p.spec().half.y + b.half.y)), p.yaw);
                 offer(at + x * (side * (p.spec().half.x + b.half.y)) + z * (p.spec().half.y - b.half.x), p.yaw + 0.5f * glm::pi<float>());
+                if (p.spec().quay || b.quay) offer(at + x * (side * (p.spec().half.x + b.half.y)), p.yaw + 0.5f * glm::pi<float>()); // in the middle of it
             }
         }
         best.position.y = kPierDeck;
+        if (b.quay && best.yaw != s.yaw) best.yaw += 0.5f * glm::pi<float>() * std::round(std::remainder(s.yaw - best.yaw, glm::two_pi<float>()) / (0.5f * glm::pi<float>())); // square: as they have turned it
         return best;
     }
     case Footing::Floor: s.position.y = floor; return s;
@@ -226,7 +243,22 @@ Site settled(const Homestead& h, const WorldGenerator& world, const Buildable& b
         s.position.y = levelFor(world, b, s);
         return s;
     }
-    case Footing::Ground: s.position.y = world.height(flat(s.position)); return s;
+    case Footing::Ground:
+        if (b.path) { // its nearer end on to that of another
+            float nearest = 0.6f;
+            glm::vec2 by{0.0f};
+            for (const Built& p : h.pieces) {
+                if (!p.spec().path) continue;
+                for (const float mine : {-1.0f, 1.0f})
+                    for (const float theirs : {-1.0f, 1.0f}) {
+                        const glm::vec2 d = flat(p.position) + facing(p.yaw) * (theirs * p.spec().half.y) - flat(s.position) - facing(s.yaw) * (mine * b.half.y);
+                        if (glm::length(d) < nearest) nearest = glm::length(d), by = d;
+                    }
+            }
+            s.position += glm::vec3(by.x, 0.0f, by.y);
+        }
+        s.position.y = world.height(flat(s.position));
+        return s;
     }
     return s;
 }
@@ -280,7 +312,7 @@ Obstacle roomFor(const Homestead& h, const WorldGenerator& world, const Island& 
         return Obstacle::None;
     case Footing::Floor: return s.position.y < 0.1f ? Obstacle::UnderWater : Obstacle::None;
     case Footing::Deck: {
-        if (high > kPierDeck + 0.5f) return Obstacle::TooSteep;
+        if (high > kPierDeck + (b.quay ? 2.5f : 0.5f)) return Obstacle::TooSteep; // a quay is cut into the beach
         if (low < -16.0f) return Obstacle::TooDeep;
         const bool joins = std::ranges::any_of(h.pieces, [&](const Built& p) {
             return p.id != ignore && p.spec().footing == Footing::Deck && overlap(b, s, p.spec(), p.site(), 0.12f);
@@ -329,13 +361,18 @@ std::shared_ptr<const IslandLayout> layoutOf(const Homestead& h, const WorldGene
         const Buildable& b = p.spec();
         ctx.rng = Rng(hashCombine(hashCombine(island.seed, 0x40e57eadu), p.id)); // each looks the same however many others there are
         Site s = p.site();
+        if (!b.work.empty()) {
+            const Work* w = h.work(p.id);
+            s.step = w ? w->step : 0;
+        }
         if (b.footing == Footing::Ground) s.position.y = world.height(flat(s.position)); // it follows the digging
         if (b.footing == Footing::Floor && std::ranges::none_of(h.pieces, [&](const Built& o) { return standsOn(p, o); })) s.position.y = world.height(flat(s.position));
-        if (b.footing == Footing::Deck) sections.push_back({flat(p.position), facing(p.yaw)});
+        if (b.footing == Footing::Deck && !b.quay) sections.push_back({flat(p.position), facing(p.yaw)});
         putDown(ctx, b, s, p.id);
     }
     ctx.rng = Rng(hashCombine(island.seed, 0xba5eu));
-    harbour(ctx, std::move(sections));
+    harbour(ctx, std::move(sections), h);
+    quaysides(ctx, h);
     return layout;
 }
 
@@ -348,6 +385,10 @@ const Plot* Homestead::plot(uint16_t piece) const {
 const Beast* Homestead::beast(uint16_t id) const {
     const auto it = std::ranges::find(beasts, id, &Beast::id);
     return it == beasts.end() ? nullptr : &*it;
+}
+const Work* Homestead::work(uint16_t piece) const {
+    const auto it = std::ranges::find(works, piece, &Work::piece);
+    return it == works.end() ? nullptr : &*it;
 }
 const Settler* Homestead::settler(uint8_t id) const {
     const auto it = std::ranges::find(settlers, id, &Settler::id);
@@ -449,6 +490,22 @@ float levelFor(const WorldGenerator& world, const Buildable& b, const Site& s) {
     corners(b, s, 0.0f, [&](glm::vec2 p) { const float y = world.height(p); sum += y, high = std::max(high, y), ++count; });
     const float mean = sum / static_cast<float>(count);
     return std::max(std::min(mean + 0.15f, high), 0.75f); // the sea comes up to that when it is rough
+}
+
+std::vector<std::array<int, 3>> quayPoints(const Homestead& h, const WorldGenerator& world, const Buildable& b, const Site& s) {
+    const WorldGenerator& made = world.asMade();
+    constexpr float kFade = 4.0f;
+    const float reach = glm::length(b.half) + kFade + 1.0f, top = s.position.y - 0.12f;
+    return around(flat(s.position) - reach, flat(s.position) + reach, [&](int x, int z, glm::vec2 p, auto& points) {
+        const float off = away(b, s, p), weight = (1.0f - smooth((off - 1.0f) / kFade)) * yields(h, p);
+        if (weight < 0.01f) return;
+        const int before = world.edits().point(x, z);
+        const float now = static_cast<float>(before) * WorldEdits::kStep, ground = made.height(p) + now;
+        // What is higher than the quay goes. The dry land behind it comes up to its edge; the sea bed stays as it is
+        const float want = ground > top ? top : off > -0.5f ? glm::mix(ground, top, smooth((ground - 0.25f) / 0.45f)) : ground;
+        const float next = std::clamp(now + weight * (want - ground), -kMostLift, kMostLift);
+        if (const int u = units(next); u != before) points.push_back({x, z, u});
+    });
 }
 
 std::vector<std::array<int, 3>> levelPoints(const Homestead& h, const WorldGenerator& world, const Buildable& b, const Site& s, float height) {
