@@ -345,6 +345,10 @@ const Plot* Homestead::plot(uint16_t piece) const {
     const auto it = std::ranges::find(plots, piece, &Plot::piece);
     return it == plots.end() ? nullptr : &*it;
 }
+const Beast* Homestead::beast(uint16_t id) const {
+    const auto it = std::ranges::find(beasts, id, &Beast::id);
+    return it == beasts.end() ? nullptr : &*it;
+}
 const Settler* Homestead::settler(uint8_t id) const {
     const auto it = std::ranges::find(settlers, id, &Settler::id);
     return it == settlers.end() ? nullptr : &*it;

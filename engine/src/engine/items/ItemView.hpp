@@ -2,6 +2,7 @@
 
 #include "engine/fishing/FishingView.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/AnimalVoice.hpp"
 #include "engine/items/OwnArms.hpp"
 #include "engine/items/PeopleView.hpp"
 #include "engine/world/Props.hpp"
@@ -19,6 +20,7 @@
 namespace ocean {
 
 struct Buildable;
+struct Homestead;
 struct CrewBook;
 struct Hand;
 struct PlayerSnapshot;
@@ -74,6 +76,7 @@ public:
     // The crew's chart on the tables that have one. After furnish().
     void chart(const SeaChart& chart, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const WorldGenerator& world, const Eye& eye);
     void show(uint8_t type, const Eye& eye, double time); // turning in front of the camera, as in a shop
+    std::span<const NearAnimal> animals() const { return m_animals; } // that are to be heard
     const std::vector<PointLight>& lights() const { return m_lights; }
     size_t shadowCasters(PropKind kind) const { return m_casters[static_cast<size_t>(kind)]; }
     PeopleView& people() { return m_people; }
@@ -124,6 +127,21 @@ private:
     float m_ease = 1.0f;              // of that, in this frame
     bool m_helmets = false; // the crew has diving helmets
     bool m_arrows = false;            // are there any left?
+    // Animals and pets (AnimalView.cpp)
+    struct Walker {
+        double seen = -1e9, loved = -1e9;
+        glm::vec3 at{0.0f};
+        float yaw = 0.0f, phase = 0.0f, stride = 0.0f, graze = 0.0f, pace = 0.0f, still = 0.0f;
+    };
+    std::map<uint64_t, Walker> m_beasts;
+    std::map<uint16_t, Walker> m_petWalks; // by item
+    std::vector<NearAnimal> m_animals;
+    uint16_t m_lastLove = 0;
+    glm::vec3 m_eye{0.0f};
+    void beasts(const Homestead& h, const SimulationWorld& sim, const Eye& eye, double time);
+    void pet(const ItemState& item, const Held& at, std::span<const Hunt> hunts, const glm::vec3& eye, double time, float dt);
+    void love(const AdventureState& adventure, double time);
+    void hearts(glm::vec3 from, double since, double time);
     void wagon(const ItemState& item, const Held& at); // its wheels, and what is in it
     struct Rolling {
         glm::vec3 last{0.0f};

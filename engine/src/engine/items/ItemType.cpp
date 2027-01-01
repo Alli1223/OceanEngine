@@ -1,3 +1,4 @@
+#include "engine/items/Pet.hpp"
 #include "engine/items/ItemType.hpp"
 
 #include "engine/core/Assert.hpp"
@@ -74,7 +75,14 @@ const std::vector<ItemType>& itemTypes() {
         {.id = "planks", .name = "a stack of planks", .mesh = PropKind::PlankStack, .radius = 0.40f, .height = 0.28f, .grip = 0.42f, .draught = 0.14f, .carrySpeed = 0.80f, .throwSpeed = 3.6f, .price = 25},
         {.id = "tool-crate", .name = "a crate of tools", .mesh = PropKind::ToolCrate, .radius = 0.33f, .height = 0.40f, .draught = 0.26f, .carrySpeed = 0.72f, .throwSpeed = 3.0f, .price = 72},
         {.id = "clothes-crate", .name = "a crate of warm clothes", .mesh = PropKind::ClothesCrate, .radius = 0.33f, .height = 0.34f, .draught = 0.12f, .carrySpeed = 0.86f, .price = 145},
+        // From the animals there (homestead/Livestock.hpp), and what is cooked with it
+        {.id = "egg-basket", .name = "a basket of eggs", .mesh = PropKind::EggBasket, .radius = 0.25f, .height = 0.30f, .draught = 0.08f, .carrySpeed = 0.95f, .throwSpeed = 3.0f, .price = 18, .food = true},
+        {.id = "milk-churn", .name = "a churn of milk", .mesh = PropKind::MilkChurn, .radius = 0.21f, .height = 0.54f, .grip = 0.45f, .draught = 0.28f, .carrySpeed = 0.80f, .throwSpeed = 3.0f, .price = 16, .food = true},
+        {.id = "pancakes", .name = "a stack of pancakes", .mesh = PropKind::PancakePlate, .radius = 0.28f, .height = 0.30f, .draught = 0.08f, .carrySpeed = 0.94f, .price = 88, .meal = 420.0f},
+        {.id = "omelette", .name = "an omelette", .mesh = PropKind::OmelettePan, .radius = 0.28f, .height = 0.14f, .draught = 0.08f, .carrySpeed = 0.92f, .price = 52, .meal = 280.0f},
     };
+    for (const auto& [id, pet] : petTypes())
+        list.push_back({.id = id, .name = std::string("a ") + propDef(pet.stands).name, .mesh = pet.sits, .radius = pet.dog ? 0.20f : 0.14f, .height = pet.dog ? 0.55f : 0.36f, .grip = 0.95f, .draught = pet.dog ? 0.30f : 0.17f, .carrySpeed = pet.dog ? 0.85f : 0.97f, .throwSpeed = 0.0f, .pet = &pet});
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];
         const glm::vec3 e = furnitureExtent(p.kind, p.variant);
@@ -90,6 +98,10 @@ const std::vector<ItemType>& itemTypes() {
                         .grip = 0.22f, .draught = 0.05f, .carrySpeed = 1.0f - 0.38f * std::min(std::sqrt(kg / 100.0f), 1.0f), .throwSpeed = 6.0f - 2.5f * std::min(std::sqrt(kg / 100.0f), 1.0f), .fish = static_cast<int>(i)}); // slippery
     }
     OCEAN_ASSERT(list.size() < 255, "PlayerState::carrying is a byte");
+    std::vector<std::string_view> ids;
+    for (const ItemType& t : list) ids.push_back(t.id);
+    std::ranges::sort(ids);
+    OCEAN_ASSERT(std::ranges::adjacent_find(ids) == ids.end(), "two kinds of things with one id: saves would mix them up");
     return list;
     }();
     return types;
@@ -110,7 +122,7 @@ uint8_t fishItem(FishKind kind) {
 }
 std::string itemName(uint8_t type, uint16_t worth) {
     const ItemType& t = itemTypes()[type];
-    return t.isFish() ? fishName(t.fishKind(), worth) : t.name;
+    return t.isFish() ? fishName(t.fishKind(), worth) : t.pet && worth ? petName(worth) : t.name;
 }
 
 } // namespace ocean

@@ -211,8 +211,8 @@ static SettlerTrade neededTrade(const Homestead& h, std::span<const Workplace> b
     const auto have = [&](std::initializer_list<Bench> of) { return std::ranges::any_of(benches, [&](const Workplace& w) { return std::ranges::find(of, w.bench) != of.end(); }); };
     const float fields = pieces([](const Built& p) { return p.spec().field; });
     const bool pier = pieces([](const Built& p) { return p.spec().footing == Footing::Deck; }) > 3.0f;
-    const std::array<std::pair<SettlerTrade, float>, 7> all{{{SettlerTrade::Farmer, fields / 6.0f}, {SettlerTrade::Woodcutter, 0.9f}, {SettlerTrade::Cook, have({Bench::Stove}) ? 0.95f : 0.0f}, {SettlerTrade::Crafter, have({Bench::Saw, Bench::Anvil, Bench::Loom}) ? 0.8f : 0.0f},
-                                                            {SettlerTrade::Porter, 0.6f}, {SettlerTrade::Fisher, pier ? 0.7f : 0.0f}, {SettlerTrade::Quarryman, 0.65f}}};
+    const std::array<std::pair<SettlerTrade, float>, 8> all{{{SettlerTrade::Farmer, fields / 6.0f}, {SettlerTrade::Woodcutter, 0.9f}, {SettlerTrade::Cook, have({Bench::Stove}) ? 0.95f : 0.0f}, {SettlerTrade::Crafter, have({Bench::Saw, Bench::Anvil, Bench::Loom}) ? 0.8f : 0.0f},
+                                                            {SettlerTrade::Porter, 0.6f}, {SettlerTrade::Fisher, pier ? 0.7f : 0.0f}, {SettlerTrade::Quarryman, 0.65f}, {SettlerTrade::Herder, h.beasts.empty() ? 0.0f : 0.85f + 0.02f * static_cast<float>(h.beasts.size())}}};
     SettlerTrade best = SettlerTrade::Rest;
     float most = 0.0f;
     for (const auto& [trade, want] : all)
@@ -447,6 +447,21 @@ std::optional<Homesteads::Wanted> Homesteads::choreFor(Homestead& h, Folk& f, Se
         if (best && order(h.cellX, h.cellZ, have(best->bench)->piece, best->id, 1)) return benchWork(h, f, s, {Bench::Stove, Bench::Mill});
         return std::nullopt;
     }
+    case SettlerTrade::Herder: {
+        const auto job = [&](const Built& pen, Chore chore, glm::vec3 foot, glm::vec3 to, float stay) { return Wanted{.errand = {.chore = chore, .stay = stay * quick, .yaw = facing(foot, to), .piece = pen.id}, .foot = foot, .key = pen.id}; };
+        for (const Built& pen : h.pieces) {
+            const PenType* type = penOf(pen);
+            if (!type || shunned(pen.id) || taken(pen.id, 0)) continue;
+            if (std::ranges::any_of(h.beasts, [&](const Beast& b) { return b.pen == pen.id && b.ripeAt(now) && h.stocked(itemType(b.spec().item)) < kMostInYard - 20; })) return job(pen, Chore::Tend, inPen(pen, type->inside), pen.position, 4.5f);
+            if (hungry(h, pen.id, now, 0.3f) && feedFor(h, *type)) {
+                const Built& yard = h.pieces[1];
+                glm::vec3 front = inSpaceOf(yard, {std::clamp(turned(here - yard.position, -yard.yaw).x, -2.7f, 2.7f), 0.0f, yard.spec().half.y + 0.45f});
+                front.y = m_sim->world->height(flat(front));
+                return job(pen, Chore::TakeFeed, front, yard.position, 1.6f);
+            }
+        }
+        return std::nullopt;
+    }
     case SettlerTrade::Crafter: return benchWork(h, f, s, {Bench::Saw, Bench::Anvil, Bench::Loom});
     default: return std::nullopt;
     }
@@ -508,6 +523,14 @@ std::optional<Homesteads::Wanted> Homesteads::errandFor(Homestead& h, Folk& f, S
         to.y = m_sim->world->height(flat(to));
         return Wanted{.errand = {.chore = Chore::Haul, .stay = 2.5f, .yaw = yard.yaw + glm::pi<float>(), .load = s.now.load}, .foot = to, .about = m.wagon};
     }
+    if (s.now.load && s.trade == SettlerTrade::Herder && !s.leaving) // that is for the animals
+        for (const Built& pen : h.pieces) {
+            const PenType* type = penOf(pen);
+            if (!type || !hungry(h, pen.id, now) || std::ranges::find(type->eats, itemTypes()[s.now.load - 1u].id) == type->eats.end()) continue;
+            if (const auto it = m.avoid.find(pen.id); it != m.avoid.end() && it->second > now) continue;
+            const glm::vec3 foot = inPen(pen, {type->trough.x, 0.0f, type->half.y + 0.45f});
+            return Wanted{.errand = {.chore = Chore::Feed, .stay = 3.0f, .yaw = facing(foot, inPen(pen, type->trough)), .load = s.now.load, .piece = pen.id}, .foot = foot, .key = pen.id, .count = m.count};
+        }
     if (s.now.load) return Wanted{.errand = {.chore = Chore::Carry, .stay = 0.8f, .yaw = yard.yaw + glm::pi<float>(), .load = s.now.load}, .foot = front, .count = m.count};
     if (s.leaving) {
         const Built* pier = nullptr;
@@ -572,6 +595,31 @@ void Homesteads::finish(Homestead& h, Folk& f, Settler& s, Mind& m) {
         if (plot == h.plots.end() || !m.can) return;
         --m.can;
         plot->settle(now), plot->wet = kWetSeconds;
+        return changed(h);
+    }
+    case Chore::TakeFeed: {
+        const Built* pen = h.find(e.piece);
+        const auto food = pen && penOf(*pen) ? feedFor(h, *penOf(*pen)) : std::nullopt;
+        if (!food) return;
+        addStock(h, *food, -1);
+        carry(itemTypes()[*food].id, 1);
+        return changed(h);
+    }
+    case Chore::Feed:
+        s.now.load = 0, m.count = 0;
+        moved(h, s);
+        feed(h, e.piece);
+        return changed(h);
+    case Chore::Tend: { // all that give the same: more than that nobody can carry
+        const Built* pen = h.find(e.piece);
+        std::string item;
+        int count = 0;
+        const std::vector<Beast> all = h.beasts;
+        for (const Beast& b : all)
+            if (pen && b.pen == e.piece && b.ripeAt(now) && (item.empty() || b.spec().item == item)) item = b.spec().item, count += produceOf(h, b.id).second;
+        if (!count) return;
+        if (cartFor(h, *pen)) addStock(h, itemType(item), std::min(count, kMostInYard - h.stocked(itemType(item))));
+        else carry(item, count);
         return changed(h);
     }
     case Chore::Chop:
@@ -715,7 +763,7 @@ void Homesteads::stepPeople(std::span<const Person> people, float dt) {
         if (!f.grounds) continue;
         receive(h, f);
         // How they feel about it all: a little closer to what it should be, now and then
-        const auto pretty = static_cast<int>(std::ranges::count_if(h.pieces, [](const Built& p) { return p.spec().group == BuildGroup::Garden || p.spec().group == BuildGroup::Lights; }));
+        const auto pretty = static_cast<int>(std::ranges::count_if(h.pieces, [](const Built& p) { return p.spec().group == BuildGroup::Garden || p.spec().group == BuildGroup::Lights; })) + static_cast<int>(h.beasts.size());
         for (Settler& s : h.settlers)
             if (m_dice.chance(kLook / 24.0f)) {
                 const int want = std::clamp(48 + (now < s.fed ? 14 : -34) + (s.home ? 8 : -16) + std::min(pretty, 16) + (s.fed - now > kFedFor ? 12 : 0), 0, 100);

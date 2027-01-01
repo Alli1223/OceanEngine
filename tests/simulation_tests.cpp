@@ -1,5 +1,6 @@
 // Tests of the shared simulation: boats on the waves, people on boats, and
 // several clients seeing the same thing over a bad network.
+#include "engine/items/Pet.hpp"
 #include "engine/world/RicePaddy.hpp"
 #include "engine/boats/types/GreatBritainLayout.hpp"
 #include "engine/boats/Damage.hpp"
@@ -4452,7 +4453,7 @@ void sharedDamage() {
     check(clients[0].predicted().boat == 0 && clients[1].predicted().boat == 0, "the sea takes them both");
     run(5.0);
     const BoatState& fresh = clients[0].boats().front();
-    std::printf("  now %.2f of water, y %.2f, %u corrections\n", d(fresh.water), d(fresh.position.y), clients[0].stats().corrections);
+    std::printf("  now %.2f of water, y %.2f, %u corrections, %d leaks, %zu pieces of furniture of %zu\n", d(fresh.water), d(fresh.position.y), clients[0].stats().corrections, openLeaks(fresh), clients[0].ships().empty() ? 0 : clients[0].ships()[0].fittings.size(), furniture);
     check(fresh.water == 0.0f && openLeaks(fresh) == 0 && fresh.position.y > -2.0f && !clients[0].ships().empty() && clients[0].ships()[0].fittings.size() == furniture, "a new ship takes her place, furnished as she was");
     PlayerControls home;
     home.returnAboard = true;
@@ -4554,7 +4555,7 @@ void trade() {
     check(what && what->kind == Interaction::Kind::Browse && townspersonFor(what->target, p.position, t.sim)->role == TownRole::Merchant, "one can talk to the merchant");
     uint8_t ware = 0;
     for (size_t i = 0; i < itemTypes().size(); ++i)
-        if (!itemTypes()[i].wagon && quote(world, home, static_cast<uint8_t>(i), 0.0, {}).buy) ware = static_cast<uint8_t>(i);
+        if (!itemTypes()[i].wagon && !itemTypes()[i].pet && quote(world, home, static_cast<uint8_t>(i), 0.0, {}).buy) ware = static_cast<uint8_t>(i);
     const Quote q = quote(world, home, ware, 0.0, {});
     say(Order::BuyGoods, ware);
     check(!p.carrying && a.state().events.back().kind == EventKind::CannotAfford, "nothing on credit");
@@ -8835,6 +8836,349 @@ void villageHouses() {
 }
 
 // People come to live on an island of one's own, and work there
+void livestockOnTheIsland() {
+    for (const LivestockType& kind : livestock()) {
+        const PenType* pen = penType(kind.pen);
+        const bool known = pen && std::ranges::contains(itemTypes(), kind.item, &ItemType::id);
+        check(known && kind.yield > 0 && kind.price > 0, kind.id + " has a pen, and gives something");
+        if (!known) continue;
+        const float gold = static_cast<float>(kind.yield * traderPays(itemType(kind.item))) / (kind.seconds / 60.0f);
+        std::printf("  %-6s %3d gold, %.1f gold a minute: paid back after %.0f minutes\n", kind.id.c_str(), kind.price, d(gold), d(static_cast<float>(kind.price) / gold));
+        check(static_cast<float>(kind.price) / gold > 5.0f && static_cast<float>(kind.price) / gold < 60.0f, "it pays, in time");
+    }
+    for (const PenType& pen : penTypes()) {
+        check(buildableIndex(pen.id) != kNoBuildable && buildables()[buildableIndex(pen.id)].pen == &pen && buildables()[buildableIndex(pen.id)].half == pen.half, pen.id + " can be built");
+        for (const std::string_view item : pen.eats) check(std::ranges::contains(itemTypes(), item, &ItemType::id), "there is something they eat");
+    }
+    { // How they are follows from the time
+        Beast b{.id = 1, .pen = 7, .kind = livestockIndex("goat"), .love = 0, .grown = 100.0f, .fed = 200.0f, .since = 50.0};
+        check(std::abs(b.grownAt(150.0) * b.spec().seconds - 200.0f) < 0.05f && b.fedAt(150.0) == 100.0f, "milk comes while it has been fed");
+        check(b.fedAt(900.0) == 0.0f && b.grownAt(900.0) == b.grownAt(5000.0) && !b.ripeAt(5000.0), "and then no more");
+        Beast fond = b;
+        fond.love = 100;
+        check(fond.grownAt(250.0) > b.grownAt(250.0), "more of it from one that is loved");
+        Beast later = b;
+        later.settle(120.0);
+        check(std::abs(later.grownAt(200.0) - b.grownAt(200.0)) < 1e-4f && std::abs(later.fedAt(200.0) - b.fedAt(200.0)) < 1e-3f, "told from another moment it is the same");
+        Beast young = b;
+        young.born = 50.0;
+        check(young.young(100.0) && !young.ripeAt(949.0) && young.sizeAt(100.0) < 0.6f && young.sizeAt(2000.0) == young.spec().size, "young ones grow up first");
+    }
+    // They stay inside, apart from each other, and nobody jumps
+    for (const PenType& pen : penTypes()) {
+        const Built place{.id = 312, .kind = buildableIndex(pen.id), .position = {40.0f, 3.0f, -20.0f}, .yaw = 0.7f};
+        const DayClock clock{.base = 0.0, .hoursAtBase = 8.0, .dayMinutes = 30.0f};
+        std::vector<Beast> all;
+        for (uint8_t i = 0; i < pen.holds; ++i)
+            all.push_back({.id = static_cast<uint16_t>(i + 1), .pen = 312, .kind = static_cast<uint8_t>(std::ranges::find(livestock(), pen.id, &LivestockType::pen) - livestock().begin()), .slot = i, .seed = 77u * i + 5u});
+        float fastest = 0.0f, outside = 0.0f, walked = 0.0f;
+        int close = 0, looks = 0, away = 0;
+        std::vector<glm::vec3> before(all.size());
+        for (double t = 0.0; t < 1800.0; t += 0.1) {
+            std::vector<glm::vec3> now;
+            for (const Beast& b : all) {
+                const BeastPose p = beastPose(b, place, t, clock);
+                const glm::vec3 w = p.position - place.position;
+                const glm::vec2 local{std::cos(place.yaw) * w.x - std::sin(place.yaw) * w.z, std::sin(place.yaw) * w.x + std::cos(place.yaw) * w.z};
+                outside = std::max({outside, std::abs(local.x) - pen.half.x + 0.3f, std::abs(local.y) - pen.half.y + 0.3f});
+                away += p.away;
+                now.push_back(p.position);
+            }
+            if (t > 0.0)
+                for (size_t i = 0; i < all.size(); ++i) fastest = std::max(fastest, glm::length(now[i] - before[i]) / 0.1f), walked += glm::length(now[i] - before[i]);
+            for (size_t i = 0; i < all.size(); ++i)
+                for (size_t k = i + 1; k < all.size(); ++k) ++looks, close += !(pen.indoors && now[i].y > place.position.y + 0.1f) && glm::length(now[i] - now[k]) < 0.45f;
+            before = now;
+        }
+        std::printf("  %-8s fastest %.2f m/s, too close %.1f%% of the time, %.0f m walked each in half an hour\n", pen.id.c_str(), d(fastest), 100.0 * close / looks, d(walked / static_cast<float>(all.size())));
+        check(outside <= 0.0f, "they stay in their pen");
+        check(fastest < 1.3f && walked > 30.0f, "they walk about, and nobody jumps");
+        check(close < looks / 25, "and don't stand in each other");
+        check(!pen.indoors || away > 0, "hens sleep indoors");
+    }
+
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    const uint8_t me = c.client.id();
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (found && !showHomestead(lands, *sim.world, found->first, found->second, true)) found.reset();
+    });
+    if (!found) return check(false, "there is an island to live on");
+    const Island island = found->first;
+    const auto land = [&] { return server.homesteads().front(); };
+    const Built *run = land().first("hen-run") ? new Built(*land().first("hen-run")) : nullptr, *field = land().first("paddock") ? new Built(*land().first("paddock")) : nullptr;
+    const std::unique_ptr<const Built> keepRun(run), keepField(field);
+    if (!run || !field) return check(false, "there is room for both pens");
+    check(beastsIn(land(), run->id).size() == 4 && beastsIn(land(), field->id).size() == 4, "there are animals in them");
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(500); });
+    SessionConfig config = server.config();
+    config.setHours(server.time(), 9.0);
+    server.setConfig(config);
+    const auto lookAt = [&](glm::vec3 p) {
+        const glm::vec3 to = p - c.client.predicted().position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+        c.look(0.1, {.look = {std::remainder(std::atan2(to.x, to.z) - c.client.lookYaw(), glm::two_pi<float>()), std::atan2(to.y, std::hypot(to.x, to.z)) - c.client.lookPitch()}});
+    };
+    const auto stand = [&](const Built& pen, glm::vec3 local, glm::vec3 look) {
+        server.movePlayer(me, inPen(pen, local) + glm::vec3(0.0f, 0.2f, 0.0f), uint16_t{0});
+        c.look(0.7), lookAt(inPen(pen, look)), c.look(0.2);
+    };
+    using Kind = Interaction::Kind;
+    const auto choose = [&](Kind kind) { // of all that there is to do
+        for (int i = 0; i < 12; ++i) {
+            const auto what = c.client.interaction();
+            if (what && what->kind == kind) return true;
+            c.client.choose(1), c.look(0.05);
+        }
+        return false;
+    };
+    PlayerControls use;
+    use.use = true;
+    const uint8_t eggs = itemType("egg-basket"), wheat = itemType("wheat-sheaf");
+    const auto lying = [&](uint8_t type) { return static_cast<int>(std::ranges::count(server.adventure().items, type, &ItemState::type)); };
+
+    // --- Eggs, over the fence
+    const PenType& runType = *penOf(*run);
+    stand(*run, {runType.half.x + 0.7f, 0.0f, runType.nests.z}, runType.nests);
+    const int before = lying(eggs) + land().stocked(eggs);
+    check(choose(Kind::Tend), "there are eggs to be gathered");
+    c.look(0.1, use), c.look(0.6);
+    check(lying(eggs) + land().stocked(eggs) == before + 2, "of the two hens that had laid");
+    check(std::ranges::none_of(land().beasts, [&](const Beast& b) { return b.pen == run->id && b.ripeAt(server.time()); }), "and then there are none");
+    check(c.client.homestead() && c.client.homestead()->beasts.size() == 8, "the client knows all of them");
+
+    // --- Feeding, with what they carry and from the yard
+    const auto change = [&](auto&& how) { server.modifyLand([&](Homesteads& lands, SimulationWorld&) { for (Beast& b : *lands.beasts(island.cellX, island.cellZ)) how(b); }); };
+    change([](Beast& b) { b.fed = 5.0f; });
+    server.hurry(8.0), c.look(0.6);
+    check(hungry(land(), run->id, server.time()) && land().beasts.front().fedAt(server.time()) == 0.0f, "after a while they are hungry");
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.hand(me, wheat, 0); });
+    stand(*run, {runType.trough.x, 0.0f, runType.half.y + 0.8f}, runType.trough);
+    check(c.client.predicted().carrying == wheat + 1 && choose(Kind::Feed), "wheat can be given to them");
+    c.look(0.1, use), c.look(0.6);
+    check(!hungry(land(), run->id, server.time()) && !c.client.predicted().carrying, "all of them eat of it");
+    check(hungry(land(), field->id, server.time()), "but not those in the other pen");
+    stand(*field, {-1.6f, 0.0f, 4.7f}, penOf(*field)->trough);
+    check(choose(Kind::Pen), "the trough is where one looks after them");
+    PlayerControls order;
+    const int sheaves = land().stocked(wheat);
+    order.order = orderFor(Order::FeedPen, 0), order.extra = field->id;
+    c.look(0.5, order);
+    check(!hungry(land(), field->id, server.time()) && land().stocked(wheat) == sheaves - 1, "they get something out of the yard");
+
+    // --- Buying and selling
+    const uint32_t gold = server.adventure().gold;
+    order.order = orderFor(Order::BuyBeast, livestockIndex("cow"));
+    c.look(0.5, order);
+    check(land().beasts.size() == 8 && server.adventure().gold == gold, "the paddock is full");
+    const Beast first = *beastsIn(land(), field->id).front();
+    order.order = orderFor(Order::SellBeast, 0), order.extra = first.id;
+    c.look(0.5, order);
+    check(land().beasts.size() == 7 && server.adventure().gold == gold + worthOf(first, server.time()), "one is sold");
+    order.order = orderFor(Order::BuyBeast, livestockIndex("goat")), order.extra = field->id;
+    c.look(0.5, order);
+    check(land().beasts.size() == 8 && server.adventure().gold == gold + worthOf(first, server.time()) - livestock()[livestockIndex("goat")].price, "and another one bought");
+    order.order = orderFor(Order::BuyBeast, livestockIndex("hen"));
+    c.look(0.5, order);
+    check(land().beasts.size() == 8, "hens don't live in a paddock");
+
+    // --- Stroking and milking
+    const auto near = [&](uint16_t id) { // stand before it, wherever it is
+        const Homestead h = land();
+        const Beast* b = h.beast(id);
+        const BeastPose p = beastPose(*b, *field, server.time(), server.config().clock());
+        server.movePlayer(me, p.position + 1.25f * glm::vec3(std::sin(p.yaw), 0.0f, std::cos(p.yaw)) + glm::vec3(0.0f, 0.15f, 0.0f), uint16_t{0});
+        c.look(0.4);
+        const Homestead now = land();
+        lookAt(beastPose(*now.beast(id), *field, server.time(), server.config().clock()).position + glm::vec3(0.0f, 0.6f, 0.0f)), c.look(0.05);
+    };
+    const uint16_t goat = land().beasts.back().id;
+    const int love = land().beasts.back().love;
+    near(goat);
+    check(choose(Kind::Beast), "it can be stroked");
+    c.look(0.1, use), c.look(0.5);
+    const Homestead fondled = land();
+    const auto stroked = std::ranges::max_element(fondled.beasts, {}, &Beast::calm);
+    check(stroked->calm > server.time() && stroked->pen == field->id, "it stands still for them");
+    check(stroked->id != goat || stroked->love > love, "and likes it");
+    change([](Beast& b) { b.grown = b.spec().seconds; });
+    c.look(0.6);
+    bool milked = false;
+    for (int i = 0; i < 6 && !milked; ++i) {
+        near(goat);
+        if (!choose(Kind::Tend)) continue;
+        const int all = lying(itemType("milk-churn")) + lying(itemType("wool-bale")) + land().stocked(itemType("milk-churn")) + land().stocked(itemType("wool-bale"));
+        c.look(0.1, use), c.look(0.5);
+        milked = lying(itemType("milk-churn")) + lying(itemType("wool-bale")) + land().stocked(itemType("milk-churn")) + land().stocked(itemType("wool-bale")) > all;
+    }
+    check(milked, "and gives something");
+
+    // --- Saving, and older saves
+    const WorldSave save = server.save();
+    WorldSave loaded;
+    check(decodeWorldSave(encodeWorldSave(save), loaded) == LoadResult::Loaded && loaded.land.lands[0].beasts.size() == 8 && loaded.land.lands[0].beasts[3].seed == save.land.lands[0].beasts[3].seed && loaded.land.lands[0].beasts[3].kind == save.land.lands[0].beasts[3].kind, "they are saved");
+    check(decodeWorldSave(encodeWorldSave(save, 15), loaded) == LoadResult::Loaded && loaded.land.lands[0].beasts.empty() && loaded.land.lands[0].settlers.size() == save.land.lands[0].settlers.size(), "older worlds have none");
+}
+
+// What they give is brought in by somebody else; and there are young ones
+void herdOfOnesOwn() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    const uint8_t me = c.client.id();
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (found && !showHomestead(lands, *sim.world, found->first, found->second, true)) found.reset();
+        if (found)
+            for (Beast& b : *lands.beasts(found->first.cellX, found->first.cellZ)) b.fed = 60.0f, b.grown = b.spec().seconds - 40.0f, b.born = -1e9;
+    });
+    if (!found) return check(false, "there is an island to live on");
+    const Island island = found->first;
+    const auto land = [&] { return server.homesteads().front(); };
+    const Homestead start = land();
+    const Built *run = start.first("hen-run"), *field = start.first("paddock");
+    if (!run || !field) return check(false, "there is room for both pens");
+    SessionConfig config = server.config();
+    const uint8_t eggs = itemType("egg-basket"), wheat = itemType("wheat-sheaf");
+    PlayerControls order;
+
+    // --- Somebody to look after them
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+        lands.stock(island.cellX, island.cellZ, "wheat-sheaf", 20);
+        lands.welcome(island.cellX, island.cellZ, SettlerTrade::Herder);
+    });
+    server.movePlayer(me, land().pieces[2].position + glm::vec3(0.0f, 0.8f, 0.0f), uint16_t{0});
+    for (int i = 0; i < 400; ++i) {
+        bool ready = false;
+        server.modifyLand([&](Homesteads& lands, SimulationWorld&) { ready = lands.charted(island.cellX, island.cellZ); });
+        if (ready) break;
+        server.hurry(0.5), std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    config = server.config();
+    config.setHours(server.time(), 8.0);
+    config.clockPaused = true;
+    server.setConfig(config);
+    const auto things = [&] { return land().stocked(eggs) + land().stocked(itemType("milk-churn")) + land().stocked(itemType("wool-bale")); };
+    const int had = things(), feed = land().stocked(wheat);
+    bool fed = false;
+    for (double t = 0.0; t < 900.0 && !(fed && things() > had + 2); t += 5.0) {
+        server.hurry(5.0), c.look(0.03);
+        if (static_cast<int>(t) % 50 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(15)); // time to think
+        fed = fed || land().stocked(wheat) < feed;
+    }
+    std::printf("  a herder has brought in %d things, and fed %d sheaves\n", things() - had, feed - land().stocked(wheat));
+    check(fed, "a herder feeds them");
+    check(things() > had + 2, "and brings in what they give");
+
+    // --- Young ones
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.stock(island.cellX, island.cellZ, "wheat-sheaf", 100); });
+    server.movePlayer(me, inPen(*run, {1.55f, 0.2f, 1.0f}), uint16_t{0});
+    c.look(0.5);
+    order.order = orderFor(Order::SellBeast, 0);
+    const Homestead full = land();
+    for (int i = 0; i < 2; ++i) order.extra = beastsIn(full, run->id)[static_cast<size_t>(i)]->id, c.look(0.5, order);
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) {
+        for (int i = 0; i < 2; ++i) lands.keep(island.cellX, island.cellZ, run->id, "hen", 0.0f, 1.0f, 90);
+    });
+    check(beastsIn(land(), run->id).size() == 4, "two that are fond of them");
+    size_t most = 0;
+    for (double t = 0.0; t < 1600.0 && most < 5; t += 10.0) {
+        server.hurry(10.0), c.look(0.03);
+        most = std::max(most, beastsIn(land(), run->id).size());
+    }
+    check(most == 5 && land().beasts.back().young(server.time()), "have a young one before long");
+
+    // --- The pen is taken down
+    server.movePlayer(me, land().pieces.front().position + glm::vec3(0.0f, 0.7f, 0.0f), uint16_t{0});
+    c.look(0.8);
+    order.order = orderFor(Order::TakeDown, 0), order.extra = run->id;
+    c.look(0.8, order);
+    check(!land().find(run->id) && beastsIn(land(), run->id).empty() && !land().beasts.empty(), "who lived in it goes with it");
+}
+
+void petsAtHeel() {
+    for (const auto& [id, type] : petTypes()) check(std::ranges::contains(itemTypes(), id, &ItemType::id) && itemTypes()[itemType(id)].pet == &type && !itemTypes()[itemType(id)].goods() && !storable(itemType(id)), id + " is nobody's merchandise");
+    Company c(shipType("galleon"));
+    GameServer& server = *c.server;
+    const uint8_t me = c.client.id();
+    std::optional<std::pair<Island, Landing>> found;
+    server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+        found = nearestLanding(*sim.world, {0.0f, 0.0f});
+        if (found) lands.settle(found->first, found->second.office, found->second.yaw);
+    });
+    if (!found) return check(false, "there is an island");
+    const Landing& at = found->second;
+    const glm::vec2 along{at.sea.y, -at.sea.x}, yard = at.office + at.sea * 12.0f;
+    const auto ground = [&](glm::vec2 p, float up) { return glm::vec3(p.x, c.client.world()->height(p) + up, p.y); };
+    server.movePlayer(me, ground(yard, 0.3f), uint16_t{0});
+    c.look(0.8);
+    uint16_t dog = 0, cat = 0;
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) {
+        if (const ItemState* i = a.spawn(itemType("pet-golden-dog"), ground(yard + along * 1.4f, 0.1f), 0, 7)) dog = i->id;
+        if (const ItemState* i = a.spawn(itemType("pet-grey-cat"), ground(yard - along * 6.0f, 0.1f), 0, 9)) cat = i->id;
+    });
+    const auto pet = [&](uint16_t id) { const auto& items = server.adventure().items; const auto it = std::ranges::find(items, id, &ItemState::id); return it == items.end() ? ItemState{} : *it; };
+    c.look(0.6);
+    PlayerControls order;
+    order.order = orderFor(Order::CallPet, 0), order.extra = dog;
+    c.look(0.4, order);
+    check(pet(dog).follows == me && pet(cat).follows == 0, "the dog comes along, the cat has not been asked");
+    check(c.client.item(dog) && c.client.item(dog)->follows == me && itemName(c.client.item(dog)->type, 7) == petName(7), "the client knows");
+    const auto behind = [&](uint16_t id) { return glm::length(glm::vec2(pet(id).position.x - c.client.predicted().position.x, pet(id).position.z - c.client.predicted().position.z)); };
+    PlayerControls walk;
+    walk.move = {0.0f, 1.0f};
+    float farthest = 0.0f;
+    for (int i = 0; i < 8; ++i) c.look(0.5, walk), farthest = std::max(farthest, behind(dog));
+    c.look(1.5);
+    std::printf("  %.1f m behind at the most, %.1f m when they stop\n", d(farthest), d(behind(dog)));
+    check(farthest < 7.0f && behind(dog) < 2.6f, "it keeps up, and stops with them");
+    const glm::vec3 catAt = pet(cat).position;
+    check(glm::length(catAt - ground(yard - along * 6.0f, 0.0f)) < 0.6f, "the cat is where it was");
+    order.extra = dog;
+    c.look(0.4, order);
+    check(pet(dog).follows == 0, "it stays when it is told to");
+    c.look(0.4, order);
+
+    // Aboard with them, however they got there
+    const BoatState ship = c.client.boats().front();
+    const glm::vec3 deck = ship.spec().spawns.front();
+    server.movePlayer(me, deck, ship.id);
+    c.look(3.5);
+    check(pet(dog).boat == ship.id && glm::length(pet(dog).position - c.client.predicted().position) < 4.0f, "it is aboard a moment after them");
+    check(pet(cat).boat == 0 && pet(cat).id == cat, "and the cat ashore");
+
+    // In somebody's arms: set down gently
+    server.movePlayer(me, catAt + glm::vec3(0.0f, 0.2f, 1.2f), uint16_t{0});
+    c.look(0.8);
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.hand(me, itemType("pet-tuxedo-cat"), 11); });
+    c.look(0.4);
+    check(c.client.predicted().carrying == itemType("pet-tuxedo-cat") + 1, "a cat in their arms");
+    PlayerControls act;
+    act.act = true;
+    c.look(0.1, act), c.look(0.9);
+    const auto& items = server.adventure().items;
+    const auto tuxedo = std::ranges::find(items, itemType("pet-tuxedo-cat"), &ItemState::type);
+    check(tuxedo != items.end() && !tuxedo->holder && glm::length(tuxedo->position - c.client.predicted().position) < 1.6f, "nobody throws a cat");
+
+    // Whatever else there is lying about, nobody loses a pet to it
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { for (int i = 0; i < 90; ++i) a.spawn(itemType("timber"), ground(yard + along * (0.2f * static_cast<float>(i)), 0.4f)); });
+    c.look(0.3);
+    check(pet(dog).id && pet(cat).id, "they are not cleared away");
+
+    // A dog has a nose
+    ItemState nose = pet(dog);
+    nose.boat = 0, nose.position = {10.0f, 2.0f, 10.0f};
+    const std::array hunts{Hunt{.id = 1, .spot = {22.0f, 10.0f}}, Hunt{.id = 2, .spot = {90.0f, 10.0f}}};
+    ItemState purring = nose;
+    purring.type = itemType("pet-grey-cat");
+    check(sniffedOut(nose, hunts) == glm::vec2(22.0f, 10.0f) && !sniffedOut(nose, std::span(hunts).subspan(1)) && !sniffedOut(purring, hunts), "a dog smells treasure that is near, a cat does not care");
+
+    const WorldSave save = server.save();
+    WorldSave loaded;
+    check(decodeWorldSave(encodeWorldSave(save), loaded) == LoadResult::Loaded && std::ranges::any_of(loaded.adventure.state.items, [&](const ItemState& i) { return i.id == dog && i.worth == 7; }), "they are there again tomorrow");
+}
+
 void ownVillagers() {
     { // Where they are follows from the errand
         Settler s{.id = kFirstSettler, .now = {.chore = Chore::Stroll, .start = 10.0, .way = {{0, 0, 0}, {3, 0, 0}, {3, 0, 4}}, .pace = 1.0f, .stay = 5.0f, .yaw = 1.0f}};
@@ -9331,7 +9675,7 @@ void homesteadTrade() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"crew_galley", crewGalley}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"crew_galley", crewGalley}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

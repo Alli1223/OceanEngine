@@ -16,7 +16,7 @@ namespace ocean {
 namespace {
 constexpr float kGravity = 9.81f;
 
-BodyShape shapeOf(const ItemType& type, float fall, float dt) { return {type.radius, type.height, 0.06f + 1.5f * std::max(fall, 0.0f) * dt}; }
+BodyShape shapeOf(const ItemType& type, float fall, float dt) { return {type.radius, type.height, (type.pet ? 0.34f : 0.06f) + 1.5f * std::max(fall, 0.0f) * dt}; }
 
 void rub(glm::vec3& v, float amount) { // friction along the ground
     const float speed = glm::length(glm::vec2(v.x, v.z));

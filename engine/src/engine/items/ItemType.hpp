@@ -46,6 +46,8 @@ struct WagonType {
 inline constexpr size_t kMostLoad = 24; // in any of them
 const std::vector<std::pair<std::string, WagonType>>& wagonTypes(); // by the id of their item
 
+struct PetType; // Pet.hpp
+
 struct ItemType {
     std::string id;
     std::string name; // with its article, as in "pick up a ..."
@@ -63,6 +65,7 @@ struct ItemType {
     bool fragile = false;  // knocks cost money
     bool special = false;  // a parcel only friends are trusted with (Reputation.hpp)
     const WagonType* wagon = nullptr; // wheeled along instead of carried: goods and chests go into it (ItemState::load)
+    const PetType* pet = nullptr;     // it walks by itself
     bool food = false;     // villagers can live on it, if there is no meal
     float meal = 0.0f;     // cooked, and ready to eat (Order::Eat): seconds that it lasts, for everybody near
     int piece = -1;        // furniture: the row in kPieces

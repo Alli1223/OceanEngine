@@ -1,3 +1,4 @@
+#include "engine/items/Pet.hpp"
 #include "engine/items/ItemView.hpp"
 
 #include "engine/boats/Damage.hpp"
@@ -47,6 +48,7 @@ void ItemView::clear() {
     for (auto& list : m_instances) list.clear();
     m_casters.fill(~size_t{0});
     m_lights.clear();
+    m_animals.clear();
     m_swinging.clear();
     m_people.end();
     m_people.begin();
@@ -214,6 +216,7 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
     m_fishing.begin();
     const FishingView::Add draw = [&](PropKind kind, glm::vec3 at, const glm::quat& q, glm::vec4 params, float scale) { add(kind, at, q, params, scale); };
     const auto lean = [&](glm::vec2 p) { return glm::rotation(kY, sim.world->normal(p)); };
+    love(adventure, time);
     for (const ItemState& item : adventure.items) {
         if (item.holder && std::ranges::any_of(people, [&](const Person& p) { return p.id == item.holder; })) continue; // drawn with them
         const BoatState* boat = item.boat ? findBoat(boats, item.boat) : nullptr;
@@ -223,6 +226,10 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         if (item.spec().isFish()) {
             const float length = fishLength(item.spec().fishKind(), fishWeight(item.worth));
             addFish(item.spec(), item.worth, p + glm::vec3(0.0f, 0.07f * length, 0.0f), base * turn(item.yaw, kY) * turn(fishLies(item.spec().fishKind()), {0, 0, 1}), 1.0f, time);
+            continue;
+        }
+        if (item.spec().pet) {
+            pet(item, {p, boat ? base : glm::quat(1, 0, 0, 0)}, adventure.hunts, eye.position, time, dt);
             continue;
         }
         if (item.spec().wagon) {
@@ -408,6 +415,12 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         addFish(held->spec(), held->worth, at + q * (own ? glm::vec3(0.0f, -0.34f - 0.05f * length, 0.62f + 0.12f * length) : glm::vec3(0.0f, 1.02f * size, 0.30f * size + 0.07f * length)), q * turn(glm::half_pi<float>(), kY) * turn(own ? 0.35f : 0.12f, {0, 0, 1}), 0.6f, time);
     } else if (held && held->spec().wagon) {
         wagon(*held, wagonPose(p, boats, sim));
+    } else if (held && held->spec().pet) { // looking out over their arm
+        const PetType& type = *held->spec().pet;
+        const glm::quat r = q * turn(own ? 0.75f : 0.35f, kY);
+        const glm::vec3 lap = at + q * (own ? glm::vec3(-0.05f, type.dog ? -0.86f : -0.66f, 0.62f) : glm::vec3(0.0f, (type.dog ? 0.80f : 0.92f) * size, 0.27f * size));
+        const float wag = (type.dog ? 0.5f : 0.25f) * static_cast<float>(std::sin(std::fmod(time, 600.0) * (type.dog ? 11.0 : 1.8)));
+        add(type.sits, lap, r), add(type.tail, lap + r * type.tailSitting, r * turn(wag, kY) * turn(-1.6f, kX));
     } else if (held) {
         if (person.placing) return;
         const float half = 0.5f * held->spec().height;

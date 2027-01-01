@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/items/AnimalVoice.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/boats/Boat.hpp"
 #include "engine/core/Hash.hpp"
@@ -66,6 +67,7 @@ struct SoundScene {
     glm::vec2 windDirection{1.0f, 0.0f};
     Lightning lightning;
     float night = 0.0f; // 0..1
+    std::span<const NearAnimal> animals = {}; // in their pens, and pets
     std::optional<glm::vec3> music; // the gramophone of a festival nearby
 
     // --- Worked out by the Soundscape, for the layers to share

@@ -22,6 +22,7 @@
 namespace ocean {
 
 struct HarbourPlan;
+struct PenType;
 
 enum class BuildGroup : uint8_t { Harbour, Homes, Workshops, Farm, Paths, Garden, Lights, Furniture, Count };
 const char* buildGroupName(BuildGroup group);
@@ -70,6 +71,7 @@ struct Buildable {
     int piece = -1;       // furniture: the row in kPieces
     const HouseType* house = nullptr;
     const HarbourPlan* plan = nullptr; // many pieces at once; never stands there itself (HarbourPlan.hpp)
+    const PenType* pen = nullptr;      // animals live in it (Livestock.hpp)
 
     bool furniture() const { return piece >= 0; }
 };

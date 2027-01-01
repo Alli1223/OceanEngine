@@ -255,7 +255,7 @@ void CrewMind::feel(Hand& h, Mind& m, const Around& around, float dt) {
     learn(h, m, around, dt);
     m.hunger = std::min(m.hunger + dt * who.appetite / kHungerSeconds, 1.0f);
     const bool resting = h.task == CrewTask::Relax || h.doing == CrewDoing::Sleeping;
-    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge();
+    const float wants = who.cheer + (m.hunger < 0.35f ? 0.12f : m.hunger > 0.9f ? -0.45f : m.hunger > kHungry ? -0.12f : 0.0f) + (resting ? 0.10f : 0.0f) + companyOf(h) - grudge() + (std::ranges::any_of(around.adventure.state().items, [&](const ItemState& i) { return i.spec().pet && i.boat == around.ship; }) ? 0.08f : 0.0f); // a pet aboard
     m.mood += (std::clamp(wants, 0.0f, 1.0f) - m.mood) * (1.0f - std::exp(-dt / 150.0f));
     if (m.good > 600.0f && h.strikes > 0) --h.strikes, m.good = 0.0f; // forgiven and forgotten
     if (h.mischief != Mischief::None) {

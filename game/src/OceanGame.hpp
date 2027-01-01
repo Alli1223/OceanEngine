@@ -15,6 +15,7 @@
 #include "CrewPanel.hpp"
 #include "EstatePanel.hpp"
 #include "OfficePanel.hpp"
+#include "LivestockPanel.hpp"
 #include "SeedPanel.hpp"
 #include "CraftPanel.hpp"
 #include "VillagerPanel.hpp"
@@ -239,6 +240,7 @@ private:
     EstatePanel m_estate;
     OfficePanel m_office;
     SeedPanel m_seeds;
+    LivestockPanel m_livestock;
     CraftPanel m_craft;
     VillagerPanel m_villager;
     void settlers();
@@ -248,6 +250,7 @@ private:
     int m_landWait = 0;
     glm::vec2 m_showField{0.0f};
     std::optional<ocean::Workplace> m_showBench;
+    std::optional<ocean::Built> m_showPen;
     uint8_t m_showWho = 0;
     std::optional<LandOrder> m_landOrder; // what goes with m_order
     WeaponSight m_sight;

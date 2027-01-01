@@ -332,4 +332,23 @@ void meshSheep(MeshBuilder&);
 void meshFirefly(MeshBuilder&);
 void meshHen(MeshBuilder&);
 
+// Livestock.cpp: of one's own island. Heads are apart, for they graze: their neck begins at 0
+void meshGoat(MeshBuilder&);
+void meshGoatHead(MeshBuilder&);
+void meshCow(MeshBuilder&);
+void meshCowHead(MeshBuilder&);
+void meshOwnSheep(MeshBuilder&, bool woolly);
+void meshOwnSheepHead(MeshBuilder&);
+void meshEgg(MeshBuilder&);
+void meshHenRun(MeshBuilder&);
+void meshPaddock(MeshBuilder&);
+void meshEggBasket(MeshBuilder&);
+void meshMilkChurn(MeshBuilder&);
+void meshPancakes(MeshBuilder&);
+void meshOmelette(MeshBuilder&);
+void meshHeart(MeshBuilder&);
+void meshHayHeap(MeshBuilder&);
+// Pets.cpp. which: of petTypes(); pose: standing, sitting, lying, and the tail by itself
+void meshPet(MeshBuilder&, int which, int pose);
+
 } // namespace ocean

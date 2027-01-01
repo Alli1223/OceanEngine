@@ -49,6 +49,9 @@ const std::vector<Recipe>& recipes() {
         {.id = "pumpkin-pies", .name = "pumpkin pies", .about = "There is always a slice missing.", .bench = B::Stove, .takes = {{"flour-sack", 1}, {"pumpkin-crate", 1}}, .gives = "pie-tray", .seconds = 65.0f},
         {.id = "fire-stew", .name = "fire stew", .about = "Keeps you warm for a week.", .bench = B::Stove, .takes = {{"pepper-crate", 1}, {"fish-barrel", 1}}, .gives = "fire-stew", .seconds = 75.0f},
         {.id = "honey-cakes", .name = "honey cakes", .about = "Merchants come a long way for these.", .bench = B::Stove, .takes = {{"flour-sack", 1}, {"honey-crate", 1}}, .gives = "honey-cakes", .seconds = 80.0f},
+        {.id = "omelette", .name = "an omelette", .about = "Six eggs, or seven. Nobody counts.", .bench = B::Stove, .takes = {{"egg-basket", 1}, {"tomato-crate", 1}}, .gives = "omelette", .seconds = 40.0f},
+        {.id = "pancakes", .name = "pancakes", .about = "The first one never works. The others vanish.", .bench = B::Stove, .takes = {{"flour-sack", 1}, {"egg-basket", 1}, {"milk-churn", 1}}, .gives = "pancakes", .seconds = 60.0f},
+        {.id = "cheese", .name = "cheese", .about = "Milk, salt and a great deal of patience.", .bench = B::Stove, .takes = {{"milk-churn", 1}}, .gives = "cheese-box", .seconds = 90.0f},
         // Out of wood
         {.id = "planks", .name = "planks", .about = "Straight ones, mostly.", .bench = B::Saw, .takes = {{"timber", 2}}, .gives = "planks", .seconds = 40.0f},
         {.id = "chair", .name = "a chair", .about = "Four legs, all of them the same length.", .bench = B::Saw, .takes = {{"planks", 1}}, .gives = "chair", .seconds = 45.0f},

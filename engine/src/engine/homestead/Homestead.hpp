@@ -2,6 +2,7 @@
 
 #include "engine/homestead/Buildable.hpp"
 #include "engine/homestead/Crop.hpp"
+#include "engine/homestead/Livestock.hpp"
 #include "engine/homestead/Recipe.hpp"
 #include "engine/homestead/Settler.hpp"
 #include "engine/world/WorldEdits.hpp"
@@ -65,6 +66,7 @@ struct Homestead {
     uint32_t built = 0; // the revision at which `pieces` was last changed
     std::vector<Built> pieces; // the land office, the yard and its board come first
     std::vector<Plot> plots; // the fields something grows in
+    std::vector<Beast> beasts; // the animals in the pens
     std::vector<StockLine> stock; // in the order of the types; also what there is none of, if there is a rule for it
     uint32_t earned = 0, spent = 0; // by trading, since the claim
     std::vector<Job> jobs;         // to be made at the workshops, in the order they were asked for
@@ -76,6 +78,7 @@ struct Homestead {
     const Built* find(uint16_t id) const;
     const Built* first(std::string_view buildable) const;
     const Plot* plot(uint16_t piece) const; // null: nothing grows there
+    const Beast* beast(uint16_t id) const;
     const Settler* settler(uint8_t id) const;
 };
 const Homestead* homesteadAt(std::span<const Homestead> all, int cellX, int cellZ);

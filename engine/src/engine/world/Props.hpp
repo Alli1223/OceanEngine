@@ -90,6 +90,15 @@ enum class PropKind : uint16_t {
     StoneOffice, StoneOfficeInside, WhiteOffice, WhiteOfficeInside, PaperOffice, PaperOfficeInside, TimberLodge, TimberLodgeInside, StoneHall, StoneHallInside, WhiteVilla, WhiteVillaInside, TiledHouse, TiledHouseInside, GreatLodge, GreatLodgeInside, StoneManor, StoneManorInside, GrandVilla, GrandVillaInside, TiledHall, TiledHallInside,
     // What is made there (homestead/Recipe.hpp), and the bench for boards
     FlourSack, BreadBasket, PieTray, StewPot, FireStewPot, HoneyCakes, PlankStack, ToolCrate, ClothesCrate, SawBench,
+    // Its animals (homestead/Livestock.hpp), their pens and what comes of them
+    Goat, GoatHead, Cow, CowHead, SheepWoolly, SheepShorn, SheepHead, Egg, HenRun, Paddock, EggBasket, MilkChurn, PancakePlate, OmelettePan, Heart, HayHeap,
+    // Pets (items/Pet.hpp)
+    GingerCat, GingerCatSits, GingerCatLies, GingerCatTail,
+    TuxedoCat, TuxedoCatSits, TuxedoCatLies, TuxedoCatTail,
+    GreyCat, GreyCatSits, GreyCatLies, GreyCatTail,
+    GoldenDog, GoldenDogSits, GoldenDogLies, GoldenDogTail,
+    SpottedDog, SpottedDogSits, SpottedDogLies, SpottedDogTail,
+    BlackDog, BlackDogSits, BlackDogLies, BlackDogTail,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one
