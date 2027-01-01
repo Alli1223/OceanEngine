@@ -55,13 +55,24 @@ bool GameServer::start(uint16_t port, bool anyFree) {
         return false;
     }
     m_choosing = m_config.chooseShip;
+    m_adventure.setDesigning(m_config.designing);
     buildWorld();
+    if (m_startDesign) {
+        m_flagDesign = m_boats.front().design = m_adventure.addDesign(*m_startDesign);
+        m_flagType = m_startDesign->type;
+    }
     if (m_saved) unpack(*std::exchange(m_saved, std::nullopt));
     // Clients who were here before a restart may still have revision 1 of the last server.
     m_revision = firstRevision(m_encodedConfig);
     m_thread = std::jthread([this](std::stop_token stop) { run(stop); });
     log::info("Server: listening on port {}", m_socket.port());
     return true;
+}
+
+void GameServer::setDesign(ShipDesign design) {
+    m_config.ship = design.type;
+    m_config.chooseShip = false;
+    m_startDesign = std::move(design);
 }
 
 bool GameServer::resume(WorldSave save) {
@@ -99,7 +110,7 @@ void GameServer::unpack(WorldSave save) {
     provideTenders(m_tenders + save.adventure.state.yard.boats);
     if (same)
         for (BoatState& boat : m_boats) {
-            const auto before = std::ranges::find_if(save.boats, [&](const BoatState& b) { return b.spec().family == boat.spec().family; });
+            const auto before = std::ranges::find_if(save.boats, [&](const BoatState& b) { return b.spec().family == boat.spec().family && (!b.design || &b == &save.boats.front()); });
             if (before == save.boats.end()) continue;
             if (boat.spec().tender) continue;
             now[before->id] = boat.id;
@@ -123,6 +134,17 @@ void GameServer::unpack(WorldSave save) {
                 moved.push_back(boat.id);
             }
         }
+    if (same) { // the ships that players have brought
+        for (const BoatState& before : save.boats) {
+            if (!before.design || before.spec().tender || now.contains(before.id) || m_boats.size() >= kMaxBoats) continue;
+            BoatState ship = before;
+            ship.id = nextShip();
+            now[before.id] = ship.id;
+            m_sim->prefetch(ship.position, true);
+            addShip(std::move(ship));
+        }
+        m_flagDesign = m_boats.front().design, m_flagType = m_boats.front().type;
+    }
     if (same) { // the rowing boats, in their order
         auto before = save.boats.begin();
         const auto known = [&](uint16_t& id) {
@@ -174,6 +196,7 @@ void GameServer::unpack(WorldSave save) {
             for (const Loaded& l : item.load) homeless.push_back(l.type);
         }
     m_adventure.restore(save.adventure, same);
+    m_adventure.forgetDesigns(m_boats);
     if (!same) save.crew.gone.clear();
     m_crew.restore(std::move(save.crew));
     for (const uint8_t type : homeless) m_adventure.stow(type); // only takes furniture
@@ -339,9 +362,12 @@ void GameServer::launchBoats() {
         BoatState boat = spawnBoat(type, m_boats.size());
         boat.id = static_cast<uint16_t>(m_boats.size() + 1);
         if (m_config.docked && m_boats.empty()) dock(boat);
+        if (m_boats.empty()) boat.design = m_flagDesign;
         m_sim->prefetch(boat.position, true);
         m_boats.push_back(boat);
     }
+    m_adventure.forgetDesigns(m_boats);
+    for (auto& [address, client] : m_clients) client.berth = 0, client.brought.clear();
     // As many rowing boats as she has davits for, or one that she tows
     m_tenders = std::max<size_t>(m_boats.front().spec().davits.size(), 1);
     provideTenders(m_tenders + m_adventure.state().yard.boats);
@@ -350,15 +376,25 @@ void GameServer::launchBoats() {
     m_crew.forgetShip();
 }
 
+uint16_t GameServer::nextShip() const {
+    uint16_t id = 0;
+    for (const BoatState& b : m_boats)
+        if (!isPierBoat(b.id)) id = std::max(id, b.id);
+    return ++id < kFirstPierBoat ? id : [&] { // after many have come and gone
+        for (id = 1; findBoat(m_boats, id);) ++id;
+        return id;
+    }();
+}
+
+void GameServer::addShip(BoatState ship) { m_boats.insert(std::ranges::find_if(m_boats, [](const BoatState& b) { return b.spec().tender; }), std::move(ship)); }
+
 // Until the flagship has so many rowing boats of her own
 void GameServer::provideTenders(size_t count) {
     auto own = static_cast<size_t>(std::ranges::count_if(m_boats, [](const BoatState& b) { return b.spec().tender && !isPierBoat(b.id); }));
     for (; own < count && m_boats.size() < kMaxBoats; ++own) {
         BoatState tender;
         tender.type = tenderType();
-        for (const BoatState& b : m_boats)
-            if (!isPierBoat(b.id)) tender.id = std::max(tender.id, b.id);
-        ++tender.id;
+        tender.id = nextShip();
         tender.home = m_boats.front().id;
         // The crew's own come before those of the piers
         const auto at = m_boats.insert(std::ranges::find_if(m_boats, [](const BoatState& b) { return isPierBoat(b.id); }), tender);
@@ -402,6 +438,16 @@ void GameServer::stepPierBoats() {
     }
 }
 
+namespace {
+void layAtAnchor(BoatState& boat, float yaw, const WorldGenerator& world) {
+    boat.rotation = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+    const glm::vec3 hawse = boat.toWorld(boat.spec().hawse);
+    boat.anchor = {hawse.x, world.height(glm::vec2(hawse.x, hawse.z)), hawse.z};
+    boat.cable = hawse.y - boat.anchor.y + 1.5f;
+    boat.holding = true;
+}
+}
+
 // At anchor off the home island: out from the village dock, or off the sheltered shore.
 // berth: 0 = right there, higher = further along the shore.
 BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
@@ -416,32 +462,49 @@ BoatState GameServer::spawnBoat(uint16_t type, size_t berth) const {
     const auto longer = [](uint16_t t) { return 1.25f * std::max(boatModel(t).halfLength - 17.0f, 0.0f); };
     const float aside = berth > 0 ? longer(type) + longer(m_boats.empty() ? m_config.ship : m_boats.front().type) : 0.0f;
     const glm::vec2 from = (island.village ? island.bay : island.center) + glm::vec2(-out.y, out.x) * (42.0f * place + aside);
-    const float room = boatModel(type).halfLength + 16.5f, deep = std::min(boatModel(type).lowest - 3.6f, -5.0f);
     glm::vec2 spot = from;
-    std::vector<Solid> obstacles;
     for (float r = 0.0f; r < 900.0f; r += 4.0f) {
         spot = from + out * r;
-        float shallowest = -100.0f;
-        for (int i = 0; i < 12; ++i) {
-            const float a = static_cast<float>(i) / 12.0f * glm::two_pi<float>();
-            shallowest = std::max({shallowest, world.height(spot), world.height(spot + glm::vec2(std::cos(a), std::sin(a)) * room)});
-        }
-        if (shallowest > deep) continue;
-        m_sim->colliders->prefetch(spot, true); // docks and moored boats
-        obstacles.clear();
-        m_sim->colliders->gather(spot, room, obstacles);
-        const bool passing = std::ranges::any_of(m_traders.ships(), [&](const BoatState& o) { return glm::length(glm::vec2(o.position.x, o.position.z) - spot) < room + boatModel(o.type).halfLength; });
-        if (!passing && std::ranges::none_of(obstacles, [](const Solid& s) { return s.top() > -2.0f; })) break;
+        if (clearAt(spot, type)) break;
     }
     boat.position = {spot.x, 0.0f, spot.y};
     // Broadside to the land, so everybody sees the island on joining.
-    const float yaw = std::atan2(-out.y, out.x);
-    boat.rotation = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
-    const glm::vec3 hawse = boat.toWorld(boat.spec().hawse);
-    boat.anchor = {hawse.x, world.height(glm::vec2(hawse.x, hawse.z)), hawse.z};
-    boat.cable = hawse.y - boat.anchor.y + 1.5f;
-    boat.holding = true;
+    layAtAnchor(boat, std::atan2(-out.y, out.x), world);
     return boat;
+}
+
+bool GameServer::clearAt(glm::vec2 spot, uint16_t type) const {
+    const WorldGenerator& world = *m_sim->world;
+    const float room = boatModel(type).halfLength + 16.5f, deep = std::min(boatModel(type).lowest - 3.6f, -5.0f);
+    float shallowest = world.height(spot);
+    for (int i = 0; i < 12 && shallowest <= deep; ++i) {
+        const float a = static_cast<float>(i) / 12.0f * glm::two_pi<float>();
+        shallowest = std::max(shallowest, world.height(spot + glm::vec2(std::cos(a), std::sin(a)) * room));
+    }
+    if (shallowest > deep) return false;
+    if (std::ranges::any_of(m_traders.ships(), [&](const BoatState& o) { return glm::length(glm::vec2(o.position.x, o.position.z) - spot) < room + boatModel(o.type).halfLength; })) return false;
+    m_sim->colliders->prefetch(spot, true); // docks and moored boats
+    std::vector<Solid> obstacles;
+    m_sim->colliders->gather(spot, room, obstacles);
+    return std::ranges::none_of(obstacles, [](const Solid& s) { return s.top() > -2.0f; });
+}
+
+// As near to the flagship as there is room.
+std::optional<BoatState> GameServer::berthBeside(uint16_t type) const {
+    const BoatState& flag = m_boats.front();
+    const float half = boatModel(type).halfLength, heading = flag.heading();
+    for (float r = boatModel(flag.type).halfLength + half + 10.0f; r < 1100.0f; r += 20.0f)
+        for (int i = 0; i < 16; ++i) { // abeam of her first
+            const float a = heading + (0.5f + static_cast<float>(i) / 8.0f) * glm::pi<float>();
+            const glm::vec2 spot = glm::vec2(flag.position.x, flag.position.z) + r * glm::vec2(std::sin(a), std::cos(a));
+            if (std::ranges::any_of(m_boats, [&](const BoatState& o) { return glm::length(glm::vec2(o.position.x, o.position.z) - spot) < half + boatModel(o.type).halfLength + 8.0f; }) || !clearAt(spot, type)) continue;
+            BoatState boat;
+            boat.type = type;
+            boat.position = {spot.x, 0.0f, spot.y};
+            layAtAnchor(boat, heading, *m_sim->world);
+            return boat;
+        }
+    return std::nullopt;
 }
 
 // Back at her berth, as good as new. The furniture is still in its place.
@@ -450,6 +513,7 @@ void GameServer::refloat(size_t which) {
     BoatState fresh = spawnBoat(m_boats[which].type, which);
     fresh.id = m_boats[which].id;
     fresh.fitted = m_boats[which].fitted;
+    fresh.design = m_boats[which].design;
     if (m_config.docked && which == 0) dock(fresh);
     m_boats[which] = fresh;
     if (which == 0) m_crew.forgetShip();
@@ -629,6 +693,8 @@ void GameServer::receivePackets() {
             r.value(type);
             r.value(final);
             if (r.ok() && type < boatTypes().size() && m_choosing && known->id == m_chooser) chooseShip(type, final);
+        } else if (known && h.type == MessageType::Design) {
+            receiveDesign(*known, r);
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
             m_adventure.leave(known->id);
@@ -655,13 +721,93 @@ void GameServer::appointChooser() {
 
 // The one they look at is at the pier at once. Everybody starts again aboard her.
 void GameServer::chooseShip(uint16_t type, bool final) {
-    if (type != m_config.ship) {
+    if (type != m_config.ship || m_pendingConfig) {
         if (!m_pendingConfig) m_pendingConfig = m_config;
         m_pendingConfig->ship = type;
     }
     if (!final) return;
     m_choosing = false, m_chooser = 0;
+    m_flagDesign = 0;
     log::info("Server: they take the {}", boatTypes()[type].name);
+}
+
+// All parts of it arrive again and again until the answer has got through.
+void GameServer::receiveDesign(Client& c, ByteReader& r) {
+    uint16_t request = 0;
+    uint8_t part = 0, parts = 0;
+    r.value(request);
+    r.value(part);
+    r.value(parts);
+    if (!r.ok() || request == 0 || part >= parts || parts > kMaxDesignParts || r.rest().empty() || r.rest().size() > kPartSize || !c.spawned) return;
+    if (request != c.answered) {
+        if (c.upload.request != request || c.upload.parts.size() != parts) c.upload = {request, std::vector<std::vector<uint8_t>>(parts)};
+        c.upload.parts[part].assign(r.rest().begin(), r.rest().end());
+        if (std::ranges::any_of(c.upload.parts, [](const auto& p) { return p.empty(); })) return;
+        std::vector<uint8_t> all;
+        for (const auto& p : c.upload.parts) all.insert(all.end(), p.begin(), p.end());
+        c.upload = {};
+        const std::optional<ShipDesign> design = decodeDesign(all);
+        c.answer = design ? bring(c, *design) : BringResult::Unusable;
+        c.answered = request;
+    } else if (part != 0) return; // one answer for all of them
+    ByteWriter w;
+    MessageHeader h{.type = MessageType::Brought, .session = c.session};
+    serialize(w, h);
+    w.value(c.answered);
+    w.value(c.answer);
+    m_socket.send(c.address, w.data());
+}
+
+BringResult GameServer::bring(Client& c, const ShipDesign& design) {
+    if (m_config.designing) return BringResult::NotHere;
+    if (m_choosing) {
+        if (c.id != m_chooser) return BringResult::NotHere;
+        chooseShip(design.type, true);
+        m_flagDesign = m_adventure.addDesign(design), m_flagType = design.type;
+        m_boats.front().design = m_boats.front().type == design.type ? m_flagDesign : uint16_t{0};
+        return BringResult::Welcome;
+    }
+    const auto aboard = [&](uint16_t boat) { return std::ranges::any_of(m_clients, [&](const auto& e) { return e.second.state.boat == boat; }) || std::ranges::any_of(m_hands, [&](const auto& e) { return e.second.state.boat == boat; }); };
+    const auto others = [&](uint16_t boat) { return std::ranges::any_of(m_clients, [&](const auto& e) { return e.second.id != c.id && std::ranges::contains(e.second.brought, boat); }); };
+    const auto come = [&](uint16_t boat) {
+        if (!std::ranges::contains(c.brought, boat)) c.brought.push_back(boat);
+        if (c.state.boat != boat) c.berth = boat;
+        return BringResult::Welcome;
+    };
+    // Here already, perhaps since the last time they played? Then as she is now, or with what they have changed at home.
+    for (const BoatState& boat : crewShips())
+        if (boat.design && boat.type == design.type && !others(boat.id) && m_adventure.knownDesign(design.id, {&boat, 1})) {
+            m_adventure.refit(boat.design, design);
+            return come(boat.id);
+        }
+    const auto guests = [&] { return static_cast<size_t>(std::ranges::count_if(crewShips().subspan(1), [](const BoatState& b) { return b.design != 0; })); };
+    if (guests() >= kMaxBrought || m_boats.size() >= kMaxBoats) { // one of their own makes room, or one whose owner has gone
+        const auto left = std::ranges::find_if(crewShips().subspan(1), [&](const BoatState& b) { return b.design && !others(b.id) && !aboard(b.id); });
+        if (left == crewShips().end()) return BringResult::NoRoom;
+        sendAway(left->id);
+    }
+    std::optional<BoatState> ship = berthBeside(design.type);
+    if (!ship) return BringResult::NoRoom;
+    ship->id = nextShip();
+    ship->design = m_adventure.addDesign(design);
+    const uint16_t id = ship->id;
+    addShip(std::move(*ship));
+    m_adventure.fitOut(m_boats);
+    m_adventure.announce(EventKind::ShipBrought, id, c.id);
+    log::info("Server: {} brings the {}, a {}", c.name, design.name, boatTypes()[design.type].name);
+    return come(id);
+}
+
+void GameServer::sendAway(uint16_t id) {
+    for (BoatState& tender : m_boats)
+        if (tender.tow.ship == id || tender.hang.ship == id) {
+            if (isPierBoat(tender.id)) tender.tow = {}, tender.hang = {};
+            else bringHome(tender);
+        }
+    m_adventure.shipGone(id);
+    std::erase_if(m_boats, [&](const BoatState& b) { return b.id == id; });
+    for (auto& [address, client] : m_clients) std::erase(client.brought, id);
+    m_adventure.forgetDesigns(m_boats);
 }
 
 void GameServer::sendConfig(const Client& client) {
@@ -686,6 +832,13 @@ void GameServer::stepClient(Client& c) {
         placeOnBoat(c.state, m_boats.front(), static_cast<size_t>(c.id - 1));
         c.spawned = true;
     }
+    if (const BoatState* own = c.berth ? findBoat(m_boats, c.berth) : nullptr) { // they have brought her, and go aboard as soon as she is there in what they see
+        if (!m_history.empty() && findBoat(m_history.at(c.lastViewTime), c.berth)) {
+            m_adventure.leave(c.id);
+            placeOnBoat(c.state, *own, static_cast<size_t>(c.id - 1));
+            c.berth = 0;
+        }
+    } else c.berth = 0;
     // One input per step, however unevenly they arrive, so others see smooth movement.
     // What the first burst leaves in the queue becomes the buffer for the next gap.
     const size_t allowed = c.queue.size() > 20 ? 4 : c.queue.size() > 6 ? 2 : 1;
@@ -888,13 +1041,15 @@ void GameServer::step() {
         m_config = std::move(*m_pendingConfig);
         m_pendingConfig.reset();
         ++m_revision;
+        if (m_config.ship != m_flagType) m_flagDesign = 0; // somebody has taken another
+        m_adventure.setDesigning(m_config.designing);
         if (rebuild) {
             buildWorld();
         } else {
             m_encodedConfig = encodeConfig(m_config);
             m_sim->configure(m_config);
             const uint16_t ship = m_config.ship;
-            if (relaunch && m_config.fleet == (crewShips().size() > 1) && boatTypes()[m_boats.front().type].family == boatTypes()[ship].family) m_boats.front().type = ship; // only the style changes: sail on
+            if (relaunch && m_config.fleet == (std::ranges::count(crewShips(), 0, &BoatState::design) > 1) && boatTypes()[m_boats.front().type].family == boatTypes()[ship].family) m_boats.front().type = ship, m_boats.front().design = m_flagDesign; // only the style changes: sail on
             else if (relaunch) launchBoats();
         }
     }

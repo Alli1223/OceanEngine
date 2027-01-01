@@ -35,6 +35,7 @@ struct Fitting {
 struct FittedBoat {
     uint16_t boat = 0;
     uint32_t revision = 0; // goes up with every change
+    std::string title;     // of a ship that somebody has designed
     std::vector<Fitting> fittings;
 };
 

@@ -13,6 +13,9 @@ The game needs Vulkan 1.3 and a C++23 compiler:
     cmake --preset release && cmake --build --preset release
     build/release/bin/fairwinds
 
+Or `make run`, which builds what has changed and starts the game. Options go in `ARGS`:
+`make run ARGS="--host --ship royal-clipper"`.
+
 It starts with a menu: join a server, or host a game on this computer (`--host` does that
 at once). Esc opens the menu while playing. The player's name, the latest servers and
 what is chosen under Settings are kept in `~/.config/fairwinds/menu.conf`, or on Windows in
@@ -50,6 +53,26 @@ publishes the release if all of it passes:
     git tag v0.2.0 && git push origin v0.2.0
 
 A tag with a hyphen, such as `v0.2.0-beta1`, makes a pre-release.
+
+## Ships of your own
+
+"Your ships" in the title menu is where you design ships. "Design a new ship" takes you to a quiet
+bay with nothing to do but furnish her: choose which ship (the "Royal Clipper, unfurnished" has the most
+empty rooms), then press B aboard. Every piece of furniture is there, and free. In the pause menu, "Save
+your design" keeps her on this computer under a name, and can empty or furnish the whole ship at once.
+You can also save the ship of any game you are in, as she is furnished now.
+
+Bring her to any game, your own or somebody else's: in the pause menu, "Your ships", "Bring her". She
+drops anchor near the others and you go aboard; everybody sees her as you furnished her, and can sail her.
+Whoever is asked to choose the first ship finds their designs in that list as well.
+
+- Brought ships stay in the world, and are saved with it. Bring the same design again and you go back
+  aboard; if you have changed it at home since, she is refitted.
+- There is room for six in one game. After that, an empty one of your own, or of somebody who has left,
+  makes way for the next.
+- What comes with a brought ship can be moved about and put in the store, but not sold.
+- The files are in `~/.local/share/fairwinds/ships` (`%APPDATA%\Fairwinds\ships` on Windows), one `.ship`
+  for each. They can be copied and given to others.
 
 ## Saved worlds
 
@@ -108,7 +131,8 @@ Good to know:
 - While nobody is there, time stands still.
 - In a new world the first player to join chooses the ship at the pier; the others see who is
   choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
-  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon` or `great-britain` in the settings nobody is asked.
+  `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon`,
+  `great-britain`, `royal-clipper` or `royal-clipper-bare` in the settings nobody is asked.
 - The world starts at a harbour town of 50 houses. `--world size=210` makes it a village.
 - The world is made from the settings. What the crew has changed is saved: see below.
 
@@ -175,6 +199,7 @@ anchor nearby. The host can change ships in the menu.
 | `war-galleon` | the galleon with ten cannons, see [Cannons and shots](#cannons-and-shots) |
 | `junk` | Chinese junk: three battened sails, a captain's cabin behind a round door, the helm in a pavilion |
 | `great-britain` | the SS Great Britain of 1843: an iron ship 98 m long, three times the galleon, with four masts and a funnel. Four decks from end to end: ten staterooms, dining and promenade saloon, library, galley, second class, steerage, baths, engine room and holds, some 500 pieces of furniture |
+| `royal-clipper`, `royal-clipper-bare` | Royal Clipper: as long as the SS Great Britain, white with a dark blue band, five masts of square sails and three pools on the sun deck. Inside, an atrium three decks high with a glass pool floor for a ceiling, piano bar, library, observation lounge, eighteen cabins, dining room, a lounge with ports under the water, and galley. Or the same ship with empty rooms, to furnish yourself: see [Ships of your own](#ships-of-your-own) |
 
 **Rowing boats.** Each crew has one on a rope behind their ship; the SS Great Britain carries four in
 davits instead. F does all of it:
@@ -424,7 +449,7 @@ What players see is drawn by the engine's own interface, in `engine/src/engine/u
 `game/src/Widgets.hpp`. Dear ImGui is only for the debugging windows (F1).
 
 `fairwinds --show PAGE` opens one screen at once: `title`, `worlds`, `join`, `connecting`, `pause`,
-`settings`, `trade`, `deliveries`, `shop`, `store`, `chart` or `ship` (the choice of a ship).
+`settings`, `trade`, `deliveries`, `shop`, `store`, `chart`, `ship` (the choice of a ship), `ships` (your own), `shipyard` or `shipyard-store` (designing one).
 
 `crew`, `crew-talk` and `jobs` show the hired hands' screens; `creator` and `barber` the two places where players change how they look.
 

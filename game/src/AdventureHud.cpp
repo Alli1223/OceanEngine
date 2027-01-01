@@ -159,6 +159,12 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::NoMapsLeft: text = me ? "Nobody has hidden anything around here" : ""; break;
         case EventKind::Bought: text = who + (me ? " buy " : " buys ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name + ": it is in the ship's store"; break;
         case EventKind::SoldBack: text = who + (me ? " sell " : " sells ") + itemTypes()[std::min<size_t>(e.value, itemTypes().size() - 1)].name + std::format(" for {} gold", furnitureReturn(static_cast<uint8_t>(e.value))); break;
+        case EventKind::ShipBrought: {
+            const auto ship = std::ranges::find(client.ships(), e.value, &FittedBoat::boat);
+            text = who + (me ? " bring " : " brings ") + (me ? "your" : "their") + " own ship" + (ship != client.ships().end() && !ship->title.empty() ? ": " + ship->title : "");
+            break;
+        }
+        case EventKind::NotForSale: text = me ? "That came with somebody's own ship: it is not yours to sell" : ""; break;
         case EventKind::CannotAfford: text = me ? "There is not enough gold for that" : ""; break;
         case EventKind::StoreFull: text = me ? "There is no room for another in the store" : ""; break;
         case EventKind::ShipFull: text = me ? "There is no room left on this ship" : ""; break;

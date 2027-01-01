@@ -85,6 +85,27 @@ void GameClient::sendShip(double now) {
     m_socket.send(m_server, w.data());
 }
 
+void GameClient::bringShip(const ShipDesign& design) {
+    m_design = {.request = static_cast<uint16_t>(m_design.request % 0xffff + 1), .data = encodeDesign(design)};
+    m_ship.reset();
+}
+
+void GameClient::sendDesign(double now) {
+    if (!bringing() || now - m_design.sent < 0.25) return;
+    m_design.sent = now;
+    const size_t parts = (m_design.data.size() + kPartSize - 1) / kPartSize;
+    for (size_t i = 0; i < parts; ++i) {
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Design, .session = m_session};
+        serialize(w, h);
+        w.value(m_design.request);
+        w.value(static_cast<uint8_t>(i));
+        w.value(static_cast<uint8_t>(parts));
+        w.bytes(std::span(m_design.data).subspan(i * kPartSize, std::min(kPartSize, m_design.data.size() - i * kPartSize)));
+        m_socket.send(m_server, w.data());
+    }
+}
+
 void GameClient::sendHello() {
     ByteWriter w;
     MessageHeader h{.type = MessageType::Hello, .session = m_session};
@@ -175,6 +196,12 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
         if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
         else if (f.revision > known->revision) *known = std::move(f);
+    } else if (h.type == MessageType::Brought) {
+        uint16_t request = 0;
+        BringResult answer = BringResult::None;
+        r.value(request);
+        r.value(answer);
+        if (r.ok() && request == m_design.request && answer <= BringResult::NotHere) m_design.answer = answer;
     } else if (h.type == MessageType::Chart) {
         SeaChart c;
         serialize(r, c);
@@ -738,7 +765,7 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         sendHello();
         m_lastHello = t;
     }
-    if (m_status == Status::Playing) sendLook(t), sendShip(t);
+    if (m_status == Status::Playing) sendLook(t), sendShip(t), sendDesign(t);
     advanceClock(t, dt);
     if (!playing() || !m_clockSet || m_history.empty()) return;
 

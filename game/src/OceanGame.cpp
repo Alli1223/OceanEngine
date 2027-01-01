@@ -139,6 +139,7 @@ OceanGame::OceanGame(const LaunchOptions& options) : Application(makeAppDesc(opt
     m_config.chooseShip = (m_config.chooseShip && m_interactive && !scripted) || options.show == "ship"; // pictures and tests start at once
     m_firstConfig = m_config;
     if (!options.join.empty()) join(options.join);
+    else if (options.show.starts_with("shipyard")) designShip(ocean::ShipDesign{.name = "Sea Cloud", .type = static_cast<uint16_t>(std::ranges::find(ocean::shipTypes(), "royal-clipper-bare", &ocean::BoatType::id) - ocean::shipTypes().begin()), .pieces = {}});
     else if (!options.saved.empty()) {
         const auto folder = worldsFolder();
         const auto worlds = savedWorlds(folder);
@@ -159,7 +160,7 @@ void OceanGame::stopServing() {
 }
 
 // From an empty deck to a server that runs. False: m_networkMessage says why not.
-bool OceanGame::serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name) {
+bool OceanGame::serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name, const std::optional<ocean::ShipDesign>& design) {
     m_client.reset();
     m_crew.clear();
     stopServing();
@@ -169,6 +170,7 @@ bool OceanGame::serve(ocean::SessionConfig config, const std::filesystem::path& 
     config.sea.weather.previous = config.sea.weather.mode;
     config.sea.weather.changedAt = -1e9;
     auto server = std::make_unique<ocean::GameServer>(config);
+    if (design) server->setDesign(*design);
     auto keeper = path.empty() ? nullptr : std::make_unique<Keeper>(path, m_options.saveInterval, name);
     if (keeper && !keeper->load(*server, config.world.seed)) {
         m_networkMessage = "The world cannot be read from the disk.";
@@ -214,6 +216,33 @@ void OceanGame::hostWorld(const Menu::Choice& world) {
         if (!ocean::decodeWorld(save.world, config.world)) config.world.seed = save.seed; // from an older version: see GameServer::resume
     }
     if (serve(config, world.path, world.name)) connectTo({0x7f000001, m_server->port()});
+}
+
+// Nothing but a ship to furnish, lying off the home island in fair weather.
+void OceanGame::designShip(const std::optional<ocean::ShipDesign>& design) {
+    ocean::SessionConfig config = m_firstConfig;
+    config.designing = true;
+    config.chooseShip = !design;
+    config.traders = 0;
+    config.damage = false;
+    config.docked = true;
+    config.sea.weather.mode = ocean::WeatherMode::Clear;
+    config.setHours(config.startTime, 11.0);
+    config.clockPaused = true;
+    if (!m_ownConfig) m_ownConfig = m_config; // what the menu goes back to
+    const auto own = m_ownConfig;
+    if (serve(config, {}, "", design)) connectTo({0x7f000001, m_server->port()});
+    m_ownConfig = own;
+}
+
+// The ship of the crew that we are aboard of, with her furniture.
+std::pair<const ocean::BoatState*, const ocean::FittedBoat*> OceanGame::shipToSave() const {
+    if (!m_client || !m_client->playing()) return {};
+    const uint16_t aboard = m_client->predicted().boat;
+    const ocean::BoatState* boat = aboard && !ocean::isTrader(aboard) ? ocean::findBoat(m_client->boats(), aboard) : nullptr;
+    const auto ship = std::ranges::find(m_client->ships(), aboard, &ocean::FittedBoat::boat);
+    if (!boat || boat->spec().tender || ship == m_client->ships().end()) return {};
+    return {boat, &*ship};
 }
 
 void OceanGame::host() {
@@ -342,6 +371,22 @@ void OceanGame::doMenuAction(Menu::Action action) {
         openMenu(Menu::Page::Title);
         break;
     case Menu::Action::Quit: requestQuit(); break;
+    case Menu::Action::Design:
+        designShip(m_menu.design());
+        if (hosting()) closeMenu();
+        break;
+    case Menu::Action::SaveShip:
+        if (const auto [boat, ship] = shipToSave(); ship) {
+            ocean::ShipDesign design = ocean::designOf(boat->type, ship->fittings);
+            design.name = m_menu.designName();
+            m_menu.shipSaved(saveDesign(designsFolder(), std::move(design)));
+        }
+        break;
+    case Menu::Action::BringShip:
+        if (m_client && m_menu.design()) m_client->bringShip(*m_menu.design());
+        break;
+    case Menu::Action::EmptyShip: m_order = ocean::orderFor(ocean::Order::EmptyShip, 0); break;
+    case Menu::Action::FurnishShip: m_order = ocean::orderFor(ocean::Order::FurnishShip, 0); break;
     }
 }
 
@@ -372,7 +417,7 @@ void OceanGame::showAtOnce() {
     const std::string& page = m_options.show;
     if (page.empty() || page == "ship" || m_showStep > 2) return;
     using enum Menu::Page;
-    for (const auto& [name, menu] : {std::pair("title", Title), std::pair("worlds", Worlds), std::pair("join", Join), std::pair("connecting", Connecting), std::pair("pause", Pause), std::pair("settings", Settings), std::pair("creator", Look)})
+    for (const auto& [name, menu] : {std::pair("title", Title), std::pair("worlds", Worlds), std::pair("join", Join), std::pair("connecting", Connecting), std::pair("pause", Pause), std::pair("settings", Settings), std::pair("creator", Look), std::pair("ships", Ships)})
         if (page == name) {
             m_showStep = 3;
             return openMenu(menu);
@@ -380,6 +425,11 @@ void OceanGame::showAtOnce() {
     // The others only work where they belong: go there first
     if (!hosting() || !m_client || !m_client->playing() || !m_client->simulation()) return;
     if (page.starts_with("land")) return void(showLand());
+    if (page.starts_with("shipyard")) {
+        if (m_client->ships().empty()) return;
+        m_showStep = 3;
+        return page == "shipyard" ? openMenu(Menu::Page::Ships) : m_furniture.open(FurniturePanel::View::Store);
+    }
     const ocean::PlayerState& self = m_client->predicted();
     if (page == "gestures" || page == "tunes" || page.starts_with("emote")) { // "emote3": that one of emotes()
         if (m_showStep == 0) {
@@ -1950,6 +2000,14 @@ void OceanGame::onUI() {
             info.answered = m_client->configGeneration() > 0;
             info.players = static_cast<size_t>(std::ranges::count_if(m_client->others(), [](const ocean::PlayerSnapshot& p) { return !ocean::isHand(p.id); })) + 1;
         }
+        if (m_client && m_client->playing()) {
+            info.playing = true, info.designing = m_client->config().designing;
+            info.bringing = m_client->bringing(), info.brought = m_client->brought();
+            if (const auto [boat, ship] = shipToSave(); ship) {
+                info.ship = boat->spec().name, info.title = ship->title;
+                info.pieces = static_cast<size_t>(std::ranges::count_if(ship->fittings, [](const ocean::Fitting& f) { return f.spec().furniture(); }));
+            }
+        }
         if (m_server) info.hostPort = m_server->port();
         if (m_keeper) info.saved = true, info.failing = m_keeper->failing();
         PlayerSettings settings = playerSettings();
@@ -1962,7 +2020,10 @@ void OceanGame::onUI() {
         else if (m_build.creating()) {
             if (m_client->playing()) m_build.draw(ui(), *m_client, m_camera);
         } else if (m_shipPanel.isOpen()) {
-            if (const auto wish = m_shipPanel.draw(ui(), m_client->boats().front().type)) m_client->chooseShip(wish->type, wish->final);
+            if (const auto wish = m_shipPanel.draw(ui(), m_client->boats().front().type)) {
+                if (!wish->design) m_client->chooseShip(wish->type, wish->final);
+                else if (!m_client->bringing() && m_client->brought() == ocean::BringResult::None) m_client->bringShip(*wish->design);
+            }
         } else if (m_barber.isOpen() && m_client->playing()) {
             const auto result = m_barber.draw(ui(), "At the barber's");
             if (result == LookEditor::Result::Done) {

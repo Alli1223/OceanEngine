@@ -26,7 +26,7 @@
 // Boat space: +Z is the bow, +Y up, +X port (left); y = 0 is the waterline at rest.
 namespace ocean {
 
-inline constexpr size_t kMaxSails = 4;
+inline constexpr size_t kMaxSails = 5;
 inline constexpr size_t kMaxLines = 4; // mooring lines
 inline constexpr size_t kMaxLeaks = 8;
 inline constexpr size_t kMaxGuns = 12;
@@ -160,6 +160,7 @@ struct BoatType {
     std::string family;    // types that are the same ship in another style share this
     std::string id, name;
     std::string about; // for those who choose a ship
+    bool bare = false; // delivered with empty rooms; there is another that is the same ship furnished
     HullShape hull;
 
     // Handling
@@ -274,6 +275,7 @@ BoatType barge();
 BoatType junk();
 BoatType warGalleon();
 BoatType greatBritain();
+BoatType royalClipper(bool furnished = true);
 BoatType rowboat();
 // Every boat type in the game, tenders last. The index is what goes over the network.
 const std::vector<BoatType>& boatTypes();

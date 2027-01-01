@@ -37,6 +37,7 @@ public:
     // Before start(): go on where that server stopped. If its world was a different one, only the
     // gold and the furniture come along; returns whether it was the same.
     bool resume(WorldSave save);
+    void setDesign(ShipDesign design); // before start(): the first ship is this one
 
     // Thread-safe.
     WorldSave save() const; // after start()
@@ -91,6 +92,14 @@ private:
         double joined = 0.0, lookedNew = 0.0; // when; the others are told for a while
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
+        uint16_t berth = 0;  // the ship they are about to go aboard: one of their own
+        struct Upload {
+            uint16_t request = 0;
+            std::vector<std::vector<uint8_t>> parts;
+        } upload;            // the design they are sending
+        uint16_t answered = 0; // the last request
+        BringResult answer = BringResult::None;
+        std::vector<uint16_t> brought; // their ships, by number
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
@@ -104,6 +113,8 @@ private:
     void buildWorld();
     void refloat(size_t which);
     BoatState spawnBoat(uint16_t type, size_t berth) const;
+    uint16_t nextShip() const;     // a number that no ship or boat of the crew has
+    void addShip(BoatState ship); // before the rowing boats
     bool dock(BoatState& boat) const;
     void stepTraders();
     std::vector<BoatState> allShips() const; // the crew's own first
@@ -127,6 +138,11 @@ private:
     void score(const Shot& shot);
     void appointChooser();
     void chooseShip(uint16_t type, bool final);
+    void receiveDesign(Client& client, ByteReader& r);
+    BringResult bring(Client& client, const ShipDesign& design); // a ship of their own: as the first if they are to choose her, or else beside the others
+    std::optional<BoatState> berthBeside(uint16_t type) const;   // near the flagship
+    bool clearAt(glm::vec2 spot, uint16_t type) const;           // deep water, and nothing in the way
+    void sendAway(uint16_t boat);
     void sendConfig(const Client& client);
     void sendSnapshots();
     void sendLand();
@@ -156,6 +172,8 @@ private:
     uint64_t m_steps = 0; // m_tick stands still while paused
     double m_lastRefloat = -1e9;
     bool m_pauseWhenEmpty = false;
+    std::optional<ShipDesign> m_startDesign;    // until start()
+    uint16_t m_flagDesign = 0, m_flagType = 0; // BoatState::design of the first ship, and which type it is for
     bool m_choosing = false; // SessionConfig::chooseShip, and nobody has yet
     uint8_t m_chooser = 0;   // who may
     double m_waited = 0.0;   // seconds the others have been waiting for them

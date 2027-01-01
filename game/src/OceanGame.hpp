@@ -142,7 +142,9 @@ protected:
 private:
     void host();                           // as the command line says; only kept with --save-file
     void hostWorld(const Menu::Choice& world); // from the menu
-    bool serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name);
+    bool serve(ocean::SessionConfig config, const std::filesystem::path& path, const std::string& name, const std::optional<ocean::ShipDesign>& design = {});
+    void designShip(const std::optional<ocean::ShipDesign>& design); // none: a new one
+    std::pair<const ocean::BoatState*, const ocean::FittedBoat*> shipToSave() const; // nothing if we are aboard of none
     void stopServing();                    // after a last save
     void join(const std::string& address); // as a guest; looks the address up in the background
     void connectTo(const ocean::NetAddress& server);
