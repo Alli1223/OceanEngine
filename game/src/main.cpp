@@ -118,7 +118,7 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
             while (!all.empty()) {
                 const size_t comma = all.find(',');
                 const std::string one = all.substr(0, comma);
-                bool known = one == "plank" || one == "trouble" || one == "mutiny" || one == "uniform" || one == "wish";
+                bool known = one == "anybody" || one == "plank" || one == "trouble" || one == "mutiny" || one == "uniform" || one == "wish";
                 for (size_t t = 0; t < ocean::kCrewTasks; ++t) known |= one == ocean::crewTask(static_cast<ocean::CrewTask>(t)).id;
                 if (!known) return false;
                 options.hire.push_back(one);

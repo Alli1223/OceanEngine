@@ -1736,7 +1736,8 @@ void OceanGame::onUpdate(float dt) {
             if (colon != std::string::npos) m_drill = asked.substr(colon + 1);
         }
         for (const std::string& what : std::exchange(m_options.hire, {}))
-            m_server->modifyCrew([&](ocean::CrewMind& crew, double time) {
+            if (what == "anybody") hireAnybody();
+            else m_server->modifyCrew([&](ocean::CrewMind& crew, double time) {
                 const auto n = static_cast<uint32_t>(crew.book().hands.size());
                 constexpr std::array kNames{"Rook", "Hattie", "Tam", "Marlow", "Bess", "Cobb", "Una", "Salty"};
                 crew.hire({.key = n + 1, .name = kNames[n % kNames.size()], .look = ocean::Appearance::random(n * 77u + 9u)}, time, static_cast<ocean::Temper>((n * 3 + 4) % static_cast<uint32_t>(ocean::Temper::Count)));
@@ -2102,6 +2103,10 @@ void OceanGame::fillStore() {
     });
 }
 
+void OceanGame::hireAnybody() {
+    m_server->modifyCrew([](ocean::CrewMind& crew, double time) { crew.hire(ocean::anybody(crew.book(), std::random_device{}()), time); });
+}
+
 void OceanGame::drawAdventureSettings() {
     const Section section("Treasure and trade", ImGuiTreeNodeFlags_DefaultOpen);
     if (!section.open) return;
@@ -2116,6 +2121,11 @@ void OceanGame::drawAdventureSettings() {
         });
     ImGui::SameLine();
     if (ImGui::Button("500 gold")) m_server->modifyAdventure([](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.earn(500); });
+    ImGui::SameLine();
+    const bool full = m_client->crew().hands.size() >= ocean::kMostHands;
+    ImGui::BeginDisabled(full);
+    if (ImGui::Button(full ? "Crew full" : "Hire anybody")) hireAnybody();
+    ImGui::EndDisabled();
     if (ImGui::Button("One of all furniture in the store")) fillStore();
     if (ImGui::Button("Knock a hole in the ship")) holeShip(1 + static_cast<int>(m_frameNumber % 3));
     if (ImGui::Button("A chest at my feet")) handOut(static_cast<uint8_t>(m_frameNumber % 3));

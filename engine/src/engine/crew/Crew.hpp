@@ -148,6 +148,7 @@ std::array<Applicant, kApplicants> applicantsAt(const Island& island, int day);
 std::vector<Applicant> onTheBoard(const Island& island, int day, const CrewBook& book, double time);
 uint32_t demands(const CrewBook& book); // gold that ends a mutiny at once
 bool available(const Applicant& who, const CrewBook& book);
+Applicant anybody(const CrewBook& book, uint32_t dice); // tools: somebody who is not aboard yet, as they might be on any board
 int dayOf(const SimulationWorld& sim, double time);
 
 inline constexpr float kBoardReach = 3.2f;

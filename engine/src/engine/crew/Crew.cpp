@@ -212,6 +212,14 @@ std::optional<Bunk> bedOf(const BoatType& type, std::span<const Fitting> fitting
     return std::nullopt;
 }
 
+Applicant anybody(const CrewBook& book, uint32_t dice) {
+    Island nowhere;
+    nowhere.seed = dice;
+    for (int day = 0;; ++day) // more names than places in a crew: there is always one
+        for (Applicant& a : applicantsAt(nowhere, day))
+            if (available(a, book)) return std::move(a);
+}
+
 bool available(const Applicant& who, const CrewBook& book) { return !std::ranges::contains(book.gone, who.key) && std::ranges::none_of(book.hands, [&](const Hand& h) { return h.key == who.key || h.name == who.name; }); }
 
 int dayOf(const SimulationWorld& sim, double time) { return static_cast<int>(std::floor(sim.clock.hoursAt(time) / 24.0)); }

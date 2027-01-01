@@ -8720,6 +8720,18 @@ void crewBoards() {
     const auto listed = onTheBoard(home, 3, left, server.time());
     check(listed.size() == kApplicants + 1 && listed.back().name == washed.hand.name && available(listed.back(), left), "whoever is left there is on the job boards after that");
     check(listed.front().price > applicantsAt(home, 3).front().price, "and has told everybody");
+
+    // The button that hires anybody: until the crew is full, no two of one name
+    CrewBook crowd;
+    std::set<std::string> names;
+    for (uint32_t i = 0; i < kMostHands; ++i) {
+        const Applicant who = anybody(crowd, 5); // the same throw of the dice every time
+        Hand h;
+        h.key = who.key, h.name = who.name;
+        crowd.hands.push_back(h);
+        names.insert(who.name);
+    }
+    check(names.size() == kMostHands, "anybody is always somebody new");
     server.movePlayer(c.client.id(), stand, uint16_t{0});
     c.look(1.0);
     order(Order::HireHand, static_cast<uint8_t>(kApplicants));
