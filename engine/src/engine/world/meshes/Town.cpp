@@ -125,6 +125,7 @@ void meshFlowerBed(MeshBuilder& builder) { // 2 m along X, with a low border
 }
 void meshVegetables(MeshBuilder& builder) { // a kitchen garden, 3 x 2 m
     Town b(builder);
+    b.box({0, -0.23f, 0}, {1.42f, 0.25f, 0.93f}, kEarth * 0.9f, kStd); // the ground may slope
     for (int row = 0; row < 4; ++row) {
         const float z = -0.75f + 0.5f * static_cast<float>(row);
         b.sphere({0, 0.0f, z}, {1.45f, 0.16f, 0.20f}, 2, [](vec3 d) { return kEarth * (0.8f + 0.4f * d.y); }, kStd, nullptr, true);

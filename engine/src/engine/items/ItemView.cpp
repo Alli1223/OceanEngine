@@ -225,6 +225,10 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
             addFish(item.spec(), item.worth, p + glm::vec3(0.0f, 0.07f * length, 0.0f), base * turn(item.yaw, kY) * turn(fishLies(item.spec().fishKind()), {0, 0, 1}), 1.0f, time);
             continue;
         }
+        if (item.spec().wagon) {
+            wagon(item, {p, base * turn(item.yaw, kY)});
+            continue;
+        }
         add(item.spec().look(ShipStyle::Wooden), p + glm::vec3(0.0f, item.spec().mount() == Mount::Wall ? 0.5f * item.spec().extent().y : item.spec().mount() == Mount::Ceiling ? item.spec().extent().y : 0.0f, 0.0f), base * turn(item.yaw, kY));
         shine(item.spec(), p, base, false, static_cast<float>(item.id));
     }
@@ -283,12 +287,53 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
     }
 }
 
+void ItemView::wagon(const ItemState& item, const Held& at) {
+    const WagonType& type = *item.spec().wagon;
+    const auto [it, fresh] = m_wagons.try_emplace(item.id);
+    Rolling& r = it->second;
+    const glm::vec3 local = item.boat ? item.position : at.position; // a deck that moves turns no wheels
+    const glm::vec3 way = local - r.last;
+    if (!fresh && glm::length(way) < 2.0f) r.angle = std::remainder(r.angle + glm::dot(way, item.boat ? glm::vec3(std::sin(item.yaw), 0.0f, std::cos(item.yaw)) : at.rotation * glm::vec3(0, 0, 1)) / type.wheel, glm::two_pi<float>());
+    r.last = local;
+    const glm::vec4 plain{0.5f, 0.0f, 1.0f, 0.0f};
+    add(item.spec().mesh, at.position, at.rotation, plain);
+    const auto wheel = static_cast<PropKind>(static_cast<size_t>(item.spec().mesh) + 1);
+    for (int axle = 0; axle < (type.four ? 2 : 1); ++axle)
+        for (const float s : {-1.0f, 1.0f}) add(wheel, at.position + at.rotation * (type.axle(axle == 1) * glm::vec3(s, 1.0f, 1.0f)), at.rotation * turn(r.angle, kX), plain);
+    for (const glm::vec3& lamp : type.lamps) m_lights.push_back({.position = at.position + at.rotation * lamp, .radius = 9.0f, .color = {1.0f, 0.62f, 0.30f}, .intensity = type.lamps.size() > 2 ? 0.55f : 0.9f, .flicker = 0.12f, .seed = static_cast<float>(item.id) + lamp.x + lamp.z});
+    // Logs along it at the bottom, three side by side, everything else on top of them in twos
+    const float kSize = type.pack;
+    const auto fit = [](float room, float each) { return std::max(static_cast<int>(room / each), 1); };
+    const int across = fit(2.0f * type.half.x, 0.505f * kSize), rows = fit(2.0f * type.half.y, 2.0f * kSize);
+    std::vector<const Loaded*> logs, rest;
+    for (const Loaded& l : item.load) (l.spec().mesh == PropKind::TimberBundle ? logs : rest).push_back(&l);
+    float y = type.floor;
+    const auto lay = [&](const std::vector<const Loaded*>& things, int across, int along, glm::vec2 apart, float turned) {
+        const auto layer = static_cast<size_t>(across * along);
+        for (size_t from = 0; from < things.size(); from += layer) {
+            float high = 0.0f;
+            const size_t here = std::min(layer, things.size() - from);
+            for (size_t i = 0; i < here; ++i) {
+                const ItemType& type = things[from + i]->spec();
+                const glm::vec2 cell{static_cast<float>(static_cast<int>(i) % across) - 0.5f * static_cast<float>(across - 1), static_cast<float>(static_cast<int>(i) / across) - 0.5f * static_cast<float>(along - 1)};
+                add(type.mesh, at.position + at.rotation * glm::vec3(cell.x * apart.x, y, cell.y * apart.y), at.rotation * turn(turned + 0.06f * std::sin(static_cast<float>(from + i) * 2.4f), kY), plain, kSize);
+                high = std::max(high, kSize * type.height);
+            }
+            y += high;
+        }
+    };
+    lay(logs, across, rows, {0.508f * kSize, 2.05f * kSize}, glm::half_pi<float>());
+    lay(rest, fit(2.0f * type.half.x, 0.75f * kSize), fit(2.0f * type.half.y, 0.66f * kSize), {0.758f * kSize, 0.661f * kSize}, 0.0f);
+}
+
 void ItemView::inHands(const Person& person, const ItemState* held, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt) {
     const PlayerState& p = person.state;
     float& phase = m_dig[person.id];
     const BoatState* ship = p.boat ? findBoat(boats, p.boat) : nullptr;
     const bool nailing = p.acting && p.tool == Tool::Hammer && ship && leakInReach(p, *ship) >= 0;
-    phase = p.acting && p.tool == Tool::Shovel ? std::fmod(phase + dt / kDigSeconds, 1.0f) : nailing ? std::fmod(phase + dt / kNailSeconds, 1.0f) : 0.0f;
+    const bool chopping = p.acting && chops(p.tool) && !p.carrying;
+    phase = chopping ? std::fmod(phase + dt / kChopSeconds, 1.0f) : p.acting && p.tool == Tool::Shovel ? std::fmod(phase + dt / kDigSeconds, 1.0f) : nailing ? std::fmod(phase + dt / kNailSeconds, 1.0f) : 0.0f;
+    const bool pouring = p.acting && p.tool == Tool::WateringCan && !p.carrying && !p.boat;
     const float push = p.acting ? thrust(phase) : 0.0f;
 
     // Where the hands are: in front of the camera, or of the body
@@ -318,7 +363,7 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
     auto& [netDown, netTime] = m_nets.try_emplace(person.id, false, 9.0f).first->second;
     netTime += dt;
     if (const bool down = p.acting && p.tool == Tool::Net; std::exchange(netDown, down) != down && down && netTime >= kNetSeconds) netTime = 0.0f;
-    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime, .pose = person.pose}, boats, sim, own, dt).actor;
+    const Actor& body = m_people.sailor(person.id, p, person.look, {.busy = digs || nailing || chopping || pouring, .stroke = phase, .swing = swing, .held = held, .placing = person.placing, .talking = person.talking, .time = time, .sinceCast = m_fishing.sinceCast(person.id), .eating = person.eating, .net = netTime, .pose = person.pose}, boats, sim, own, dt).actor;
     if (p.under && !own && m_helmets) {
         const Bone& head = body.bones()[Joint::Head];
         add(PropKind::DivingHelmet, body.world(head.position + head.rotation * glm::vec3(0.0f, 0.15f, 0.0f)), body.rotation() * head.rotation, {0.5f, 0.0f, 1.0f, 0.0f}, 1.36f * body.scale()); // over their hair
@@ -361,6 +406,8 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         if (person.placing) return;
         const float length = fishLength(held->spec().fishKind(), fishWeight(held->worth));
         addFish(held->spec(), held->worth, at + q * (own ? glm::vec3(0.0f, -0.34f - 0.05f * length, 0.62f + 0.12f * length) : glm::vec3(0.0f, 1.02f * size, 0.30f * size + 0.07f * length)), q * turn(glm::half_pi<float>(), kY) * turn(own ? 0.35f : 0.12f, {0, 0, 1}), 0.6f, time);
+    } else if (held && held->spec().wagon) {
+        wagon(*held, wagonPose(p, boats, sim));
     } else if (held) {
         if (person.placing) return;
         const float half = 0.5f * held->spec().height;
@@ -374,6 +421,18 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
             const float t = netTime / kNetSeconds, back = glm::smoothstep(0.0f, 0.22f, t) * (1.0f - glm::smoothstep(0.24f, 0.46f, t)), down = glm::smoothstep(0.24f, 0.46f, t) * (1.0f - glm::smoothstep(0.62f, 1.0f, t));
             add(PropKind::BugNet, at + q * glm::vec3(-0.30f + 0.16f * down, -0.42f + 0.05f * back, 0.50f + 0.18f * down), q * turn(-0.16f * (1.0f - down), {0, 0, 1}) * turn(0.50f - 0.62f * back + 1.05f * down, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.92f);
         } else add(PropKind::BugNet, inFist(body, kRight), 1.05f * size);
+    } else if (chops(p.tool) && free) {
+        const PropKind look = p.tool == Tool::Axe ? PropKind::Axe : PropKind::Pickaxe;
+        if (own) { // back over the shoulder, down, and out of the wood again
+            constexpr float kLands = kChopLands / kChopSeconds;
+            const float back = chopping ? glm::smoothstep(0.0f, 0.62f * kLands, phase) * (1.0f - glm::smoothstep(0.66f * kLands, kLands, phase)) : 0.0f;
+            const float down = chopping ? glm::smoothstep(0.66f * kLands, kLands, phase) * (1.0f - glm::smoothstep(kLands + 0.10f, 1.0f, phase)) : 0.0f;
+            add(look, at + q * glm::vec3(-0.27f + 0.17f * down, -0.40f + 0.16f * back + 0.06f * down, 0.46f + 0.20f * down), q * turn(-0.14f * (1.0f - down), {0, 0, 1}) * turn(0.42f - 0.95f * back + 0.95f * down, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.85f);
+        } else {
+            Held h = inFist(body, kRight);
+            if (chopping) h.rotation = between(body, BodySide::Left, 0.0f, false).rotation;
+            add(look, h, 1.15f * size);
+        }
     } else if (p.tool == Tool::Hammer && free) {
         const float blow = nailing ? (phase < 0.7f ? -0.75f * glm::smoothstep(0.0f, 0.7f, phase) : glm::mix(-0.75f, 0.55f, glm::smoothstep(0.7f, 0.98f, phase))) : 0.0f; // back, then down on the nail
         if (own) add(PropKind::Hammer, at + q * glm::vec3(-0.25f, -0.30f, 0.46f + 0.10f * blow), q * turn(0.15f, {0, 0, 1}) * turn(0.45f + 1.1f * blow, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.85f);
@@ -389,6 +448,22 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
             const glm::quat r = body.rotation() * turn(tip, kX);
             add(look, body.grip(kRight).position - r * glm::vec3(0.0f, 0.40f * size, 0.0f), r, {0.5f, 0.0f, 1.0f, 0.0f}, size);
         }
+    } else if (p.tool == Tool::WateringCan && free) {
+        float& tipped = m_tipped[person.id];
+        tipped += ((pouring ? 1.0f : 0.0f) - tipped) * std::min(9.0f * dt, 1.0f);
+        const auto clock = static_cast<float>(std::fmod(time, 600.0));
+        const float sweep = tipped * std::sin(2.6f * clock);
+        Held can = own ? Held{at + q * glm::vec3(-0.23f + 0.05f * sweep, -0.24f + 0.13f * tipped, 0.52f + 0.12f * tipped), q * turn(0.10f * sweep, kY) * turn(0.12f + 0.42f * tipped, kX)}
+                       : Held{body.grip(kRight).position, body.rotation() * turn((0.40f + 0.10f * sweep) * tipped, kX)};
+        const float scale = own ? 0.95f : size;
+        add(PropKind::WateringCan, can, scale);
+        if (tipped > 0.6f && p.canful)
+            for (int k = 0; k < 30; ++k) {
+                const float age = glm::fract(clock * 1.7f + 0.618f * static_cast<float>(k)) * 0.55f, side = 0.9f * std::sin(2.4f * static_cast<float>(k)), fast = 0.75f + 0.3f * std::cos(5.1f * static_cast<float>(k));
+                const glm::vec3 from = can.position + can.rotation * (scale * glm::vec3(0.022f * side, -0.055f, 0.30f)), way = (own ? q : body.rotation()) * glm::vec3(0.35f * side, 0.0f, fast);
+                const glm::vec3 drop = from + age * glm::vec3(way.x, 0.25f, way.z) - glm::vec3(0.0f, 4.9f * age * age, 0.0f);
+                if (drop.y > p.position.y) add(PropKind::WaterDrop, drop, glm::rotation(glm::vec3(0, 0, 1), glm::normalize(glm::vec3(way.x, 0.24f - 9.8f * age, way.z))), {0.4f, 0.0f, 1.0f, 0.0f}, 0.013f + 0.022f * age);
+            }
     } else if (p.tool == Tool::Spyglass && free) {
         const glm::vec4 plain{0.5f, 0.0f, 1.0f, 0.0f};
         if (own) {

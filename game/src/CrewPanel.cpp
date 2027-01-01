@@ -19,45 +19,6 @@ namespace {
 
 constexpr float kHandRow = 206.0f, kTaskRow = 48.0f, kPurse = 44.0f, kNoticeRow = 92.0f, kFace = 26.0f;
 
-Color onScreen(glm::vec4 linear) {
-    const auto channel = [](float v) { return static_cast<uint8_t>(std::lround(255.0f * std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.2f))); };
-    return Color(channel(linear.x), channel(linear.y), channel(linear.z));
-}
-std::string capital(std::string words) {
-    if (!words.empty()) words[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(words[0])));
-    return words;
-}
-
-// Their head in a round frame, in their own colours. Happy or not: 0..1.
-void portrait(Canvas& draw, glm::vec2 at, float r, const Appearance& look, float mood) {
-    const auto paints = paintsOf(look);
-    const auto of = [&](Paint p) { return onScreen(paints[static_cast<size_t>(p)]); };
-    const Rect frame = Rect::around(at, {2.0f * r, 2.0f * r});
-    draw.circle(at, r + 3.0f, kDarkWood);
-    draw.circle(at, r, Color(150, 186, 190));
-    draw.pushClip(frame);
-    draw.box(Rect::around(at + glm::vec2(0.0f, 0.98f * r), {1.36f * r, 0.80f * r}), of(Paint::Top), 0.3f * r);
-    const glm::vec2 head = at + glm::vec2(0.0f, 0.02f * r);
-    const bool hat = look[Feature::Hat] != 0;
-    if (look[Feature::Hair] != 0) draw.circle(head - glm::vec2(0.0f, 0.10f * r), 0.56f * r, of(Paint::Hair));
-    draw.circle(head + glm::vec2(0.0f, 0.06f * r), 0.47f * r, of(Paint::Skin));
-    if (look[Feature::Beard] != 0) draw.box(Rect::around(head + glm::vec2(0.0f, 0.40f * r), {0.62f * r, 0.32f * r}), of(Paint::Hair), 0.15f * r);
-    if (hat) {
-        draw.box(Rect::around(head - glm::vec2(0.0f, 0.55f * r), {0.80f * r, 0.42f * r}), of(Paint::Hat), 0.18f * r);
-        draw.box(Rect::around(head - glm::vec2(0.0f, 0.36f * r), {1.24f * r, 0.13f * r}), of(Paint::Hat), 0.06f * r);
-    }
-    for (const float side : {-1.0f, 1.0f}) draw.circle(head + glm::vec2(side * 0.18f * r, 0.02f * r), 0.055f * r, kIron);
-    const float curve = 0.16f * r * (std::clamp(mood, 0.0f, 1.0f) - 0.45f); // of the mouth
-    glm::vec2 last{};
-    for (int i = 0; i <= 6; ++i) {
-        const float x = static_cast<float>(i) / 3.0f - 1.0f;
-        const glm::vec2 p = head + glm::vec2(0.17f * r * x, 0.26f * r + 2.0f * curve * (0.5f - x * x));
-        if (i) draw.line(last, p, kIron, 2.0f);
-        last = p;
-    }
-    draw.popClip();
-}
-
 void star(Canvas& draw, glm::vec2 at, float r, Color color) {
     std::array<glm::vec2, 10> points;
     for (size_t i = 0; i < points.size(); ++i) {

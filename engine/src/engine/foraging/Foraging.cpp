@@ -216,6 +216,9 @@ bool present(const SimulationWorld& sim, const FindSpot& s) {
 
 void ForageMap::near(const SimulationWorld& sim, glm::vec2 p, float radius, std::vector<FindSpot>& out) {
     ++m_calls;
+    if (sim.world->edits().serial() != m_edits)
+        for (const WorldEdits::Change& c : sim.world->edits().changes(m_edits)) // where people have built or dug
+            std::erase_if(m_cells, [&](const auto& cell) { const glm::vec2 low = glm::vec2(cell.first.first, cell.first.second) * kCell; return c.touches(low, low + kCell); });
     const auto from = glm::ivec2(glm::floor((p - radius) / kCell)), to = glm::ivec2(glm::floor((p + radius) / kCell));
     for (int z = from.y; z <= to.y; ++z)
         for (int x = from.x; x <= to.x; ++x) {

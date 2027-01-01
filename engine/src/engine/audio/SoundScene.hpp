@@ -38,6 +38,7 @@ struct SoundPerson {
     PlayerState state;
     bool self = false;
     bool plays = false, dances = false; // the concertina on deck, and to it
+    bool hits = false; // something to fell or to break is in reach of their axe or pickaxe
 };
 
 // What there is to hear about, this frame. Everything is read off the state the

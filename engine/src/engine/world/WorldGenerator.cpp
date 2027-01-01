@@ -51,6 +51,7 @@ WorldGenerator::WorldGenerator(const WorldParams& params)
     static std::atomic<uint64_t> worlds{0};
     m_id = ++worlds;
     if (m_params.types.empty()) m_params.types = defaultIslandTypes();
+    m_asMade = std::shared_ptr<const WorldGenerator>(new WorldGenerator(*this)); // before it has one itself
 }
 
 const std::optional<Island>& WorldGenerator::cell(int32_t cx, int32_t cz) const {
@@ -392,7 +393,7 @@ float WorldGenerator::height(const Island& is, glm::vec2 p) const {
     const glm::vec2 d = p - is.center;
     const float r = is.influenceRadius(m_params);
     const float floor = seabed(p);
-    return glm::dot(d, d) < r * r ? std::max(floor, islandHeight(is, p)) : floor;
+    return (glm::dot(d, d) < r * r ? std::max(floor, islandHeight(is, p)) : floor) + lift(p);
 }
 
 glm::vec3 WorldGenerator::normal(const Island& is, glm::vec2 p, float eps) const {
@@ -444,7 +445,7 @@ float WorldGenerator::height(glm::vec2 p) const {
             const float r = is->influenceRadius(m_params);
             if (glm::dot(d, d) < r * r) h = std::max(h, islandHeight(*is, p));
         }
-    return h;
+    return h + lift(p);
 }
 
 glm::vec3 WorldGenerator::normal(glm::vec2 p, float eps) const {
@@ -469,7 +470,7 @@ void WorldGenerator::fillHeightfield(Heightfield& hf, uint32_t rowBegin, uint32_
                 const float r = is.influenceRadius(m_params);
                 if (glm::dot(d, d) < r * r) h = std::max(h, islandHeight(is, p));
             }
-            hf.heights[size_t{j} * hf.resolution + i] = h;
+            hf.heights[size_t{j} * hf.resolution + i] = h + lift(p);
         }
 }
 

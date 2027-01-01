@@ -313,6 +313,59 @@ one pier, larger ones and towns two, harbour towns three, where the bay is wide 
   `items/CrewView.cpp`. To look at one: `fairwinds --host --watch trader-at-pier` (or `trader`,
   `trader-at-sea`, `trader-waiting`).
 
+## An island of your own
+
+Islands where nobody lives can be claimed: stand on one, press B, choose a place and click. For gold the
+crew gets a main building (a small land office to begin with), a stockyard next to it and a stock board, with a little timber and stone.
+
+- **Materials.** The axe (0) fells trees and the pickaxe (-) breaks up rocks, on any island; hold the button.
+  Carry what falls to the ship and press X to stow it. Trees and rocks grow back after two and a half days.
+  At home, "Unload the ship" on the stock board brings all goods ashore, or carry them to the yard yourself (F).
+- **Wagons.** One lies in the ship's store. Take it by the handle (F), and it goes before you: F loads what lies
+  about, up to what it holds, and unloads it at the stockyard; aboard, X puts the load into the store; a merchant
+  buys all of it at once. The book on the table in the main building has more to order: a hand barrow, a freight
+  wagon on four wheels, a lantern wagon, a festival wagon with a canopy. A wagon is a row in `wagonTypes()`
+  (`engine/src/engine/items/ItemType.cpp`): its mesh, its load and its lamps follow from it.
+- **The main building** can be made larger (small, medium, large) or given another style (logs, stone, whitewash,
+  paper and tiles), from the same book. Its rooms are nearly empty, to be furnished. Furniture stays where it is
+  in another style, and goes to the yard for another size. Styles: `engine/src/engine/world/houses/Offices.cpp`.
+- **Ready-made harbours** come first in the Harbour group of the plans: from a fishing jetty to a grand harbour for
+  six ships. They turn to the sea by themselves and dig it deep enough, and once they stand every section, crane
+  and lamp can be moved or taken down by itself. A plan is a list of pieces: `engine/src/engine/homestead/HarbourPlan.cpp`.
+- **The plans** on the table in the main building (F) open creator mode: the view flies over the island (WASD,
+  Space / Ctrl, hold the right button to look), and one can build, move, take down, clear trees and shape the
+  land. Raise, lower, level and smooth work under the sea as well, so a harbour can be dug.
+- **A berth** is a pier with six sections in a row that have five metres of water beside them.
+- **Trading ships** call where there is a berth and business. The stock board says for every kind of goods
+  whether they leave it, buy what is over a number, or bring some until there are enough. Their people carry
+  it between the ship and the yard, crate by crate, and the gold follows each crate.
+- **Farming.** Fields are in the plans under Farm, and join on to each other. F on an empty one opens the seeds;
+  the watering can (=) is filled at a rain barrel, a well or a pond, and waters the field in front (hold the
+  button). Crops grow while the soil is wet and wait when it is dry; rain waters everything. F harvests what is
+  ripe, into crates to carry, or straight into the yard if a hand cart stands within 25 metres.
+  Tea and fire peppers bear again. The crops are a table too: `engine/src/engine/homestead/Crop.cpp`.
+- Nurseries, vegetable patches and beehives fill the yard slowly by themselves.
+- **Crafting and cooking.** A stove, a millstone, an anvil, a loom (they come with the houses) or a saw bench (in the
+  plans under Workshops): F there opens what can be made. What it takes comes out of the yard, and what is made goes
+  into it: wheat to flour, flour to bread and pies, vegetables to stew, timber to planks, planks to furniture, iron to
+  tools, wool to sailcloth. Order one, several, or as many as there can be. It goes on for as long as somebody works
+  there. Made things are worth more than what went in; a meal can be carried along and eaten (Z), by everybody near.
+  A recipe is a row in `engine/src/engine/homestead/Recipe.cpp`.
+- **Villagers** come over the sea when a house has a free bed, one after the other, twelve at most. They sleep at
+  night, eat from the yard (rather a meal than raw carrots) and work by day: farmer, woodcutter, quarry worker, fisher,
+  porter, cook, crafter. F on one of them is a word with them and another trade; the stock board lists all of them, and
+  the orders at every workshop. With food, a bed and a pretty village they are happier, and quicker. A farmer pays for
+  the seed when sowing again. Who they are is in `engine/src/engine/homestead/Settler.cpp`, what they do next in
+  `HomesteadPeople.cpp`: the server plans one errand after the other, and everybody works out from the errand and the
+  time where they are.
+
+The crew can have three islands. They are saved with the world, and everybody on the server builds together.
+
+What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
+cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every
+house in `houseTypes()` and every piece of floor furniture that is for sale gets its row by itself. Pictures:
+`--host --show land` (also `land-plans`, `land-brush`, `land-stock`, `land-rules`, `land-pier`, `land-farm`, `land-sow`, `land-water`, `land-village`, `land-villagers`, `land-villager`, `land-craft`, `land-workshops`, `land-sawing` and others).
+
 ## The interface
 
 What players see is drawn by the engine's own interface, in `engine/src/engine/ui`: `Ui`

@@ -29,6 +29,7 @@ enum class Motion : uint8_t {
     Privy, Cook, PlayPiano, Chess, Dance, Read, Eat, WashFace, WarmHands, Pet, Peer, Rummage, Concertina,
     // To pass the time
     LookAround, HandsOnHips, ArmsFolded, ScratchHead, Stretch, Ponder, Admire,
+    Push, // a wagon before them
     Count
 };
 

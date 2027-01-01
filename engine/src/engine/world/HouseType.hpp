@@ -160,6 +160,21 @@ HouseType minka();
 HouseType barberShop();
 HouseType barberHut();
 HouseType harbourOffice();
+HouseType landOffice(); // on an island of one's own (homestead/)
+HouseType settlersCabin(); // these two are nearly empty: whoever builds them furnishes them
+HouseType settlersHouse();
+// Offices.cpp: the same building, larger or in another style
+HouseType stoneOffice();
+HouseType whiteOffice();
+HouseType paperOffice();
+HouseType timberLodge();
+HouseType stoneHall();
+HouseType whiteVilla();
+HouseType tiledHouse();
+HouseType greatLodge();
+HouseType stoneManor();
+HouseType grandVilla();
+HouseType tiledHall();
 // JapaneseHouses.cpp
 HouseType paperHouse();
 HouseType machiya();

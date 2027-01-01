@@ -467,6 +467,7 @@ void WorldRenderer::createScreenTargets(VkExtent2D extent) {
 void WorldRenderer::setWorld(std::shared_ptr<const WorldGenerator> world) {
     m_regionJob->discard();
     m_world = std::move(world);
+    m_editsSeen = 0, m_dug.reset();
     m_regionInfo.w = 0.0f;
 }
 
@@ -499,8 +500,12 @@ void WorldRenderer::updateRegionMap(glm::vec3 camera) {
     const float size = kShoreRegionSize;
     const glm::vec2 position{camera.x, camera.z};
     const glm::vec2 offset = glm::abs(position - (glm::vec2(m_regionInfo) + 0.5f * kShoreRegionSpacing * static_cast<float>(kRegionResolution)));
-    const bool needed = m_regionInfo.w < 0.5f || std::max(offset.x, offset.y) > 0.5f * kShoreRegionCell + kRegionMargin;
+    for (const WorldEdits::Change& c : m_world->edits().changes(m_editsSeen))
+        if (c.land && c.touches(glm::vec2(m_regionInfo), glm::vec2(m_regionInfo) + size)) m_dug = std::chrono::steady_clock::now();
+    const bool dug = m_dug && std::chrono::steady_clock::now() - *m_dug > kDigPause;
+    const bool needed = m_regionInfo.w < 0.5f || dug || std::max(offset.x, offset.y) > 0.5f * kShoreRegionCell + kRegionMargin;
     if (needed && !m_regionJob->busy() && !m_regionJob->ready()) {
+        m_dug.reset();
         const glm::vec2 origin = shoreRegionOrigin(shoreRegionCell(position));
         m_pendingRegionInfo = {origin.x, origin.y, size, 1.0f};
         m_pendingShoreMap = std::make_shared<std::vector<uint64_t>>();

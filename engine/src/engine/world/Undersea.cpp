@@ -18,7 +18,8 @@ glm::vec3 SunkenSite::toWorld(glm::vec3 p) const {
 }
 glm::vec3 SunkenSite::chest() const { return toWorld(kind == Kind::Wreck ? glm::vec3(0.15f, 0.34f, -4.9f) : glm::vec3(1.3f, cave::kLedge, -6.6f)); }
 
-std::vector<SunkenSite> sunkenSites(const WorldGenerator& world, const Island& island) {
+std::vector<SunkenSite> sunkenSites(const WorldGenerator& today, const Island& island) {
+    const WorldGenerator& world = today.asMade(); // where they are does not depend on what people have dug
     std::vector<SunkenSite> sites;
     const bool home = island.cellX == 0 && island.cellZ == 0; // there is always something to find near the start
     const auto clear = [&](glm::vec2 p, float room) { // of the way ships take to the village, and of the others

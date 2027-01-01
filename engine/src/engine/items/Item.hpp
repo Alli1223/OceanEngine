@@ -14,6 +14,15 @@ namespace ocean {
 class SeaSurface;
 class WorldColliders;
 class WorldGenerator;
+struct PlayerState;
+
+// Something in a wagon
+struct Loaded {
+    uint8_t type = 0;
+    uint16_t worth = 0; // of a chest
+
+    const ItemType& spec() const { return itemTypes()[type]; }
+};
 
 // Aboard, everything is in the boat's space, like people are.
 struct ItemState {
@@ -25,10 +34,13 @@ struct ItemState {
     glm::vec3 position{0.0f}; // middle of its underside
     glm::vec3 velocity{0.0f};
     float yaw = 0.0f;
+    std::vector<Loaded> load; // of a wagon, the latest last
 
     const ItemType& spec() const { return itemTypes()[type]; }
 };
 glm::vec3 worldPosition(const ItemState& item, std::span<const BoatState> boats);
+// Where the wagon is that somebody pushes, in their own space: before them, on the ground
+glm::vec3 wagonSpot(const PlayerState& by, const SeaSurface& sea, const WorldGenerator& world);
 void changeFrame(ItemState& item, uint16_t boat, std::span<const BoatState> boats);
 
 // How a boat is being thrown about: what is loose on her deck feels it.

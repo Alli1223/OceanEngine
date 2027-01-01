@@ -20,6 +20,7 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -36,9 +37,11 @@ struct Island;
 struct SimulationWorld;
 class JobSystem;
 
-inline constexpr size_t kMaxItems = 40, kMaxHunts = 4, kMaxHoles = 8, kMaxEvents = 4;
+inline constexpr size_t kMaxItems = 64, kMaxHunts = 4, kMaxHoles = 8, kMaxEvents = 4;
 inline constexpr int kDigStrokes = 4;       // to get down to a chest
 inline constexpr float kDigSeconds = 0.85f; // per stroke
+inline constexpr float kChopSeconds = 0.72f; // of an axe or a pickaxe; it strikes kChopLands into that
+inline constexpr float kChopLands = 0.42f;
 inline constexpr float kDigReach = 2.5f;    // how near the X is near enough
 inline constexpr float kItemReach = 2.1f, kTalkReach = 2.8f;
 
@@ -61,8 +64,11 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 Gathered, BasketFull, PageFilled, SoldFinds, AteFind,
                                 BoughtBoat, BoughtRefit, NewLook,
                                 Salvaged, Fainted,
-                                HandHired, HandDismissed, HandPlanked, CrewFull,
-                                HandLearned, HandWish, SharesPaid, Mutiny, Peace, HandAshore, HandBack, Count }; // the first three: Hand::id (crew/Crew.hpp)
+                                HandHired, HandDismissed, HandPlanked, CrewFull, // the first three: Hand::id (crew/Crew.hpp)
+                                HandLearned, HandWish, SharesPaid, Mutiny, Peace, HandAshore, HandBack,
+                                TreeFelled, RockBroken, IslandClaimed, TooMuchLand, CannotBuild, ShipUnloaded, YardSold, YardBought, Harvested, WagonLoaded, WagonEmptied, WagonBought, OfficeRebuilt,
+                                Crafted, SettlerCame, SettlerLeft, // the recipe; Settler::id
+                                Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
     EventKind kind = EventKind::MapInBottle;
@@ -72,12 +78,14 @@ struct AdventureEvent {
 // Caught: the kind of fish, and with it
 // Gathered: a FindKind, and how many of them << 12. Both with
 inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
+inline constexpr uint16_t kIntoTheYard = 0x8000; // Harvested: the crop, how many crates << 8, and with it. WagonEmptied: how many things, and with it if not into the ship's store
+inline constexpr uint16_t kWasMeal = 0x200; // Ate, SharedMeal: the ItemType, not the kind of fish
 inline constexpr uint16_t kIsBobber = 0x100; // BoughtTackle: a BobberKind, not a RodKind
 // Furniture the crew owns that is not standing anywhere at the moment.
 struct Stored {
     uint8_t type = 0, count = 0;
 };
-inline constexpr size_t kMaxStored = kPieceCount;
+inline constexpr size_t kMaxStored = kPieceCount + 40; // and merchandise (ItemType::goods())
 struct AdventureState {
     double time = 0.0;
     uint32_t gold = 0;
@@ -116,7 +124,23 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              BuyBoat, BuyRefit, ChooseLook,   // at the harbour master's: nothing, the Refit, lookOf(...)
                              HireHand, DismissHand,           // at the job board: which applicant, which hand (Hand::id - kFirstHand)
                              AssignHand, ScoldHand, PlankHand, PraiseHand, TakeBack, // TakeBack: a castaway
-                             ShareOut, ChooseUniform, Broadside };   // nothing, uniformOf(...), nothing
+                             ShareOut, ChooseUniform, Broadside,    // nothing, uniformOf(...), nothing
+                             // On an island of one's own (homestead/Homesteads.cpp), with PlayerInput::mark, height, angle and extra:
+                             ClaimIsland, Build, MovePiece, TakeDown, ClearTree, // extra: the kind, or the piece
+                             Landscape,        // the Brush and its size << 4
+                             Deposit, Collect, // what is in their arms; the type of item
+                             SetRule,          // the type; extra: the StockRule << 14 and the level
+                             UnloadShip,
+                             Sow,              // the crop; extra: the field, or 0 for all that are empty around
+                             Harvest,          // extra: the field
+                             TakeFromWagon,    // extra: the wagon
+                             BuyWagon,         // in the office of one's island; type: of item
+                             RebuildOffice,    // type: of offices()
+                             Craft,            // the recipe; extra: the house or bench; height: how many more, or < 0 for always. 0: just get to work there
+                             StopCraft,        // likewise: no more of these
+                             GiveTrade,        // the SettlerTrade; extra: Settler::id
+                             SendAway };       // extra: Settler::id
+
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
@@ -127,7 +151,10 @@ constexpr uint8_t jobNumber(int period, uint8_t index) { return static_cast<uint
 
 // What "use" would do with the things and people around. Client and server ask the same question.
 struct Interaction {
-    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Hand } kind; // Hand: target is Hand::id, only the client asks
+    enum class Kind : uint8_t { PickUp, Read, PutDown, Place, AskForMap, Sell, Browse, Deliver, Talk, Give, Chart, Use, Rack, Cook, Stow, OpenChest, Gather, Salvage, JobBoard, CrewBoard, Plans, StockBoard, Yard, Office, Sow, Harvest,
+                               Load, LoadUp, TakeFrom, // into a wagon: what they carry; what lies about, while they push it; and out again
+                               Craft, // at a workplace on one's own island: target as with Use
+                               Hand, Settler } kind; // Hand, Settler: target is the id of one of them, only the client asks
     uint16_t target = 0; // PlayerInput::target
     float aim = 0.0f;    // how straight at it they look, -1..1
     glm::vec3 at{0.0f};  // where it is, in the world
@@ -137,6 +164,11 @@ std::optional<Interaction> findInteraction(uint8_t player, const PlayerState& st
 std::vector<Interaction> findInteractions(uint8_t player, const PlayerState& state, std::span<const ItemState> items, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const SimulationWorld& sim, std::span<const Delivery> deliveries = {}, std::span<const Chat> chats = {}, std::span<const uint32_t> taken = {}, std::span<const Seat> seats = {});
 // Of those, the ones in the same place as the first: a chest at somebody's feet. The rest is chosen by looking at it.
 std::vector<Interaction> stacked(std::vector<Interaction> all);
+// Loose things that would go into a wagon at that place, the nearest first
+inline constexpr float kLoadReach = 3.2f;
+std::vector<const ItemState*> aroundWagon(const ItemState& wagon, std::span<const ItemState> items);
+// What the merchant pays for all the goods in it
+uint16_t loadOffer(const ItemState& wagon, const SimulationWorld& sim, const Island& island, std::vector<Glut> gluts, std::span<const Standing> standings);
 // The person an interaction is about
 std::optional<Townsperson> townspersonFor(uint16_t target, glm::vec3 near, const SimulationWorld& sim);
 // ... or the villager, who may be on the move
@@ -214,7 +246,15 @@ public:
     void fillBook();
     void modifyHeld(uint8_t player, uint16_t worth); // of what they carry
     void hand(uint8_t player, uint8_t type, uint16_t worth); // puts it in their arms
+    bool takeFrom(uint8_t player, PlayerState& state);              // what they carry is gone
+    bool giveTo(uint8_t player, PlayerState& state, uint8_t type);  // into their empty arms
+    int unload(const std::function<bool(uint8_t type)>& ashore, uint16_t boat); // all the merchandise of that ship; what is not wanted stays. How many went
+    int unloadWagon(uint8_t player, const std::function<bool(const Loaded&)>& take); // the one they push: whatever is taken
+    // For those who are no players: a loose thing is gone from where it lay; a wagon has somebody at its handle, or nobody (0)
+    bool clearAway(uint16_t item);
+    bool grip(uint16_t wagon, uint8_t by);
     void earn(uint32_t gold) { m_state.gold += gold; }
+    bool useHere(uint8_t id, PlayerState& player, uint8_t use, std::span<const BoatState> boats, const SimulationWorld& sim); // sits them down there, or puts them to work: false if it is taken
     bool pay(uint32_t gold) { return m_state.gold >= gold && (m_state.gold -= gold, true); }
     void report(uint8_t id, const Sight& sight, double now); // called out to the whole crew
     void addMark(glm::vec2 at) { if (m_chart.course.size() < kMaxCourse) m_chart.course.push_back(at), ++m_chart.revision; } // tests and tools

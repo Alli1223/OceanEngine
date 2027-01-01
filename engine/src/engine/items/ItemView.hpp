@@ -6,6 +6,7 @@
 #include "engine/items/PeopleView.hpp"
 #include "engine/world/Props.hpp"
 #include "engine/world/Volcano.hpp"
+#include "engine/world/WorldEdits.hpp"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -17,12 +18,14 @@
 
 namespace ocean {
 
+struct Buildable;
 struct CrewBook;
 struct Hand;
 struct PlayerSnapshot;
 class WorldGenerator;
 struct Island;
 struct IslandLayout;
+struct Site;
 
 // Turns items, holes, people and what they have in their hands into things to draw.
 class ItemView {
@@ -55,6 +58,11 @@ public:
     std::optional<glm::vec3> hive() const { return m_hive; } // the nearest with bees about
     void forage(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time);
     void wonders(const SimulationWorld& sim, const Eye& eye, double time); // rocks out of a volcano, fish in the ponds (WonderView.cpp). After update().
+    // Islands of the crew's own (HomesteadView.cpp): furniture and goods; something that is being planned; trees that
+    // fall and chips that fly. After update().
+    void homesteads(const SimulationWorld& sim, const Eye& eye, double time);
+    void plan(const Buildable& what, const Site& at, bool fits, const WorldGenerator& world, const Island& island, float scale = 1.0f);
+    void felling(std::span<const Person> people, const SimulationWorld& sim, const Eye& eye, double time);
     // Things in their place aboard. held: what the player at this camera carries and where it would go.
     struct Preview {
         const ItemType* type = nullptr;
@@ -116,7 +124,36 @@ private:
     float m_ease = 1.0f;              // of that, in this frame
     bool m_helmets = false; // the crew has diving helmets
     bool m_arrows = false;            // are there any left?
+    void wagon(const ItemState& item, const Held& at); // its wheels, and what is in it
+    struct Rolling {
+        glm::vec3 last{0.0f};
+        float angle = 0.0f;
+    };
+    std::map<uint16_t, Rolling> m_wagons;
+    std::map<uint8_t, float> m_tipped; // a watering can, 0..1
     std::map<uint8_t, float> m_dig;  // how far into a stroke somebody is, 0..1
+    struct Falling {
+        Felled tree;
+        glm::vec2 away;
+        double since;
+    };
+    std::vector<Falling> m_falling;
+    std::shared_ptr<const FelledMap> m_felledSeen;
+    const WorldGenerator* m_felledOf = nullptr;
+    struct Chip {
+        glm::vec3 from, velocity;
+        double when;
+        float turned;
+        bool stone;
+    };
+    std::vector<Chip> m_chips;
+    std::map<uint8_t, float> m_chop; // as m_dig, a frame ago
+    struct Errand { // of the porters of a ship at an island of the crew's own
+        const IslandLayout* layout = nullptr;
+        uint8_t good = 0;
+        std::vector<glm::vec3> way; // from the yard to the gangplank
+    };
+    std::map<uint16_t, Errand> m_errands;
     std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart
     const WorldGenerator* m_coastsOf = nullptr;
 };

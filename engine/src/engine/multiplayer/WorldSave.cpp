@@ -166,7 +166,10 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         s.text(f.family, kNameLimit);
         list(s, f.fittings, [&](Fitting& v) { s.value(v.id), thing(s, v.type), s.value(v.worth), s.vec(v.position), s.value(v.yaw); });
     });
-    list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw); });
+    list(s, w.items, [&](ItemState& v) { s.value(v.id), thing(s, v.type), s.value(v.boat), s.value(v.worth), s.vec(v.position), s.vec(v.velocity), s.value(v.yaw);
+        if (version >= 14) list(s, v.load, [&](Loaded& l) { thing(s, l.type), s.value(l.worth); });
+        if constexpr (S::kReading) std::erase_if(v.load, [](const Loaded& l) { return l.type == kGone || !l.spec().loadable(); }), v.load.resize(std::min(v.load.size(), v.spec().wagon ? v.spec().wagon->holds : size_t{0}));
+    });
     list(s, w.hunts, [&](Hunt& v) { s.value(v.id), s.value(v.cellX), s.value(v.cellZ), position(s, v.spot), s.value(v.tier); });
     list(s, w.holes, [&](Hole& v) { s.vec(v.position), s.value(v.depth); });
     list(s, w.deliveries, [&](Delivery& v) { s.value(v.id), thing(s, v.type), s.value(v.cellX), s.value(v.cellZ), s.value(v.reward), s.value(v.due), s.value(v.condition); });
@@ -195,6 +198,7 @@ template <class S> void adventure(S& s, AdventureSave& a, uint32_t version) {
         std::erase_if(w.deliveries, gone);
         std::erase_if(w.gluts, gone);
         for (FamilyFittings& f : a.fitted) std::erase_if(f.fittings, gone);
+        if (version < 14) w.store.push_back({itemType("wagon"), 1}); // a gift to those who sailed before there were any
     }
 }
 
@@ -297,6 +301,62 @@ template <class S> void crew(S& s, CrewBook& book, uint32_t version) {
     }
 }
 
+template <class S> void settler(S& s, Settler& v) {
+    s.value(v.id), s.value(v.seed), s.text(v.name, kNameLimit);
+    std::string temper = temperInfo(v.temper).id, trade = settlerTrade(v.trade).id;
+    s.text(temper, kNameLimit), s.text(trade, kNameLimit);
+    s.value(v.home), s.value(v.bed), s.value(v.mood), s.value(v.fed), s.value(v.leaving);
+    glm::vec3 at = v.now.way.empty() ? glm::vec3(0.0f) : v.now.way.back(); // Homesteads::save() has them stand still
+    s.vec(at);
+    if constexpr (S::kReading) {
+        v.now = {.way = {at}};
+        for (int i = 0; i < static_cast<int>(Temper::Count); ++i)
+            if (temper == temperInfo(static_cast<Temper>(i)).id) v.temper = static_cast<Temper>(i);
+        for (size_t i = 0; i < kSettlerTrades; ++i)
+            if (trade == settlerTrade(static_cast<SettlerTrade>(i)).id) v.trade = static_cast<SettlerTrade>(i);
+        if (!isSettler(v.id)) s.fail();
+    }
+}
+template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
+    list(s, m.lands, [&](Homestead& h) {
+        s.value(h.cellX), s.value(h.cellZ), s.value(h.earned), s.value(h.spent);
+        list(s, h.stock, [&](StockLine& v) {
+            thing(s, v.type), s.value(v.count), s.value(v.rule), s.value(v.level);
+            if constexpr (S::kReading) if (v.rule >= StockRule::Count) s.fail();
+        });
+        list(s, h.pieces, [&](Built& v) { s.value(v.id), byName(s, buildables(), v.kind, kNoBuildable), s.vec(v.position), s.value(v.yaw); });
+        if constexpr (S::kReading) {
+            std::erase_if(h.stock, [](const StockLine& v) { return v.type == kGone; });
+            std::erase_if(h.pieces, [](const Built& v) { return v.kind == kNoBuildable; });
+        }
+        if (version >= 13) {
+            list(s, h.plots, [&](Plot& v) { s.value(v.piece), byName(s, crops(), v.crop, kNoCrop), s.value(v.grown), s.value(v.wet), s.value(v.since); });
+            if constexpr (S::kReading) std::erase_if(h.plots, [&](const Plot& v) { return v.crop == kNoCrop || !h.find(v.piece); });
+        }
+        if (version >= 15) {
+            list(s, h.jobs, [&](Job& v) { s.value(v.piece), byName(s, recipes(), v.recipe, kNoRecipe), s.value(v.left), s.value(v.begun), s.value(v.done), s.value(v.since); });
+            std::vector<std::pair<uint16_t, uint8_t>> sown(h.sown.begin(), h.sown.end());
+            list(s, sown, [&](std::pair<uint16_t, uint8_t>& v) { s.value(v.first), byName(s, crops(), v.second, kNoCrop); });
+            list(s, h.settlers, [&](Settler& v) { settler(s, v); });
+            if constexpr (S::kReading) {
+                std::erase_if(h.jobs, [&](const Job& v) { return v.recipe == kNoRecipe || !h.find(v.piece) || v.left == 0; });
+                std::erase_if(sown, [&](const auto& v) { return v.second == kNoCrop || !h.find(v.first); });
+                h.sown = {sown.begin(), sown.end()};
+                if (h.jobs.size() > kMostJobs) h.jobs.resize(kMostJobs);
+                if (h.settlers.size() > kMostSettlers) s.fail();
+            }
+        }
+    });
+    list(s, m.felled, [&](FelledTree& v) {
+        position(s, v.what.at), s.value(v.what.kind), s.value(v.what.scale), s.value(v.what.yaw), s.value(v.back);
+        if constexpr (S::kReading) if (static_cast<size_t>(v.what.kind) >= kWorldKindCount) v.what.kind = PropKind::Oak;
+    });
+    list(s, m.land, [&](std::pair<WorldEdits::TileKey, WorldEdits::Tile>& v) {
+        s.value(v.first.x), s.value(v.first.z);
+        for (int16_t& p : v.second) s.value(p);
+    });
+    s.value(m.nextPiece);
+}
 template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     s.value(save.seed);
     list(s, save.world, [&](uint8_t& v) { s.value(v); });
@@ -314,6 +374,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     }
     if (version >= 8) shipyard(s, save.adventure.state.yard);
     if (version >= 10) crew(s, save.crew, version);
+    if (version >= 12) homesteads(s, save.land, version);
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

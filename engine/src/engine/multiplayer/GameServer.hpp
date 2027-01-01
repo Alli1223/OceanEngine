@@ -2,6 +2,7 @@
 
 #include "engine/core/JobSystem.hpp"
 #include "engine/crew/CrewMind.hpp"
+#include "engine/homestead/Homesteads.hpp"
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Gunnery.hpp"
 #include "engine/multiplayer/Protocol.hpp"
@@ -46,6 +47,7 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat = {}); // where they are aboard (of that ship, or the one they are on), or on land; tests and tools
+    void fillCan(uint8_t id, uint8_t fields); // tests and tools
     void giveRod(uint8_t id, RodKind rod); // tests and tools
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
@@ -54,6 +56,8 @@ public:
     void modifyCrew(const std::function<void(CrewMind&, double time)>& change); // tests and tools
     void maroon(uint8_t hand, glm::vec3 beach, bool angry, double stay = kBeachSeconds); // likewise
     CrewBook crew() const;
+    void modifyLand(const std::function<void(Homesteads&, SimulationWorld&)>& change); // tests and tools
+    std::vector<Homestead> homesteads() const;
     CrewMind::Report crewReport() const;
     std::optional<PlayerState> handState(uint8_t id) const; // where that hired hand is
     void hurry(double seconds); // tests and tools: that much time goes by at once
@@ -90,7 +94,10 @@ private:
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted, tackled, foraged, mustered; // and of the chart, the tackle, the basket and the hired hands
+        std::pair<uint32_t, int> charted, tackled, foraged, mustered, felled; // and of the chart, the tackle, the basket, the hired hands and the trees that are gone
+        std::map<std::pair<int, int>, std::pair<uint32_t, int>> settled, yards; // of each island of the crew's own
+        std::map<uint8_t, std::pair<uint32_t, int>> settlers; // and everybody who lives there
+        std::map<WorldEdits::TileKey, std::pair<uint32_t, int>> dug;     // and each tile of the ground
     };
 
     void run(std::stop_token stop);
@@ -122,6 +129,7 @@ private:
     void chooseShip(uint16_t type, bool final);
     void sendConfig(const Client& client);
     void sendSnapshots();
+    void sendLand();
     void deliver(const NetAddress& to, uint64_t session, std::span<const uint8_t> message); // in parts if need be
 
     mutable std::mutex m_mutex; // guards everything below except the socket and the thread
@@ -137,6 +145,7 @@ private:
     BoatHistory m_history; // of all ships
     Rng m_rng{0x5ea5u}; // accidents
     Adventure m_adventure;
+    Homesteads m_land{m_adventure};
     Shots m_shots;
     std::map<NetAddress, Client> m_clients;
     CrewMind m_crew{m_jobs};

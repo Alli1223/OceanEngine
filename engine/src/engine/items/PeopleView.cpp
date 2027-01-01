@@ -8,6 +8,9 @@
 #include "engine/world/WorldGenerator.hpp"
 #include "engine/world/WorldColliders.hpp"
 
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/quaternion.hpp>
+
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/constants.hpp>
@@ -187,6 +190,11 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
         if (work.held) {
             act.hands = work.placing ? Talk : Carry;
             if (work.placing) act.hands = None;
+            if (work.held->spec().wagon && !p.use) {
+                act.hands = Push;
+                const Held wagon = wagonPose(p, boats, sim);
+                for (const BodySide side : kBothSides) act.hold[static_cast<size_t>(side)] = wagon.position + wagon.rotation * (work.held->spec().wagon->handle() * vec3(sign(side), 1.0f, 1.0f));
+            }
         } else switch (p.tool) {
             case Tool::Shovel:
                 act.hands = work.busy ? Dig : HammerRest;
@@ -200,6 +208,7 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
                 act.hands = work.swing < clip(Bucket).length ? Bucket : BucketRest;
                 if (act.hands == Bucket) act.handsTime = work.swing;
                 break;
+            case Tool::WateringCan: act.hands = work.busy ? WateringCan : BucketRest; break;
             case Tool::Spyglass: act.hands = p.acting ? Spyglass : SpyglassRest; break;
             case Tool::Map: act.hands = ReadMap; break;
             case Tool::Rod:
@@ -210,6 +219,13 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
                 act.hands = work.net < kNetSeconds ? GreatswordChop : GreatswordRest;
                 if (work.net < kNetSeconds) act.handsTime = work.net / kNetSeconds * clip(GreatswordChop).length;
                 break;
+            case Tool::Axe:
+            case Tool::Pickaxe: { // down on it when the server says so
+                act.hands = work.busy ? GreatswordChop : HammerRest;
+                constexpr float kLands = kChopLands / kChopSeconds, kMeets = 0.46f; // of the motion
+                if (work.busy) act.handsTime = (work.stroke < kLands ? work.stroke / kLands * kMeets : kMeets + (work.stroke - kLands) / (1.0f - kLands) * (1.0f - kMeets)) * clip(GreatswordChop).length;
+                break;
+            }
             case Tool::Weapon: holdWeapon(act, p, heightOf(look)); break;
             default: break;
             }
@@ -223,6 +239,15 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
 }
 
 // --- Holding things
+
+Held wagonPose(const PlayerState& by, std::span<const BoatState> boats, const SimulationWorld& sim) {
+    const vec3 spot = wagonSpot(by, *sim.sea, *sim.world);
+    const BoatState* boat = by.boat ? findBoat(boats, by.boat) : nullptr;
+    if (boat) return {boat->toWorld(spot), boat->rotation * turn(by.yaw, kY)};
+    const glm::vec2 xz{spot.x, spot.z};
+    const bool ground = std::abs(sim.world->height(xz) - spot.y) < 0.05f;
+    return {spot, (ground ? glm::rotation(kY, sim.world->normal(xz)) : glm::quat(1, 0, 0, 0)) * turn(by.yaw, kY)};
+}
 
 Held inFist(const Actor& who, BodySide side) {
     const Bone g = who.grip(side);

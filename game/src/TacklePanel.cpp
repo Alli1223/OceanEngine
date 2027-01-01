@@ -14,10 +14,6 @@ using namespace ocean;
 namespace {
 
 constexpr float kRow = 62.0f;
-std::string capital(std::string s) {
-    s[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(s[0])));
-    return s;
-}
 std::string bareName(const char* name) { // without its article
     ItemType t;
     t.name = name;

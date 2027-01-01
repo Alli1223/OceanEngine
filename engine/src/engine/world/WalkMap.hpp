@@ -28,6 +28,8 @@ public:
         glm::vec3 centre{0.0f};           // only what can be reached from here counts
         float radius = kRadius;           // of whoever walks there
         float climb = kClimb;             // the highest step they take; in the narrow stairs of ships a cell may skip one
+        float knee = 0.0f;                // things no higher than this may be brushed against: without it nobody gets up the stairs of houses
+        float toes = 0.0f;                // ...and so far over the edge of something they can stand: the last step up is a gap
     };
     explicit WalkMap(const Site& site);
 

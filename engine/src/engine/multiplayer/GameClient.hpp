@@ -5,6 +5,7 @@
 #include "engine/multiplayer/Protocol.hpp"
 #include "engine/net/UdpSocket.hpp"
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <optional>
@@ -30,6 +31,8 @@ struct PlayerControls {
     int turn = 0;       // how what they carry is turned, in steps of kTurnSteps
     uint16_t order = 0; // this frame: orderFor(...)
     glm::vec2 mark{0.0f}; // that goes with it
+    float height = 0.0f, angle = 0.0f; // likewise
+    uint16_t extra = 0;                // likewise
 };
 
 // One of the things that "use" would do here
@@ -100,6 +103,8 @@ public:
     const SeaChart& chart() const { return m_chart; } // revision 0: not heard of yet
     const ForageBox& forage() const { return m_forage; }  // likewise
     std::optional<FindSpot> find(uint16_t target) const;  // what Interaction::Kind::Gather is about
+    const std::vector<Homestead>& homesteads() const;            // islands of the crew's own
+    const Homestead* homestead() const;                          // the one they are on
     const CrewBook& crew() const { return m_crew; }        // the hired hands; what they look like and where they are: others()
     const TackleBox& tackle() const { return m_tackle; }   // revision 0: likewise
     std::array<uint8_t, kRodCount> rack() const;           // rods that are there to be taken
@@ -202,6 +207,11 @@ private:
     TackleBox m_tackle;
     ForageBox m_forage;
     CrewBook m_crew;
+    void followLand();
+    void rebuildLand(const Homestead& land);
+    std::map<WorldEdits::TileKey, uint32_t> m_tiles; // revisions of the ground
+    uint32_t m_felledRevision = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_dug; // what stands there is to be looked at again
     struct Fitted {
         uint32_t revision = 0;
         uint16_t type = 0xffff;
@@ -212,6 +222,8 @@ private:
     int m_turn = 0;
     uint16_t m_order = 0;
     glm::vec2 m_mark{0.0f};
+    float m_height = 0.0f, m_angle = 0.0f;
+    uint16_t m_extra = 0;
     std::deque<AdventureState> m_adventures; // received
     AdventureState m_adventure;               // shown
 
