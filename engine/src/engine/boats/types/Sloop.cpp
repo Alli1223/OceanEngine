@@ -66,6 +66,7 @@ BoatType sloop() {
                      {Furniture::RodRack, {-1.50f, kQuarter, -5.75f}, 1.5707963f},
                      {Furniture::FishChest, {-1.40f, kDeck, 0.95f}, 1.5707963f}};
     addCompass(b, kQuarter, -4.75f);
+    addCrewBoard(b, {0.0f, kDeck, 0.50f}, 3.14159f); // at the mast, clear of its lantern
     addBell(b, {-1.55f, kQuarter, -3.35f});
     b.lanterns = {{0.0f, 3.55f, -7.35f}, {0.0f, 3.1f, 0.72f}};
     return b;

@@ -35,7 +35,8 @@ layout(push_constant) uniform Push {
 } pc;
 
 const uint kPaintSkin = 0u, kPaintHair = 1u, kPaintWhite = 8u, kPaintInk = 9u, kPaintIris = 12u;
-const uint kWeavePlain = 0u, kWeaveSkin = 1u, kWeaveHair = 2u, kWeaveCloth = 3u, kWeaveStripes = 4u, kWeaveKnit = 5u, kWeaveLeather = 6u, kWeaveMetal = 7u, kWeaveEye = 8u, kWeaveStraw = 9u, kWeaveChecks = 10u;
+const uint kJointHead = 4u, kJointEye = 5u, kJointLid = 7u, kJointBrow = 9u; // characters/Skeleton.hpp
+const uint kWeavePlain = 0u, kWeaveSkin = 1u, kWeaveHair = 2u, kWeaveCloth = 3u, kWeaveStripes = 4u, kWeaveKnit = 5u, kWeaveLeather = 6u, kWeaveMetal = 7u, kWeaveStraw = 9u, kWeaveChecks = 10u;
 
 vec3 turnBy(vec4 q, vec3 v) { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 

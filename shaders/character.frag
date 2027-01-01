@@ -5,6 +5,7 @@
 #include "underwater.glsl"
 #include "hull.glsl"
 #include "surface.glsl"
+#include "eyes.glsl"
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec3 inNormal;
@@ -12,6 +13,7 @@ layout(location = 2) in vec3 inBindPos;
 layout(location = 3) in vec3 inBindNormal;
 layout(location = 4) in vec2 inShade;
 layout(location = 5) flat in uvec3 inKind;
+layout(location = 6) flat in vec4 inFace;
 layout(location = 0) out vec4 outColor;
 
 // Patterns lie on the bind pose, so they stay put on the body. fade: 0 when they get too fine to see.
@@ -42,19 +44,6 @@ vec3 skin(vec3 color, vec4 paint, vec3 p) {
     return color;
 }
 
-// An eye looks along +z of its own bones, and turns with them: the iris is painted on the ball
-vec3 eye(vec3 iris, vec3 p) {
-    vec3 c = vec3(p.x > 0.0 ? 0.062 : -0.062, 1.452, 0.137);
-    vec3 d = normalize(p - c);
-    float r = length(d.xy) + (d.z < 0.0 ? 2.0 : 0.0), edge = max(fwidth(r), 0.012);
-    vec3 white = vec3(0.80, 0.77, 0.72) * (1.0 - 0.25 * smoothstep(0.55, 1.0, r));
-    float a = atan(d.y, d.x);
-    vec3 lit = iris * (1.35 + 0.9 * smoothstep(0.2, -0.5, d.y)) * (0.92 + 0.12 * sin(a * 23.0) + 0.06 * sin(a * 41.0 + 1.0));
-    vec3 color = mix(lit, iris * 0.30, smoothstep(0.44, 0.54, r));
-    color = mix(color, vec3(0.006), 1.0 - smoothstep(0.265 - edge, 0.265 + edge, r));
-    return mix(color, white, smoothstep(0.545 - edge, 0.545 + edge, r));
-}
-
 void main() {
     FrameData f = pc.frame.f;
     vec3 P = inWorldPos, N = normalize(inNormal), V = normalize(f.cameraPos.xyz - P), p = inBindPos;
@@ -63,12 +52,13 @@ void main() {
     if (dot(N, V) < (cloth ? 0.0 : -0.35)) N = -N;
     vec4 paint = pc.bodies.b[inKind.x].paints[inKind.y];
     vec3 color = paint.rgb;
-    float gloss = 0.02, sharp = 24.0;
+    float gloss = 0.02, sharp = 24.0, glint = 0.0;
     vec3 across = abs(normalize(inBindNormal));
 
     switch (inKind.z) {
     case kWeaveSkin:
         color = skin(color, paint, p), gloss = 0.045, sharp = 18.0;
+        glint = paintEyes(color, pc.bodies.b[inKind.x].paints[kPaintIris].rgb, int(pc.bodies.b[inKind.x].paints[kPaintIris].w + 0.5), inFace, p);
         break;
     case kWeaveHair: {
         vec2 q = vec2(atan(p.x, p.z + 0.02), p.y);
@@ -110,9 +100,6 @@ void main() {
     case kWeaveMetal:
         color *= 0.55 + 0.75 * smoothstep(-0.4, 0.9, N.y + 0.5 * dot(reflect(-V, N), f.lightDir.xyz)), gloss = 0.55, sharp = 34.0;
         break;
-    case kWeaveEye:
-        color = eye(pc.bodies.b[inKind.x].paints[kPaintIris].rgb, p), gloss = 0.0;
-        break;
     case kWeaveStraw: {
         vec3 c = p - vec3(0.0, 1.50, 0.0);
         float ring = length(c.xz) + c.y, turn = atan(c.x, c.z);
@@ -129,16 +116,11 @@ void main() {
     }
     color *= inKind.z == kWeaveSkin ? mix(1.0, inShade.x, 0.5) : inShade.x;
 
-    vec3 lit = litSurface(pc.frame, f, P, N, V, color, false, false, gloss, sharp, inKind.z == kWeaveSkin || inKind.z == kWeaveEye ? 0.85 : inKind.z == kWeaveHair ? 0.6 : 0.4);
+    vec3 lit = litSurface(pc.frame, f, P, N, V, color, false, false, gloss, sharp, inKind.z == kWeaveSkin ? 0.85 : inKind.z == kWeaveHair ? 0.6 : 0.4);
     if (inKind.z == kWeaveSkin) { // light that goes in and comes out redder, where the shade begins
         float edge = dot(N, f.lightDir.xyz);
         lit += color * vec3(0.30, 0.075, 0.035) * mainLight(f) * smoothstep(-0.30, 0.02, edge) * smoothstep(0.38, 0.04, edge) * 0.35 * shadowFactor(pc.frame, f, P, N, -(f.view * vec4(P, 1.0)).z);
     }
-    if (inKind.z == kWeaveEye) { // a glint, up and to the side of where the light comes from
-        vec3 c = vec3(p.x > 0.0 ? 0.062 : -0.062, 1.452, 0.137), d = normalize(p - c);
-        float edge = max(fwidth(d.x), 0.02), glint = 1.0 - smoothstep(0.115 - edge, 0.115 + edge, distance(d.xy, vec2(0.17, 0.21)));
-        glint = max(glint, 0.55 * (1.0 - smoothstep(0.055 - edge, 0.055 + edge, distance(d.xy, vec2(-0.17, -0.17)))));
-        lit += glint * step(0.0, d.z) * (0.75 * ambientLight(vec3(0.0, 1.0, 0.0), f) + 0.22 * mainLight(f));
-    }
+    lit += glint * (0.75 * ambientLight(vec3(0.0, 1.0, 0.0), f) + 0.22 * mainLight(f));
     outColor = vec4(lit, 1.0);
 }

@@ -213,6 +213,7 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             case Tool::Weapon: holdWeapon(act, p, heightOf(look)); break;
             default: break;
             }
+        if (work.pose != None && !work.held && p.tool != Tool::Weapon && act.stance == Stance::Foot && glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.35f) act.hands = work.pose, act.rooted = work.pose == Dance;
         if (work.eating) act.hands = Eat;
         if (p.tool != Tool::Weapon && (work.busy || p.lineOut || (p.tool == Tool::Spyglass && p.acting))) act.rooted = glm::length(glm::vec2(p.velocity.x, p.velocity.z)) < 0.3f;
     }

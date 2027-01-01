@@ -37,6 +37,7 @@ struct SoundPerson {
     uint8_t id = 0;
     PlayerState state;
     bool self = false;
+    bool plays = false, dances = false; // the concertina on deck, and to it
 };
 
 // What there is to hear about, this frame. Everything is read off the state the

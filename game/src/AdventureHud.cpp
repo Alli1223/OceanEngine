@@ -129,6 +129,26 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::TreasureFound: text = who + (me ? " dig up " : " digs up ") + itemTypes()[std::min<size_t>(e.value, 2)].name + "!"; break;
         case EventKind::Salvaged: text = who + (me ? " find " : " finds ") + itemTypes()[std::min<size_t>(e.value, 2)].name + " at the bottom of the sea!"; break;
         case EventKind::Fainted: text = who + (me ? " run" : " runs") + " out of breath: the crew has pulled " + (me ? "you" : "them") + " out"; break;
+        case EventKind::HandHired:
+        case EventKind::HandDismissed:
+            if (const Hand* hand = client.crew().find(static_cast<uint8_t>(e.value))) text = e.kind == EventKind::HandHired ? hand->name + " signs on, and goes aboard" : who + (me ? " let " : " lets ") + hand->name + " go";
+            else text = e.kind == EventKind::HandHired ? "Somebody new signs on, and goes aboard" : "One of the crew leaves the ship";
+            break;
+        case EventKind::HandPlanked: text = who + " has walked the plank!"; break;
+        case EventKind::HandLearned:
+            if (const Hand* hand = client.crew().find(static_cast<uint8_t>(e.value & 0xff))) text = hand->name + " is getting better: " + uncapital(crewTask(static_cast<CrewTask>(std::min<size_t>(e.value >> 8, kCrewTasks - 1))).name);
+            break;
+        case EventKind::HandWish:
+            if (const Hand* hand = client.crew().find(static_cast<uint8_t>(e.value))) text = hand->name + "'s wish has come true!";
+            break;
+        case EventKind::SharesPaid: text = who + std::format(" {} the crew their share: {} gold", me ? "pay" : "pays", e.value); break;
+        case EventKind::Mutiny: text = "Mutiny! The crew has taken the ship"; break;
+        case EventKind::Peace: text = "The mutiny is over: she is yours again"; break;
+        case EventKind::HandAshore: text = "Somebody has washed up on a beach"; break;
+        case EventKind::HandBack:
+            if (const Hand* hand = client.crew().find(static_cast<uint8_t>(e.value))) text = hand->name + " is back in the crew";
+            break;
+        case EventKind::CrewFull: text = me ? "There is no bunk left for another" : ""; break;
         case EventKind::NothingHere: text = me ? "Nothing here but worms" : ""; break;
         case EventKind::Sold: text = who + std::format(" {} the treasure for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::TooManyMaps: text = me ? "Follow one of your maps first: you have enough" : ""; break;

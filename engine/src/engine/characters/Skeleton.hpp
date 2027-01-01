@@ -49,7 +49,6 @@ inline constexpr glm::vec3 kArmWay{0.690f, -0.700f, 0.184f};      // of the fore
 inline constexpr glm::vec3 kUpperArmWay{0.7065f, -0.7065f, -0.04f};
 inline constexpr glm::vec3 kHeadCentre{0.0f, 1.450f, 0.012f}, kHeadRadii{0.160f, 0.186f, 0.170f};
 inline constexpr glm::vec3 kEye{0.062f, 1.452f, 0.137f};
-inline constexpr float kEyeRadius = 0.036f;
 inline constexpr float kHeight = 1.64f;
 } // namespace body
 

@@ -110,9 +110,20 @@ bool parseArgs(int argc, char** argv, game::LaunchOptions& options) {
         } else if (arg == "--fish") {
             options.fish = std::string(next());
         } else if (arg == "--show") {
-            constexpr std::array kPages{"title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship", "options"};
+            constexpr std::array kPages{"bunk", "castaway", "castaway-talk", "crew", "crew-board", "crew-talk", "jobs", "jobs-crew", "job-board", "title", "worlds", "join", "connecting", "pause", "settings", "trade", "deliveries", "shop", "store", "chart", "creator", "barber", "tackle", "bobbers", "book", "basket", "book-temperate", "book-tropical", "book-volcanic", "book-snowy", "book-cherry", "book-bugs", "book-pools", "finds", "tackle-shop", "weapons", "weapon-upgrades", "weapon-ammunition", "range", "ship", "harbour", "harbour-sails", "harbour-ship", "options"};
             options.show = std::string(next());
             if (std::ranges::find(kPages, options.show) == kPages.end()) return false;
+        } else if (arg == "--hire") { // tasks, with commas between them
+            std::string all(next());
+            while (!all.empty()) {
+                const size_t comma = all.find(',');
+                const std::string one = all.substr(0, comma);
+                bool known = one == "plank" || one == "trouble" || one == "mutiny" || one == "uniform" || one == "wish";
+                for (size_t t = 0; t < ocean::kCrewTasks; ++t) known |= one == ocean::crewTask(static_cast<ocean::CrewTask>(t)).id;
+                if (!known) return false;
+                options.hire.push_back(one);
+                all = comma == std::string::npos ? std::string{} : all.substr(comma + 1);
+            }
         } else if (arg == "--salvo") {
             float seconds = 0.0f;
             if (!game::parseNumber(next(), seconds)) return false;

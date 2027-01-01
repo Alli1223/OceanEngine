@@ -254,6 +254,10 @@ void meshCreature(MeshBuilder&, FindKind kind);
 void meshShovel(MeshBuilder&);
 // Goods.cpp
 void meshNoticeBoard(MeshBuilder&);
+void meshCrewBoard(MeshBuilder&);
+void meshConcertinaEnd(MeshBuilder&);
+void meshConcertinaFold(MeshBuilder&);
+void meshJobBoard(MeshBuilder&);
 void meshRumKeg(MeshBuilder&);
 void meshFruitCrate(MeshBuilder&);
 void meshSpiceBox(MeshBuilder&);

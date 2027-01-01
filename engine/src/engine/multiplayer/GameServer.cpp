@@ -85,7 +85,7 @@ bool GameServer::resume(WorldSave save) {
 
 WorldSave GameServer::save() const {
     std::scoped_lock lock(m_mutex);
-    WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .shipChosen = !m_choosing, .adventure = m_adventure.save()};
+    WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .shipChosen = !m_choosing, .adventure = m_adventure.save(), .crew = m_crew.book()};
     for (BoatState& boat : s.boats) boat.fitted = nullptr;
     return s;
 }
@@ -169,6 +169,8 @@ void GameServer::unpack(WorldSave save) {
     if (!same) // what lay about on land or in the water
         for (const ItemState& item : state.items) homeless.push_back(item.type);
     m_adventure.restore(save.adventure, same);
+    if (!same) save.crew.gone.clear();
+    m_crew.restore(std::move(save.crew));
     for (const uint8_t type : homeless) m_adventure.stow(type); // only takes furniture
 }
 
@@ -196,6 +198,7 @@ void GameServer::movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
         if (c.id == id) c.state.position = position, c.state.velocity = glm::vec3(0.0f), c.state.boat = boat.value_or(c.state.boat);
+    if (const auto it = m_hands.find(id); it != m_hands.end()) it->second.state.position = position, it->second.state.velocity = glm::vec3(0.0f), it->second.state.boat = boat.value_or(it->second.state.boat);
 }
 void GameServer::giveRod(uint8_t id, RodKind rod) {
     std::scoped_lock lock(m_mutex);
@@ -243,6 +246,35 @@ void GameServer::modifyAdventure(const std::function<void(Adventure&, const std:
 AdventureState GameServer::adventure() const {
     std::scoped_lock lock(m_mutex);
     return m_adventure.state();
+}
+void GameServer::modifyCrew(const std::function<void(CrewMind&, double)>& change) {
+    std::scoped_lock lock(m_mutex);
+    change(m_crew, m_time);
+}
+void GameServer::maroon(uint8_t hand, glm::vec3 beach, bool angry, double stay) {
+    std::scoped_lock lock(m_mutex);
+    const std::vector<BoatState> ships = allShips();
+    m_crew.maroon(hand, beach, angry, stay, aroundCrew(ships, {}, {}));
+}
+CrewBook GameServer::crew() const {
+    std::scoped_lock lock(m_mutex);
+    return m_crew.book();
+}
+CrewMind::Report GameServer::crewReport() const {
+    std::scoped_lock lock(m_mutex);
+    return m_crew.report();
+}
+void GameServer::hurry(double seconds) {
+    for (double left = seconds; left > 0.0; left -= 0.5) {
+        std::scoped_lock lock(m_mutex);
+        for (auto& [address, c] : m_clients) c.lastHeard = m_time + 0.5;
+        for (int i = 0; i < static_cast<int>(std::min(left, 0.5) / kServerStep); ++i) step();
+    }
+}
+std::optional<PlayerState> GameServer::handState(uint8_t id) const {
+    std::scoped_lock lock(m_mutex);
+    const auto it = m_hands.find(id);
+    return it != m_hands.end() ? std::optional(it->second.state) : std::nullopt;
 }
 std::vector<Shot> GameServer::shots() const {
     std::scoped_lock lock(m_mutex);
@@ -294,6 +326,8 @@ void GameServer::launchBoats() {
     m_tenders = std::max<size_t>(m_boats.front().spec().davits.size(), 1);
     provideTenders(m_tenders + m_adventure.state().yard.boats);
     for (auto& [address, client] : m_clients) client.spawned = false;
+    for (auto& [id, hand] : m_hands) hand.spawned = false;
+    m_crew.forgetShip();
 }
 
 // Until the flagship has so many rowing boats of her own
@@ -398,6 +432,7 @@ void GameServer::refloat(size_t which) {
     fresh.fitted = m_boats[which].fitted;
     if (m_config.docked && which == 0) dock(fresh);
     m_boats[which] = fresh;
+    if (which == 0) m_crew.forgetShip();
     for (BoatState& tender : m_boats) {
         if (!tender.spec().tender) continue;
         const bool used = std::ranges::any_of(m_clients, [&](const auto& e) { return e.second.state.boat == tender.id; });
@@ -647,7 +682,9 @@ void GameServer::stepClient(Client& c) {
         const PlayerEnvironment env{seen, *m_sim->sea, *m_sim->world, *m_sim->colliders, [&](uint16_t boat, int station) {
                                         return isTrader(boat) || std::ranges::any_of(m_clients, [&](const auto& e) {
                                             return e.second.id != c.id && e.second.state.boat == boat && e.second.state.station == station;
-                                        });
+                                        }) || (isHand(c.id) && std::ranges::any_of(m_hands, [&](const auto& e) { // the hired hands make room for everybody
+                                            return e.first != c.id && e.second.state.boat == boat && e.second.state.station == station;
+                                        }));
                                     }, &m_adventure.state().arsenal, m_adventure.state().yard.has(Refit::Helmets) ? kHelmetLungs : kLungs};
         const bool chosen = in.target != static_cast<uint16_t>(Gear::Any);
         const auto mooring = usesGear(in, Gear::Mooring) && !c.state.use && !c.state.lineOut ? reachableMooring(c.state, seen, *m_sim->colliders, chosen) : std::nullopt;
@@ -666,7 +703,11 @@ void GameServer::stepClient(Client& c) {
             for (Shot& shot : discharge(c.id, c.state, m_adventure.state().arsenal, seen, when)) m_shots.fire(shot);
             m_adventure.spend(weapons()[c.state.weapon].ammo);
         }
-        m_adventure.act(c.id, c.state, in, seen, *m_sim);
+        const auto forCrew = [&] { // told to a hired hand, or about one?
+            const auto crew = players(), hired = hands();
+            return m_crew.obey(c.id, c.state, in.target, aroundCrew(seen, crew, hired));
+        };
+        if (isHand(c.id) || !(in.buttons & buttons::Order) || !forCrew()) m_adventure.act(c.id, c.state, in, seen, *m_sim);
         if (tender) applyTender(m_boats, *tender);
         else if (mooring)
             for (BoatState& boat : m_boats)
@@ -699,11 +740,77 @@ void GameServer::stepClient(Client& c) {
     m_sim->prefetch(worldPose(c.state, isTrader(c.state.boat) ? std::span<const BoatState>(m_traders.ships()) : std::span<const BoatState>(m_boats)).position);
 }
 
+std::vector<CrewMind::Person> GameServer::players() {
+    std::vector<CrewMind::Person> list;
+    for (auto& [address, c] : m_clients)
+        if (c.spawned) list.push_back({c.id, &c.state});
+    return list;
+}
+std::vector<CrewMind::Person> GameServer::hands() {
+    std::vector<CrewMind::Person> list;
+    for (auto& [id, c] : m_hands)
+        if (c.spawned) list.push_back({id, &c.state});
+    return list;
+}
+CrewMind::Around GameServer::aroundCrew(std::span<const BoatState> ships, std::span<const CrewMind::Person> players, std::span<const CrewMind::Person> hands) {
+    return {ships, m_boats.front().id, *m_sim, m_adventure, players, hands, m_time};
+}
+
+void GameServer::muster() {
+    std::erase_if(m_hands, [&](const auto& e) {
+        const Hand* hand = m_crew.anybody(e.first, m_time);
+        const bool gone = !hand || hand->key != e.second.session;
+        if (gone) m_adventure.leave(e.first);
+        return gone;
+    });
+    const auto enlist = [&](const Hand& hand, bool aboard) -> Client* {
+        const auto [it, fresh] = m_hands.try_emplace(hand.id);
+        Client& c = it->second;
+        if (const Appearance look = aboard ? inUniform(hand.look, m_crew.book().uniform) : hand.look; fresh || c.look != look) c.look = look, c.lookedNew = m_time;
+        if (!fresh) return nullptr;
+        c.id = hand.id, c.session = hand.key, c.name = hand.name;
+        c.joined = c.lastViewTime = m_time;
+        return &c;
+    };
+    for (const Hand& hand : m_crew.book().hands) enlist(hand, true);
+    for (const Castaway& who : m_crew.book().castaways)
+        if (m_time < who.until)
+            if (Client* c = enlist(who.hand, false)) c->state = {}, c->state.position = who.beach + glm::vec3(0.0f, 0.1f, 0.0f), c->state.grounded = true, c->spawned = true;
+}
+
+// The hired hands press keys like everybody else, only that nobody has to send them.
+void GameServer::stepCrew() {
+    muster();
+    if (m_hands.empty()) return;
+    constexpr auto dt = static_cast<float>(kServerStep);
+    for (auto& [id, c] : m_hands)
+        if (!c.spawned) placeOnBoat(c.state, m_boats.front(), static_cast<size_t>(id - kFirstHand) + 2), c.spawned = true;
+    const std::vector<CrewMind::Person> crew = players(), hired = hands();
+    const auto now = [&] { m_sim->sea->setTime(m_time); };
+    now();
+    const std::vector<BoatState> ships = allShips();
+    m_crew.step(aroundCrew(ships, crew, hired), dt);
+    for (auto& [id, c] : m_hands) {
+        now();
+        const std::vector<BoatState> seen = allShips(); // the last one may have turned the wheel
+        const auto in = m_crew.think(id, c.state, aroundCrew(seen, crew, hired), dt);
+        if (!in) continue;
+        c.queue = {*in};
+        stepClient(c);
+    }
+    for (const uint8_t line : m_crew.takeCastOff())
+        if (line < m_boats.front().lines.size()) m_boats.front().lines[line] = {};
+    now();
+    m_crew.publish();
+}
+
 void GameServer::stepShots() {
     std::vector<BoatState> ships = allShips();
     std::vector<Mark> people;
     for (const auto& [address, c] : m_clients)
         if (c.spawned) people.push_back({c.id, worldPose(c.state, ships).position});
+    for (const auto& [id, c] : m_hands)
+        if (c.spawned) people.push_back({id, worldPose(c.state, ships).position});
     for (const Strike& strike : m_shots.step(m_time, ships, *m_sim, people)) {
         if (strike.shot.end == ShotEnd::Person) knock(strike.shot);
         if (strike.shot.end == ShotEnd::Ground && !strike.shot.pellet) score(strike.shot);
@@ -720,8 +827,9 @@ void GameServer::stepShots() {
 // Nobody gets hurt: they are only sent flying.
 void GameServer::knock(const Shot& shot) {
     const auto it = std::ranges::find_if(m_clients, [&](const auto& e) { return e.second.id == shot.struck; });
-    if (it == m_clients.end()) return;
-    PlayerState& p = it->second.state;
+    const auto hand = m_hands.find(shot.struck);
+    if (it == m_clients.end() && hand == m_hands.end()) return;
+    PlayerState& p = hand != m_hands.end() ? hand->second.state : it->second.state;
     if (p.station >= 0 || p.use || p.mode == PlayerMode::Climb) return; // they hold on to something
     const glm::vec3 blow = shot.velocityAt(shot.flight);
     const float share = parries(p, m_boats, blow) ? 0.2f : 1.0f;
@@ -769,6 +877,7 @@ void GameServer::step() {
     if (m_pauseWhenEmpty && m_clients.empty()) return;
     m_adventure.fitOut(m_boats);
     for (auto& [address, client] : m_clients) stepClient(client);
+    stepCrew();
     m_adventure.fitOut(m_boats);
 
     std::vector<Solid> solids;
@@ -798,6 +907,8 @@ void GameServer::step() {
         if (event == DamageEvent::Lost) {
             for (auto& [address, client] : m_clients) // up in the rigging
                 if (client.state.boat == boat.id) client.state.station = -1, changeFrame(client.state, 0, m_boats);
+            for (auto& [id, hand] : m_hands)
+                if (hand.state.boat == boat.id) hand.state.station = -1, changeFrame(hand.state, 0, m_boats);
             m_adventure.shipLost(boat, *m_sim);
             refloat(static_cast<size_t>(&boat - m_boats.data()));
         }
@@ -812,6 +923,7 @@ void GameServer::step() {
     const std::vector<BoatState> ships = allShips();
     std::vector<Adventure::Person> people;
     for (auto& [address, client] : m_clients) people.push_back({client.id, &client.state});
+    for (auto& [id, hand] : m_hands) people.push_back({id, &hand.state});
     m_adventure.step(people, ships, *m_sim, static_cast<float>(kServerStep));
     m_history.push(m_time, ships);
     if (++m_tick % kStepsPerSnapshot == 0) sendSnapshots();
@@ -861,8 +973,10 @@ void GameServer::sendSnapshots() {
     s.boats = allShips();
     s.choosing = m_chooser;
     for (const auto& [address, c] : m_clients) s.players.push_back({c.id, c.name, c.state, c.look});
+    for (const auto& [id, c] : m_hands) s.players.push_back({id, c.name, c.state, c.look});
     std::vector<double> news; // when each of them last became somebody else
     for (const auto& [address, c] : m_clients) news.push_back(c.lookedNew);
+    for (const auto& [id, c] : m_hands) news.push_back(c.lookedNew);
     for (const auto& [address, c] : m_clients) {
         ByteWriter w;
         MessageHeader h{.type = MessageType::Snapshot, .session = c.session};
@@ -930,6 +1044,18 @@ void GameServer::sendSnapshots() {
         MessageHeader h{.type = MessageType::Forage, .session = c.session};
         serialize(w, h);
         serialize(w, forage);
+        deliver(address, c.session, w.data());
+    }
+    CrewBook crew = m_crew.book();
+    for (auto& [address, c] : m_clients) {
+        auto& [revision, times] = c.mustered;
+        if (revision != crew.revision) revision = crew.revision, times = 0;
+        if (times >= 3 && (m_tick / kStepsPerSnapshot + 5) % 30 != 0) continue;
+        ++times;
+        ByteWriter w;
+        MessageHeader h{.type = MessageType::Crew, .session = c.session};
+        serialize(w, h);
+        serialize(w, crew);
         deliver(address, c.session, w.data());
     }
     // Furniture seldom changes: three times when it does, then every second in case all were lost.

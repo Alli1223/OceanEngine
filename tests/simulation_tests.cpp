@@ -20,6 +20,7 @@
 #include <engine/combat/ShotView.hpp>
 #include <engine/combat/Weapons.hpp>
 #include <engine/core/JobSystem.hpp>
+#include <engine/core/Time.hpp>
 #include <engine/items/OwnArms.hpp>
 #include <engine/items/PeopleView.hpp>
 #include <engine/multiplayer/GameClient.hpp>
@@ -7636,10 +7637,606 @@ void optionsInOnePlace() {
     check(client.stats().corrections - before < 4, "as predicted");
 }
 
+// --- Hired hands
+
+// A ship with somebody to command her, and time that flies.
+struct Company {
+    SessionConfig config;
+    std::unique_ptr<GameServer> server;
+    JobSystem jobs{2};
+    GameClient client{jobs};
+
+    explicit Company(uint16_t ship, bool docked = true, double hours = 9.5, bool damage = false) {
+        config.world.homeVillage = true;
+        config.ship = ship, config.docked = docked, config.hoursAtBase = hours;
+        config.damage = damage;
+        server = std::make_unique<GameServer>(config);
+        check(server->start(0), "server starts");
+        client.connect({0x7f000001, server->port()}, "Tester", {});
+        look(2.5);
+        check(client.playing(), "somebody commands her");
+    }
+    void look(double seconds, PlayerControls controls = {}) { // in real time
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            nextStep();
+            client.update(0.01f, controls);
+            controls.order = 0, controls.look = {}, controls.use = false;
+        }
+    }
+    void hire(Temper temper, CrewTask task) {
+        server->modifyCrew([&](CrewMind& m, double time) {
+            const auto key = static_cast<uint32_t>(m.book().hands.size() + 1);
+            m.hire({.key = key, .name = std::format("Hand {}", key), .temper = temper, .look = Appearance::random(key)}, time);
+            m.assign(m.book().hands.back().id, task);
+        });
+    }
+    BoatState ship() const { return server->boatsAt(server->time()).front(); }
+    // Until that is so, or it has taken too long. Seconds of the world's time
+    double until(double most, const std::function<bool()>& done) {
+        const double start = server->time();
+        while (server->time() - start < most && !done()) server->hurry(0.5), std::this_thread::sleep_for(std::chrono::microseconds(500)); // the islands ahead are made meanwhile
+        return server->time() - start;
+    }
+};
+
+const char* const kDoings[]{"Idle", "ComingAboard", "CastingOff", "Weighing", "Setting", "Steering", "Anchoring", "WaitingForMark", "WaitingForCaptain", "HelmTaken", "Trimming", "Furling", "Fishing", "Cooking", "Stowing", "LarderFull", "Climbing", "LookingOut", "Eating", "Sleeping", "Strolling", "Resting", "Misbehaving", "Plank", "Overboard", "Patching", "Bailing", "Pumping", "AllSound", "Loading", "GunsReady", "Firing", "Following", "Digging", "Carrying", "Gathering", "Chatting", "Quarrelling", "Sulking", "Playing", "Dancing", "Striking", "Castaway"};
+
+bool furled(const BoatState& b) { return std::ranges::all_of(std::span(b.sails).first(b.spec().sails.size()), [](const SailState& s) { return s.lowered < 0.06f; }); }
+
+// From the pier to a mark two islands on: everybody at their work, by the rules everybody plays by.
+void crewSails(const char* type, bool alone) {
+    Company c(shipType(type), !alone); // or from her anchor
+    c.hire(Temper::OldSalt, CrewTask::Navigate);
+    if (!alone) c.hire(Temper::Sunny, CrewTask::Sails), c.hire(Temper::Grump, CrewTask::Sails);
+    c.until(3.0, [] { return false; });
+    const glm::vec3 from = c.ship().position;
+    glm::vec2 mark{0.0f};
+    c.server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld& sim) {
+        const auto way = villagesAround(*sim.world, {from.x, from.z});
+        for (const Island& i : way)
+            if (const float away = glm::length(i.center - glm::vec2(from.x, from.z)); away > 500.0f && mark == glm::vec2(0.0f)) mark = i.center;
+        a.addMark(mark);
+    });
+    std::printf("  %s%s, %.0f m to go\n", type, alone ? ", alone" : "", d(glm::length(mark - glm::vec2(from.x, from.z))));
+    float fastest = 0.0f, nearest = 1e9f;
+    bool begun = false;
+    std::map<std::pair<int, int>, double> spent;
+    double last = c.server->time(), told = last;
+    const double took = c.until(900.0, [&] {
+        const BoatState b = c.ship();
+        fastest = std::max(fastest, glm::length(b.velocity));
+        nearest = std::min(nearest, glm::length(mark - glm::vec2(b.position.x, b.position.z)));
+        const CrewBook book = c.server->crew();
+        for (const Hand& h : book.hands) spent[{h.id, static_cast<int>(h.doing)}] += c.server->time() - last;
+        last = c.server->time();
+        if (std::getenv("CREW_LOG") && last - told > 10.0) {
+            told = last;
+            const auto r = c.server->crewReport();
+            std::printf("  %5.0f  at %.0f %.0f  %.1f m/s  wheel %.2f cable %.0f lines %d  way %zu legs, shoves %d, canvas %.1f sails", last, d(b.position.x), d(b.position.z), d(glm::length(b.velocity)), d(b.wheel), d(b.cable), linesTied(b), r.legs, r.shoves, d(r.canvas));
+            for (size_t i = 0; i < b.spec().sails.size(); ++i) std::printf(" %.2f", d(b.sails[i].lowered));
+            for (const Hand& h : book.hands) {
+                const auto p = c.server->handState(h.id);
+                std::printf(" | %s boat %d st %d %.1f %.1f %.1f", kDoings[static_cast<int>(h.doing)], p->boat, p->station, d(p->position.x), d(p->position.y), d(p->position.z));
+            }
+            std::printf("\n");
+        }
+        begun = begun || c.server->crewReport().voyage;
+        return begun && !c.server->crewReport().voyage;
+    });
+    const BoatState b = c.ship();
+    const auto r = c.server->crewReport();
+    for (const auto& [what, seconds] : spent) std::printf("    hand %d %s: %.0f s\n", what.first, kDoings[what.second], seconds);
+    std::printf("  %.0f s, up to %.1f m/s, %.0f m from the mark, %d shoves\n", took, d(fastest), d(glm::length(mark - glm::vec2(b.position.x, b.position.z))), r.shoves);
+    check(!r.voyage && fastest > 0.5f * b.spec().topSpeed, "she gets under way, and there");
+    check(glm::length(mark - glm::vec2(b.position.x, b.position.z)) < 0.45f * glm::length(mark - glm::vec2(from.x, from.z)) + 350.0f, "to the island that was marked");
+    c.until(60.0, [&] { return c.ship().holding && furled(c.ship()); });
+    check(c.ship().holding, "at anchor");
+    check(furled(c.ship()), "with her sails furled");
+    check(c.server->crewReport().shoves <= 3, "and nobody got stuck");
+    if (alone) return;
+    bool chart = false;
+    c.server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { chart = a.chart().course.empty(); });
+    check(chart, "and the mark is off the chart");
+}
+
+// Everybody at everything there is aboard: to every sail and the capstan, up to the crow's nest and down
+// again, into the bunks. And no ship without the two boards' places.
+void crewAboard(const char* type) {
+    Company c(shipType(type), false, 23.0); // at night they sleep
+    const BoatState b = c.ship();
+    check(b.spec().crewBoard.has_value(), "there is a board for the crew");
+    check(plankOf(b.type).has_value(), "and a place for the plank");
+    for (const Temper t : {Temper::Sunny, Temper::Peacock, Temper::Timid, Temper::Dreamer}) c.hire(t, CrewTask::Relax);
+    std::map<uint8_t, std::set<CrewDoing>> seen;
+    const auto watch = [&] { for (const Hand& h : c.server->crew().hands) seen[h.id].insert(h.doing); };
+    const auto count = [&](CrewDoing what) { return std::ranges::count_if(seen, [&](const auto& e) { return e.second.contains(what); }); };
+    const auto asleep = [&] {
+        size_t n = 0;
+        for (const Hand& h : c.server->crew().hands)
+            if (const auto p = c.server->handState(h.id); p && p->use && uses()[p->use - 1u].stance == Stance::Lie) ++n;
+        return n;
+    };
+    const float beds = static_cast<float>(c.until(120.0, [&] { return watch(), asleep() >= 4; }));
+    std::printf("  %s: %zu asleep after %.0f s, %d shoves\n", type, asleep(), d(beds), c.server->crewReport().shoves);
+    if (std::string_view(type) != "sloop") check(asleep() >= 3, "they find their bunks at night");
+    c.server->modifyCrew([](CrewMind& m, double) { m.assign(kFirstHand, CrewTask::Lookout), m.assign(kFirstHand + 1, CrewTask::Sails); });
+    const auto aloft = [&] { return c.server->handState(kFirstHand)->position.y > b.spec().nests.front().floor.y - 0.3f && c.server->handState(kFirstHand)->mode == PlayerMode::Walk; };
+    const double climb = c.until(120.0, aloft);
+    std::printf("  aloft after %.0f s\n", climb);
+    if (const auto p = c.server->handState(kFirstHand); !aloft()) std::printf("  at %.2f %.2f %.2f, looking %.2f, mode %d, station %d, use %d\n", d(p->position.x), d(p->position.y), d(p->position.z), d(p->yaw), static_cast<int>(p->mode), p->station, p->use);
+    check(aloft(), "one of them climbs up to the crow's nest");
+    c.until(20.0, [] { return false; });
+    check(aloft() && c.server->crew().hands.front().doing == CrewDoing::LookingOut, "and keeps a lookout there");
+    c.server->modifyCrew([](CrewMind& m, double) { m.assign(kFirstHand, CrewTask::Sails); });
+    const double down = c.until(120.0, [&] { return c.server->handState(kFirstHand)->position.y < b.spec().spawns.front().y + 3.0f && c.server->handState(kFirstHand)->mode == PlayerMode::Walk; });
+    std::printf("  down after %.0f s, %d shoves\n", down, c.server->crewReport().shoves);
+    check(down < 115.0, "and comes down again");
+    check(c.server->crewReport().shoves <= 4, "nobody gets stuck");
+
+    // What a full crew costs: they must not hold up the clock
+    const auto cost = [&] {
+        Stopwatch watch;
+        c.server->hurry(6.0);
+        return watch.milliseconds() / 360.0;
+    };
+    const double some = cost();
+    for (int i = 0; i < 4; ++i) c.hire(static_cast<Temper>(i + 2), static_cast<CrewTask>(i + 1));
+    const double all = cost();
+    std::printf("  a step takes %.2f ms with four of them, %.2f ms with eight\n", some, all);
+    check(all < 8.0, "eight hands leave time to spare in a step of 16.7 ms");
+}
+
+// The galley: fish are caught, fried and put by, and the hungry eat them. All by itself, and nothing of
+// it lands in the players' book.
+void crewGalley() {
+    Company c(shipType("galleon"), false);
+    c.hire(Temper::Glutton, CrewTask::Galley);
+    c.hire(Temper::Sunny, CrewTask::Relax);
+    std::map<int, double> spent;
+    double last = c.server->time();
+    TackleBox box;
+    size_t most = 0;
+    bool ate = false, hungry = false;
+    const auto look = [&] {
+        for (const Hand& h : c.server->crew().hands) {
+            if (h.id == kFirstHand) spent[static_cast<int>(h.doing)] += c.server->time() - last;
+            if (h.id == kFirstHand + 1 && h.hunger < 20 && hungry) ate = true;
+        }
+        last = c.server->time();
+        c.server->modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { box = a.tackle(); });
+        most = std::max(most, box.larder.size());
+        return false;
+    };
+    const auto cooked = [&] { return std::ranges::count_if(box.larder, [](const Stowed& f) { return fishDone(f.worth) == Doneness::Cooked; }); };
+    const double first = c.until(700.0, [&] { return look(), cooked() >= 2; });
+    for (const auto& [what, seconds] : spent) std::printf("    %s: %.0f s\n", kDoings[what], seconds);
+    const auto p = c.server->handState(kFirstHand);
+    std::printf("  %zu in the chest after %.0f s, %td of them cooked; the cook is at %.1f %.1f %.1f with %d in their arms\n", box.larder.size(), first, cooked(), d(p->position.x), d(p->position.y), d(p->position.z), p->carrying);
+    check(cooked() >= 2, "fish is caught, cooked and put into the chest");
+    check(std::ranges::all_of(box.book, [](const CatchRecord& r) { return r.count == 0; }), "which is nothing for the players' book");
+    c.server->modifyCrew([](CrewMind& m, double) { m.upset(kFirstHand + 1, 90); });
+    hungry = true;
+    c.until(0.5, [] { return false; });
+    c.until(90.0, [&] { return look(), ate; });
+    check(ate, "whoever is hungry goes and eats");
+    check(c.server->crewReport().shoves <= 4, "nobody gets stuck");
+}
+
+// What there is to see from the crow's nest is called out, once.
+void crewLookout() {
+    Company c(shipType("sloop"), false);
+    c.hire(Temper::OldSalt, CrewTask::Lookout);
+    std::set<uint16_t> called;
+    std::map<int, int> kinds;
+    const double t = c.until(240.0, [&] {
+        for (const Sighting& s : c.server->adventure().sightings)
+            if (called.insert(s.id).second) ++kinds[static_cast<int>(s.kind)];
+        return false;
+    });
+    for (const auto& [kind, n] : kinds) std::printf("  sight %d: %d times in %.0f s\n", kind, n, t);
+    check(kinds[static_cast<int>(SightKind::Land)] >= 1, "land is called out");
+    check(called.size() <= 14, "and they do not go on about it");
+}
+
+// Holes are nailed up, and the water goes overboard.
+void crewCarpenter(const char* type) {
+    Company c(shipType(type), false, 9.5, true);
+    c.hire(Temper::Grump, CrewTask::Carpenter);
+    c.hire(Temper::Sunny, CrewTask::Relax);
+    c.until(3.0, [] { return false; });
+    size_t holes = 0;
+    c.server->modifyBoats([&](std::vector<BoatState>& boats) {
+        BoatState& b = boats.front();
+        const size_t n = b.spec().leakSites.size();
+        for (const size_t i : {n / 5, n / 2, 4 * n / 5}) b.leaks[i] = 1, ++holes;
+        b.water = 0.10f;
+    });
+    c.until(1.0, [] { return false; });
+    std::map<std::pair<int, int>, double> spent;
+    double last = c.server->time();
+    const double dry = c.until(300.0, [&] {
+        const BoatState b = c.ship();
+        for (const Hand& h : c.server->crew().hands) spent[{h.id, static_cast<int>(h.doing)}] += c.server->time() - last;
+        last = c.server->time();
+        return openLeaks(b) == 0 && b.water < 0.015f;
+    });
+    for (const auto& [what, seconds] : spent) std::printf("    %d %s: %.0f s\n", what.first, kDoings[what.second], seconds);
+    const BoatState b = c.ship();
+    std::printf("  %s: %d of %zu holes open and %.3f of water after %.0f s\n", type, openLeaks(b), holes, d(b.water), dry);
+    check(openLeaks(b) == 0, "all holes are mended");
+    check(b.water < 0.015f, "and she is dry");
+    check(spent.contains({kFirstHand + 1, static_cast<int>(CrewDoing::Bailing)}) || spent.contains({kFirstHand + 1, static_cast<int>(CrewDoing::Pumping)}) || spent.contains({kFirstHand + 1, static_cast<int>(CrewDoing::Patching)}), "whoever has time off lends a hand");
+}
+
+// Cannons are loaded, and fired where the captain points.
+void crewGunner() {
+    Company c(shipType("war-galleon"), false);
+    c.hire(Temper::Grump, CrewTask::Gunner), c.hire(Temper::OldSalt, CrewTask::Gunner);
+    c.hire(Temper::Sunny, CrewTask::Navigate);
+    const size_t guns = c.ship().spec().guns.size();
+    const auto loaded = [&](float side) {
+        const BoatState b = c.ship();
+        int n = 0;
+        for (size_t i = 0; i < guns; ++i) n += b.guns[i].load >= 1.0f && b.spec().guns[i].side == side;
+        return n;
+    };
+    c.server->modifyBoats([](std::vector<BoatState>& boats) { for (GunState& g : boats.front().guns) g.load = 0.0f; });
+    c.until(1.0, [] { return false; });
+    const double took = c.until(400.0, [&] { return loaded(1.0f) + loaded(-1.0f) == static_cast<int>(guns); });
+    std::printf("  %d of %zu guns loaded after %.0f s\n", loaded(1.0f) + loaded(-1.0f), guns, took);
+    check(loaded(1.0f) + loaded(-1.0f) == static_cast<int>(guns), "all guns are loaded");
+    c.server->movePlayer(c.client.id(), c.ship().spec().spawns.front(), c.ship().id);
+    c.look(0.4);
+    PlayerControls controls;
+    controls.look = {glm::half_pi<float>() - c.client.lookYaw(), -0.05f - c.client.lookPitch()}; // out over her port side
+    c.look(0.05, controls);
+    c.look(0.2);
+    controls = {};
+    controls.order = orderFor(Order::Broadside, 0);
+    c.look(0.3, controls);
+    int most = 0;
+    std::set<uint32_t> balls;
+    const double fired = c.until(60.0, [&] {
+        for (const Shot& s : c.server->shots()) balls.insert(s.id);
+        most = std::max(most, static_cast<int>(balls.size()));
+        return loaded(1.0f) == 0 || most >= static_cast<int>(guns) / 2;
+    });
+    std::printf("  %d shots in %.0f s, %d left to port and %d to starboard\n", most, fired, loaded(1.0f), loaded(-1.0f));
+    check(most >= static_cast<int>(guns) / 2 - 1, "a broadside is fired");
+    check(loaded(-1.0f) == static_cast<int>(guns) / 2, "on that side alone");
+}
+
+// Ashore with the captain: they come along, carry what is found, and go aboard again.
+void crewShore() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    c.hire(Temper::Sunny, CrewTask::Shore);
+    c.until(3.0, [] { return false; });
+    check(server.handState(kFirstHand)->boat == c.ship().id, "with the captain aboard they are aboard");
+    const Island home = *c.client.world()->islandInCell(0, 0);
+    std::vector<glm::vec3> way;
+    server.modifyAdventure([&](Adventure&, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        const auto layout = sim.colliders->layout(home);
+        const IslandLayout::Pier* at = nullptr;
+        for (const auto& p : layout->piers) {
+            const auto away = [&](const IslandLayout::Pier& q) { return glm::length(glm::vec2(boats.front().position.x - q.root.x, boats.front().position.z - q.root.z) - q.way * 0.6f * q.length); };
+            if (!at || away(p) < away(*at)) at = &p;
+        }
+        const float along = glm::clamp(glm::dot(glm::vec2(boats.front().position.x - at->root.x, boats.front().position.z - at->root.z), at->way), 1.0f, at->length - 1.0f);
+        const glm::vec2 in = glm::normalize(home.square - glm::vec2(at->root.x, at->root.z));
+        for (float d = along; d > 0.0f; d -= 0.9f) way.push_back({at->root.x + at->way.x * d, at->root.y + 0.05f, at->root.z + at->way.y * d});
+        for (float d = 0.5f; d < 16.0f; d += 0.9f) {
+            const glm::vec2 p = glm::vec2(at->root.x, at->root.z) + in * d;
+            way.push_back({p.x, std::max(sim.world->height(p), at->root.y - 1.5f) + 0.05f, p.y});
+        }
+        sim.prefetch(way.back(), true);
+    });
+    for (const glm::vec3 p : way) server.movePlayer(c.client.id(), p, uint16_t{0}), c.look(0.12);
+    const auto away = [&] {
+        const auto p = server.handState(kFirstHand);
+        return p->boat ? 999.0f : glm::length(p->position - way.back());
+    };
+    const double came = c.until(90.0, [&] { return away() < 9.0f; });
+    const auto p = server.handState(kFirstHand);
+    std::printf("  %.1f m from the captain after %.0f s, %s\n", d(away()), came, kDoings[static_cast<size_t>(server.crew().hands.front().doing)]);
+    check(away() < 9.0f, "they come ashore with the captain");
+    uint16_t chest = 0;
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { chest = a.spawn(1, p->position + glm::vec3(2.0f, 0.4f, 0.0f), 0, 200)->id; });
+    const auto stowed = [&] {
+        for (const ItemState& i : server.adventure().items)
+            if (i.id == chest) return i.boat == c.ship().id && i.holder == 0;
+        return false;
+    };
+    const double took = c.until(180.0, stowed);
+    std::printf("  the chest is %s after %.0f s\n", stowed() ? "aboard" : "not aboard", took);
+    check(stowed(), "a chest is carried aboard");
+    server.movePlayer(c.client.id(), c.ship().spec().spawns.front(), c.ship().id);
+    c.look(0.3);
+    c.until(90.0, [&] { return server.handState(kFirstHand)->boat == c.ship().id; });
+    check(server.handState(kFirstHand)->boat == c.ship().id, "and they are aboard again when the captain is");
+}
+
+// In harbour: goods that have been bought are brought aboard, and what fetches a good price is sold.
+void crewMate() {
+    Company c(shipType("galleon"));
+    GameServer& server = *c.server;
+    c.hire(Temper::Grump, CrewTask::Mate);
+    c.until(3.0, [] { return false; });
+    std::vector<uint16_t> bought;
+    uint16_t dear = 0;
+    const double now = server.time();
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        const Island home = *sim.world->nearestIsland({boats.front().position.x, boats.front().position.z}, 260.0f);
+        const auto layout = sim.colliders->layout(home);
+        const auto merchant = std::ranges::find(layout->people, TownRole::Merchant, &Townsperson::role);
+        const glm::vec3 shop = merchant->position + 1.8f * glm::vec3(std::sin(merchant->yaw), 0.0f, std::cos(merchant->yaw));
+        float best = 0.0f, worst = 9.0f;
+        uint8_t sell = 0, keep = 0;
+        for (size_t i = 0; i < itemTypes().size(); ++i) {
+            const ItemType& t = itemTypes()[i];
+            if (!t.goods()) continue;
+            const float worth = static_cast<float>(quote(*sim.world, home, static_cast<uint8_t>(i), now, a.state().gluts, a.state().standings).sell) / static_cast<float>(t.price);
+            if (worth > best) best = worth, sell = static_cast<uint8_t>(i);
+            if (worth < worst) worst = worth, keep = static_cast<uint8_t>(i);
+        }
+        std::printf("  %s fetches %.2f of its price, %s %.2f\n", std::string(itemTypes()[sell].name).c_str(), d(best), std::string(itemTypes()[keep].name).c_str(), d(worst));
+        for (int i = 0; i < 2; ++i) bought.push_back(a.spawn(keep, shop + glm::vec3(0.8f * static_cast<float>(i), 0.3f, 0.5f), 0, 0)->id);
+        const auto deck = boats.front().spec().spawns.front() + glm::vec3(0.0f, 0.2f, 0.8f);
+        if (best > 1.25f) dear = a.spawn(sell, deck, boats.front().id, 0)->id;
+    });
+    const auto find = [&](uint16_t id) -> std::optional<ItemState> {
+        for (const ItemState& i : server.adventure().items)
+            if (i.id == id) return i;
+        return std::nullopt;
+    };
+    const auto aboard = [&] { return std::ranges::count_if(bought, [&](uint16_t id) { const auto i = find(id); return i && i->boat == c.ship().id && !i->holder; }); };
+    const uint32_t gold = server.adventure().gold;
+    std::map<CrewDoing, double> spent;
+    double last = server.time();
+    const double took = c.until(400.0, [&] {
+        const auto p = server.handState(kFirstHand);
+        spent[server.crew().hands.front().doing] += server.time() - last;
+        if (std::getenv("CREW_LOG") && std::fmod(last, 10.0) < 0.5) std::printf("    %.0f %s on %d at %.1f %.1f %.1f carrying %d\n", last, kDoings[static_cast<size_t>(server.crew().hands.front().doing)], p->boat, d(p->position.x), d(p->position.y), d(p->position.z), p->carrying);
+        last = server.time();
+        return aboard() == 2 && (!dear || !find(dear));
+    });
+    for (const auto& [what, seconds] : spent) std::printf("    %s: %.0f s\n", kDoings[static_cast<size_t>(what)], seconds);
+    std::printf("  %td of 2 aboard after %.0f s, %u gold earned\n", aboard(), took, server.adventure().gold - gold);
+    check(aboard() == 2, "what was bought is carried aboard");
+    if (dear) check(!find(dear) && server.adventure().gold > gold, "and what is wanted here is sold");
+    check(server.crew().owed > 0 || !dear, "of which they get a share");
+}
+
+// Learning, wishing, being paid, dressed alike, making music, quarrelling, and mutiny.
+void crewLife() {
+    Company c(shipType("galleon"), false, 19.2);
+    GameServer& server = *c.server;
+    c.hire(Temper::Sunny, CrewTask::Relax), c.hire(Temper::Grump, CrewTask::Relax), c.hire(Temper::Peacock, CrewTask::Relax);
+    const auto order = [&](Order what, uint8_t which) {
+        PlayerControls controls;
+        controls.order = orderFor(what, which);
+        c.look(0.6, controls);
+    };
+    const auto with = [&](auto change) { server.modifyCrew([&](CrewMind& m, double) { change(m); }); };
+
+    // An evening on deck
+    std::set<CrewDoing> seen;
+    const auto watch = [&] {
+        for (const Hand& h : server.crew().hands) seen.insert(h.doing);
+        return seen.contains(CrewDoing::Playing) && seen.contains(CrewDoing::Dancing);
+    };
+    c.until(200.0, watch);
+    check(seen.contains(CrewDoing::Playing) && seen.contains(CrewDoing::Dancing), "in the evening somebody plays and others dance");
+
+    // Friends and foes
+    check(bond(Temper::Grump, Temper::Peacock) == bond(Temper::Peacock, Temper::Grump), "feelings are mutual");
+    for (int a = 0; a < static_cast<int>(Temper::Count); ++a) {
+        bool likes = false, loathes = false;
+        for (int b = 0; b < static_cast<int>(Temper::Count); ++b) likes |= bond(static_cast<Temper>(a), static_cast<Temper>(b)) > 0, loathes |= bond(static_cast<Temper>(a), static_cast<Temper>(b)) < 0;
+        check(likes || loathes, "nobody is indifferent to everybody");
+    }
+
+    // Practice
+    const Hand first = server.crew().hands.front();
+    const int before = first.stars(CrewTask::Lookout);
+    with([](CrewMind& m) { m.drill(kFirstHand, CrewTask::Lookout, 29), m.assign(kFirstHand, CrewTask::Lookout); });
+    c.until(150.0, [&] { return server.crew().hands.front().stars(CrewTask::Lookout) > before; });
+    check(server.crew().hands.front().stars(CrewTask::Lookout) == before + 1, "whoever works at something gets better at it");
+
+    // A wish
+    server.modifyAdventure([&](Adventure&, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        const Island near = *sim.world->nearestIsland({boats.front().position.x, boats.front().position.z}, 2000.0f);
+        std::printf("  the nearest island is %.0f m off\n", d(glm::length(near.center - glm::vec2(boats.front().position.x, boats.front().position.z)) - near.radius));
+    });
+    const Island home = *c.client.world()->islandInCell(0, 0);
+    with([&](CrewMind& m) { m.longFor(kFirstHand + 1, {.kind = CrewWish::Kind::Village, .what = static_cast<uint8_t>(home.type), .at = home.center, .until = 1e12}), m.cheer(kFirstHand + 1, 0.4f); });
+    check(!wishWords(server.crew().hands[1].wish, *c.client.world()).empty(), "a wish can be put into words");
+    const uint32_t poor = server.adventure().gold;
+    server.modifyBoats([&](std::vector<BoatState>& boats) { boats.front().position.x = home.center.x + home.radius + 130.0f, boats.front().position.z = home.center.y; });
+    c.until(10.0, [&] { return server.crew().hands[1].wish.kind == CrewWish::Kind::None; });
+    check(server.crew().hands[1].wish.kind == CrewWish::Kind::None && server.crew().hands[1].mood > 80 && server.adventure().gold > poor, "a wish come true makes them happy, and generous");
+
+    // Shares
+    const uint32_t owed = server.crew().owed;
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(1000); });
+    c.until(2.0, [] { return false; });
+    std::printf("  of 1000 gold they get %u\n", server.crew().owed - owed);
+    check(server.crew().owed - owed == 120, "three hands get their share of what is earned");
+    server.movePlayer(c.client.id(), c.ship().spec().spawns.front(), c.ship().id);
+    c.look(0.3);
+    const uint32_t rich = server.adventure().gold;
+    order(Order::ShareOut, 0);
+    check(server.crew().owed == 0 && server.adventure().gold < rich, "and it is paid out");
+
+    // Clothes
+    const Uniform jackets{2, 12};
+    order(Order::ChooseUniform, uniformOf(jackets));
+    check(!(server.crew().uniform == jackets), "clothes are chosen at the board");
+    const glm::vec4 board = *c.ship().spec().crewBoard;
+    server.movePlayer(c.client.id(), glm::vec3(board) + 1.3f * glm::vec3(std::sin(board.w), 0.0f, std::cos(board.w)) + glm::vec3(0.0f, 0.1f, 0.0f), c.ship().id);
+    c.look(0.3);
+    order(Order::ChooseUniform, uniformOf(jackets));
+    c.look(0.6);
+    const auto body = std::ranges::find(c.client.others(), kFirstHand, &PlayerSnapshot::id);
+    check(server.crew().uniform == jackets && body != c.client.others().end() && body->look == inUniform(first.look, jackets), "and everybody sees them");
+
+    // Mutiny
+    server.modifyBoats([&](std::vector<BoatState>& boats) { boats.front().position.x += 900.0f, boats.front().lines = {}, boats.front().holding = false, boats.front().cable = 0.0f; });
+    const double rose = c.until(200.0, [&] {
+        with([](CrewMind& m) { for (uint8_t i = 0; i < 3; ++i) m.cheer(static_cast<uint8_t>(kFirstHand + i), 0.1f); });
+        return server.crew().mutiny;
+    });
+    std::printf("  mutiny after %.0f s\n", rose);
+    check(server.crew().mutiny, "a crew that is unhappy for long takes the ship");
+    order(Order::AssignHand, assignment(kFirstHand, CrewTask::Galley));
+    check(server.crew().hands.front().task != CrewTask::Galley, "and does as it likes");
+    bool steers = false;
+    c.until(120.0, [&] {
+        with([](CrewMind& m) { for (uint8_t i = 0; i < 3; ++i) m.cheer(static_cast<uint8_t>(kFirstHand + i), 0.1f); });
+        for (const Hand& h : server.crew().hands) steers |= h.doing == CrewDoing::Steering;
+        return steers;
+    });
+    check(steers, "with one of them at the helm");
+    order(Order::ShareOut, 0);
+    check(!server.crew().mutiny, "gold ends it");
+
+    // All of it is remembered
+    WorldSave read;
+    check(decodeWorldSave(encodeWorldSave(server.save()), read) == LoadResult::Loaded && read.crew.uniform == jackets && read.crew.hands.front().practice == server.crew().hands.front().practice, "and all this is in the file");
+}
+
+// Hiring at the board, giving tasks, telling off, the plank, and what of it outlives a restart.
+void crewBoards() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    const Island home = *c.client.world()->islandInCell(0, 0);
+    std::optional<glm::vec4> board;
+    bool right = true;
+    server.modifyAdventure([&](Adventure&, const std::vector<BoatState>& boats, SimulationWorld& sim) {
+        for (const Island& i : villagesAround(*sim.world, {boats.front().position.x, boats.front().position.z}, 9000.0f)) {
+            const auto layout = sim.colliders->layout(i);
+            right = right && layout->jobBoard.has_value() == i.largeHarbour();
+            if (layout->jobBoard && !board) board = layout->jobBoard;
+        }
+    });
+    check(right, "a job board where there is a large harbour, and only there");
+    if (!board) return check(false, "there is a job board somewhere");
+    const auto order = [&](Order what, uint8_t which) {
+        PlayerControls controls;
+        controls.order = orderFor(what, which);
+        c.look(0.6, controls);
+    };
+    const auto gold = [&] { return server.adventure().gold; };
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(5000); });
+    order(Order::HireHand, 0);
+    check(server.crew().hands.empty(), "nobody is hired from aboard");
+    const glm::vec3 stand = glm::vec3(*board) + 1.4f * glm::vec3(std::sin(board->w), 0.0f, std::cos(board->w)) + glm::vec3(0.0f, 0.3f, 0.0f);
+    server.movePlayer(c.client.id(), stand, uint16_t{0});
+    server.modifyAdventure([&](Adventure&, const std::vector<BoatState>&, SimulationWorld& sim) { sim.prefetch(stand, true); });
+    c.look(1.5);
+    const uint32_t before = gold();
+    order(Order::HireHand, 1);
+    if (server.crew().hands.size() != 1) return check(false, "one is hired at the board");
+    check(gold() < before, "one is hired at the board, for gold");
+    order(Order::HireHand, 1);
+    check(server.crew().hands.size() == 1, "and only once");
+    order(Order::HireHand, 2);
+    order(Order::HireHand, 0);
+    c.look(0.5);
+    check(c.client.crew().hands.size() == 3, "the client knows of all three");
+    check(std::ranges::count_if(c.client.others(), [](const PlayerSnapshot& p) { return isHand(p.id) && p.state.boat != 0; }) == 3, "and sees them on the ship");
+    std::set<Temper> tempers;
+    for (const Hand& h : server.crew().hands) tempers.insert(h.temper), std::printf("  %s, %s\n", h.name.c_str(), h.character().name);
+    check(tempers.size() == 3, "no two are alike");
+    check(server.playerCount() == 1, "they are no players");
+    order(Order::AssignHand, assignment(kFirstHand, CrewTask::Lookout));
+    check(server.crew().hands.front().task != CrewTask::Lookout, "ashore nobody is told what to do");
+    order(Order::DismissHand, 2);
+    check(server.crew().hands.size() == 2, "one is dismissed at the board");
+    server.movePlayer(c.client.id(), c.ship().spec().spawns.front(), c.ship().id);
+    c.look(1.0);
+    order(Order::AssignHand, assignment(kFirstHand, CrewTask::Lookout));
+    check(server.crew().hands.front().task == CrewTask::Lookout, "aboard they get a task");
+    order(Order::AssignHand, assignment(kFirstHand + 7, CrewTask::Lookout));
+    order(Order::PlankHand, 0);
+    c.look(0.5);
+    server.modifyCrew([](CrewMind& m, double time) { m.provoke(kFirstHand + 1, Mischief::Bell, time); });
+    server.hurry(8.0);
+    c.look(0.3);
+    check(c.ship().bell > 0, "somebody up to mischief rings the bell");
+    order(Order::ScoldHand, 1);
+    check(server.crew().hands[1].mischief == Mischief::None && server.crew().hands[1].strikes > 0, "until they are told off");
+    order(Order::PlankHand, 1);
+    server.hurry(5.0);
+    check(server.crew().hands[1].doing != CrewDoing::Plank, "nobody walks the plank at the pier");
+
+    // What a restart remembers
+    const WorldSave save = server.save();
+    WorldSave read;
+    check(decodeWorldSave(encodeWorldSave(save), read) == LoadResult::Loaded && read.crew.hands.size() == 2 && read.crew.gone.size() == 1, "the crew is in the file");
+    check(read.crew.hands[0].name == save.crew.hands[0].name && read.crew.hands[0].task == CrewTask::Lookout && read.crew.hands[1].temper == save.crew.hands[1].temper && read.crew.hands[0].look == save.crew.hands[0].look && read.crew.hands[1].strikes == save.crew.hands[1].strikes, "with their names, tasks, characters and looks");
+    WorldSave older;
+    check(decodeWorldSave(encodeWorldSave(save, 9), older) == LoadResult::Loaded && older.crew.hands.empty(), "older files know of none");
+    check(decodeWorldSave(encodeWorldSave(save, 10), older) == LoadResult::Loaded && older.crew.hands.size() == 2 && older.crew.hands[0].name == save.crew.hands[0].name && older.crew.hands[0].practice[1] == 0, "those of before they could learn have the crew");
+    {
+        GameServer again(c.config);
+        check(again.resume(read) && again.start(0), "another server goes on with it");
+        again.hurry(2.0);
+        check(again.crew().hands.size() == 2 && again.handState(kFirstHand), "and they are aboard again");
+    }
+
+    // Out at sea
+    server.modifyBoats([&](std::vector<BoatState>& boats) {
+        BoatState& b = boats.front();
+        b.lines = {};
+        for (float r = 0.0f; r < 4000.0f && !outAtSea(b, *c.client.world()); r += 50.0f) b.position.x += 50.0f;
+    });
+    c.look(0.5);
+    check(outAtSea(c.ship(), *c.client.world()), "out at sea");
+    order(Order::PlankHand, 0);
+    server.hurry(2.0);
+    check(server.crew().hands.front().doing != CrewDoing::Plank, "who has done nothing does not walk the plank");
+    order(Order::PlankHand, 1);
+    bool out = false;
+    const double walk = c.until(90.0, [&] {
+        const auto p = server.handState(kFirstHand + 1);
+        out = out || (p && p->boat != 0 && std::abs(p->position.x) > c.ship().spec().hull.at(p->position.z).halfBeam + 1.2f);
+        return server.crew().hands.size() == 1;
+    });
+    std::printf("  gone after %.0f s\n", walk);
+    check(out, "who has misbehaved walks out on the plank");
+    const CrewBook after = server.crew();
+    if (after.hands.size() != 1 || after.castaways.size() != 1) return check(false, "and wash up on a beach");
+    const Castaway& washed = after.castaways.front();
+    std::printf("  washed up at %.0f %.1f %.0f\n", d(washed.beach.x), d(washed.beach.y), d(washed.beach.z));
+    check(washed.beach.y > 0.5f && washed.beach.y < 3.0f, "and wash up on a beach");
+    server.hurry(2.0);
+    const auto there = server.handState(washed.hand.id);
+    check(there && !there->boat && glm::length(there->position - washed.beach) < 2.0f, "where they stand about");
+    server.movePlayer(c.client.id(), washed.beach + glm::vec3(1.5f, 0.3f, 0.0f), uint16_t{0});
+    server.modifyAdventure([&](Adventure&, const std::vector<BoatState>&, SimulationWorld& sim) { sim.prefetch(washed.beach, true); });
+    c.look(1.0);
+    order(Order::TakeBack, static_cast<uint8_t>(washed.hand.id - kFirstHand));
+    server.hurry(1.0);
+    check(server.crew().hands.size() == 2 && server.crew().castaways.empty() && server.crew().hands.back().name == washed.hand.name, "from where one can take them back");
+    // Left where they are, they come to a harbour
+    server.maroon(kFirstHand + 1, washed.beach, true, 20.0);
+    check(server.crew().castaways.size() == 1, "and the next time");
+    server.hurry(23.0);
+    const CrewBook left = server.crew();
+    const auto listed = onTheBoard(home, 3, left, server.time());
+    check(listed.size() == kApplicants + 1 && listed.back().name == washed.hand.name && available(listed.back(), left), "whoever is left there is on the job boards after that");
+    check(listed.front().price > applicantsAt(home, 3).front().price, "and has told everybody");
+    server.movePlayer(c.client.id(), stand, uint16_t{0});
+    c.look(1.0);
+    order(Order::HireHand, static_cast<uint8_t>(kApplicants));
+    check(server.crew().hands.size() == 2 && server.crew().castaways.empty(), "and can be hired there");
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}};
+                                                        {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"crew_galley", crewGalley}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

@@ -6,6 +6,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -175,6 +176,7 @@ struct BoatType {
     std::vector<LadderSpec> ladders;
     std::vector<CrowsNest> nests;
     std::vector<StationSpec> stations;
+    std::optional<glm::vec4> crewBoard; // its foot on deck and which way it faces: who does what aboard (addCrewBoard)
     std::optional<glm::vec3> bell; // what it swings from: rung with "use" (addBell)
     std::vector<glm::vec3> spawns;
     std::vector<PartSpec> parts;
@@ -237,6 +239,8 @@ Shroud shroudOf(const HullShape& hull, const CrowsNest& nest, float side, float 
 void addCompass(BoatType& type, float deck, float wheelZ);
 // A bell in its little belfry, across the deck at `foot`.
 void addBell(BoatType& type, glm::vec3 foot);
+// The board with everybody's name and task on it.
+void addCrewBoard(BoatType& type, glm::vec3 foot, float yaw);
 
 // A cannon that looks out through the bulwark at z, on this deck, with the place to work it from.
 void addCannon(BoatType& type, float deck, float z, float side);

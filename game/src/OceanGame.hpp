@@ -11,6 +11,7 @@
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
+#include "CrewPanel.hpp"
 #include "HarbourPanel.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
@@ -103,6 +104,7 @@ struct LaunchOptions : SessionOptions {
     std::string dive;         // host: our player swims into the "wreck" or the "cave" at home
     std::string gather;       // host: our player stands in front of one of these (FindType::id), at home
     std::string weapon;       // host: every weapon with its upgrades and ammunition in the chest, and this one in hand; "musket:fire", "longbow:aim" and "pistol:load" show it at work
+    std::vector<std::string> hire; // host: hands aboard from the start: their tasks (crewTask().id), "plank" for one who has to walk it, "trouble" for one up to no good
     std::string use;          // host: a piece of furniture on the deck, and our player using it: "toilet", "sofa:2" for the third place, "sofa@150" to look from 150 degrees round (items/Uses.cpp)
     bool useAshore = false;   // use: --use-ashore, in a house at home rather than on deck
     std::string muster;       // free camera: a row of people, each with another weapon: "rest", "aim", "fire:0.1", "load:0.5:30", how far they are with it and turned how many degrees
@@ -226,6 +228,7 @@ private:
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
+    CrewPanel m_crewPanel;
     WeaponSight m_sight;
     uint8_t m_weapon = 0; // in hand, with Tool::Weapon
     std::string m_drill;  // what our player does with it by themselves (LaunchOptions::weapon)

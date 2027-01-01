@@ -236,7 +236,21 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
         if (held != client.adventure().items.end())
             if (const auto job = std::ranges::find(client.adventure().deliveries, held->worth, &Delivery::id); job != client.adventure().deliveries.end()) lines = {name, std::format("F  hand over {} for {} gold", held->spec().name, payment(*job, client.adventure().time))};
         break;
-    case Interaction::Kind::Use: lines = {std::format("F  {}", uses()[what.target & 0xffu].verb)}; break;
+    case Interaction::Kind::Use:
+        lines = {std::format("F  {}", uses()[what.target & 0xffu].verb)};
+        if (const auto ship = std::ranges::find(client.ships(), self.boat, &FittedBoat::boat); uses()[what.target & 0xffu].stance == Stance::Lie && self.boat && ship != client.ships().end()) {
+            const std::vector<Bunk> bunks = bunksOf(ship->fittings);
+            const BoatState* boat = findBoat(client.boats(), self.boat);
+            float nearest = 1.3f;
+            for (const Hand& h : client.crew().hands)
+                if (const size_t i = static_cast<size_t>(h.id - kFirstHand); boat && i < bunks.size())
+                    if (const auto bed = std::ranges::find(ship->fittings, bunks[i].fitting, &Fitting::id); bed != ship->fittings.end())
+                        if (const float away = glm::length(boat->toWorld(bed->position) - what.at); away < nearest) {
+                            nearest = away;
+                            lines = {h.name + "'s bunk", std::format("F  {}", uses()[what.target & 0xffu].verb)};
+                        }
+        }
+        break;
     case Interaction::Kind::Salvage: lines = {"F  take the chest", "It floats if you let go of it"}; break;
     case Interaction::Kind::Read: lines = {"F  open the bottle"}; break;
     case Interaction::Kind::Gather: {
@@ -251,6 +265,13 @@ std::vector<std::string> describe(const GameClient& client, const Interaction& w
     }
     case Interaction::Kind::Rack: lines = {self.rod ? "F  put the rod back     B  change it, or the bobber" : "F  take a fishing rod"}; break;
     case Interaction::Kind::OpenChest: lines = {"F  see what fish are in it"}; break;
+    case Interaction::Kind::CrewBoard: lines = {"F  the crew: who does what"}; break;
+    case Interaction::Kind::JobBoard: lines = {"Job board", "F  see who is looking for a ship"}; break;
+    case Interaction::Kind::Hand:
+        if (const Hand* hand = client.crew().find(static_cast<uint8_t>(what.target))) lines = {std::format("{}, {}", hand->name, doingWords(hand->doing)), "F  a word with them"};
+        for (const Castaway& c : client.crew().castaways)
+            if (c.hand.id == what.target) lines = {std::format("{}, {}", c.hand.name, doingWords(c.hand.doing)), "F  a word with them"};
+        break;
     case Interaction::Kind::Stow: lines = {std::format("F  put {} away     Click  throw it", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it")}; break;
     case Interaction::Kind::Cook: lines = {std::format("F  cook {}", held != client.adventure().items.end() ? itemName(held->type, held->worth) : "it"), "Click  throw it"}; break;
     case Interaction::Kind::PutDown: lines = {"F  put it down     Click  throw it"}; break;
@@ -456,6 +477,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
             state = !ship ? std::string("The rope is in the bow     H  back to the ship") : boat->hang.ship ? std::format("Hanging in the davits of the {}", ship->spec().name) : std::format("On a rope from the {}     It is made fast in the bow", ship->spec().name);
         }
         if (isTrader(boat->id)) state = std::format("{}     H  back to your ship", traderReport(client, *boat)[1]);
+        if (state.empty() && self.station < 0 && std::ranges::any_of(client.crew().hands, [](const Hand& h) { return h.task == CrewTask::Gunner && h.doing == CrewDoing::GunsReady; })) state = "K  fire a broadside, where you look";
         if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
     } else if (self.mode == PlayerMode::Swim) {
         const float lungs = client.adventure().yard.has(Refit::Helmets) ? kHelmetLungs : kLungs, left = std::clamp(self.air / lungs, 0.0f, 1.0f);

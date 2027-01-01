@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/crew/Crew.hpp"
 #include "engine/items/Adventure.hpp"
 
 #include <cstdint>
@@ -19,7 +20,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 9; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests
+inline constexpr uint32_t kWorldSaveVersion = 11; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands
 
 struct WorldSave {
     std::string name; // given by the player who hosts it; servers have none
@@ -30,6 +31,7 @@ struct WorldSave {
     std::vector<BoatState> boats;
     bool shipChosen = true; // the first of them, by a player
     AdventureSave adventure;
+    CrewBook crew;
 };
 
 std::vector<uint8_t> encodeWorldSave(const WorldSave& save, uint32_t version = kWorldSaveVersion); // older versions: for tests

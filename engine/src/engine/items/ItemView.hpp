@@ -17,6 +17,9 @@
 
 namespace ocean {
 
+struct CrewBook;
+struct Hand;
+struct PlayerSnapshot;
 class WorldGenerator;
 struct Island;
 struct IslandLayout;
@@ -32,6 +35,7 @@ public:
         bool placing = false;          // what they carry is shown where it would go
         bool talking = false;
         bool eating = false;
+        Motion pose = Motion::None;    // with free hands: what they do meanwhile
     };
     struct Eye {
         glm::vec3 position{0.0f}, forward{0.0f, 0.0f, 1.0f}, up{0.0f, 1.0f, 0.0f};
@@ -41,6 +45,10 @@ public:
     // Those who live in the village, and their hens. After update().
     const FishingView& fishing() const { return m_fishing; }
     void villagers(const AdventureState& adventure, std::span<const Person> people, std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
+    // The plank, while one of the hired hands has to walk it. After update().
+    void plank(const CrewBook& crew, std::span<const PlayerSnapshot> people, std::span<const BoatState> boats);
+    // What the hired hands have brought with them, at their bunks. After update().
+    void belongings(const CrewBook& crew, std::span<const FittedBoat> ships, std::span<const BoatState> boats, const Eye& eye);
     // Those who sail the islanders' ships, and the goods they carry aboard and ashore (CrewView.cpp). After update().
     void crews(std::span<const BoatState> boats, const SimulationWorld& sim, const Eye& eye, double time, float dt);
     // What there is to gather around the camera, and the bees (ForageView.cpp). After update().
@@ -112,5 +120,7 @@ private:
     std::map<uint64_t, std::vector<float>> m_coasts; // islands as they lie on the chart
     const WorldGenerator* m_coastsOf = nullptr;
 };
+
+Motion poseOf(const Hand& hand, double time); // of the hired hands, while their hands are free (CrewView.cpp)
 
 } // namespace ocean

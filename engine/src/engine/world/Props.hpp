@@ -49,7 +49,7 @@ enum class PropKind : uint16_t {
     GreatBritainHull, GreatBritainInterior, GreatBritainRudder, GreatBritainCourse, GreatBritainTopsail, GreatBritainBoom, GreatBritainFurled, GreatBritainSpanker,
     RowboatHull, Oar, Davit, BoatLantern,
     WheelBrass, WheelIron, WheelGilded, // instead of ShipWheel (boats/Shipyard.hpp)
-    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, Brace,
+    Binnacle, CompassCard, CoursePointer, Belfry, ShipBell, CrewBoard, JobBoard, Brace,
     ChartInk, ChartLand, ChartPaper, ChartHouse, ChartShip, ChartPin, ChartDot, // on the chart table
     Broom, WateringCan, FishingRod, Basket, Mug, HandLantern, Blanket, Apple, OpenBook,
     FishingLine, // a length of it, along +Z: params.z = its length by its thickness
@@ -79,6 +79,7 @@ enum class PropKind : uint16_t {
     PierLadder, // on the side of every pier
     Humpback, Orca, Manta, // life of the sea (SeaLife.hpp)
     Wreck, SeaCave, DivingHelmet, // Undersea.hpp
+    ConcertinaEnd, ConcertinaFold,
     Count
 };
 // Kinds that are part of the world; after them comes the movable furniture of ships, one

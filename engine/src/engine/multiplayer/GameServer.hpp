@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/core/JobSystem.hpp"
+#include "engine/crew/CrewMind.hpp"
 #include "engine/boats/Damage.hpp"
 #include "engine/boats/Gunnery.hpp"
 #include "engine/multiplayer/Protocol.hpp"
@@ -50,6 +51,12 @@ public:
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
     std::vector<Shot> shots() const;
+    void modifyCrew(const std::function<void(CrewMind&, double time)>& change); // tests and tools
+    void maroon(uint8_t hand, glm::vec3 beach, bool angry, double stay = kBeachSeconds); // likewise
+    CrewBook crew() const;
+    CrewMind::Report crewReport() const;
+    std::optional<PlayerState> handState(uint8_t id) const; // where that hired hand is
+    void hurry(double seconds); // tests and tools: that much time goes by at once
     std::vector<std::pair<BoatState, TradeFleet::Report>> traders() const; // tests and tools
     float stepMilliseconds() const;
     struct Stats {
@@ -83,7 +90,7 @@ private:
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted, tackled, foraged; // and of the chart, the tackle and the basket
+        std::pair<uint32_t, int> charted, tackled, foraged, mustered; // and of the chart, the tackle, the basket and the hired hands
     };
 
     void run(std::stop_token stop);
@@ -98,6 +105,10 @@ private:
     void receivePackets();
     void step();
     void stepClient(Client& client);
+    void stepCrew();
+    void muster(); // a body for everybody who has been hired
+    CrewMind::Around aroundCrew(std::span<const BoatState> ships, std::span<const CrewMind::Person> players, std::span<const CrewMind::Person> hands);
+    std::vector<CrewMind::Person> players(), hands();
     void stepShots();
     void stepTenders();
     void bringHome(BoatState& tender);
@@ -128,6 +139,8 @@ private:
     Adventure m_adventure;
     Shots m_shots;
     std::map<NetAddress, Client> m_clients;
+    CrewMind m_crew{m_jobs};
+    std::map<uint8_t, Client> m_hands; // the hired ones: like clients, but nobody is connected
     double m_time = 0.0;
     uint64_t m_tick = 0;
     float m_stepMs = 0.0f, m_slowestMs = 0.0f;

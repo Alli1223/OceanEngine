@@ -49,6 +49,7 @@ public:
         float sinceCast = 9.0f; // of a fishing line
         bool eating = false;
         float net = 9.0f; // seconds since it was swung
+        Motion pose = Motion::None; // with free hands: what they do meanwhile
     };
     Person& sailor(uint32_t id, const PlayerState& state, const Appearance& look, const Work& work, std::span<const BoatState> boats, const SimulationWorld& sim, bool fromInside, float dt);
 

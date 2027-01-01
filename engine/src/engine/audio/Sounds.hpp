@@ -28,7 +28,7 @@ enum class Sound : uint8_t {
     // Weapons
     MusketFire, BlunderbussFire, GunLoad, BowDraw, BowLoose, ArrowHit, BallHit, BladeSwing, BladeHit, BladeDrawn,
     // People at a piece of furniture
-    Flush, Snore, Bite, Gulp, Clack, Piano, Gramophone,
+    Flush, Snore, Bite, Gulp, Clack, Piano, Gramophone, Concertina,
     // Fishing
     RodSwish, Plop, ReelClicks, LineSnap, CatchTune, Sizzle,
     // Wildlife
@@ -77,7 +77,7 @@ Clip dig(Rng&, int), paper(Rng&, int), cluck(Rng&, int), mumble(Rng&, int), hail
 // sounds/WeaponSounds.cpp
 Clip musketFire(Rng&, int), blunderbussFire(Rng&, int), gunLoad(Rng&, int), bowDraw(Rng&, int), bowLoose(Rng&, int), arrowHit(Rng&, int), ballHit(Rng&, int), bladeSwing(Rng&, int), bladeHit(Rng&, int), bladeDrawn(Rng&, int);
 // sounds/HouseSounds.cpp
-Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack(Rng&, int), piano(Rng&, int), gramophone(Rng&, int);
+Clip flush(Rng&, int), snore(Rng&, int), bite(Rng&, int), gulp(Rng&, int), clack(Rng&, int), piano(Rng&, int), gramophone(Rng&, int), concertina(Rng&, int);
 // sounds/FishingSounds.cpp
 Clip rodSwish(Rng&, int), plop(Rng&, int), reelClicks(Rng&, int), lineSnap(Rng&, int), catchTune(Rng&, int), sizzle(Rng&, int);
 // sounds/NatureSounds.cpp

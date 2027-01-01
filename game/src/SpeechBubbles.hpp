@@ -12,7 +12,7 @@
 
 namespace game {
 
-// What villagers say, over their heads, for everybody near to read.
+// What villagers and the hired hands say, over their heads, for everybody near to read.
 class SpeechBubbles {
 public:
     struct Voice { // somebody has begun to speak
@@ -31,6 +31,8 @@ private:
         double since = 0.0;
     };
     std::map<std::pair<uint64_t, uint8_t>, Bubble> m_bubbles; // by island and villager
+    std::map<uint8_t, Bubble> m_crew;                         // by hired hand
+    static void bubble(Ui& ui, const Bubble& bubble, glm::vec2 at, float distance, double now, double lasts);
     ocean::Rng m_rng{0x7a1cu};
 };
 

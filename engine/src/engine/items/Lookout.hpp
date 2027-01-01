@@ -20,7 +20,7 @@ namespace ocean {
 class SeaSurface;
 struct PlayerState;
 
-enum class SightKind : uint8_t { Spot, Land, Ship, Storm, Fog, Whales, Count }; // Spot: nothing in particular, "over there"
+enum class SightKind : uint8_t { Spot, Land, Ship, Storm, Fog, Whales, Wreck, Count }; // Spot: nothing in particular, "over there". Wreck: only hired lookouts see one
 
 struct Sight {
     SightKind kind = SightKind::Spot;

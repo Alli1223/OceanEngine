@@ -197,6 +197,10 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
             for (const Picked& p : m_forage.picked) m_sim->picked.push_back(p.key);
             m_sim->salvaged = m_forage.salvaged;
         }
+    } else if (h.type == MessageType::Crew) {
+        CrewBook b;
+        serialize(r, b);
+        if (r.ok() && m_sim && b.revision > m_crew.revision) m_crew = std::move(b);
     } else if (h.type == MessageType::Bye) {
         m_status = Status::Lost;
     } else if (h.type == MessageType::Challenge) {
@@ -222,6 +226,7 @@ void GameClient::applyConfig(SessionConfig config) {
         m_adventure = {};
         m_chart = {};
         m_forage = {};
+        m_crew = {};
         m_shots.clear();
         m_ownShots.clear();
         m_pending.clear();
@@ -249,6 +254,7 @@ void GameClient::forgetServer() {
     m_chart = {};
     m_tackle = {};
     m_forage = {};
+    m_crew = {};
     m_jitter = 0.0f;
     m_haveSelf = m_clockSet = false;
     m_revision = 0;
@@ -375,7 +381,7 @@ void GameClient::advanceClock(double now, float dt) {
 bool GameClient::stationTaken(uint16_t boat, int station) const {
     if (isTrader(boat)) return true; // her own crew
     if (m_received.empty()) return false;
-    return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && p.state.boat == boat && p.state.station == station; });
+    return std::ranges::any_of(m_received.back().players, [&](const PlayerSnapshot& p) { return p.id != m_id && !isHand(p.id) && p.state.boat == boat && p.state.station == station; }); // hired hands make room
 }
 
 std::optional<TenderAction> GameClient::tender() const {
@@ -400,7 +406,14 @@ GameClient::Options GameClient::options() const {
     if (!m_received.empty())
         for (const PlayerSnapshot& p : m_received.back().players)
             if (p.id != m_id && p.state.use) seats.push_back({p.state.boat, p.state.position});
-    const auto things = stacked(findInteractions(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats));
+    auto things = stacked(findInteractions(m_id, state, m_adventure.items, m_fitted, m_boats, *m_sim, m_adventure.deliveries, m_adventure.chats, m_adventure.taken, seats));
+    if (!state.carrying && !state.use && state.station < 0 && state.mode == PlayerMode::Walk) // the hired hands
+        for (const PlayerSnapshot& p : m_others) {
+            if (!isHand(p.id) || p.state.boat != state.boat) continue;
+            const glm::vec3 to = p.state.position + glm::vec3(0.0f, 1.25f, 0.0f) - state.position - glm::vec3(0.0f, kEyeHeight, 0.0f);
+            const float away = glm::length(to), aim = glm::dot(to / std::max(away, 0.01f), glm::vec3(std::sin(m_yaw) * std::cos(m_pitch), std::sin(m_pitch), std::cos(m_yaw) * std::cos(m_pitch)));
+            if (away < 2.6f && aim > 0.88f) things.push_back({Interaction::Kind::Hand, p.id, aim, worldPose(p.state, m_boats).position + glm::vec3(0.0f, 1.25f, 0.0f)});
+        }
     for (const Interaction& what : things) o.list.push_back({what});
 
     // The ship's gear

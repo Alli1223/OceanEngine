@@ -103,6 +103,7 @@ BoatType barge() {
         {K::ChimneySmoke, M::Fixed, {kStove.x, kAftDeck + 1.65f, kStove.y}, 0, 0.0f, 0.32f},
     };
     addCompass(b, kAftDeck, kWheelZ);
+    addCrewBoard(b, {0.0f, kMain, kMast - 0.34f}, 3.14159f);
     addBell(b, {0.0f, kAftDeck, kBreak - 0.32f});
 
     b.lanterns = {{0.0f, 4.55f, -14.95f}, {1.98f, 4.05f, -7.0f}, {-1.98f, 4.05f, -7.0f}, {0.0f, 3.9f, kMast + 0.45f}};

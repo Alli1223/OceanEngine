@@ -100,6 +100,7 @@ public:
     const SeaChart& chart() const { return m_chart; } // revision 0: not heard of yet
     const ForageBox& forage() const { return m_forage; }  // likewise
     std::optional<FindSpot> find(uint16_t target) const;  // what Interaction::Kind::Gather is about
+    const CrewBook& crew() const { return m_crew; }        // the hired hands; what they look like and where they are: others()
     const TackleBox& tackle() const { return m_tackle; }   // revision 0: likewise
     std::array<uint8_t, kRodCount> rack() const;           // rods that are there to be taken
     std::optional<FishingLine> line() const;               // their own, if it is out
@@ -200,6 +201,7 @@ private:
     SeaChart m_chart;
     TackleBox m_tackle;
     ForageBox m_forage;
+    CrewBook m_crew;
     struct Fitted {
         uint32_t revision = 0;
         uint16_t type = 0xffff;
