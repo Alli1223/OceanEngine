@@ -348,6 +348,7 @@ Adventure::Adventure(uint32_t seed) : m_fishing(seed), m_rng(hashCombine(seed, 0
     stow(itemType("flower-vase"));
     stow(itemType("coffee-pot"));
     stow(itemType("wagon"));
+    stow(gearItem(Tool::Weapon)); // and one cutlass
 }
 
 static constexpr uint16_t kNowhere = 0xffff; // a ship that there is not
@@ -361,7 +362,10 @@ void Adventure::newWorld() {
     fresh.stores = m_state.stores;
     for (ItemState& i : m_state.items) // nobody leaves them behind
         if (i.spec().pet) i.holder = i.follows = 0, i.boat = kNowhere, fresh.items.push_back(i);
+    const std::vector<ItemState> lay = std::move(m_state.items);
     m_state = std::move(fresh);
+    for (const ItemState& i : lay) // tools that lay about; rods are back in the rack by themselves
+        if (i.spec().packed() && i.spec().gear != Tool::Rod) stow(i.type);
     m_forage.picked.clear();
     m_forage.salvaged.clear();
     ++m_forage.revision;
@@ -633,6 +637,7 @@ bool Adventure::takeFrom(uint8_t player, PlayerState& p) {
     return true;
 }
 bool Adventure::giveTo(uint8_t player, PlayerState& p, uint8_t type) {
+    if (itemTypes()[type].packed()) return pocket(player, p, type);
     if (p.carrying) return false;
     ItemState* item = spawn(type, arms(p), p.boat);
     if (!item) return false;
@@ -837,6 +842,7 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
     if (what == Order::BuyGoods || what == Order::TakeJob || what == Order::GiveUpJob) return trade(id, p, what, type, boats, sim);
     if (what == Order::BuyWeapon || what == Order::BuyUpgrade || what == Order::BuyAmmo) return arms(id, p, what, type, boats, sim);
     if (what == Order::BuyBoat || what == Order::BuyRefit || what == Order::ChooseLook) return shipyard(id, p, what, type, boats, sim);
+    if (what >= Order::PackMove && what <= Order::SellGear) return handleGear(id, p, what, type, in.extra, nearTownsperson(p, TownRole::HarbourMaster, boats, sim) ? GearShop::Everything : nearTownsperson(p, TownRole::Merchant, boats, sim) ? GearShop::Basics : GearShop::None, boats, sim);
     if (storesOrder(id, p, what, type, boats, sim)) return;
     if (petOrder(id, p, what, in.extra, boats)) return;
     if (performOrder(id, p, what, type, boats, sim.sea->time())) return;
@@ -845,6 +851,10 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
         const auto wagon = std::ranges::find(m_state.items, in.extra, &ItemState::id);
         if (p.carrying || p.station >= 0 || p.use || wagon == m_state.items.end() || wagon->holder || wagon->load.empty() || glm::length(worldPosition(*wagon, boats) - worldPose(p, boats).position) > kItemReach + 1.5f) return;
         const Loaded last = wagon->load.back();
+        if (last.spec().packed()) {
+            if (pocket(id, p, last.type)) wagon->load.pop_back();
+            return;
+        }
         wagon->load.pop_back(); // before there is one more item: that may move them all
         if (ItemState* item = spawn(last.type, arms(p), p.boat, last.worth)) item->holder = id, p.carrying = static_cast<uint8_t>(last.type + 1), p.tool = Tool::Hands;
         return;
@@ -872,6 +882,10 @@ void Adventure::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::spa
         m_state.gold += furnitureReturn(type);
         return tell(EventKind::SoldBack, id, type);
     case Order::TakeOut:
+        if (itemTypes()[type].packed()) {
+            if (have && p.boat && p.station < 0 && pocket(id, p, type)) takeOne();
+            return;
+        }
         if (!(have || (m_designing && itemTypes()[type].furniture())) || !p.boat || p.carrying || p.station >= 0) return;
         if (ItemState* item = spawn(type, arms(p), p.boat)) {
             item->holder = id;
@@ -903,7 +917,7 @@ void Adventure::spend(Ammo ammo) {
     if (uint16_t& left = m_state.arsenal.ammo[static_cast<size_t>(ammo)]; left > 0) --left;
 }
 
-void Adventure::arms(uint8_t id, const PlayerState& p, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim) {
+void Adventure::arms(uint8_t id, PlayerState& p, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim) {
     if (!nearTownsperson(p, TownRole::Weaponsmith, boats, sim)) return;
     Arsenal& own = m_state.arsenal;
     auto pay = [&](uint16_t price, EventKind done) {
@@ -914,9 +928,10 @@ void Adventure::arms(uint8_t id, const PlayerState& p, Order what, uint8_t which
     };
     auto stock = [&](Ammo ammo, uint16_t count) { own.ammo[static_cast<size_t>(ammo)] = std::min<uint16_t>(static_cast<uint16_t>(own.left(ammo) + count), kMostAmmo); };
     if (what == Order::BuyWeapon) {
-        if (which >= weapons().size() || own.owns(which) || !pay(weapons()[which].price, EventKind::BoughtWeapon)) return;
-        own.weapons[which] = {.owned = true};
-        stock(weapons()[which].ammo, ammoType(weapons()[which].ammo).bundle); // to begin with
+        if (which >= weapons().size()) return;
+        if (m_state.gold < weapons()[which].price) return tell(EventKind::CannotAfford, id, 0);
+        if (!pocket(id, p, gearItem(Tool::Weapon, which)) || !pay(weapons()[which].price, EventKind::BoughtWeapon)) return;
+        ownWeapon(which);
     } else if (what == Order::BuyUpgrade) {
         const auto weapon = static_cast<uint8_t>(which >> 4);
         const size_t upgrade = which & 15u;
@@ -1223,6 +1238,7 @@ void Adventure::leave(uint8_t id) {
 void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats, SimulationWorld& sim) {
     Hands& hands = m_hands[id];
     const bool pressed = (in.buttons & buttons::Act) && !hands.acting;
+    if ((in.buttons & buttons::Order) && in.target >> 8 == static_cast<uint16_t>(Order::PackMove)) return handleGear(id, p, Order::PackMove, static_cast<uint8_t>(in.target & 0xff), in.extra, GearShop::None, boats, sim); // whatever they are doing
     hands.acting = (in.buttons & buttons::Act) != 0;
 
     if (p.use) {
@@ -1241,7 +1257,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
     if ((in.buttons & buttons::Grab) && in.target >= kUsable) return sitDown(id, p, static_cast<uint8_t>(in.target & 0xffu), boats, sim);
 
     if ((in.buttons & buttons::Order) && (p.mode == PlayerMode::Walk || in.target == orderFor(Order::CallOut, 0))) return obey(id, p, in, boats, sim);
-    if (pressed && p.station < 0 && instrumentOf(p.carrying) >= 0) { // nobody throws a fiddle either
+    if (pressed && p.station < 0 && p.mode == PlayerMode::Walk && instrumentOf(p) >= 0) { // nobody throws a fiddle either
         const bool playing = std::ranges::any_of(m_state.performances, [&](const Performance& x) { return x.player == id && x.tune != Performance::kNone; });
         performOrder(id, p, playing ? Order::StopPerforming : Order::Play, kAnyTune, boats, sim.sea->time());
         return;
@@ -1282,6 +1298,7 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
                 break;
             case Interaction::Kind::Rack: // to choose another: see Order
                 p.rod = 0;
+                if (const auto slot = p.pack.find(Tool::Rod)) p.pack.slots[*slot] = 0;
                 m_rods.erase(id);
                 break;
             case Interaction::Kind::Shelve: shelve(id, p); break;
@@ -1333,6 +1350,11 @@ void Adventure::act(uint8_t id, PlayerState& p, const PlayerInput& in, std::span
             case Interaction::Kind::PickUp:
                 if (item == m_state.items.end()) {
                     takeUp(id, p, in.target, boats);
+                    break;
+                }
+                if (item->spec().packed()) {
+                    if (item->spec().gear == Tool::Weapon) ownWeapon(item->spec().kind);
+                    if (pocket(id, p, item->type)) m_state.items.erase(item);
                     break;
                 }
                 item->holder = id, item->follows = 0;

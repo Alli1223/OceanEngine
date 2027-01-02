@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DockView.hpp"
 #include "Widgets.hpp"
 
 #include <engine/homestead/Extension.hpp>
@@ -57,6 +58,7 @@ public:
     void choose(std::string_view buildable);
     void choosePage(size_t tool) { m_tool = static_cast<Tool>(tool); }
     void aimAt(glm::vec3 where) { m_forced = where; }
+    void lookFrom(glm::vec3 eye, float yaw, float pitch) { m_eye = eye, m_yaw = yaw, m_pitch = pitch; }
     void search(std::string words) { m_search = std::move(words); }
     void openHouse(const ocean::Built& house, bool rooms, int floor = 0); // creating already
     void plan(ocean::HousePlan plan) { m_draft = plan; }
@@ -75,6 +77,7 @@ private:
     void outline(Ui& ui, const ocean::FlyCamera& camera, const ocean::Site& site, glm::vec2 half, Color color) const;
     void brushes(Ui& ui, const ocean::GameClient& client, Rect r);
     void stores(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land);
+    void docks(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, const ocean::Homestead& land);
     void ring(Ui& ui, const ocean::FlyCamera& camera, const ocean::GameClient& client, glm::vec3 middle, float radius, Color color) const;
 
     State m_state = State::Closed;
@@ -104,11 +107,13 @@ private:
         float floor = 0.0f;
         ocean::Obstacle obstacle = ocean::Obstacle::None;
     };
+    ocean::Site m_harbour;     // where a whole one would begin
     std::vector<Plan> m_plans; // where it would go; the claim has three
     std::optional<glm::vec3> m_at, m_forced;
     size_t m_brush = 0;
     float m_radius = 6.0f, m_level = 0.0f, m_sinceStroke = 0.0f, m_deep = 0.0f;
     std::optional<ocean::Felled> m_tree;
+    DockView m_docks;
     std::optional<glm::vec2> m_last; // while something is drawn in a row
     uint32_t m_waiting = 0;          // the revision of the land when something was last put down
     float m_patience = 0.0f;         // seconds until another try

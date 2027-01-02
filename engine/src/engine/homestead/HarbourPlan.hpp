@@ -43,6 +43,7 @@ struct PlannedHarbour {
 // With its beginning on the beach nearest to that place, along the way it faces. Client and server ask the same question.
 PlannedHarbour plannedHarbour(const Homestead& h, const WorldGenerator& world, const Island& island, const HarbourPlan& plan, Site s);
 std::vector<std::array<int, 3>> basinPoints(const Homestead& h, const WorldGenerator& world, const HarbourPlan& plan, const Site& s);
+float dugOut(const HarbourPlan& plan, const Site& s, glm::vec2 p, float now); // the sea bed there, once its basins are dug
 float seaward(const WorldGenerator& world, glm::vec2 p); // a yaw that faces the sea
 
 } // namespace ocean

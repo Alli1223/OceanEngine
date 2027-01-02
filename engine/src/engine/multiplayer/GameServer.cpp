@@ -100,6 +100,8 @@ WorldSave GameServer::save() const {
     std::scoped_lock lock(m_mutex);
     WorldSave s{.seed = m_config.world.seed, .world = encodeWorld(m_config.world), .time = m_time, .hours = m_config.hoursAt(m_time), .boats = m_boats, .shipChosen = !m_choosing, .adventure = m_adventure.save(), .crew = m_crew.book(), .land = m_land.save()};
     for (BoatState& boat : s.boats) boat.fitted = nullptr;
+    s.packs = m_packs;
+    for (const auto& [address, c] : m_clients) keepPack(c, s.packs);
     return s;
 }
 
@@ -197,6 +199,7 @@ void GameServer::unpack(WorldSave save) {
             homeless.push_back(item.type);
             for (const Loaded& l : item.load) homeless.push_back(l.type);
         }
+    m_packs = std::move(save.packs);
     m_adventure.restore(save.adventure, same);
     m_adventure.forgetDesigns(m_boats);
     if (!same) save.crew.gone.clear();
@@ -238,10 +241,29 @@ void GameServer::fillCan(uint8_t id, uint8_t fields) {
     for (auto& [address, c] : m_clients)
         if (c.id == id) c.state.canful = fields;
 }
+void GameServer::givePack(uint8_t id, const std::function<void(Pack&)>& change) {
+    std::scoped_lock lock(m_mutex);
+    for (auto& [address, c] : m_clients)
+        if (c.id == id) change(c.state.pack);
+}
+// Kept by name, the latest last. Their rod is back in the rack
+void GameServer::keepPack(const Client& c, std::vector<std::pair<std::string, Pack>>& packs) const {
+    if (!c.ownsName) return;
+    Pack pack = c.state.pack;
+    if (const auto rod = pack.find(Tool::Rod)) pack.slots[*rod] = 0;
+    std::erase_if(packs, [&](const auto& p) { return p.first == c.name; });
+    packs.emplace_back(c.name, pack);
+    if (packs.size() > kMaxKeptPacks) packs.erase(packs.begin());
+}
 void GameServer::giveRod(uint8_t id, RodKind rod) {
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
-        if (c.id == id) c.state.rod = static_cast<uint8_t>(static_cast<int>(rod) + 1);
+        if (c.id == id) {
+            const auto item = static_cast<uint8_t>(gearItem(Tool::Rod, static_cast<uint8_t>(rod)) + 1);
+            c.state.rod = static_cast<uint8_t>(static_cast<int>(rod) + 1);
+            if (const auto old = c.state.pack.find(Tool::Rod)) c.state.pack.slots[*old] = item;
+            else if (const auto room = std::ranges::find(c.state.pack.slots, uint8_t{0}); room != c.state.pack.slots.end()) *room = item;
+        }
 }
 void GameServer::modifyBoats(const std::function<void(std::vector<BoatState>&)>& change) {
     std::scoped_lock lock(m_mutex);
@@ -669,6 +691,10 @@ void GameServer::receivePackets() {
                 std::erase_if(name, [](char ch) { return static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126; });
                 c.name = name.empty() ? std::format("Sailor {}", c.id) : name;
                 c.look = look;
+                if (it != m_clients.end()) keepPack(it->second, m_packs); // back again before we knew that they had gone
+                c.ownsName = std::ranges::none_of(m_clients, [&](const auto& e) { return e.first != from && e.second.name == c.name; });
+                c.state.pack = firstPack();
+                if (const auto kept = std::ranges::find(m_packs, c.name, &std::pair<std::string, Pack>::first); c.ownsName && kept != m_packs.end()) c.state.pack = kept->second;
                 c.joined = c.lookedNew = m_time;
                 known = &(m_clients[from] = std::move(c));
                 log::info("Server: {} joined from {} ({} aboard)", known->name, from.toString(), m_clients.size());
@@ -714,6 +740,7 @@ void GameServer::receivePackets() {
             receiveDesign(*known, r);
         } else if (known && h.type == MessageType::Bye) {
             log::info("Server: {} left ({} aboard)", known->name, m_clients.size() - 1);
+            keepPack(*known, m_packs);
             m_adventure.leave(known->id);
             m_clients.erase(it);
         }
@@ -722,6 +749,7 @@ void GameServer::receivePackets() {
         const bool gone = m_time - e.second.lastHeard > kClientTimeout;
         if (gone) {
             log::info("Server: lost the connection to {}", e.second.name);
+            keepPack(e.second, m_packs);
             m_adventure.leave(e.second.id);
         }
         return gone;

@@ -257,6 +257,7 @@ void BuildMode::update(Input& input, const Ui& ui, FlyCamera& camera, const Game
         const glm::vec2 p = flat(*m_at);
         const PlannedHarbour all = plannedHarbour(*land, world, *island, *b.plan, {{p.x, 0.0f, p.y}, seaward(world, p) + m_turned});
         const Obstacle o = !opened(*land, b) ? Obstacle::NotYet : all.obstacle != Obstacle::None ? all.obstacle : affordable(*land, client.adventure().gold, all.price);
+        m_harbour = all.site;
         for (const Built& part : all.parts) m_plans.push_back({.kind = part.kind, .site = part.site(), .obstacle = o});
         if (!pressed || m_patience > 0.0f) return;
         if (o != Obstacle::None) return say(obstacleText(o));
@@ -482,6 +483,30 @@ void BuildMode::outline(Ui& ui, const FlyCamera& camera, const Site& site, glm::
             else line.push_back({(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y});
         }
     flush();
+}
+
+// Where ships can lie, while the harbour or the sea bed is being changed
+void BuildMode::docks(Ui& ui, const GameClient& client, const FlyCamera& camera, const Homestead& land) {
+    const Buildable* inHand = m_kind ? &buildables()[*m_kind] : nullptr;
+    const Built *moved = m_piece ? land.find(m_piece) : nullptr, *under = m_tool == Tool::TakeDown && m_under ? land.find(m_under) : nullptr;
+    const auto wet = [](const Buildable& b) { return b.plan || b.footing == Footing::Deck; };
+    const bool shown = m_tool == Tool::Land || (moved && wet(moved->spec())) || (under && wet(under->spec())) ||
+                       (m_tool == Tool::Build && (inHand ? wet(*inHand) : buildGroupName(static_cast<BuildGroup>(m_group)) == buildGroupName(BuildGroup::Harbour)));
+    if (!shown) return;
+    if (m_docks.stale()) {
+        const WorldGenerator& world = *client.world();
+        const Depths height = [&](glm::vec2 p) { return world.height(p); };
+        Homestead then = land;
+        if (under) std::erase_if(then.pieces, [&](const Built& b) { return b.id == under->id; });
+        else if (const Obstacle o = m_plans.empty() ? Obstacle::NotHere : m_plans.front().obstacle; o == Obstacle::None || o == Obstacle::NoMaterial || o == Obstacle::NoGold || o == Obstacle::NotYet) { // it could stand there
+            if (moved) std::erase_if(then.pieces, [&](const Built& b) { return b.id == moved->id; });
+            for (const Plan& p : m_plans) then.pieces.push_back({.id = static_cast<uint16_t>(0xf000u + then.pieces.size()), .kind = p.kind, .position = p.site.position, .yaw = p.site.yaw});
+        }
+        const HarbourPlan* dug = inHand && inHand->plan && !m_plans.empty() ? inHand->plan : nullptr;
+        m_docks.update(land, then, height, dug ? Depths([&](glm::vec2 p) { return dugOut(*dug, m_harbour, p, world.height(p)); }) : height);
+    }
+    m_docks.marks(ui, camera);
+    m_covered.push_back(m_docks.tally(ui, {ui.screen().x - 16.0f, 64.0f}));
 }
 
 // What the yard has for all this, along the top
@@ -721,6 +746,7 @@ void BuildMode::draw(Ui& ui, const GameClient& client, const FlyCamera& camera) 
     ui.claimMouse();
     m_covered.clear();
     const Ui::Scope scope(ui, "plans");
+    docks(ui, client, camera, *land);
     if (m_tool == Tool::Land && m_at) {
         ring(ui, camera, client, *m_at, m_radius, m_brush == static_cast<size_t>(Brush::Lower) ? kBad : kGood);
         if (ui.mouse()) prompt(ui, *ui.mouse() + glm::vec2(0.0f, 42.0f), depthText(m_deep), {.size = 18.0f});

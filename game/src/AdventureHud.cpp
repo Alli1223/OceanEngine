@@ -129,8 +129,8 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         const auto fish = [](uint16_t kind) { return std::string(fishType(static_cast<FishKind>(std::min<size_t>(kind & 0xff, kFishKindCount - 1))).name); };
         std::string text;
         switch (e.kind) {
-        case EventKind::MapInBottle: text = who + (me ? " find" : " finds") + " a treasure map in the bottle!  (3 to read it)"; break;
-        case EventKind::MapFromTrader: text = who + (me ? " are" : " is") + " given an old treasure map  (3 to read it)"; break;
+        case EventKind::MapInBottle: text = who + (me ? " find" : " finds") + " a treasure map in the bottle!"; break;
+        case EventKind::MapFromTrader: text = who + (me ? " are" : " is") + " given an old treasure map"; break;
         case EventKind::TreasureFound: text = who + (me ? " dig up " : " digs up ") + itemTypes()[std::min<size_t>(e.value, 2)].name + "!"; break;
         case EventKind::Salvaged: text = who + (me ? " find " : " finds ") + itemTypes()[std::min<size_t>(e.value, 2)].name + " at the bottom of the sea!"; break;
         case EventKind::Fainted: text = who + (me ? " run" : " runs") + " out of breath: the crew has pulled " + (me ? "you" : "them") + " out"; break;
@@ -244,7 +244,7 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
         case EventKind::RodsAllOut: text = me ? "Somebody else has that one" : ""; break;
         case EventKind::SoldFish: text = who + std::format(" {} the fish for {} gold", me ? "sell" : "sells", e.value); break;
         case EventKind::BoughtTackle: text = who + (me ? " buy " : " buys ") + (e.value & kIsBobber ? bobberType(static_cast<BobberKind>(e.value & 0xff)).name : rodType(static_cast<RodKind>(e.value & 0xff)).name) + (e.value & kIsBobber ? "" : ": it is in the rack aboard"); break;
-        case EventKind::BoughtWeapon: text = who + (me ? " buy " : " buys ") + "a " + uncapital(weapons()[std::min<size_t>(e.value, weapons().size() - 1)].name) + "  (8 to take it in hand)"; break;
+        case EventKind::BoughtWeapon: text = who + (me ? " buy " : " buys ") + "a " + uncapital(weapons()[std::min<size_t>(e.value, weapons().size() - 1)].name); break;
         case EventKind::BoughtUpgrade: {
             const auto weapon = static_cast<uint8_t>(e.value >> 4);
             const auto fit = upgradesFor(weapon);
@@ -352,6 +352,10 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             text = e.kind == EventKind::SettlerLeft ? name + " packs their things, and leaves your island" : one ? std::format("{} has come to live on your island, as a {}", name, settlerTrade(one->trade).name) : "Somebody has come to live on your island";
             break;
         }
+        case EventKind::BoughtGear: text = who + (me ? " buy " : " buys ") + itemTypes()[std::min<size_t>(e.value & 0xff, itemTypes().size() - 1)].name + (e.value & kIntoTheRack ? ": it is in the rack aboard" : ""); break;
+        case EventKind::SoldGear: text = who + std::format(" {} it for {} gold", me ? "sell" : "sells", e.value); break;
+        case EventKind::PackFull: text = me ? "Your bag is full: drop something, or sell it" : ""; break;
+        case EventKind::HasRod: text = me ? "You have a rod already: put it back in the rack first" : ""; break;
         case EventKind::Count: break;
         }
         if (!text.empty()) m_messages.push_back({text, 0.0f});
@@ -493,8 +497,8 @@ void AdventureHud::drawMap(Ui& ui, const GameClient& client, const Hunt& hunt, s
     draw.text({lo.x + 0.5f * size, lo.y + 0.42f * head}, m.name, {.size = 32.0f, .color = kInk, .face = Face::Title, .align = 0.5f});
     const std::string where = there ? std::string(client.world()->height(hunt.spot) < -2.0f ? "You are at this island: the X is out in the water, dive there" : "You are at this island: dig at the X") : std::format("{} to the {}", distanceText(away), compassPoint(bearing(m.island.center - here)));
     hudText(draw, {lo.x + 0.5f * size, lo.y + 0.80f * head}, fade(kInk, 0.85f), std::string(kTierNames[hunt.tier % kTierNames.size()]) + ".  " + where, 0.86f, 0.5f, false);
-    if (pages > 1) prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages), {.size = 17.0f});
-    else prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, "1  put it away", {.size = 17.0f});
+    if (pages > 1) prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, std::format("Map {} of {}     R  next map     {}  put it away", page + 1, pages, keyFor(client.predicted().pack, Tool::Map)), {.size = 17.0f});
+    else prompt(ui, {lo.x + 0.5f * size, lo.y + size + head + 24.0f}, std::format("{}  put it away", keyFor(client.predicted().pack, Tool::Map)), {.size = 17.0f});
     if (!there) drawChart(ui, client, m.island, {lo.x - gap - chart, lo.y + head}, chart);
 }
 
@@ -514,10 +518,10 @@ void AdventureHud::drawDelivery(Ui& ui, const GameClient& client, const Delivery
     hudText(draw, {x, y + 0.50f * label}, fade(kInk, 0.85f), glm::length(way) < 120.0f ? "You are there: the merchant is at the pier" : std::format("{} to the {}", distanceText(glm::length(way)), compassPoint(bearing(way))), 0.8f, 0.5f, false);
     const double now = client.adventure().time;
     hudText(draw, {x, y + 0.74f * label}, now > job.due ? kRed : fade(kInk, 0.85f), jobText(job, now), 0.8f, 0.5f, false);
-    prompt(ui, {x, y + label + 24.0f}, pages > 1 ? std::format("Map {} of {}     3  next map     1  put it away", page + 1, pages) : "1  put it away", {.size = 17.0f});
+    prompt(ui, {x, y + label + 24.0f}, pages > 1 ? std::format("Map {} of {}     R  next map     {}  put it away", page + 1, pages, keyFor(client.predicted().pack, Tool::Map)) : std::format("{}  put it away", keyFor(client.predicted().pack, Tool::Map)), {.size = 17.0f});
 }
 
-void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camera) {
+void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camera, int chosen) {
     const float dt = ui.dt();
     if (!client.playing() || !client.simulation()) return;
     Canvas& draw = ui.canvas;
@@ -588,7 +592,7 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
         drawCompass(ui, client, camera, target);
     }
 
-    drawBelt(ui, client);
+    m_belt.draw(ui, client, chosen);
     drawPurse(ui, client);
 
     for (Message& m : m_messages) m.age += dt;
@@ -606,42 +610,6 @@ void AdventureHud::draw(Ui& ui, const GameClient& client, const FlyCamera& camer
         draw.text({0.5f * screen.x, line}, m.text, style);
         draw.popClip();
         line += strip.height() + 9.0f;
-    }
-}
-
-// What there is to hold
-void AdventureHud::drawBelt(Ui& ui, const GameClient& client) {
-    constexpr std::array kTools{"Hands", "Shovel", "Map", "Hammer", "Bucket", "Spyglass", "Rod", "Weapon", "Net", "Axe", "Pickaxe", "Watering can"};
-    static_assert(kTools.size() == static_cast<size_t>(Tool::Count));
-    Canvas& draw = ui.canvas;
-    const AdventureState& a = client.adventure();
-    const Ui::Scope scope(ui, "belt");
-    float x = 20.0f;
-    const float foot = ui.screen().y - 18.0f;
-    for (size_t i = 0; i < kTools.size(); ++i) {
-        const bool out = static_cast<size_t>(client.predicted().tool) == i;
-        const float up = ui.ease(ui.id(kTools[i]), out ? 1.0f : 0.0f, 16.0f), size = 46.0f + 10.0f * up;
-        if (static_cast<Tool>(i) == Tool::Rod && !client.predicted().rod) continue; // there is one in the rack
-        const Rect slot{{x, foot - size}, {x + size, foot}};
-        const float alpha = 0.72f + 0.28f * up;
-        draw.shadow(slot, 8.0f, 8.0f, 0.45f);
-        draw.surface(slot, {.material = Material::Wood, .fill = ocean::ui::mix(kDarkWood, kWood, up), .radius = 8.0f, .border = 1.8f + 1.0f * up, .edge = ocean::ui::mix(kIron, {232, 180, 86}, up), .seed = static_cast<float>(i) * 1.7f, .glow = 0.55f * up, .alpha = alpha});
-        toolIcon(draw, static_cast<Tool>(i), slot.centre() + glm::vec2(1.0f, 2.0f), 0.31f * size, alpha);
-        draw.text(slot.lo + glm::vec2(5.0f, 9.0f), kToolKeys[i], {.size = 14.0f, .color = fade(kCream, alpha), .outline = 1.5f, .outlineColor = kIron});
-        if (const size_t maps = a.hunts.size() + a.deliveries.size(); static_cast<Tool>(i) == Tool::Map && maps > 0) { // how many
-            const glm::vec2 at = slot.hi - glm::vec2(5.0f, 6.0f);
-            draw.circle(at, 9.5f, kIron);
-            draw.circle(at, 8.0f, {190, 52, 30});
-            draw.text(at, std::to_string(maps), {.size = 14.0f, .align = 0.5f});
-        }
-        if (static_cast<Tool>(i) == Tool::WateringCan) // how full it is
-            if (const float full = static_cast<float>(client.predicted().canful) / kCanful; full > 0.0f) {
-                const Rect bar{{slot.lo.x + 6.0f, slot.hi.y - 7.0f}, {slot.hi.x - 6.0f, slot.hi.y - 3.0f}};
-                draw.box(bar, fade(kIron, 0.8f), 2.0f);
-                draw.box({bar.lo, {bar.lo.x + full * bar.width(), bar.hi.y}}, {110, 196, 220}, 2.0f);
-            }
-        if (up > 0.02f) draw.text({x + 0.5f * size, slot.lo.y - 14.0f}, kTools[i], {.size = 17.0f, .color = fade(kGold, up), .align = 0.5f, .outline = 1.4f, .outlineColor = kIron});
-        x += size + 6.0f;
     }
 }
 

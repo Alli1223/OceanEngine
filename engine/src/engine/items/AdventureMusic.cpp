@@ -34,7 +34,7 @@ bool Adventure::performOrder(uint8_t id, PlayerState& p, Order what, uint8_t whi
         if (which >= emotes().size() || p.carrying) return true;
         next.emote = which;
     } else {
-        if (instrumentOf(p.carrying) < 0 || (which != kAnyTune && which >= tunes().size())) return true;
+        if (instrumentOf(p) < 0 || (which != kAnyTune && which >= tunes().size())) return true;
         // Whoever plays here already sets the pace; a tune somebody chooses, the others take up
         const auto here = worldPose(p, boats).position;
         const auto together = [&](const Performance& x) {
@@ -52,7 +52,7 @@ bool Adventure::performOrder(uint8_t id, PlayerState& p, Order what, uint8_t whi
             for (Performance& x : all)
                 if (together(x)) x.tune = next.tune, x.since = now;
         m_lastTune[id] = next.tune;
-        p.tool = Tool::Hands;
+        if (p.tool != Tool::Instrument) p.tool = Tool::Hands;
     }
     if (mine != all.end()) *mine = next;
     else if (all.size() < kMaxPerformances) all.push_back(next);
@@ -73,7 +73,7 @@ void Adventure::stepMusic(std::span<const Person> people, std::span<const BoatSt
         const auto who = std::ranges::find(people, x.player, &Person::id);
         if (who == people.end() || !handsFree(*who->state) || x.since > now + 5.0) return true;
         const PlayerState& p = *who->state;
-        if (x.tune != Performance::kNone) return instrumentOf(p.carrying) < 0;
+        if (x.tune != Performance::kNone) return instrumentOf(p) < 0;
         const EmoteType& e = emotes()[x.emote];
         const bool walks = glm::length(flat(p.velocity)) > 0.6f || !p.grounded;
         return p.carrying || p.tool != Tool::Hands || (e.seconds > 0.0f && now > x.since + static_cast<double>(e.seconds)) || ((e.still || e.seconds == 0.0f) && walks && now > x.since + 0.3);

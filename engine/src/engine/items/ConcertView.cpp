@@ -17,7 +17,7 @@ namespace {
 constexpr float kAnswers = 6.0f;  // metres within which a wave is waved back
 constexpr glm::vec3 kY{0, 1, 0};
 glm::quat turn(float angle, glm::vec3 axis) { return glm::angleAxis(angle, axis); }
-constexpr bool isPlayer(uint8_t id) { return id < kFirstHand; }
+constexpr bool isPlayer(uint8_t id) { return !isHand(id) && !isSettler(id); }
 constexpr double kTakesIn = 0.9;  // ...after so many seconds
 bool idle(const ItemView::Person& p) { // nothing in their hands or on their mind
     const PlayerState& s = p.state;
@@ -40,7 +40,7 @@ void ItemView::concert(std::vector<Person>& people, const AdventureState& advent
         const glm::vec3 at = worldPose(p->state, boats).position;
         p->since = x.since;
         if (x.tune != Performance::kNone) {
-            p->instrument = instrumentOf(p->state.carrying), p->tune = x.tune;
+            p->instrument = instrumentOf(p->state), p->tune = x.tune;
             if (p->instrument < 0) continue; // the news about one of the two is late
             p->performs = instruments()[static_cast<size_t>(p->instrument)].plays;
             m_music.push_back({at, x.tune, x.since});

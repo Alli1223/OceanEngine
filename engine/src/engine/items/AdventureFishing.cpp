@@ -45,6 +45,8 @@ uint16_t fishOffer(const ItemState& fish, const Island& island, std::span<const 
 std::vector<uint8_t> Adventure::rodsOut() const {
     std::vector<uint8_t> out;
     for (const auto& [id, rod] : m_rods) out.push_back(rod);
+    for (const ItemState& i : m_state.items) // somebody has put it down
+        if (i.spec().gear == Tool::Rod) out.push_back(static_cast<uint8_t>(i.spec().kind + 1));
     return out;
 }
 
@@ -89,11 +91,16 @@ bool Adventure::tackleOrder(uint8_t id, PlayerState& p, Order what, uint8_t whic
     switch (what) {
     case Order::TakeRod:
         if (which >= kRodCount || p.lineOut || p.carrying || !rackInReach(p, m_ships)) return true;
+        if (!p.rod && !p.pack.anything && p.pack.full()) return tell(EventKind::PackFull, id, gearItem(Tool::Rod, which)), true;
         m_rods.erase(id); // the one they have goes back
         if (rodsInRack(m_tackle, rodsOut())[which] == 0) {
             if (p.rod) m_rods[id] = p.rod;
             tell(EventKind::RodsAllOut, id, which);
             return true;
+        }
+        if (!p.pack.anything) {
+            if (const auto old = p.pack.find(Tool::Rod)) p.pack.slots[*old] = static_cast<uint8_t>(gearItem(Tool::Rod, which) + 1);
+            else p.pack.add(gearItem(Tool::Rod, which));
         }
         p.rod = m_rods[id] = static_cast<uint8_t>(which + 1);
         return true;

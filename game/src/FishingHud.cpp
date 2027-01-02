@@ -1,5 +1,6 @@
 #include "FishingHud.hpp"
 
+#include "Belt.hpp"
 #include <engine/items/Uses.hpp>
 
 #include <glm/common.hpp>
@@ -100,7 +101,7 @@ void FishingHud::draw(Ui& ui, const GameClient& client) {
     const PlayerState& self = client.predicted();
     const auto line = client.line();
     if (self.use && self.carrying && itemTypes()[self.carrying - 1u].isFish()) { // how it is coming along
-        const glm::vec2 at{centre.x, screen.y - 168.0f};
+        const glm::vec2 at{centre.x, screen.y - 168.0f - kBeltRoom};
         const float half = 130.0f, share = std::min(self.charge / 2.0f, 1.0f);
         gauge(draw, at, half, 0.0f, share, self.charge < 0.92f ? Color(226, 164, 66) : self.charge < 1.65f ? Color(104, 168, 84) : Color(120, 52, 34));
         for (const float x : {0.46f, 0.825f}) draw.line({at.x - half + 2.0f * half * x, at.y - 10.0f}, {at.x - half + 2.0f * half * x, at.y + 10.0f}, kCream, 2.0f);
@@ -113,7 +114,7 @@ void FishingHud::draw(Ui& ui, const GameClient& client) {
         draw.text({centre.x, 0.36f * screen.y}, "Strike!", {.size = 54.0f * beat, .color = kGold, .face = Face::Title, .align = 0.5f, .outline = 2.5f, .outlineColor = kIron});
     }
     if (line && line->phase == LinePhase::Fight) {
-        const glm::vec2 at{centre.x, screen.y - 172.0f};
+        const glm::vec2 at{centre.x, screen.y - 172.0f - kBeltRoom};
         const float half = 150.0f, t = std::min(line->tension, 1.0f);
         const Color c = t > 0.88f ? Color(214, 58, 34) : t > 0.55f ? Color(226, 164, 66) : Color(104, 168, 84);
         gauge(draw, at, half, 0.0f, t, c);

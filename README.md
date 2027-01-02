@@ -144,8 +144,8 @@ restart. The systemd service does so by itself; a server started by hand only if
 - Saved are the gold, the furniture in the store and aboard, the ships (which one was chosen,
   where they are, sails, anchor, lines, leaks), what lies about, treasure maps, deliveries, the
   markets, what the villages think of the crew, the chart, the fishing tackle, the catch book, the
-  fish in the chests, the basket and collection book, the weapons and the clock. Players are not: they come back aboard the first ship, and what they
-  carried lies where they stood.
+  fish in the chests, the basket and collection book, the weapons, what every player has in their bag (by name) and the clock. Players come back aboard the first ship, and what
+  they had in their arms lies where they stood.
 - It is saved every 30 seconds (`--save-interval SECONDS`) and when the server is stopped, so a
   crash costs half a minute at most. The old file is only replaced once the new one is
   complete.
@@ -236,6 +236,7 @@ to the square. For gold one gets there (F at the counter):
   keel, a lantern in the bow, diving helmets, a coat of paint
 - for the ship: another steering wheel, the colour of the sails, a pattern on them and its colour, flags, and
   the light of her lanterns
+- for the crew's hands: every tool, lantern, instrument, rod and weapon, and half the price back for what nobody wants
 
 The crew shares it, on whichever ship they sail, and what has been bought once can be changed back and forth
 for nothing. Prices and choices are tables in `engine/src/engine/boats/Shipyard.cpp`.
@@ -380,8 +381,8 @@ crew gets a main building (a small land office to begin with), a stockyard next 
 - **The main building** can be made larger (small, medium, large) or given another style (logs, stone, whitewash,
   paper and tiles), from the same book. Its rooms are nearly empty, to be furnished. Furniture stays where it is
   in another style, and goes to the yard for another size. Styles: `engine/src/engine/world/houses/Offices.cpp`.
-- **Ready-made harbours** come first in the Harbour group of the plans: from a fishing jetty to a grand harbour for
-  six ships. They turn to the sea by themselves and dig it deep enough, and once they stand every section, crane
+- **Ready-made harbours** come first in the Harbour group of the plans: from a fishing jetty for sloops to a grand
+  harbour with room for two ships as long as the Great Britain and four galleons. They turn to the sea by themselves and dig it deep enough, and once they stand every section, crane
   and lamp can be moved or taken down by itself. A plan is a list of pieces: `engine/src/engine/homestead/HarbourPlan.cpp`.
 - **The plans** on the table in the main building (F) open creator mode: the view flies over the island (WASD,
   Space / Ctrl, hold the right button to look), and one can build, move, take down, clear trees and shape the
@@ -396,8 +397,12 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   reach of nearly all waves on a calm day; storms break over them. A pier that begins low on the beach gets steps.
   In fair weather the sea is calm near the land and grows the further out one sails (`offing()` in `SeaSurface.cpp`
   and `surf.glsl`).
-- **A berth** is a pier with six sections in a row that have five metres of water beside them.
-- **Trading ships** call where there is a berth and business. The stock board says for every kind of goods
+- **A berth** is a place for a ship beside a pier. There are three sizes: small (a sloop) takes four sections in a row over two metres
+  of water, medium (galleon, junk, barge) six over five metres, and large (Royal Clipper, Great Britain) ten, with open
+  water beyond the end. While you build in the harbour or dig, a hull on the water shows each of them, and a card how many
+  ships can lie there at the same time, and what the piece in your hands would change. The rules are in
+  `engine/src/engine/homestead/Berths.cpp`.
+- **Trading ships** call where there is a medium or large berth and business. The stock board says for every kind of goods
   whether they leave it, buy what is over a number, or bring some until there are enough. Their people carry
   it between the ship and the yard, crate by crate, and the gold follows each crate.
 - **Farming.** Fields are in the plans under Farm, and join on to each other. F on an empty one opens the seeds;
@@ -461,9 +466,26 @@ your arms. A pet that comes along follows ashore, over fences and aboard; crews 
 dog leads to buried treasure within thirty metres of it if you are looking for some. They are rows in `petTypes()`
 (`engine/src/engine/items/Pet.cpp`).
 
+## What one carries
+
+Everybody begins with a shovel, a map case, a hammer and a bucket. The rest is bought, found or made.
+
+- **The belt** is the row at the bottom: ten places, for the keys 1 to 0. The same key again puts a thing away, and the
+  mouse wheel goes from one to the next. X drops what is in hand.
+- **The bag** (I) has twenty more. Drag things from place to place, or out of it to drop them; they lie where they
+  fall until somebody picks them up (F). Aboard, they also go into the ship's store.
+- **Buying and selling.** The harbour master and the main building of an island of your own ("Tools and things" in the
+  book) have all of it, and take it back for half the price. Merchants have the basics.
+- **Lanterns** light the way while they are held out, and where they are put down: a candle lantern, a ship's lantern, a
+  paper lantern, a bullseye that throws its light far ahead, a glow jar that also works under water, and a storm
+  lantern. Hold the left button to lift one higher. They are rows in `engine/src/engine/items/Lantern.cpp`.
+
+What can be carried is an `ItemType` with a `gear` (`engine/src/engine/items/ItemType.cpp`), the pack itself is in
+`Pack.hpp`, and its rules are in `AdventurePack.cpp`. Pictures: `--show bag`, `belt`, `harbour-tools`, `trade-tools`, `land-tools`.
+
 ## Music and gestures
 
-Merchants sell a concertina, a fiddle, a tin whistle and a hand drum. With one in your arms, click to play and click again
+Merchants and harbour masters sell a concertina, a fiddle, a tin whistle and a hand drum. With one in your hands, click to play and click again
 to stop; T chooses the tune. Whoever starts within 13 metres of somebody who plays joins in on their own part, in time, and
 another tune takes the whole band along. With empty hands, T opens a ring of gestures: wave, point, cheer, clap, bow,
 laugh, dance, a hornpipe, think, sit down.
@@ -536,7 +558,7 @@ To look at the work:
 ### Fishing
 
 Every ship has a rack of rods near the stern, and a fish chest in the galley beside the ice box (on the
-sloop, which has none, on deck); all of them can be moved like other furniture. Press F at the rack to take a rod (B for another one), hold the mouse button to cast and
+sloop, which has none, on deck); all of them can be moved like other furniture. Press F at the rack to take a rod (B for another one), or carry your own, hold the mouse button to cast and
 let go. When the bobber goes under, click to strike. Hold to wind the line in, let go before it
 snaps, and look away from where the fish runs to tire it. Under way the bobber drags behind, so
 fish from the stern: elsewhere the line gets under the hull.
@@ -643,14 +665,14 @@ draw and sound everything else from that (`combat/ShotView.cpp`, `audio/layers/S
 
 ### Hand weapons
 
-Key 8 takes out a weapon; 8 again, Q and R or the mouse wheel change it. The left button strikes or
+Weapons are carried like everything else, on the belt or in the bag; Q and R change between them. The left button strikes or
 fires, or draws a bow while it is held. The right one aims, or holds a blade up against blows. Guns
 load by themselves afterwards, as long as there is ammunition. Nobody gets hurt: whoever is hit is
 sent flying, and a parried blow hardly moves them. Villagers and the islanders' ships take no notice.
 
-A new crew has a cutlass. The weaponsmith by the square of every village sells the others (rapier,
+A new crew has a cutlass, in the ship's store. The weaponsmith by the square of every village sells the others (rapier,
 greatsword, pistol, musket, blunderbuss, short bow, longbow), two or three upgrades for each, and
-ammunition. All of it goes into a chest that the whole crew shares, and is saved with the world. Most
+ammunition. Weapons go into the bag of whoever buys them; upgrades and ammunition are the whole crew's. All of it is saved with the world. Most
 villages have two targets near the square, with up to ten points for a shot.
 
 | To add | Where |

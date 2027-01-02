@@ -28,6 +28,7 @@ constexpr size_t kPatience = 300'000; // cells looked at
 constexpr size_t kBasin = 2500;       // cells: more water than that is the open sea
 constexpr int kFarOff = 12;           // cells to look for open water round either end
 constexpr float kWarps = 5.0f;         // metres off her place where she comes to a stop, to be hauled in
+constexpr float kLeastTrade = 20.0f;   // metres: no islander comes with anything as small as a sloop
 
 glm::vec2 ahead(float yaw) { return {std::sin(yaw), std::cos(yaw)}; }
 float headingOf(glm::vec2 d) { return std::atan2(d.x, d.y); }
@@ -165,8 +166,10 @@ std::vector<glm::vec2> findWay(Chart chart, glm::vec2 from, glm::vec2 to) {
 } // namespace
 
 std::optional<Harbour> surveyHarbour(const WorldGenerator& world, const Island& island, const IslandLayout& layout) {
-    if (layout.berths.empty()) return std::nullopt;
-    Harbour h{.cellX = island.cellX, .cellZ = island.cellZ, .berths = layout.berths, .head = layout.head, .sea = layout.berths.front().sea, .mouth = {}, .roads = {}};
+    std::vector<Berth> berths = layout.berths;
+    std::erase_if(berths, [](const Berth& b) { return b.longest < kLeastTrade; }); // those for sloops are not for the islanders' ships
+    if (berths.empty()) return std::nullopt;
+    Harbour h{.cellX = island.cellX, .cellZ = island.cellZ, .berths = berths, .head = layout.head, .sea = berths.front().sea, .mouth = {}, .roads = {}};
     const Berth& main = h.berths.front();
     const glm::vec2 along{-h.sea.y, h.sea.x}, head = glm::vec2(main.edge.x, main.edge.z) + h.sea * main.head;
     auto roomy = [&](glm::vec2 p, float radius) {

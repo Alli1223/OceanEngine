@@ -61,7 +61,7 @@ void staff(Canvas& draw, glm::vec2 centre, float half, int tune, Color color) {
 } // namespace
 
 bool GestureWheel::ready(const PlayerState& self) {
-    return self.mode == PlayerMode::Walk && self.station < 0 && !self.use && !self.lineOut && (!self.carrying || instrumentOf(self.carrying) >= 0);
+    return self.mode == PlayerMode::Walk && self.station < 0 && !self.use && !self.lineOut && (!self.carrying || instrumentOf(self) >= 0);
 }
 
 std::optional<uint16_t> GestureWheel::draw(Ui& ui, const GameClient& client, double time) {
@@ -70,7 +70,7 @@ std::optional<uint16_t> GestureWheel::draw(Ui& ui, const GameClient& client, dou
     if (!ready(self)) return close(), std::nullopt;
     const Ui::Scope scope(ui, "gestures");
     Canvas& draw = ui.canvas;
-    const bool music = self.carrying > 0;
+    const bool music = instrumentOf(self) >= 0;
     const size_t count = music ? tunes().size() : emotes().size();
     const auto mine = std::ranges::find(client.adventure().performances, client.id(), &Performance::player);
     const bool busy = mine != client.adventure().performances.end();

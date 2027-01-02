@@ -6,9 +6,12 @@
 #include "engine/characters/Outfits.hpp"
 #include "engine/combat/Weapons.hpp"
 #include "engine/items/Fittings.hpp"
+#include "engine/items/Lantern.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Uses.hpp"
 
 #include "engine/multiplayer/Protocol.hpp"
+#include "engine/world/ProceduralMeshes.hpp"
 #include "engine/world/WorldColliders.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
@@ -193,9 +196,53 @@ void ItemView::chart(const SeaChart& chart, std::span<const FittedBoat> ships, s
     }
 }
 
+// How a tool lies on the ground, or hangs in a shop window: meshes are made to fit a hand
+const ItemView::Lie& ItemView::lie(const ItemType& type) {
+    const auto [it, fresh] = m_lies.try_emplace(type.mesh);
+    Lie& l = it->second;
+    if (!fresh) return l;
+    glm::vec3 lo{1e9f}, hi{-1e9f};
+    for (const auto& v : buildPropMesh(type.mesh, 0).vertices) lo = glm::min(lo, v.position), hi = glm::max(hi, v.position);
+    l.size = hi - lo;
+    l.middle = 0.5f * (lo + hi);
+    const bool stands = type.gear == Tool::Lantern || type.gear == Tool::Bucket || type.gear == Tool::WateringCan || type.gear == Tool::Instrument;
+    if (!stands && l.size.y > l.size.z && l.size.y > l.size.x) l.rotation = turn(glm::half_pi<float>(), kX);
+    l.half = std::abs((l.rotation * l.size).y) * 0.5f;
+    return l;
+}
+
+void ItemView::lantern(const Person& person, const Actor& body, glm::vec3 at, const Eye& eye, double time) {
+    const PlayerState& p = person.state;
+    const LanternType& type = lanterns()[p.held];
+    const bool own = person.throughTheirEyes, up = p.acting, swims = p.mode == PlayerMode::Swim;
+    const auto clock = static_cast<float>(std::fmod(time, 600.0));
+    const float pace = std::min(glm::length(glm::vec2(p.velocity.x, p.velocity.z)) / 4.0f, 1.0f), sway = (0.03f + 0.10f * pace) * std::sin((2.2f + 4.5f * pace) * clock);
+    const glm::vec3 forward = own ? eye.forward : body.rotation() * glm::vec3(0, 0, 1);
+    const glm::quat upright = turn(std::atan2(forward.x, forward.z), kY);
+    const glm::vec3 ring = own ? at + glm::quat_cast(glm::mat3(-glm::normalize(glm::cross(eye.forward, eye.up)), glm::cross(glm::normalize(glm::cross(eye.forward, eye.up)), eye.forward), eye.forward)) * glm::vec3(-0.27f, up ? 0.10f : -0.10f, type.hangs > 0.4f ? 0.72f : 0.62f)
+                               : body.grip(BodySide::Right).position;
+    const glm::quat q = upright * turn(sway, {0, 0, 1}) * turn(0.5f * sway, kX);
+    const float size = own ? 0.8f : body.scale();
+    m_casters[static_cast<size_t>(type.mesh)] = 0; // its own flame is inside it
+    add(type.mesh, ring, q, {0.5f, 0.0f, 1.0f, 0.0f}, size);
+    const float more = up && !swims ? 1.25f : 1.0f; // held high, it reaches further
+    const glm::vec3 flame = ring + q * glm::vec3(0.0f, -0.6f * type.hangs * size, 0.0f);
+    PointLight light{.position = flame + 0.25f * forward, .radius = more * type.radius, .color = type.color, .intensity = type.intensity, .flicker = type.flicker, .seed = static_cast<float>(person.id)};
+    if (type.throws > 0.0f) {
+        light.radius = 5.0f, light.intensity = 0.35f * type.intensity;
+        const glm::vec3 look = own ? eye.forward : body.rotation() * glm::vec3(0.0f, std::sin(p.pitch), std::cos(p.pitch));
+        PointLight beam = light;
+        beam.position = flame + more * type.throws * look, beam.radius = type.radius, beam.intensity = type.intensity;
+        beam.position.y = std::max(beam.position.y, flame.y - 0.7f); // not into the ground
+        m_lights.push_back(beam);
+    }
+    m_lights.push_back(light);
+}
+
 void ItemView::show(uint8_t type, const Eye& eye, double time) {
     const ItemType& t = itemTypes()[type];
     const glm::vec3 size = t.extent();
+    if (t.packed()) return showGear(t, eye, time);
     const float reach = std::max({std::hypot(size.x, size.z), 0.5f * size.y, 0.12f});
     const glm::vec3 right = glm::normalize(glm::cross(eye.forward, eye.up)), up = glm::cross(right, eye.forward);
     const float scale = 0.42f / reach; // everything fills the same space, close enough that nothing gets in the way
@@ -206,6 +253,17 @@ void ItemView::show(uint8_t type, const Eye& eye, double time) {
     const PropKind kind = t.look(ShipStyle::Wooden);
     m_casters[static_cast<size_t>(kind)] = 0;
     add(kind, middle + up * (lift * size.y * scale), q, {0.5f, 0.0f, 1.0f, 0.0f}, scale);
+    m_lights.push_back({.position = eye.position + 0.3f * up + 0.1f * right, .radius = 3.2f, .color = {1.0f, 0.86f, 0.70f}, .intensity = 0.22f, .seed = 1.0f, .dayFactor = 6.0f, .indoor = 1.0f});
+}
+
+void ItemView::showGear(const ItemType& type, const Eye& eye, double time) { // turning, upright as they are made
+    const Lie& l = lie(type);
+    const glm::vec3 right = glm::normalize(glm::cross(eye.forward, eye.up)), up = glm::cross(right, eye.forward);
+    const float scale = 0.52f / std::max({l.size.x, l.size.y, l.size.z, 0.05f});
+    const glm::quat tilt = l.size.z > l.size.y ? turn(-0.9f, kX) : turn(0.35f, {0, 0, 1}); // long things lean
+    const glm::quat q = glm::quat_cast(glm::mat3(-right, up, eye.forward)) * turn(-0.15f, kX) * turn(glm::pi<float>() + 0.8f * static_cast<float>(std::sin(time * 0.8)), kY) * (type.gear == Tool::Lantern ? glm::quat(1, 0, 0, 0) : tilt);
+    m_casters[static_cast<size_t>(type.mesh)] = 0;
+    add(type.mesh, eye.position + 1.35f * eye.forward + 0.50f * right - q * (scale * l.middle), q, {0.5f, 0.0f, 1.0f, 0.0f}, scale);
     m_lights.push_back({.position = eye.position + 0.3f * up + 0.1f * right, .radius = 3.2f, .color = {1.0f, 0.86f, 0.70f}, .intensity = 0.22f, .seed = 1.0f, .dayFactor = 6.0f, .indoor = 1.0f});
 }
 
@@ -240,6 +298,13 @@ void ItemView::update(const AdventureState& adventure, std::span<const Person> p
         }
         if (item.spec().wagon) {
             wagon(item, {p, base * turn(item.yaw, kY)});
+            continue;
+        }
+        if (item.spec().packed()) {
+            const Lie& l = lie(item.spec());
+            const glm::quat q = base * turn(item.yaw, kY) * l.rotation;
+            add(item.spec().mesh, p + base * glm::vec3(0.0f, l.half + 0.01f, 0.0f) - q * l.middle, q);
+            if (const LanternType* lamp = item.spec().lantern) m_lights.push_back({.position = p + base * glm::vec3(0.0f, 0.5f * lamp->hangs + 0.12f, 0.0f), .radius = 0.9f * lamp->radius, .color = lamp->color, .intensity = lamp->intensity, .flicker = lamp->flicker, .seed = static_cast<float>(item.id)});
             continue;
         }
         add(item.spec().look(ShipStyle::Wooden), p + glm::vec3(0.0f, item.spec().mount() == Mount::Wall ? 0.5f * item.spec().extent().y : item.spec().mount() == Mount::Ceiling ? item.spec().extent().y : 0.0f, 0.0f), base * turn(item.yaw, kY));
@@ -423,6 +488,11 @@ void ItemView::inHands(const Person& person, const ItemState* held, std::span<co
         if (person.placing) return;
         const float half = 0.5f * held->spec().height;
         add(held->spec().mesh, at + q * (own ? glm::vec3(0.0f, -0.56f - half, 0.74f) : glm::vec3(0.0f, 0.93f - half, 0.18f + held->spec().radius)), q * turn(glm::pi<float>(), kY));
+    } else if (p.tool == Tool::Lantern && p.held < lanterns().size() && !p.use && p.station < 0 && (p.mode == PlayerMode::Walk || (p.mode == PlayerMode::Swim && lanterns()[p.held].wet))) {
+        lantern(person, body, at, eye, time);
+    } else if (p.tool == Tool::Instrument && free && p.held < instruments().size()) { // ready to play
+        const Lie& l = lie(itemTypes()[gearItem(Tool::Instrument, p.held)]);
+        add(instruments()[p.held].mesh, at + q * (own ? glm::vec3(0.0f, -0.50f - 0.5f * l.size.y, 0.74f) : glm::vec3(0.0f, 0.95f * size, 0.34f * size)) - q * turn(glm::pi<float>(), kY) * l.middle, q * turn(glm::pi<float>(), kY));
     } else if (p.tool == Tool::Shovel && free) {
         if (own) add(PropKind::Shovel, at + q * glm::vec3(-0.24f, -0.36f - 0.10f * push, 0.18f + 0.22f * push), q * turn(0.18f, {0, 0, 1}) * turn(1.02f + 0.95f * push, kX), {0.5f, 0.0f, 1.0f, 0.0f}, 0.8f);
         else if (digs) add(PropKind::Shovel, between(body, kRight, 0.0f, false), 0.95f * size);

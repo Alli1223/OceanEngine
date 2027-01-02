@@ -245,6 +245,11 @@ void meshFishKind(MeshBuilder&, FishKind, Doneness);
 void meshBasket(MeshBuilder&);
 void meshMug(MeshBuilder&);
 void meshHandLantern(MeshBuilder&);
+void meshCandleLantern(MeshBuilder&); // Lanterns.cpp
+void meshPaperLantern(MeshBuilder&);
+void meshBullseyeLantern(MeshBuilder&);
+void meshGlowJar(MeshBuilder&);
+void meshStormLantern(MeshBuilder&);
 void meshBlanket(MeshBuilder&);
 void meshApple(MeshBuilder&);
 void meshOpenBook(MeshBuilder&);

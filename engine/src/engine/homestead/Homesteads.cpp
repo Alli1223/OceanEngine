@@ -199,7 +199,7 @@ void Homesteads::rebuild(Homestead& h) {
     if (!island) return;
     Yard& y = yard(h);
     auto layout = layoutOf(h, *m_sim->world, *island);
-    y.deep = !layout->berths.empty();
+    y.deep = layout->berth.has_value();
     y.changed = false;
     ++y.version;
     m_sim->world->edits().setBuilt(island->id(), island->center, island->radius, std::move(layout));
@@ -360,6 +360,12 @@ Obstacle Homesteads::extend(Homestead& h, const Island& island, uint16_t piece, 
 bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::span<const BoatState> boats) {
     const auto what = static_cast<Order>(in.target >> 8);
     const auto which = static_cast<uint8_t>(in.target & 0xff);
+    if (what == Order::BuyGear || what == Order::SellGear) { // over the counter of their own office
+        const Homestead* own = p.boat || !m_sim ? nullptr : landOf(p);
+        if (!own || own->pieces.empty() || glm::length(flat(p.position) - flat(planTable(own->pieces.front()))) > kOfficeReach) return false;
+        m_adventure.handleGear(id, p, what, which, in.extra, GearShop::Everything, boats, *m_sim);
+        return true;
+    }
     if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SellBeast) && (what < Order::HoldFeast || what > Order::GiveToWork) && what != Order::ExtendHouse) return false;
     if (p.boat || !m_sim) return true;
     const WorldGenerator& world = *m_sim->world;

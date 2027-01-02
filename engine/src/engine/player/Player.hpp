@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/boats/Boat.hpp"
+#include "engine/items/Pack.hpp"
 
 #include <glm/vec3.hpp>
 
@@ -45,7 +46,7 @@ struct PlayerInput {
     float moveX = 0.0f, moveY = 0.0f; // right, forward: -1..1
     uint16_t buttons = 0;
     uint8_t tool = 0;    // Tool the player wants in their hands
-    uint8_t weapon = 0;  // which one, if that is a weapon: index into weapons() (combat/Weapons.hpp)
+    uint8_t weapon = 0;  // which one, if that is a weapon, a lantern or an instrument: index into weapons(), lanterns() or instruments()
     uint8_t turn = 0;    // how what they carry is turned, in steps (items/Fittings.hpp)
     uint16_t target = 0; // for Grab: the id of an item, or kTownsperson + the number of somebody in the village; for Use: Gear
     glm::vec2 mark{0.0f}; // with an Order about the chart, or an island of one's own: where
@@ -75,6 +76,8 @@ struct PlayerState {
     uint8_t ladder = 0;
     uint8_t carrying = 0; // index into itemTypes() + 1; 0 = nothing. The server decides.
     Tool tool{};
+    uint8_t held = 0;  // which lantern or instrument, if the tool is one
+    Pack pack;         // the server decides
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
     uint8_t canful = 0;      // fields there is water for in the watering can (homestead/Crop.hpp); the server decides
