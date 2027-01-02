@@ -21,7 +21,7 @@
 // kWorldSaveVersion, and keep reading the older ones.
 namespace ocean {
 
-inline constexpr uint32_t kWorldSaveVersion = 24; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are, 18: marks that are ports, 19: ships that players have designed, 20: food and wood, 21: towns that grow, 22: rooms and floors added to houses, 23: higher piers, 24: what everybody has with them
+inline constexpr uint32_t kWorldSaveVersion = 25; // 2: fishing, 3: the choice of a ship, 4: what the villages think of the crew, 5: hand weapons, 6: its name, and what has been gathered, 7: rowing boats, 8: what the harbour masters sell, 9: sunken chests, 10: the hired hands, 12: islands of one's own, 13: their fields, 14: wagons, 15: what is made there, and who lives there, 16: their animals, 17: fish chests in the galley, and how tired the hands are, 18: marks that are ports, 19: ships that players have designed, 20: food and wood, 21: towns that grow, 22: rooms and floors added to houses, 23: higher piers, 24: what everybody has with them
 
 inline constexpr size_t kMaxKeptPacks = 64;
 
@@ -36,6 +36,7 @@ struct WorldSave {
     AdventureSave adventure;
     CrewBook crew;
     std::vector<std::pair<std::string, Pack>> packs; // of every player, by name
+    std::vector<std::pair<std::string, uint16_t>> crews; // whose crew everybody is in, by name: BoatState::id
     HomesteadSave land; // islands of their own, trees that are gone, and where somebody has dug
 };
 

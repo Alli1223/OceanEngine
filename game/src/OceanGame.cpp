@@ -270,7 +270,7 @@ void OceanGame::host() {
     for (int i = 0; i < m_options.crew; ++i) {
         m_crew.push_back(std::make_unique<ocean::GameClient>(jobs()));
         m_crew.back()->setLook(ocean::Appearance::random(static_cast<uint32_t>(i) * 31u + 5u));
-        m_crew.back()->connect({0x7f000001, m_server->port()}, "", m_options.net);
+        m_crew.back()->connect({0x7f000001, m_server->port()}, std::array{"Bo", "Cy", "Dee", "Edda", "Finn"}[static_cast<size_t>(i) % 5], m_options.net);
     }
 }
 
@@ -384,6 +384,10 @@ void OceanGame::doMenuAction(Menu::Action action) {
             m_menu.shipSaved(saveDesign(designsFolder(), std::move(design)));
         }
         break;
+    case Menu::Action::Crews:
+        closeMenu();
+        if (m_client && m_client->playing()) m_joinPanel.open();
+        break;
     case Menu::Action::BringShip:
         if (m_client && m_menu.design()) m_client->bringShip(*m_menu.design());
         break;
@@ -433,6 +437,28 @@ void OceanGame::showAtOnce() {
         return page == "shipyard" ? openMenu(Menu::Page::Ships) : m_furniture.open(FurniturePanel::View::Store);
     }
     const ocean::PlayerState& self = m_client->predicted();
+    if (page == "crews" || page == "tags") { // with --crew: the second sails on a ship of their own, and the third with them
+        ocean::PlayerControls k;
+        if (m_crew.size() < 3 || !m_crew[2]->playing() || ++m_landWait < 60) return;
+        const uint16_t theirs = m_crew[1]->predicted().ship;
+        const auto tell = [&](size_t who, ocean::Order what, uint8_t which, uint16_t extra) { k.order = ocean::orderFor(what, which), k.extra = extra, m_crew[who]->update(0.02f, k); };
+        if (m_showStep == 0) {
+            const auto junk = static_cast<uint8_t>(std::ranges::find(ocean::shipTypes(), "junk", &ocean::BoatType::id) - ocean::shipTypes().begin());
+            tell(0, ocean::Order::SailWith, 0, 1), tell(1, ocean::Order::SailOwn, junk, 0), m_showStep = 1, m_landWait = 0;
+        } else if (theirs > 1 && m_showStep == 1) tell(2, ocean::Order::SailWith, 0, theirs), m_showStep = 2, m_landWait = 0;
+        else if (m_showStep == 2) {
+            m_showStep = 3;
+            if (page == "crews") m_joinPanel.open();
+            else if (const ocean::BoatState* ship = ocean::findBoat(m_client->boats(), theirs)) { // Bo is on a visit there
+                m_server->movePlayer(m_crew[0]->id(), m_crew[1]->predicted().position, theirs);
+                const glm::vec3 to = ship->position - ocean::worldPose(self, m_client->boats()).position;
+                const ocean::BoatState* under = ocean::findBoat(m_client->boats(), self.boat);
+                m_server->movePlayer(m_client->id(), m_client->boats().front().spec().stations.front().stand);
+                m_lookAtOnce = glm::vec2(std::atan2(to.x, to.z) - (under ? under->heading() : 0.0f), 0.02f);
+            }
+        }
+        return;
+    }
     if (page == "gestures" || page == "tunes" || page.starts_with("emote")) { // "emote3": that one of emotes()
         if (m_showStep == 0) {
             if (page == "tunes") m_server->modifyAdventure([&](ocean::Adventure& a, const std::vector<ocean::BoatState>&, ocean::SimulationWorld&) { a.hand(m_client->id(), ocean::itemType("fiddle"), 0); });
@@ -836,6 +862,7 @@ void OceanGame::showLooks(float dt) {
     } else if (std::exchange(m_dressing, false) && !m_client) applyCameraPreset(0);
     if (m_barber.isOpen()) m_barber.show(m_camera, m_renderer->characters(), m_mirror, screen, dt);
     if (m_shipPanel.isOpen() && m_client && !m_client->boats().empty()) m_shipPanel.look(m_camera, m_client->boats().front(), m_homeIsland, screen, dt);
+    if (m_joinPanel.isOpen() && m_client && !m_menu.isOpen()) m_joinPanel.look(m_camera, *m_client, screen, dt);
 }
 
 void OceanGame::pushConfig() {
@@ -895,7 +922,14 @@ void OceanGame::updatePlayer(float dt) {
         if (const int by = (input().keyPressed(GLFW_KEY_DOWN) ? 1 : 0) - (input().keyPressed(GLFW_KEY_UP) ? 1 : 0)) m_shipPanel.step(by);
         if (input().keyPressed(GLFW_KEY_ENTER)) m_shipPanel.take();
     }
-    if (!menu && (!m_panelOpen || m_shipPanel.isOpen()) && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
+    m_joinPanel.follow(m_client.get());
+    const bool leaving = m_joinPanel.isOpen() && !m_joinPanel.asked() && !menu && input().keyPressed(GLFW_KEY_ESCAPE);
+    if (leaving) m_joinPanel.close();
+    else if (m_joinPanel.isOpen() && !menu) {
+        if (const int by = (input().keyPressed(GLFW_KEY_DOWN) ? 1 : 0) - (input().keyPressed(GLFW_KEY_UP) ? 1 : 0)) m_joinPanel.step(by);
+        if (input().keyPressed(GLFW_KEY_ENTER)) m_joinPanel.take();
+    }
+    if (!menu && !leaving && (!m_panelOpen || m_shipPanel.isOpen() || m_joinPanel.isOpen()) && m_interactive && input().keyPressed(GLFW_KEY_ESCAPE)) openMenu(Menu::Page::Pause);
     else if (!menu && input().keyPressed(GLFW_KEY_F2)) {
         m_playing = !m_playing;
         m_noClip = false;
@@ -950,6 +984,7 @@ void OceanGame::updatePlayer(float dt) {
             if (m_captured && input().keyPressed(GLFW_KEY_G)) m_order = ocean::orderFor(ocean::Order::CallOut, 0);
             if (m_captured && m_build.claiming() && (input().keyPressed(GLFW_KEY_B) || input().keyPressed(GLFW_KEY_F))) m_build.close();
             else if (m_captured && !self->boat && !self->carrying && input().keyPressed(GLFW_KEY_B) && !m_client->homestead()) m_build.openClaim();
+            else if (const ocean::Homestead* land = m_client->homestead(); m_captured && land && !land->open(m_client->name()) && input().keyPressed(GLFW_KEY_B)) m_landOrder = LandOrder{.order = ocean::orderFor(ocean::Order::JoinTown, 0)};
             else if (m_captured && !self->boat && !self->carrying && !self->use && input().keyPressed(GLFW_KEY_B) && !anyPanel()) m_build.openHouse(*m_client, m_camera); // at home
             const bool wheelOpen = m_wheel.isOpen() && input().keyPressed(GLFW_KEY_T);
             const bool wasOpen = anyPanel(), letGo = input().keyPressed(GLFW_KEY_ESCAPE) && m_build.letGo();
@@ -972,7 +1007,7 @@ void OceanGame::updatePlayer(float dt) {
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Craft) m_craft.openAt(*m_client, static_cast<uint8_t>(what->target & 0xffu), what->at);
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Settler) m_villager.open(static_cast<uint8_t>(what->target));
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Plans) {
-                m_build.openPlans(*m_client, m_camera, 1.0f);
+                if (const ocean::Homestead* land = m_client->homestead(); land && land->open(m_client->name())) m_build.openPlans(*m_client, m_camera, 1.0f);
                 if (m_audio || m_recorder) m_soundscape.stage().play(ocean::Sound::Paper, m_camera.position() + 1.0f * m_camera.forward(), 0.9f, 0.9f);
             }
             else if (m_captured && input().keyPressed(GLFW_KEY_F) && what && what->kind == ocean::Interaction::Kind::Hand) m_crewPanel.talkTo(static_cast<uint8_t>(what->target));
@@ -989,7 +1024,7 @@ void OceanGame::updatePlayer(float dt) {
             } else if (m_captured && input().keyPressed(GLFW_KEY_J) && !self->lineOut) self->tool == ocean::Tool::Rod ? m_book.open(BookPanel::kFishPage) : m_book.open();
             else if (m_captured && input().keyPressed(GLFW_KEY_B) && self->boat && self->station < 0) m_furniture.open(FurniturePanel::View::Store), takeOut(ocean::Tool::Hammer);
             else if (m_captured && input().keyPressed(GLFW_KEY_I) && !wasOpen) m_pack.open();
-            if (anyPanel() || m_shipPanel.isOpen()) {
+            if (anyPanel() || m_shipPanel.isOpen() || m_joinPanel.isOpen()) {
                 if (m_captured) captureMouse(false);
                 m_panelOpen = true;
             } else if (m_panelOpen) {
@@ -1001,7 +1036,7 @@ void OceanGame::updatePlayer(float dt) {
         if (m_panelOpen || closedPanel) { // whose Esc or Tab it was
         } else if (m_captured && (input().keyPressed(GLFW_KEY_TAB) || input().keyPressed(GLFW_KEY_ESCAPE))) captureMouse(false);
         else if (!m_captured && (input().mousePressed(GLFW_MOUSE_BUTTON_LEFT) || input().keyPressed(GLFW_KEY_TAB))) captureMouse(true);
-        if (input().keyPressed(GLFW_KEY_C) && !m_shipPanel.isOpen()) {
+        if (input().keyPressed(GLFW_KEY_C) && !m_shipPanel.isOpen() && !m_joinPanel.isOpen()) {
             m_noClip = !m_noClip;
             if (m_noClip) captureMouse(true);
         }
@@ -1091,7 +1126,7 @@ void OceanGame::updatePlayer(float dt) {
     m_holders.clear();
     for (const ocean::PlayerSnapshot& p : m_client->others()) m_holders.push_back({p.id, p.state, p.look});
     m_holders.push_back({m_client->id(), m_client->self(), m_client->look(), m_playing && !m_noClip && viewMode == ViewMode::FirstPerson});
-    if (m_shipPanel.isOpen() || m_build.creating()) m_holders.back().throughTheirEyes = false;
+    if (m_shipPanel.isOpen() || m_joinPanel.isOpen() || m_build.creating()) m_holders.back().throughTheirEyes = false;
     if (m_build.claiming()) {
         if (m_captured || !m_interactive) m_build.update(input(), m_camera, *m_client);
     }
@@ -1262,7 +1297,7 @@ bool OceanGame::showLand() {
         if (pets || page == "food" || page == "arms") stand = l.office + l.sea * 19.0f + along * 3.0f;
         if (page == "yard") stand = l.office + along * 8.6f + l.sea * 7.5f;
         if (page == "pier") stand = l.root + l.sea * 14.0f;
-        if (page == "stock" || page == "rules" || page == "island" || page == "town" || page == "board") stand = l.office + along * 4.1f + l.sea * 4.6f;
+        if (page == "stock" || page == "rules" || page == "island" || page == "town" || page == "residents" || page == "board") stand = l.office + along * 4.1f + l.sea * 4.6f;
         const bool farm = page == "farm" || page == "sow" || page == "water";
         std::optional<glm::vec2> field; // the one to stand at
         if (farm) m_server->modifyLand([&](ocean::Homesteads& lands, ocean::SimulationWorld& sim) {
@@ -1457,6 +1492,15 @@ bool OceanGame::showLand() {
         if (page == "office" || page == "plans" || page == "brush" || page == "place" || page == "wagons" || page == "building" || page == "tools" || page == "harbour") lookAt(at(l.office + along * ocean::kPlanTable.x + l.sea * ocean::kPlanTable.z, 1.3f));
         if (page == "wagons" || page == "building" || page == "tools") m_office.open(page == "building" ? 1 : page == "tools" ? 2 : 0);
         if (page == "stock" || page == "rules" || page == "island" || page == "town") m_estate.open(page == "rules" ? 1 : page == "town" ? 4 : page == "island" ? 5 : 0);
+        if (page == "residents") {
+            m_server->modifyLand([&](ocean::Homesteads& lands, ocean::SimulationWorld&) {
+                lands.foundBy(m_client->name());
+                auto& h = const_cast<ocean::Homestead&>(lands.lands().front()); // what they would have done in an hour
+                lands.join(h, "Bo"), h.residents.push_back({.name = "Cy", .given = 64});
+                h.residents[0].given = 840, h.residents[0].built = 31, h.residents[1].given = 515, h.residents[1].built = 12;
+            });
+            m_estate.open(6);
+        }
         if (page == "board") lookAt(at(l.office + along * 4.1f + l.sea * 2.9f, 1.4f));
         if (work && thing) lookAt(at(thing->at, 1.2f)), m_tool = page == "chop" ? ocean::Tool::Axe : ocean::Tool::Pickaxe;
         if (page == "plans" || page == "brush" || page == "place" || page == "harbour" || page == "grand") {
@@ -2163,6 +2207,11 @@ void OceanGame::onUI() {
             if (const auto wish = m_shipPanel.draw(ui(), m_client->boats().front().type)) {
                 if (!wish->design) m_client->chooseShip(wish->type, wish->final);
                 else if (!m_client->bringing() && m_client->brought() == ocean::BringResult::None) m_client->bringShip(*wish->design);
+            }
+        } else if (m_joinPanel.isOpen() && m_client->playing()) {
+            if (const auto wish = m_joinPanel.draw(ui(), *m_client)) {
+                if (wish->design) m_client->bringShip(*wish->design);
+                else m_landOrder = wish->order;
             }
         } else if (m_barber.isOpen() && m_client->playing()) {
             const auto result = m_barber.draw(ui(), "At the barber's");

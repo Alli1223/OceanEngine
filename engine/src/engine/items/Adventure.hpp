@@ -81,6 +81,7 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 TownReady, TownGrew, // the TownStage
                                 MarketDay, RoundStood, ShipMended, PacketCame, StoryCame, StoryThanks, PlanFound, WorkStep, WorkDone, // gold; gold; the ship; how many; Settler::id twice; of buildables() three times
                                 BoughtGear, SoldGear, PackFull, HasRod, // the type of item; gold; the type; the type
+                                CrewJoined, TownJoined, TownLeft, NotYourTown, NoBerth, // the ship; townKey(); likewise; nothing; nothing
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -171,6 +172,10 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              PushShip,         // off a beach, for a moment: again and again while they hold the key. extra: the ship
                              ExtendHouse,      // the HousePlan (world/HousePlan.hpp); extra: the piece
                              PackMove, PackDrop, PackStow, // a place in one's pack (Pack.hpp); extra: where to; the others: the type of item that is there
+                             SailWith,         // join the crew of a ship and go aboard her. extra: the ship
+                             SailOwn,          // a ship of one's own, as she comes from the yard: the type of ship
+                             StartAtHome,      // only when they have just come: in the town that is their home
+                             JoinTown, LeaveTown, // on that island. JoinTown also makes it their home
                              BuyGear, SellGear }; // in an office, or the basics at a merchant's: the type; a place in the pack, and extra as above
 enum class GearShop : uint8_t { None, Basics, Everything };
  // assignment(...), which hand

@@ -102,6 +102,7 @@ template <class S> void ship(S& s, BoatState& b, uint32_t version) {
         s.value(b.hang.ship), s.value(b.hang.davit), s.value(b.hang.lowering), s.value(b.hang.turned), s.value(b.hang.out);
     }
     if (version >= 19) s.value(b.design);
+    if (version >= 25) s.text(b.owner, kNameLimit);
     if constexpr (S::kReading) {
         const float length = glm::length(b.rotation);
         if (length < 0.9f || length > 1.1f) return s.fail(); // but left as it is: exactly what was saved
@@ -399,6 +400,11 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
                 if (h.beasts.size() > kMostBeasts) h.beasts.resize(kMostBeasts);
             }
         }
+        if (version >= 25) {
+            s.text(h.founder, kNameLimit);
+            list(s, h.residents, [&](Resident& v) { s.text(v.name, kNameLimit), s.value(v.member), s.value(v.home), s.value(v.given), s.value(v.built); });
+            if constexpr (S::kReading) if (h.residents.size() > kMostResidents) h.residents.resize(kMostResidents);
+        }
     });
     list(s, m.felled, [&](FelledTree& v) {
         position(s, v.what.at), s.value(v.what.kind), s.value(v.what.scale), s.value(v.what.yaw), s.value(v.back);
@@ -452,6 +458,7 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
         for (size_t i = 0; i < weapons().size(); ++i)
             if (save.adventure.state.arsenal.owns(static_cast<uint8_t>(i))) store.push_back({gearItem(Tool::Weapon, static_cast<uint8_t>(i)), 1});
     }
+    if (version >= 25) list(s, save.crews, [&](std::pair<std::string, uint16_t>& v) { s.text(v.first, kNameLimit), s.value(v.second); });
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

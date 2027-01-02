@@ -11976,10 +11976,258 @@ void sharedPack() {
     check(back.playing() && back.predicted().pack == mine, "after a restart they have what they had");
 }
 
+// Who sails on whose ship, and what becomes of it when they leave, and after a restart.
+void shipmates() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    GameClient& anna = c.client;
+    std::vector<std::unique_ptr<GameClient>> others;
+    const auto run = [&](double seconds, GameClient* who = nullptr, PlayerControls keys = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            nextStep();
+            anna.update(0.01f, who == &anna ? keys : PlayerControls{});
+            for (const auto& o : others) o->update(0.01f, who == o.get() ? keys : PlayerControls{});
+            keys.order = 0, keys.returnAboard = false;
+        }
+    };
+    const auto join = [&](const char* name) -> GameClient& {
+        others.push_back(std::make_unique<GameClient>(c.jobs));
+        others.back()->connect({0x7f000001, server.port()}, name, {});
+        run(1.5);
+        return *others.back();
+    };
+    const auto order = [](Order what, int which, int extra) { PlayerControls k; k.order = orderFor(what, static_cast<uint8_t>(which)), k.extra = static_cast<uint16_t>(extra); return k; };
+    const auto as = [](const GameClient& of, const GameClient& seen) { const auto it = std::ranges::find(of.others(), seen.id(), &PlayerSnapshot::id); return it != of.others().end() ? &*it : nullptr; };
+    const auto ships = [&] { return std::ranges::count_if(server.boatsAt(server.time()), [](const BoatState& b) { return !b.spec().tender && !isTrader(b.id); }); };
+    run(0.5);
+    check(!anna.asked() && anna.ownerOf(1) == "Tester" && anna.predicted().ship == 1, "whoever comes first has the first ship, and is not asked");
+
+    GameClient& bo = join("Bo");
+    check(bo.asked() && bo.ownerOf(1) == "Tester" && bo.nameOf(anna.id()) == "Tester", "the next one is asked, and sees whose ship is there");
+    run(0.8, &bo, order(Order::SailWith, 0, 999));
+    check(bo.asked(), "there is no such ship");
+    run(0.8, &bo, order(Order::SailWith, 0, 1));
+    check(!bo.asked() && bo.predicted().ship == 1 && bo.predicted().boat == 1, "they join the first one's crew");
+    check(as(anna, bo) && anna.shipmate(*as(anna, bo)) && as(bo, anna) && bo.shipmate(*as(bo, anna)), "and both know that they are shipmates");
+
+    GameClient& cy = join("Cy");
+    const uint16_t type = shipType("barge");
+    run(2.5, &cy, order(Order::SailOwn, type, 0));
+    const uint16_t hers = cy.predicted().ship;
+    const BoatState* own = findBoat(cy.boats(), hers);
+    check(!cy.asked() && hers > 1 && cy.predicted().boat == hers && own && own->type == type && cy.ownerOf(hers) == "Cy" && anna.ownerOf(hers) == "Cy", "another comes with a ship of their own, which everybody knows to be theirs");
+    check(as(anna, cy) && !anna.shipmate(*as(anna, cy)) && ships() == 2, "and is not one of the first crew");
+    run(1.0, &cy, order(Order::SailOwn, type, 0));
+    check(ships() == 2 && cy.predicted().ship == hers, "she is not built twice");
+
+    // --- Back to one's own ship, not to the first one
+    server.movePlayer(cy.id(), server.boatsAt(server.time()).front().position + glm::vec3(30.0f, 0.0f, 30.0f), uint16_t{0});
+    run(0.8);
+    PlayerControls home;
+    home.returnAboard = true;
+    run(0.8, &cy, home);
+    check(cy.predicted().boat == hers, "the way back leads to one's own ship");
+    check(server.join(cy.id(), anna.id()) == GameServer::Moved::Yes, "whoever runs the server takes them to somebody else");
+    run(0.8);
+    check(cy.predicted().boat == 1 && cy.predicted().ship == hers, "they are still in their own crew");
+    check(server.board(cy.id()) == GameServer::Moved::Yes, "and back");
+    run(0.8);
+    check(cy.predicted().boat == hers, "aboard their own ship");
+    run(1.5, &bo, order(Order::SailWith, 0, hers));
+    check(bo.predicted().ship == hers && bo.predicted().boat == hers && cy.shipmate(*as(cy, bo)) && !anna.shipmate(*as(anna, bo)), "one can change to another crew");
+    check(std::ranges::any_of(server.adventure().events, [&](const AdventureEvent& e) { return e.kind == EventKind::CrewJoined && e.player == bo.id() && e.value == hers; }), "and everybody hears of it");
+
+    // --- Names
+    const GameClient& twin = join("Cy");
+    check(twin.name() == "Cy 2" && anna.nameOf(twin.id()) == "Cy 2" && twin.ownerOf(hers) != twin.name(), "a second one of that name gets another, and not the ship");
+    others.pop_back();
+    run(0.3);
+
+    // --- Gone and back, and after a restart
+    std::unique_ptr<GameClient> crashed = std::move(others[1]); // Cy is not heard of any more
+    others.erase(others.begin() + 1);
+    run(3.5);
+    GameClient& again = join("Cy");
+    check(again.name() == "Cy" && again.predicted().ship == hers && again.predicted().boat == hers && !again.asked(), "cut off for a moment, one goes on where one was");
+    others.pop_back(); // and now they leave
+    run(0.5);
+    const GameClient& returned = join("Cy");
+    check(returned.predicted().ship == hers && returned.predicted().boat == hers && returned.asked(), "whoever has left and comes back is asked, but their ship is still theirs");
+    const auto bytes = encodeWorldSave(server.save());
+    WorldSave w, old;
+    check(decodeWorldSave(bytes, w) == LoadResult::Loaded && encodeWorldSave(w) == bytes && w.boats.front().owner == "Tester" && w.crews.size() == 3, "owners and crews are saved");
+    GameServer next(c.config);
+    next.resume(w);
+    if (!next.start(0)) return check(false, "the server starts again");
+    GameClient late(c.jobs);
+    late.connect({0x7f000001, next.port()}, "Bo", {});
+    for (int i = 0; i < 250; ++i) nextStep(), late.update(0.01f, {});
+    const auto theirs = late.predicted().ship;
+    check(late.playing() && late.asked() && theirs != 1 && late.ownerOf(theirs) == "Cy" && late.predicted().boat == theirs, "the crews are as they were, and they may still think better of it");
+
+    check(decodeWorldSave(encodeWorldSave(w, 24), old) == LoadResult::Loaded && old.boats.front().owner.empty() && old.crews.empty(), "older worlds can be read");
+    { // --- With a fleet at anchor, those that are nobody's can be taken
+        SessionConfig many = c.config;
+        many.fleet = true;
+        GameServer fleet(many);
+        if (!fleet.start(0)) return check(false, "the server starts");
+        GameClient one(c.jobs), two(c.jobs);
+        const auto both = [&](double seconds, PlayerControls k = {}) { for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) nextStep(), one.update(0.01f, {}), two.update(0.01f, k), k.order = 0; };
+        one.connect({0x7f000001, fleet.port()}, "One", {});
+        both(1.0);
+        two.connect({0x7f000001, fleet.port()}, "Two", {});
+        both(1.5);
+        const size_t had = fleet.save().boats.size();
+        both(1.5, order(Order::SailOwn, type, 0));
+        const uint16_t taken = two.predicted().ship;
+        check(taken > 1 && two.ownerOf(taken) == "Two" && two.predicted().boat == taken && fleet.save().boats.size() == had, "one of the fleet becomes theirs, and no other is built");
+        GameServer after(many);
+        after.resume(fleet.save());
+        if (!after.start(0)) return check(false, "the server starts again");
+        const WorldSave there = after.save();
+        check(there.boats.size() == had && std::ranges::count(there.boats, std::string("Two"), &BoatState::owner) == 1, "and after a restart there are as many as before");
+    }
+    GameServer older(c.config);
+    older.resume(old);
+    if (!older.start(0)) return check(false, "the server starts again");
+    GameClient first(c.jobs);
+    first.connect({0x7f000001, older.port()}, "Dee", {});
+    for (int i = 0; i < 250; ++i) nextStep(), first.update(0.01f, {});
+    check(!first.asked() && first.ownerOf(1) == "Dee", "and there the first ship is theirs who comes first");
+}
+
+// A town that one of them founds, and others make their home.
+void sharedTown() {
+    Company c(shipType("sloop"));
+    GameServer& server = *c.server;
+    GameClient& anna = c.client;
+    GameClient bo(c.jobs);
+    bo.connect({0x7f000001, server.port()}, "Bo", {});
+    const auto run = [&](double seconds, GameClient* who = nullptr, PlayerControls keys = {}) {
+        for (int i = 0; i < static_cast<int>(seconds * 100.0); ++i) {
+            nextStep();
+            anna.update(0.01f, who == &anna ? keys : PlayerControls{}), bo.update(0.01f, who == &bo ? keys : PlayerControls{});
+            keys.order = 0;
+        }
+    };
+    const auto say = [&](GameClient& who, Order what, int which = 0, int extra = 0, double wait = 0.6) { PlayerControls k; k.order = orderFor(what, static_cast<uint8_t>(which)), k.extra = static_cast<uint16_t>(extra); run(wait, &who, k); };
+    Island island;
+    Landing landing;
+    float ground = 0.0f;
+    server.modifyLand([&](Homesteads&, SimulationWorld& sim) {
+        std::tie(island, landing) = *nearestLanding(*sim.world, {0.0f, 0.0f});
+        const glm::vec2 near = landing.office + landing.sea * 9.0f;
+        sim.colliders->prefetch(near, true), ground = sim.world->height(near);
+    });
+    const glm::vec2 near = landing.office + landing.sea * 9.0f;
+    server.movePlayer(anna.id(), {near.x, ground + 0.2f, near.y}, uint16_t{0});
+    server.modifyAdventure([](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.earn(3000); });
+    run(1.0);
+    PlayerControls claim;
+    claim.order = orderFor(Order::ClaimIsland, 0), claim.mark = landing.office, claim.angle = landing.yaw;
+    run(1.2, &anna, claim);
+    if (server.homesteads().size() != 1) return check(false, "it is claimed");
+    const auto land = [&] { return server.homesteads().front(); };
+    check(land().founder == "Tester" && land().open("Tester") && land().resident("Tester")->home && land().resident("Tester")->given == claimPrice(island), "whoever claims an island has founded a town, and lives there");
+    check(!land().open("Bo"), "nobody else does yet");
+
+    const auto office = land().pieces.front();
+    const glm::vec3 plans = office.position + glm::vec3(0.0f, 0.3f, 0.0f);
+    const uint8_t timber = itemType("timber");
+    for (GameClient* who : {&anna, &bo}) server.movePlayer(who->id(), plans, uint16_t{0});
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.stock(island.cellX, island.cellZ, "timber", 60); });
+    run(1.5);
+    check(bo.homestead() && bo.homestead()->founder == "Tester" && mayBuild(land(), bo.predicted().position), "the other stands at the plans, and sees whose town it is");
+
+    // --- Something small to build, wherever there is room
+    const uint16_t bench = buildableIndex("field");
+    std::optional<glm::vec2> spot;
+    const auto build = [&](GameClient& who) {
+        server.modifyLand([&](Homesteads& lands, SimulationWorld& sim) {
+            const Homestead h = lands.lands().front();
+            spot.reset();
+            for (float r = 14.0f; r < 90.0f && !spot; r += 4.0f)
+                for (float a = 0.0f; a < 6.28f && !spot; a += 0.4f) {
+                    const glm::vec2 p = landing.office + r * glm::vec2(std::cos(a), std::sin(a));
+                    sim.colliders->prefetch(p, true);
+                    const Site s = settled(h, *sim.world, buildables()[bench], {{p.x, 0.0f, p.y}, 0.0f}, 0.0f);
+                    if (roomFor(h, *sim.world, island, buildables()[bench], s) == Obstacle::None) spot = p;
+                }
+        });
+        if (!spot) return check(false, "there is room to build");
+        PlayerControls k;
+        k.order = orderFor(Order::Build, 0), k.extra = bench, k.mark = *spot;
+        run(0.8, &who, k);
+    };
+    const size_t before = land().pieces.size();
+    build(bo);
+    check(land().pieces.size() == before && server.adventure().events.back().kind == EventKind::NotYourTown, "who does not live there does not build there");
+
+    // --- But everybody may help
+    const Built yard = land().pieces[1];
+    server.movePlayer(bo.id(), yard.position + glm::vec3(0.0f, 0.4f, 0.0f), uint16_t{0});
+    server.modifyAdventure([&](Adventure& a, const std::vector<BoatState>&, SimulationWorld&) { a.hand(bo.id(), timber, 0); });
+    run(0.8);
+    const int had = land().stocked(timber);
+    say(bo, Order::Deposit);
+    const Resident* helper = nullptr;
+    Homestead now = land();
+    helper = now.resident("Bo");
+    check(now.stocked(timber) == had + 1 && helper && !helper->member && helper->given == itemTypes()[timber].price, "what they bring is welcome, and is not forgotten");
+
+    say(bo, Order::JoinTown, 0, 0, 1.2);
+    now = land(), helper = now.resident("Bo");
+    check(now.open("Bo") && helper->home && helper->given == itemTypes()[timber].price && now.founder == "Tester", "they make it their home");
+    check(anna.homestead() && anna.homestead()->resident("Bo") && anna.homestead()->resident("Bo")->member, "which the founder hears of");
+    server.movePlayer(bo.id(), plans, uint16_t{0});
+    run(0.8);
+    build(bo);
+    now = land(), helper = now.resident("Bo");
+    check(now.pieces.size() == before + 1 && helper->built == 1, "now they build there, too");
+
+    // --- Saved; and one can start at home
+    WorldSave w, old;
+    const auto bytes = encodeWorldSave(server.save());
+    check(decodeWorldSave(bytes, w) == LoadResult::Loaded && encodeWorldSave(w) == bytes && w.land.lands.front().residents.size() == 2, "the residents are saved");
+    check(decodeWorldSave(encodeWorldSave(w, 24), old) == LoadResult::Loaded && old.land.lands.front().founder.empty(), "older worlds have none");
+    say(anna, Order::LeaveTown);
+    now = land();
+    check(!now.open("Tester") && now.founder == "Bo" && now.resident("Tester")->given > 0, "when the founder moves out, the next one takes over");
+    say(bo, Order::LeaveTown);
+    check(land().founder.empty() && land().open("Tester"), "and a town that nobody lives in is open to all");
+    {
+        GameServer next(c.config);
+        next.resume(w);
+        if (!next.start(0)) return check(false, "the server starts again");
+        GameClient back(c.jobs);
+        back.connect({0x7f000001, next.port()}, "Bo", {});
+        for (int i = 0; i < 250; ++i) nextStep(), back.update(0.01f, {});
+        check(back.asked(), "they are asked where to start");
+        PlayerControls k;
+        k.order = orderFor(Order::StartAtHome, 0);
+        for (int i = 0; i < 150; ++i) nextStep(), back.update(0.01f, k), k.order = 0;
+        check(!back.asked() && !back.predicted().boat && glm::length(back.predicted().position - office.position) < 20.0f && back.predicted().position.y > office.position.y - 1.5f, "at home, in front of the main building");
+        const glm::vec3 stood = back.predicted().position;
+        k.order = orderFor(Order::StartAtHome, 0);
+        next.movePlayer(back.id(), stood + glm::vec3(0.0f, 0.0f, 400.0f), uint16_t{0});
+        for (int i = 0; i < 100; ++i) nextStep(), back.update(0.01f, k), k.order = 0;
+        check(glm::length(back.predicted().position - stood) > 200.0f, "but only when they have just come");
+    }
+    {
+        GameServer older(c.config);
+        older.resume(old);
+        if (!older.start(0)) return check(false, "the server starts again");
+        GameClient dee(c.jobs);
+        dee.connect({0x7f000001, older.port()}, "Dee", {});
+        for (int i = 0; i < 200; ++i) nextStep(), dee.update(0.01f, {});
+        check(older.homesteads().front().founder == "Dee", "an older town belongs to whoever has the first ship");
+    }
+}
+
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"house_plans", housePlans}, {"dry_piers", dryPiers}, {"house_extension", houseExtension}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"pack", pack}, {"shared_pack", sharedPack}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"host_tools", hostTools}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"sail_orders", sailOrders}, {"pushing_off", [] { pushingOff("sloop"); }}, {"pushing_off_galleon", [] { pushingOff("galleon"); }}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}, {"berth_sizes", berthSizes}};
+                                                        {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"pack", pack}, {"shipmates", shipmates}, {"shared_town", sharedTown}, {"shared_pack", sharedPack}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"host_tools", hostTools}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"sail_orders", sailOrders}, {"pushing_off", [] { pushingOff("sloop"); }}, {"pushing_off_galleon", [] { pushingOff("galleon"); }}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}, {"berth_sizes", berthSizes}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {

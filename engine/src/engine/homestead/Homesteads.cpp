@@ -366,7 +366,7 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
         m_adventure.handleGear(id, p, what, which, in.extra, GearShop::Everything, boats, *m_sim);
         return true;
     }
-    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && (what < Order::Craft || what > Order::SellBeast) && (what < Order::HoldFeast || what > Order::GiveToWork) && what != Order::ExtendHouse) return false;
+    if ((what < Order::ClaimIsland || what > Order::Harvest) && what != Order::BuyWagon && what != Order::RebuildOffice && what != Order::JoinTown && what != Order::LeaveTown && (what < Order::Craft || what > Order::SellBeast) && (what < Order::HoldFeast || what > Order::GiveToWork) && what != Order::ExtendHouse) return false;
     if (p.boat || !m_sim) return true;
     const WorldGenerator& world = *m_sim->world;
     const auto refuse = [&](Obstacle o) { m_adventure.announce(EventKind::CannotBuild, static_cast<uint16_t>(o), id); };
@@ -378,6 +378,8 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
         if (const Obstacle o = roomToSettle(world, *island, in.mark, in.angle); o != Obstacle::None) return refuse(o), true;
         if (!m_adventure.pay(claimPrice(*island))) return m_adventure.announce(EventKind::CannotAfford, 0, id), true;
         settle(*island, in.mark, in.angle);
+        if (const std::string name = nameOf ? nameOf(id) : ""; !name.empty())
+            if (Homestead* own = at(island->cellX, island->cellZ)) own->founder = name, join(*own, name), credit(*own, id, claimPrice(*island));
         m_adventure.announce(EventKind::IslandClaimed, 0, id);
         return true;
     }
@@ -386,6 +388,22 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
     if (!h || h->pieces.size() < 3) return true;
     const auto island = world.islandInCell(h->cellX, h->cellZ);
     if (!island) return true;
+    const std::string name = nameOf ? nameOf(id) : "";
+    if (what == Order::JoinTown || what == Order::LeaveTown) {
+        const Resident* r = h->resident(name);
+        const uint16_t number = townKey(h->cellX, h->cellZ);
+        if (what == Order::LeaveTown && r && r->member) leave(*h, name), m_adventure.announce(EventKind::TownLeft, number, id);
+        else if (what == Order::JoinTown && !(r && r->member && r->home) && join(*h, name)) m_adventure.announce(EventKind::TownJoined, number, id);
+        return true;
+    }
+    // Everybody may lend a hand; how the town looks and what its people do is for those who live there
+    if (!h->open(name) && (what == Order::Build || what == Order::RebuildOffice || what == Order::MovePiece || what == Order::TakeDown || what == Order::ExtendHouse || what == Order::ClearTree || what == Order::Landscape || what == Order::SetRule ||
+                           what == Order::GiveTrade || what == Order::SendAway || what == Order::HoldFeast || what == Order::BuildFreely || what == Order::Collect || what == Order::SellBeast || what == Order::BuyWagon || what == Order::GrantStory)) {
+        if (what != Order::Landscape) m_adventure.announce(EventKind::NotYourTown, 0, id);
+        return true;
+    }
+    const uint32_t gold = m_adventure.state().gold;
+    const auto spent = [&] { return gold - std::min(gold, m_adventure.state().gold); };
     const bool atPlans = mayBuild(*h, p.position);
     const bool atYard = glm::length(flat(p.position) - flat(h->pieces[1].position)) < kYardReach || glm::length(flat(p.position) - flat(h->pieces[2].position)) < kStockBoardReach + 1.5f;
     if (what >= Order::Tend && what <= Order::SellBeast) return herd(id, p, in, *h);
@@ -394,10 +412,12 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
     case Order::Build:
         if (!atPlans || in.extra >= buildables().size()) return true;
         if (const Obstacle o = build(*h, *island, buildables()[in.extra], in.extra, {{in.mark.x, 0.0f, in.mark.y}, in.angle}, in.height, true); o != Obstacle::None) refuse(o);
+        else credit(*h, id, spent(), 1);
         return true;
     case Order::RebuildOffice: {
         if (!atPlans || which >= offices().size()) return true;
         if (const Obstacle o = rebuildOffice(*h, *island, offices()[which], true); o != Obstacle::None) return refuse(o), true;
+        credit(*h, id, spent(), 1);
         m_adventure.announce(EventKind::OfficeRebuilt, which, id);
         return true;
     }
@@ -459,6 +479,7 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
     case Order::ExtendHouse:
         if (!atPlans) return true;
         if (const Obstacle o = extend(*h, *island, in.extra, {which}, true); o != Obstacle::None) refuse(o);
+        else credit(*h, id, spent(), 1);
         return true;
     case Order::ClearTree: {
         if (!atPlans) return true;
@@ -481,20 +502,24 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
     }
     case Order::Deposit: {
         if (atYard && p.carrying && itemTypes()[p.carrying - 1u].wagon) { // all that is in it
-            const int count = m_adventure.unloadWagon(id, [&](const Loaded& l) { return storable(l.type) && h->stocked(l.type) < kMostInYard && (addStock(*h, l.type, 1), true); });
-            if (count) changed(*h), m_adventure.announce(EventKind::WagonEmptied, static_cast<uint16_t>(count | kIntoTheYard), id);
+            uint32_t worth = 0;
+            const int count = m_adventure.unloadWagon(id, [&](const Loaded& l) { return storable(l.type) && h->stocked(l.type) < kMostInYard && (addStock(*h, l.type, 1), worth += itemTypes()[l.type].price, true); });
+            if (count) changed(*h), credit(*h, id, worth), m_adventure.announce(EventKind::WagonEmptied, static_cast<uint16_t>(count | kIntoTheYard), id);
             return true;
         }
         if (!atYard || !p.carrying || !storable(static_cast<uint8_t>(p.carrying - 1))) return true;
         const auto type = static_cast<uint8_t>(p.carrying - 1);
         if (h->stocked(type) >= kMostInYard || !m_adventure.takeFrom(id, p)) return true;
         addStock(*h, type, 1);
+        credit(*h, id, itemTypes()[type].price);
         return changed(*h), true;
     }
     case Order::Collect:
         if (!atYard || p.carrying || p.use || h->stocked(which) == 0) return true;
         if (!m_adventure.giveTo(id, p, which)) return true;
         addStock(*h, which, -1);
+        for (Resident& r : h->residents)
+            if (r.name == name) r.given -= std::min<uint32_t>(r.given, itemTypes()[which].price); // it may come back
         return changed(*h), true;
     case Order::SetRule: {
         if (!atYard || !storable(which) || itemTypes()[which].price == 0 || (in.extra >> 14) >= static_cast<int>(StockRule::Count)) return true;
@@ -509,9 +534,11 @@ bool Homesteads::obey(uint8_t id, PlayerState& p, const PlayerInput& in, std::sp
         return changed(*h), true;
     }
     case Order::UnloadShip: {
-        if (!atYard || boats.empty() || glm::length(flat(boats.front().position) - flat(h->pieces[1].position)) > kUnloadReach) return true;
-        const int count = m_adventure.unload([&](uint8_t type) { return itemTypes()[type].goods() && h->stocked(type) < kMostInYard ? (addStock(*h, type, 1), true) : false; }, boats.front().id);
-        if (count) changed(*h);
+        const BoatState* ship = atYard ? shipToUnload(p.ship, boats, flat(h->pieces[1].position)) : nullptr;
+        if (!ship) return true;
+        uint32_t worth = 0;
+        const int count = m_adventure.unload([&](uint8_t type) { return itemTypes()[type].goods() && h->stocked(type) < kMostInYard ? (addStock(*h, type, 1), worth += itemTypes()[type].price, true) : false; }, ship->id);
+        if (count) changed(*h), credit(*h, id, worth);
         m_adventure.announce(EventKind::ShipUnloaded, static_cast<uint16_t>(count), id);
         return true;
     }

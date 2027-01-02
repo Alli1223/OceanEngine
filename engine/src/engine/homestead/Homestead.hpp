@@ -72,6 +72,15 @@ struct Sold { // to trading ships, since the claim
 };
 inline constexpr size_t kMostWorks = 6;
 
+// Somebody whose home it is, or who has lent a hand there
+struct Resident {
+    std::string name;
+    bool member = false; // may build there, and give the villagers their work
+    bool home = false;   // the one town where they wake up
+    uint32_t given = 0;  // worth of what they have brought to the yard, and gold they have spent there
+    uint16_t built = 0;  // pieces
+};
+inline constexpr size_t kMostResidents = 32;
 struct Homestead {
     int16_t cellX = 0, cellZ = 0; // of the island
     uint32_t revision = 0;
@@ -90,6 +99,8 @@ struct Homestead {
     int32_t roundDay = -1, marketDay = -1; // when somebody last stood everybody a drink, and when visitors last came
     std::vector<Work> works;
     std::vector<Sold> sold;
+    std::string founder;             // who claimed it; nobody: it belongs to everybody
+    std::vector<Resident> residents; // and others who have helped
     std::map<uint16_t, uint8_t> sown; // the crop each field had last: what a farmer sows again. The server's business
 
     const StockLine* line(uint8_t type) const;
@@ -100,7 +111,10 @@ struct Homestead {
     const Beast* beast(uint16_t id) const;
     const Settler* settler(uint8_t id) const;
     const Work* work(uint16_t piece) const;
+    const Resident* resident(std::string_view name) const;
+    bool open(std::string_view name) const; // may they build there?
 };
+constexpr uint16_t townKey(int cellX, int cellZ) { return static_cast<uint16_t>(cellX * 211 + cellZ); } // to name one in an event
 const Homestead* homesteadAt(std::span<const Homestead> all, int cellX, int cellZ);
 const Homestead* homesteadNear(std::span<const Homestead> all, const WorldGenerator& world, glm::vec2 p); // of the island there
 

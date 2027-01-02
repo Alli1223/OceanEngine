@@ -193,9 +193,10 @@ Menu::Action Menu::drawLook(Ui& ui) {
 
 Menu::Action Menu::drawPause(Ui& ui, const Info& info) {
     Action action = Action::None;
-    Signpost post(ui, 5, true);
+    Signpost post(ui, info.designing ? 5 : 6, true);
     post.sign("Fairwinds");
     if (post.button("Back to the game")) action = Action::Resume;
+    if (!info.designing && post.button("Ships and crews")) action = Action::Crews;
     if (post.button(info.designing ? "Save your design" : "Your ships")) open(Page::Ships);
     if (post.button("Settings")) open(Page::Settings);
     if (post.button(info.designing ? "Leave the shipyard" : info.saved ? "Save and leave" : info.hostPort ? "End the game" : "Leave the server")) action = Action::Leave;

@@ -80,3 +80,10 @@ Rules for all of it:
 - [x] Six lanterns to hold out or put down
 - [x] While building a harbour: where ships can lie, how large they may be, and how many at once
 - [x] The band in the bandstand plays its instruments again
+
+## 10. Playing together
+
+- [x] Ships have owners, and everybody belongs to a crew; both are saved
+- [x] Whoever joins chooses: somebody's crew, a ship of their own, or their home
+- [x] Name tags: shipmates at any distance, others only close by; ships say whose they are
+- [x] A town has a founder and residents, who build there together; the stock board says who has done what

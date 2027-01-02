@@ -118,6 +118,17 @@ void GameClient::bringShip(const ShipDesign& design) {
     m_ship.reset();
 }
 
+const std::string& GameClient::nameOf(uint8_t player) const {
+    static const std::string nobody;
+    const auto known = m_known.find(player);
+    return known != m_known.end() ? known->second.name : nobody;
+}
+const std::string& GameClient::ownerOf(uint16_t ship) const {
+    static const std::string nobody;
+    const auto known = std::ranges::find(m_roll.ships, ship, &std::pair<uint16_t, std::string>::first);
+    return known != m_roll.ships.end() ? known->second : nobody;
+}
+
 void GameClient::sendDesign(double now) {
     if (!bringing() || now - m_design.sent < 0.25) return;
     m_design.sent = now;
@@ -260,6 +271,10 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         CrewBook b;
         serialize(r, b);
         if (r.ok() && m_sim && b.revision > m_crew.revision) m_crew = std::move(b);
+    } else if (h.type == MessageType::Roll) {
+        ShipRoll roll;
+        serialize(r, roll);
+        if (r.ok() && roll.revision > m_roll.revision) m_roll = std::move(roll);
     } else if (h.type == MessageType::Homestead) {
         Homestead land;
         serialize(r, land);
@@ -368,6 +383,7 @@ void GameClient::forgetServer() {
     m_tackle = {};
     m_forage = {};
     m_crew = {};
+    m_roll = {};
     if (m_sim) { // whatever was built there was another server's
         for (const Homestead& h : m_sim->homesteads)
             if (const auto island = m_sim->world->islandInCell(h.cellX, h.cellZ)) m_sim->world->edits().setBuilt(island->id(), island->center, island->radius, nullptr);
@@ -386,8 +402,11 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
         forgetServer();
     }
     for (PlayerSnapshot& p : s.players) { // also while the configuration is still on its way: it is not said every time
-        if (p.introduced) m_known[p.id] = {p.name, p.look};
-        else if (const auto known = m_known.find(p.id); known != m_known.end()) std::tie(p.name, p.look) = known->second;
+        if (p.introduced) m_known[p.id] = {p.name, p.look, p.state.ship};
+        else if (const auto known = m_known.find(p.id); known != m_known.end()) {
+            p.name = known->second.name, p.look = known->second.look;
+            if (p.id != s.you) p.state.ship = known->second.ship;
+        }
         else p.look = Appearance::ordinary();
     }
     m_wantedRevision = s.configRevision;
@@ -410,6 +429,7 @@ void GameClient::onSnapshot(Snapshot& s, double now) {
     while (m_received.size() > 2 && m_received.front().time < s.time - kHistorySeconds) m_received.pop_front();
     m_id = s.you;
     m_choosing = s.choosing;
+    m_asked = s.asked;
     if (m_ship && (m_choosing != m_id || (!m_ship->second && !s.boats.empty() && s.boats.front().type == m_ship->first))) m_ship.reset(); // she is there
     const auto me = std::ranges::find(s.players, m_id, &PlayerSnapshot::id);
     if (me != s.players.end()) {
@@ -444,7 +464,7 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
         if (m_pending.front().input.sequence == acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
-            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->pack == truth.pack && expected->held == truth.held && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
+            if (expected->boat == truth.boat && expected->ship == truth.ship && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->pack == truth.pack && expected->held == truth.held && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
                 expected->tool == truth.tool && expected->canful == truth.canful && expected->bucketFull == truth.bucketFull && expected->weapon == truth.weapon && expected->handling == truth.handling && expected->loaded == truth.loaded && expected->salvo == truth.salvo &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
                 if (truth.use) m_state.charge = truth.charge; // what is on the fire: only the server knows

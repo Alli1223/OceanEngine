@@ -91,7 +91,7 @@ void shipMark(Canvas& draw, glm::vec2 p, float heading, float s) {
 }
 
 const BoatState* shipOnChart(const GameClient& client) {
-    return client.self().boat ? findBoat(client.boats(), client.self().boat) : client.boats().empty() ? nullptr : &client.boats().front();
+    return client.self().boat ? findBoat(client.boats(), client.self().boat) : shipOf(client.self(), client.boats());
 }
 
 void ChartIslands::draw(Canvas& draw, const GameClient& client, const std::function<glm::vec2(glm::vec2)>& at, float scale, glm::vec2 lo, glm::vec2 hi, float text) {
