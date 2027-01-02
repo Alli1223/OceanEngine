@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for a new version of the Ocean game server
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target

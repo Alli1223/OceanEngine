@@ -24,6 +24,7 @@ struct SessionOptions {
     std::string ship;             // boat type to start on; empty = the first player chooses
     int traders = 6;              // trading ships that sail between the villages near the crew
     std::string statusFile;       // the dedicated server writes its state here every second, as JSON
+    std::string commandFile;      // and looks here for what to do: see HostTools.hpp
     std::string saveFile;         // the dedicated server keeps its world here; empty = nowhere
     float saveInterval = 30.0f;   // seconds
     double startTime = 0.0;       // seconds the sea clock starts at (tests)

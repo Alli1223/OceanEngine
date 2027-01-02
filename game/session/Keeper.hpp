@@ -27,6 +27,7 @@ public:
     // folder with copies. False: the old file would be lost.
     bool begin(const ocean::GameServer& server);
     bool save(const ocean::GameServer& server, bool now); // now and then, or at once
+    int64_t saved() const { return m_saved; }             // when the file was last known to hold the world as it is; 0 = never
     bool failing() const { return m_failing; }            // from any thread
 
 private:
@@ -37,6 +38,7 @@ private:
     float m_interval;
     Clock::time_point m_last{};
     std::vector<uint8_t> m_written;
+    int64_t m_saved = 0; // Unix time
     std::atomic<bool> m_failing{false};
 };
 

@@ -1,0 +1,29 @@
+[Unit]
+Description=Carry out a request from the Ocean status page
+Documentation=https://github.com/Alli1223/OceanEngine
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/ocean-control/ocean_control.py
+# result.json, for the page; it stays when this has ended
+RuntimeDirectory=ocean-control
+RuntimeDirectoryPreserve=yes
+# worlds.json: which island options each world was made with
+StateDirectory=ocean-control
+TimeoutStartSec=4min
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/default -/run/ocean-status -/var/lib/private
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+MemoryDenyWriteExecute=yes

@@ -1,6 +1,7 @@
 # What the game and the dedicated server have in common: the options that describe a session.
 add_library(ocean_session STATIC 
     session/DedicatedServer.cpp session/DedicatedServer.hpp
+    session/HostTools.cpp session/HostTools.hpp
     session/Keeper.cpp session/Keeper.hpp
     session/Preferences.cpp session/Preferences.hpp
     session/SavedWorlds.cpp session/SavedWorlds.hpp

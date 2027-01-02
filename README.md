@@ -141,6 +141,30 @@ A status page shows the tick rate, players, memory and the machine's load at
 
     server/web/install.sh
 
+With the password from `sudo cat /etc/ocean-status.password` it can also save the world,
+restart, stop and start the server, change its settings, save it under a name, load or delete saves, reset the world, begin one with
+another seed, put everything back to the defaults and look for updates. The controls answer the local network only, even with `--public`; the connection is
+not encrypted. To choose another password (8 characters or more), write it into that file and
+`sudo systemctl restart ocean-status`; without one there are no controls. What they may do is
+the list in `server/web/ocean_control.py`. "In the game now" has what the host of a game finds in the debugging window: gold, goods for the crew's own islands,
+teleporting a player to an island, a ship or another player, time, weather, sea and ships. The running server does those itself
+(`--command-file`, `game/session/HostTools.cpp`; `fairwinds_server --help` lists them).
+
+To follow the main branch automatically:
+
+    server/update/install.sh
+
+Every five minutes it looks for a new version, builds and tests it as a separate user,
+waits until nobody is playing, installs it and goes back to the old one if it does not
+come up. Settings are in `/etc/default/ocean-update`; changes to the systemd units still
+need the install scripts.
+
+| | |
+|---|---|
+| Log | `journalctl -u ocean-update` |
+| Update now, players or not | `sudo systemd-run --pty -p EnvironmentFile=-/etc/default/ocean-update -p EnvironmentFile=-/etc/default/ocean-server /usr/local/lib/ocean-update/ocean_update.sh --force` |
+| Turn off | `sudo systemctl disable --now ocean-update.timer` |
+
 To let people in from the internet, forward **UDP** port 27500 on the router to this
 machine (TCP is not used) and allow it in the firewall if there is one
 (`sudo ufw allow 27500/udp`).
@@ -154,7 +178,7 @@ Good to know:
 - Game and server must be built from versions with the same protocol
   (`kProtocolMagic`). With a different one, the client keeps saying "Connecting to".
 - There is room for 16 players. There is no password: whoever knows the address can join.
-- While nobody is there, time stands still.
+- While nobody is there, time stands still and the server sleeps; it wakes when somebody joins.
 - In a new world the first player to join chooses the ship at the pier; the others see who is
   choosing. If they keep the others waiting for a minute and a half, she stays as she is. With
   `--ship galleon`, `galleon-80s`, `sloop`, `barge`, `junk`, `war-galleon`,

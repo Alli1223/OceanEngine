@@ -1,0 +1,5 @@
+# Options of the automatic update; used from the next check on.
+OCEAN_UPDATE_REPO=https://github.com/Alli1223/OceanEngine.git
+OCEAN_UPDATE_BRANCH=main
+# Compilers at the same time. Each may need several hundred MB.
+OCEAN_UPDATE_JOBS=2

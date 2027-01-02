@@ -3,6 +3,7 @@
 #include <engine/core/Log.hpp>
 #include <engine/multiplayer/WorldSave.hpp>
 
+#include <ctime>
 #include <format>
 #include <utility>
 
@@ -61,8 +62,8 @@ bool Keeper::save(const ocean::GameServer& server, bool now) {
     ocean::WorldSave world = server.save();
     world.name = m_name;
     std::vector<uint8_t> data = ocean::encodeWorldSave(world);
-    if (data == m_written) return true; // nobody is there: nothing changes
-    const bool written = ocean::writeWorldSave(m_path, data);
+    const bool written = data == m_written || ocean::writeWorldSave(m_path, data); // the same while nobody is there
+    if (written) m_saved = std::time(nullptr);
     if (written) m_written = std::move(data);
     if (!written && !m_failing) ocean::log::error("Server: cannot save the world to {}", m_path.string());
     if (written && m_failing) ocean::log::info("Server: the world is saved again");
