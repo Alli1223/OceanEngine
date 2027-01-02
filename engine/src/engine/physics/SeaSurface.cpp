@@ -202,6 +202,12 @@ glm::vec3 SeaSurface::surf(const Region* region, glm::vec2 x, float storm) const
     return {dir.x * lean, eta, dir.y * lean};
 }
 
+// The sea is calm in the lee of the land and grows the further out one sails; storms come in everywhere,
+// and have waves enough of their own.
+// travel: seconds that a wave takes from there to the nearest shore. All of it within reach of the shore map, which
+// is at least 750 m. Counterpart: offing() in surf.glsl
+float offing(float travel, float storm) { return std::lerp(0.45f, 1.3f - 0.3f * storm, smoothstep(3.0f, 30.0f, travel)); }
+
 SeaSurface::Rest SeaSurface::rest(const Region* region, glm::vec2 x0, float smoothing) const {
     Rest r;
     const glm::vec3 map = shoreMap(region, x0);
@@ -211,7 +217,7 @@ SeaSurface::Rest SeaSurface::rest(const Region* region, glm::vec2 x0, float smoo
     const float state = 0.6f + 0.8f * valueNoise(x0 * 0.006f - drift);
     const float gain = state * std::lerp(0.25f, 1.0f, smoothstep(0.03f, 0.45f, map.z));
     const WeatherAmounts w = weather(x0);
-    const glm::vec2 gains = seaGains(w);
+    const glm::vec2 gains = seaGains(w) * glm::vec2(offing(map.y, w.x), 1.0f);
     const float Q = m_waves.chop(gains);
     if (depth > 0.1f)
         for (const WaveComponentGPU& c : m_waves.gpuData()) {

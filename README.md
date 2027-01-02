@@ -392,6 +392,10 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   to three floors. Which houses can have them, and how a plan becomes a house: `engine/src/engine/world/HousePlan.cpp`.
 - **Building together.** One sees what the others are about to put down, in their hands, with their name over it.
 - **Search.** Long lists (the plans, furniture, recipes, trade, stock) have a search field at the top.
+- **Height.** The decks of piers and quays stand 1.9 m above the sea (`kPierDeck` in `engine/src/engine/world/Quay.hpp`), out of
+  reach of nearly all waves on a calm day; storms break over them. A pier that begins low on the beach gets steps.
+  In fair weather the sea is calm near the land and grows the further out one sails (`offing()` in `SeaSurface.cpp`
+  and `surf.glsl`).
 - **A berth** is a pier with six sections in a row that have five metres of water beside them.
 - **Trading ships** call where there is a berth and business. The stock board says for every kind of goods
   whether they leave it, buy what is over a number, or bring some until there are enough. Their people carry

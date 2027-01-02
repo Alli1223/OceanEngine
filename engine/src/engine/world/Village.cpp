@@ -16,7 +16,7 @@ namespace ocean {
 namespace {
 
 constexpr float kTwoPi = glm::two_pi<float>();
-constexpr float kDeck = 1.15f, kSection = 4.0f; // of a pier
+constexpr float kDeck = kPierDeck, kSection = 4.0f; // of a pier
 constexpr float kDeep = -4.8f;       // enough for ships: a galleon draws 3.3 m
 constexpr int kBerth = 8;            // sections beside a pier for a ship
 constexpr int kArm = 7;              // sections, each way at the head of a grand pier
@@ -287,7 +287,7 @@ struct Village {
     std::optional<Quay> quayAt(float aside) const {
         const float outer = aside < 0.0f ? -1.0f : 1.0f;
         float from = 0.0f;
-        while (from < 140.0f && ctx.height(square + along * aside + sea * from) > 0.95f) from += 0.5f;
+        while (from < 140.0f && ctx.height(square + along * aside + sea * from) > kDeck - 0.2f) from += 0.5f;
         const glm::vec2 foot = square + along * aside + sea * (from - 1.0f);
         auto deep = [&](int s) { return std::ranges::all_of(std::array{2.0f, 6.0f, 11.0f}, [&](float side) { return ctx.height(foot + sea * (kSection * static_cast<float>(s)) + along * (outer * side)) < kDeep; }); };
         int shore = 3;
@@ -299,7 +299,7 @@ struct Village {
     void pier() {
         const bool grand = size.pier == PierKind::Grand;
         const float half = grand ? 3.75f : 1.25f;
-        while (start < 90.0f && ctx.height(square + sea * start) > 0.95f) start += 0.5f;
+        while (start < 90.0f && ctx.height(square + sea * start) > kDeck - 0.2f) start += 0.5f;
         root = square + sea * (start - 1.0f);
         // Straight out until both sides are deep enough, then far enough for a galleon to lie there, bow to the sea.
         auto deep = [&](float s) {
@@ -475,10 +475,11 @@ struct Village {
         const HouseType& type = *houseType(PropKind::HarbourOffice);
         const float half = size.pier == PierKind::Grand ? 3.75f : 1.25f, inland = start - 1.0f;
         const auto on = [&](float back, float aside) { return root - sea * back + along * aside; };
-        for (float back = 4.5f; back < std::min(inland - 12.0f - type.footprint(), 30.0f) && !master; back += 0.75f) // as near to the water as it can stand
+        for (float back = -2.0f; back < std::min(inland - 12.0f - type.footprint(), 30.0f) && !master; back += 0.75f) // as near to the water as it can stand: the pier begins further up the beach
             for (const float side : {1.0f, -1.0f}) { // the merchant is on the other side
                 const float aside = side * (half + type.half.y + type.porch + 3.4f);
                 const glm::vec2 p = on(back, aside);
+                if (std::abs(back - (side > 0.0f ? 1.5f : 2.5f)) < 2.4f) continue; // the barrels, or the merchant and the notice board, would be in the door
                 if (is.streetDistance(p) < type.footprint()) continue;
                 const float yaw = yawFacing(-along * side);
                 const size_t before = plots.size();

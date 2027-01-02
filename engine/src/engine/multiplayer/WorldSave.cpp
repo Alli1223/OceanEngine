@@ -357,6 +357,13 @@ template <class S> void homesteads(S& s, HomesteadSave& m, uint32_t version) {
         if constexpr (S::kReading) {
             std::erase_if(h.stock, [](const StockLine& v) { return v.type == kGone; });
             std::erase_if(h.pieces, [](const Built& v) { return v.kind == kNoBuildable; });
+            if (version < 23) { // piers used to be lower: they come up, with the lamps and benches on them
+                constexpr float kOldDeck = 1.15f;
+                const std::vector<Built> before = h.pieces;
+                for (Built& v : h.pieces)
+                    if (v.spec().footing == Footing::Deck || (v.spec().footing == Footing::Floor && std::abs(v.position.y - kOldDeck) < 0.12f && std::ranges::any_of(before, [&](const Built& o) { return o.spec().footing == Footing::Deck && away(o.spec(), o.site(), {v.position.x, v.position.z}) < 0.05f; })))
+                        v.position.y += kPierDeck - kOldDeck;
+            }
         }
         if (version >= 13) {
             list(s, h.plots, [&](Plot& v) { s.value(v.piece), byName(s, crops(), v.crop, kNoCrop), s.value(v.grown), s.value(v.wet), s.value(v.since); });

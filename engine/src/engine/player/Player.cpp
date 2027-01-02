@@ -66,7 +66,7 @@ bool takeLadder(PlayerState& p, const BoatState& tender, glm::vec3 wish, std::sp
     return false;
 }
 // A jump towards a pier: they pull themselves up onto it.
-bool scramble(PlayerState& p, const BoatState& tender, glm::vec3 wish, const PlayerEnvironment& env) {
+bool scramble(PlayerState& p, const BoatState& tender, glm::vec3 wish, const PlayerEnvironment& env, float highest = 2.6f) {
     if (glm::length(wish) < 0.3f) return false;
     const glm::vec3 feet = tender.toWorld(p.position), way = tender.rotation * glm::normalize(wish);
     glm::vec2 to{0.0f};
@@ -83,12 +83,21 @@ bool scramble(PlayerState& p, const BoatState& tender, glm::vec3 wish, const Pla
         }
         if (top > feet.y + 0.4f) break;
     }
-    if (top < feet.y + 0.4f || top > feet.y + 2.6f) return false;
+    if (top < feet.y + 0.4f || top > feet.y + highest) return false;
     changeFrame(p, 0, env.boats);
     p.position = {to.x, top + 0.02f, to.y};
     p.velocity = glm::vec3(0.0f);
     p.grounded = true;
     return true;
+}
+
+// The decks of small ships lie lower than a pier: a long step up at the gap in the rail, also with something in the arms
+bool stepAshore(PlayerState& p, const BoatState& ship, glm::vec3 wish, const PlayerEnvironment& env) {
+    if (!p.grounded || glm::length(glm::vec2(ship.velocity.x, ship.velocity.z)) > 1.5f) return false;
+    const bool gap = std::ranges::any_of(ship.spec().ladders, [&](const LadderSpec& l) {
+        return !l.rigging && std::abs(p.position.y - l.top) < 0.3f && std::abs(p.position.z - l.foot.z) < 0.9f && std::abs(p.position.x - l.foot.x) < 1.4f && glm::dot(glm::vec2(wish.x, wish.z), l.inward) < -0.5f;
+    });
+    return gap && scramble(p, ship, wish, env, 1.05f);
 }
 
 void accelerate(PlayerState& p, glm::vec3 wish, float rate, float dt) {
@@ -106,7 +115,7 @@ bool climbPier(PlayerState& p, const PlayerInput& in, glm::vec3 wish, float dept
     constexpr float kHold = 0.34f; // the body, from the edge of the deck
     const glm::vec3 out{ladder->out.x, 0.0f, ladder->out.y}, d = p.position - ladder->top;
     const float away = glm::dot(d, out), aside = std::abs(d.x * out.z - d.z * out.x);
-    if (away < 0.0f || aside > 0.7f || d.y < -4.0f || d.y > 0.1f) return false; // in the trough of a wave the hands still reach it
+    if (away < 0.0f || aside > 0.7f || d.y < -4.8f || d.y > 0.1f) return false; // in the trough of a wave the hands still reach it
     if (!holding && glm::dot(wish, -out) < 0.3f) return false;
     p.grounded = false;
     if (holding && (in.buttons & buttons::Jump)) { // lets go
@@ -406,6 +415,7 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
             if (glm::length(wish) > 0.3f && takeLadder(p, boat, wish, env.boats)) return;
             if (p.grounded && (in.buttons & buttons::Jump) && scramble(p, boat, wish, env)) return;
         }
+        if (!boat.spec().tender && stepAshore(p, boat, wish, env)) return;
         if (p.grounded && (in.buttons & buttons::Jump)) {
             p.velocity.y = jump;
             p.grounded = false;

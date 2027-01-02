@@ -320,7 +320,8 @@ float WorldGenerator::islandHeight(const Island& is, glm::vec2 p) const {
 
     if (s >= 0.0f) {
         const float b = std::min(s / is.beachWidth, 1.0f);
-        float h = 1.7f * b * (1.5f - 0.5f * b * b) + 0.012f * s;
+        float h = (is.quayWall ? 2.9f : 1.7f) * b * (1.5f - 0.5f * b * b) + 0.012f * s;
+        // (Behind a quay the land is as high as its top where the paving ends.)
         // The village stands on level ground, and hills start behind it.
         float wild = 1.0f;
         if (is.village) {
