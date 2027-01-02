@@ -215,9 +215,14 @@ void changeFrame(PlayerState& p, uint16_t id, std::span<const BoatState> boats) 
     }
 }
 
+const BoatState* shipOf(const PlayerState& p, std::span<const BoatState> boats) {
+    if (const BoatState* own = p.ship ? findBoat(boats, p.ship) : nullptr; own && !own->awash()) return own;
+    return boats.empty() || boats.front().awash() ? nullptr : &boats.front();
+}
+
 void placeOnBoat(PlayerState& p, const BoatState& boat, size_t spawn) {
     const auto& spawns = boat.spec().spawns;
-    p = {.pack = p.pack};
+    p = {.pack = p.pack, .ship = p.ship};
     p.boat = boat.id;
     p.position = spawns[spawn % spawns.size()];
     p.grounded = true;
@@ -239,10 +244,11 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     if (!aboardOf) p.boat = 0;
     if (p.boat || env.lungs < p.air) p.air = std::min(p.air + env.lungs / 3.0f * dt, env.lungs);
     const bool rescue = faints(p);
-    if (rescue && (env.boats.empty() || env.boats.front().awash())) p.air = -kLastGasp + 1.0f; // there is nobody to do it
-    if (((in.buttons & buttons::Return) || rescue) && !env.boats.empty() && (!p.boat || isTrader(p.boat) || (aboardOf && aboardOf->spec().tender)) && !env.boats.front().awash()) {
+    const BoatState* own = shipOf(p, env.boats);
+    if (rescue && !own) p.air = -kLastGasp + 1.0f; // there is nobody to do it
+    if (((in.buttons & buttons::Return) || rescue) && own && (!p.boat || isTrader(p.boat) || (aboardOf && aboardOf->spec().tender))) {
         const PlayerState before = p;
-        placeOnBoat(p, env.boats.front(), in.sequence);
+        placeOnBoat(p, *own, in.sequence);
         p.rod = before.rod, p.bobber = before.bobber, p.fed = before.fed, p.air = rescue ? 1.0f : std::max(before.air, 1.0f);
         return;
     }

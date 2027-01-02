@@ -1,11 +1,12 @@
 #include "EstatePanel.hpp"
 
+#include "Crews.hpp"
 #include "DockView.hpp"
 
 #include "BuildMode.hpp"
 #include "VillagerPanel.hpp"
 
-#include <engine/homestead/Homestead.hpp>
+#include <engine/homestead/Homesteads.hpp>
 #include <engine/homestead/Town.hpp>
 #include <engine/world/IslandName.hpp>
 #include <engine/world/WorldColliders.hpp>
@@ -15,7 +16,9 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <map>
+#include <tuple>
 
 namespace game {
 
@@ -38,7 +41,7 @@ std::optional<LandOrder> EstatePanel::draw(Ui& ui, const GameClient& client) {
     Rect r = panel(ui, Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(940.0f, 660.0f), ui.screen() - glm::vec2(60.0f, 90.0f))), where ? islandName(*client.world(), *where) : "The yard", 41.0f);
     Rect head = r.cutTop(44.0f);
     goldTag(draw, {head.hi.x - 4.0f, head.centre().y}, client.adventure().gold, 25.0f, kInk);
-    constexpr std::array<const char*, 6> kPages{"In the yard", "Trading ships", "Workshops", "Villagers", "The town", "The island"};
+    constexpr std::array<const char*, 7> kPages{"In the yard", "Trading ships", "Workshops", "Villagers", "The town", "The island", "Residents"};
     tabs(ui, "pages", head, kPages, m_page);
     r.cutTop(8.0f);
     Rect foot = r.cutBottom(44.0f);
@@ -47,15 +50,16 @@ std::optional<LandOrder> EstatePanel::draw(Ui& ui, const GameClient& client) {
     std::optional<LandOrder> order;
     if (m_page == 0) {
         // The ship, if she is near enough to be unloaded
-        const bool near = !client.boats().empty() && glm::length(flat(client.boats().front().position) - flat(land->pieces[1].position)) < kUnloadReach;
+        const BoatState* ship = shipToUnload(self.ship, client.boats(), flat(land->pieces[1].position));
+        const bool near = ship != nullptr;
         const auto& a = client.adventure();
         int aboard = 0;
         if (near) {
             for (const Stored& s : a.store)
                 if (itemTypes()[s.type].goods()) aboard += s.count;
-            for (const ItemState& i : a.items) aboard += i.boat == client.boats().front().id && i.holder == 0 && i.spec().goods();
+            for (const ItemState& i : a.items) aboard += i.boat == ship->id && i.holder == 0 && i.spec().goods();
             for (const ItemState& i : a.items)
-                if (i.boat == client.boats().front().id && !i.holder) aboard += std::ranges::count_if(i.load, [](const Loaded& l) { return l.spec().goods(); });
+                if (i.boat == ship->id && !i.holder) aboard += std::ranges::count_if(i.load, [](const Loaded& l) { return l.spec().goods(); });
         }
         if (smallButton(ui, "unload", foot.cutLeft(230.0f).inset(0.0f, 3.0f), "Unload the ship", aboard > 0)) order = LandOrder{.order = orderFor(Order::UnloadShip, 0)};
         draw.text({foot.lo.x + 14.0f, foot.centre().y}, !near ? std::string("She is too far away: bring her to the pier") : aboard ? std::format("{} bundles and crates aboard", aboard) : std::string("There are no goods aboard"), kQuiet);
@@ -71,7 +75,8 @@ std::optional<LandOrder> EstatePanel::draw(Ui& ui, const GameClient& client) {
         draw.text({foot.lo.x + 4.0f, foot.centre().y}, std::format("{} {}, {} {} in the houses", land->settlers.size(), land->settlers.size() == 1 ? "villager" : "villagers", beds, beds == 1 ? "bed" : "beds"), kQuiet);
         order = villagers(ui, client, *land, r);
     } else if (m_page == 4) order = town(ui, client, *land, r, foot);
-    else island(ui, client, *land, r);
+    else if (m_page == 5) island(ui, client, *land, r);
+    else order = residents(ui, client, *land, r, foot);
     return order;
 }
 
@@ -301,6 +306,43 @@ std::optional<LandOrder> EstatePanel::town(Ui& ui, const GameClient& client, con
     if (feasting(land, client.viewTime())) draw.text({foot.lo.x + 4.0f, foot.centre().y}, "They are celebrating!", {.size = 21.0f, .color = kGilt});
     else if (next < TownStage::Count && smallButton(ui, "feast", foot.cutLeft(190.0f).inset(0.0f, 3.0f), "Hold the feast", readyToGrow(land, berthsOf(land, *client.world())), true)) order = LandOrder{.order = orderFor(Order::HoldFeast, 0)};
     if (smallButton(ui, "freely", foot.cutRight(250.0f).inset(6.0f, 3.0f), land.freely ? "Plans: everything" : "Plans: as the town grows")) order = LandOrder{.order = orderFor(Order::BuildFreely, land.freely ? 0 : 1)};
+    return order;
+}
+
+// The players whose home it is, and what everybody has done for it
+std::optional<LandOrder> EstatePanel::residents(Ui& ui, const GameClient& client, const Homestead& land, Rect r, Rect foot) {
+    Canvas& draw = ui.canvas;
+    std::optional<LandOrder> order;
+    const Resident* me = land.resident(client.name());
+    const bool member = me && me->member;
+    draw.text({r.lo.x + 8.0f, r.cutTop(30.0f).centre().y}, land.founder.empty() ? "Nobody has written down who founded this town: everybody may build here." : land.founder == client.name() ? "You founded this town. Other players can make it their home too, and build here with you." : std::format("{} founded this town. Everybody whose home it is may build here; anybody can bring things to the yard.", land.founder), {.size = 18.0f, .color = kFaded});
+    r.cutTop(6.0f);
+    std::vector<Resident> all = land.residents;
+    std::ranges::stable_sort(all, std::greater{}, [&](const Resident& p) { return std::tuple(p.name == land.founder, p.member, p.given); });
+    uint32_t most = 1;
+    for (const Resident& p : all) most = std::max(most, p.given);
+    constexpr float kHigh = 58.0f;
+    {
+        const Scrolled list(ui, "residents", r, kHigh * static_cast<float>(all.size()));
+        Rect rows = list.rows;
+        for (size_t i = 0; i < all.size(); ++i) {
+            const Resident& p = all[i];
+            const Rect row = rows.cutTop(kHigh);
+            if (i % 2 == 0) draw.box(row, fade(kInk, 0.07f), 4.0f);
+            const bool self = p.name == client.name(), here = self || std::ranges::any_of(client.others(), [&](const PlayerSnapshot& o) { return o.name == p.name; });
+            draw.circle({row.lo.x + 18.0f, row.centre().y}, 6.0f, here ? Color(72, 128, 60) : fade(kInk, 0.22f));
+            draw.text({row.lo.x + 36.0f, row.lo.y + 19.0f}, self ? p.name + " (you)" : p.name, {.size = 22.0f, .color = kInk});
+            draw.text({row.lo.x + 36.0f, row.lo.y + 42.0f}, std::string(p.name == land.founder ? "Founder" : p.member ? "Lives here" : "Has lent a hand") + (p.member && !p.home ? ", but their home is elsewhere" : "") + (here ? "" : ". Not in the game now"), kQuiet);
+            const float middle = row.lo.x + 0.58f * row.width();
+            draw.text({middle, row.centre().y}, p.built == 1 ? "1 thing built" : std::format("{} things built", p.built), {.size = 18.5f, .color = kInk});
+            gauge(draw, {row.hi.x - 150.0f, row.centre().y}, 46.0f, 0.0f, static_cast<float>(p.given) / static_cast<float>(most), kGilt);
+            goldTag(draw, {row.hi.x - 10.0f, row.centre().y}, p.given, 20.0f, kInk);
+        }
+    }
+    if (!member || !me->home) {
+        if (smallButton(ui, "join", foot.cutLeft(260.0f).inset(0.0f, 3.0f), "Make this your home")) order = LandOrder{.order = orderFor(Order::JoinTown, 0)};
+    } else draw.text({foot.lo.x + 4.0f, foot.centre().y}, "Your home: you can start here when you join the game.", kQuiet);
+    if (member && smallButton(ui, "leave", foot.cutRight(190.0f).inset(6.0f, 3.0f), "Leave this town")) order = LandOrder{.order = orderFor(Order::LeaveTown, 0)};
     return order;
 }
 

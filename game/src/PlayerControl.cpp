@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "Crews.hpp"
+
 #include "Belt.hpp"
 
 #include "FishingHud.hpp"
@@ -215,15 +217,6 @@ std::string sailReport(const GameClient& client, const BoatState& boat) {
 } // namespace
 
 namespace {
-glm::vec3 tagOver(const GameClient& client, const PlayerSnapshot& p, glm::vec3 feet) {
-    if (!p.state.use) return feet + glm::vec3(0.0f, 2.04f * heightOf(p.look), 0.0f);
-    const BoatState* boat = p.state.boat ? findBoat(client.boats(), p.state.boat) : nullptr;
-    const glm::vec3 eyes = glm::angleAxis(p.state.useYaw, glm::vec3(0.0f, 1.0f, 0.0f)) * useEye(uses()[p.state.use - 1u]) + glm::vec3(0.0f, 0.42f, 0.0f);
-    return feet + (boat ? boat->rotation * eyes : eyes);
-}
-} // namespace
-
-namespace {
 // What F does with a thing or a person, and more about it. Sometimes a name comes first.
 std::string loadText(const ItemState& wagon) { // "Timber x4, stone x2: 6 of 12"
     if (wagon.load.empty()) return "It is empty";
@@ -322,7 +315,10 @@ std::vector<std::string> describeAll(const GameClient& client, const Interaction
         }
         break;
     case Interaction::Kind::Office: lines = {"F  the office book: order a wagon, or have the building made larger"}; break;
-    case Interaction::Kind::Plans: lines = {"F  look at the plans: build, and shape the land"}; break;
+    case Interaction::Kind::Plans:
+        if (const Homestead* land = client.homestead(); land && !land->open(client.name())) lines = {"The plans of " + townTitle(client, *land), "B  make it your home too, and build here"};
+        else lines = {"F  look at the plans: build, and shape the land"};
+        break;
     case Interaction::Kind::StockBoard: lines = {"Stock board", "F  what is in the yard, and what traders may have"}; break;
     case Interaction::Kind::Yard:
         if (held != client.adventure().items.end() && held->spec().wagon) lines = {"F  unload the wagon into the yard     Click  let go of it", loadText(*held)};
@@ -476,9 +472,10 @@ void farmPrompts(const GameClient& client, std::vector<std::string>& lines) {
 
 // On land, along the bottom of the screen
 std::string whereabouts(const GameClient& client) {
-    std::string text = "H  back to the ship";
     const PlayerState& self = client.predicted();
+    std::string text = "H  back to " + (playersHere(client) > 1 ? shipTitle(client, self.ship) : std::string("the ship"));
     if (!client.world() || self.mode != PlayerMode::Walk) return text;
+    if (const Homestead* land = client.homestead(); land && !land->open(client.name())) return text + std::format("     B  make {} your home too", townTitle(client, *land));
     const glm::vec2 here{self.position.x, self.position.z};
     if (const auto island = client.world()->nearestIsland(here, 40.0f); island && claimable(*client.world(), *island) && !homesteadAt(client.homesteads(), island->cellX, island->cellZ))
         text += client.homesteads().size() < kMaxHomesteads ? std::format("     B  make this island yours, for {} gold", claimPrice(*island)) : "";
@@ -549,16 +546,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         return;
     }
 
-    // Name tags
-    const glm::mat4 viewProj = camera.projection(size.x / size.y) * camera.view();
-    for (const PlayerSnapshot& p : client.others()) {
-        const PlayerPose pose = worldPose(p.state, client.boats());
-        const float distance = glm::length(pose.position - camera.position());
-        const glm::vec4 clip = viewProj * glm::vec4(tagOver(client, p, pose.position), 1.0f);
-        if (clip.w < 0.3f || distance > 120.0f) continue;
-        const glm::vec2 at{(clip.x / clip.w * 0.5f + 0.5f) * size.x, (clip.y / clip.w * 0.5f + 0.5f) * size.y};
-        draw.text(at, p.name, {.size = 19.0f, .color = {255, 246, 224, static_cast<int>(230.0f * glm::clamp(1.2f - distance / 120.0f, 0.2f, 1.0f))}, .align = 0.5f, .outline = 1.5f, .outlineColor = kIron});
-    }
+    drawNameTags(ui, client, camera);
 
     const PlayerState& self = client.predicted();
     const BoatState* boat = self.boat ? findBoat(client.boats(), self.boat) : nullptr;

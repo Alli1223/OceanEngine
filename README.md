@@ -74,6 +74,32 @@ Whoever is asked to choose the first ship finds their designs in that list as we
 - The files are in `~/.local/share/fairwinds/ships` (`%APPDATA%\Fairwinds\ships` on Windows), one `.ship`
   for each. They can be copied and given to others.
 
+## Playing with others
+
+The first player in a world has the first ship. Whoever joins later is asked "With whom do you sail?", and sees
+each ship from out at sea while choosing:
+
+- **Join somebody's crew**: go aboard their ship. The list says whose she is and who sails on her.
+- **Sail your own ship**: one of your designs, one of any type new from the yard, one that you left here the
+  last time, or one that lies here and belongs to nobody. She drops anchor near the first ship.
+- **Start ashore**: in the town that is your home, if you have one in this world.
+
+"Ships and crews" in the pause menu shows the same list at any time, to change over. H always takes you back to
+the ship you sail on, and that is also where you wake up when you run out of breath.
+
+Shipmates have a golden name tag that you see at any distance and through anything; from 60 m on it says how far
+away they are. Everybody else has a tag only within 14 m, which also says on whose ship they sail. Ships
+of others have their owner's name over them, up to 450 m away.
+
+A town belongs to whoever claimed the island, until they move out; then the next resident takes over. On somebody
+else's island, B makes their town your home too: you then build there as they do, and give the villagers their
+work. Anybody can bring goods to the yard without living there. "Residents" on the stock board lists who lives
+there, how many things they have built, and the worth of what they have given. You have one home, but can live in several towns.
+
+Ships, crews and homes go by the names of the players, and are saved with the world. If two players have the
+same name, the second one gets a number behind it. Names are not protected: whoever joins under your name while you are away
+has your ship. Gold, the store and the hired crew are shared by everybody on the server.
+
 ## Saved worlds
 
 "Host a game" lists the worlds saved on this computer. "Sail on" continues one where it was left:
@@ -452,7 +478,7 @@ crew gets a main building (a small land office to begin with), a stockyard next 
   to each other and to piers on all sides, and the beach is cut and filled to meet them. Bollards and ladders come by
   themselves; there are steps down to the water. Trading ships still want a pier with a berth, which can start on a quay.
 
-The crew can have three islands. They are saved with the world, and everybody on the server builds together.
+The crew can have three islands. They are saved with the world. Whoever claims one has founded a town, and the others can make it their home and build there too: see [Playing with others](#playing-with-others).
 
 What can be built is a table: one row in `engine/src/engine/homestead/Buildable.cpp` gives something its name,
 cost, footing and a function that puts it down, and creator mode, the rules, saves and drawing follow. Every

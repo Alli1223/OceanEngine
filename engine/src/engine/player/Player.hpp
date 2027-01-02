@@ -78,6 +78,7 @@ struct PlayerState {
     Tool tool{};
     uint8_t held = 0;  // which lantern or instrument, if the tool is one
     Pack pack;         // the server decides
+    uint16_t ship = 0; // whose crew they are in: the ship they come back to. The server decides
     bool acting = false; // digging, for example
     bool bucketFull = false; // the server decides
     uint8_t canful = 0;      // fields there is water for in the watering can (homestead/Crop.hpp); the server decides
@@ -122,6 +123,8 @@ inline bool faints(const PlayerState& p) { return p.air <= -kLastGasp; }
 void placeOnBoat(PlayerState& player, const BoatState& boat, size_t spawn);
 
 const BoatState* findBoat(std::span<const BoatState> boats, uint16_t id);
+// The one they come back to: that of their crew, or the flagship if the sea has her. None if it has both
+const BoatState* shipOf(const PlayerState& player, std::span<const BoatState> boats);
 // Station within reach, or -1.
 int reachableStation(const PlayerState& player, const BoatState& boat);
 // Rigging to climb that they stand at and look towards, or the way down from a crow's nest: index into BoatType::ladders, or -1.

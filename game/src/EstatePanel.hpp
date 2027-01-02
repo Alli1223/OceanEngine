@@ -28,6 +28,7 @@ private:
     void workshops(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r);
     std::optional<LandOrder> villagers(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r);
     std::optional<LandOrder> town(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r, Rect foot);
+    std::optional<LandOrder> residents(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r, Rect foot);
     void island(Ui& ui, const ocean::GameClient& client, const ocean::Homestead& land, Rect r);
     bool m_open = false;
     size_t m_page = 0;

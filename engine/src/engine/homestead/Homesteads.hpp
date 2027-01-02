@@ -8,10 +8,12 @@
 #include "engine/world/WalkMap.hpp"
 
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
 #include <span>
+#include <string>
 #include <vector>
 
 // Keeps the islands of the crew: carries out what players ask for, lets the yards fill, trees grow
@@ -42,6 +44,9 @@ std::optional<Felled> workInReach(const PlayerState& player, const SimulationWor
 int blowsFor(const Felled& what);  // until it falls
 int yieldOf(const Felled& what);   // bundles or loads
 
+// Whose goods can be taken to the yard from there: their own ship's, or the flagship's. None: both are too far away
+const BoatState* shipToUnload(uint16_t own, std::span<const BoatState> boats, glm::vec2 yard);
+
 class Homesteads final : public Storekeeper, NonMovable {
 public:
     explicit Homesteads(Adventure& adventure) : m_adventure(adventure) {}
@@ -68,6 +73,13 @@ public:
     void work(uint8_t id, PlayerState& player, std::span<const BoatState> boats, float dt); // with an axe, a pickaxe or a watering can, after every step of theirs
     void step(std::span<const Person> people, float dt);
     std::span<const Person> pushers(); // villagers who wheel a wagon at the moment: what they push goes where they go
+
+    // --- Whose home it is (HomesteadResidents.cpp). Players go by their names, which outlive a visit
+    std::function<std::string(uint8_t)> nameOf; // of a player; none: they have no business with a town
+    bool join(Homestead& h, const std::string& name); // it is their home from now on. False: there is no room
+    void leave(Homestead& h, const std::string& name); // when the founder goes, the next one takes over
+    const Homestead* homeOf(const std::string& name) const;
+    void foundBy(const std::string& name); // all that nobody has founded: they are from before anybody wrote that down
 
     // For tests and tools
     const Homestead* settle(const Island& island, glm::vec2 at, float yaw);
@@ -195,6 +207,7 @@ private:
     float m_sincePeople = 0.0f;
 
     Homestead* at(int cellX, int cellZ);
+    void credit(Homestead& h, uint8_t player, uint32_t worth, int pieces = 0);
     Homestead* landOf(const PlayerState& player);
     Yard& yard(const Homestead& h) { return m_yards[{h.cellX, h.cellZ}]; }
     void changed(Homestead& h, bool pieces = false);

@@ -22,7 +22,7 @@ class Menu {
 public:
     enum class Page : uint8_t { Closed, Title, Worlds, Join, Connecting, Pause, Settings, Look, Ships };
     enum class Action : uint8_t { None, Host, Join, Cancel, Resume, Leave, Quit,
-                                  Design, SaveShip, BringShip, EmptyShip, FurnishShip }; // with design(), or designName()
+                                  Design, SaveShip, BringShip, Crews, EmptyShip, FurnishShip }; // with design(), or designName()
 
     // What is going on, to be shown.
     struct Info {

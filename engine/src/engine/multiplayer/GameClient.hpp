@@ -59,6 +59,11 @@ public:
     // What they look like: before connect() how they arrive, later a wish that is only granted at a barber's
     void setLook(const Appearance& look);
     const Appearance& look() const { return m_look; } // as everybody sees them
+    const std::string& name() const { return nameOf(m_id); } // as the server knows them: there may have been somebody of the same name
+    const std::string& nameOf(uint8_t player) const;
+    const std::string& ownerOf(uint16_t ship) const; // empty: nobody's
+    bool asked() const { return m_asked; }           // they have just come: with whom do they want to sail?
+    bool shipmate(const PlayerSnapshot& p) const { return p.state.ship != 0 && p.state.ship == m_state.ship; }
     uint8_t choosing() const { return m_choosing; } // the player who is picking the ship, or 0
     void chooseShip(uint16_t type, bool final);     // if that is us
     // What they are about to build: every frame, as long as they are at it
@@ -171,6 +176,8 @@ private:
     std::optional<Appearance> m_wish; // asked for, not granted yet
     double m_wishedAt = 0.0, m_lastWish = 0.0;
     uint8_t m_choosing = 0;
+    bool m_asked = false;
+    ShipRoll m_roll;
     std::optional<std::pair<uint16_t, bool>> m_ship; // asked for: which, and whether that is final
     double m_lastShip = 0.0;
     struct {
@@ -216,7 +223,12 @@ private:
         glm::vec3 position{0.0f}, velocity{0.0f}, offset{0.0f};
     };
     std::map<uint8_t, Glide> m_glides;
-    std::map<uint8_t, std::pair<std::string, Appearance>> m_known; // everybody's name and look
+    struct Known { // of everybody: it is not said every time
+        std::string name;
+        Appearance look;
+        uint16_t ship = 0;
+    };
+    std::map<uint8_t, Known> m_known;
     struct CutUp { // a message of which parts have come
         uint16_t number = 0;
         std::vector<std::vector<uint8_t>> parts;

@@ -9,6 +9,7 @@
 #include "BookPanel.hpp"
 #include "BuildMode.hpp"
 #include "ChartPanel.hpp"
+#include "JoinPanel.hpp"
 #include "ShipPanel.hpp"
 #include "TacklePanel.hpp"
 #include "WeaponHud.hpp"
@@ -242,6 +243,7 @@ private:
     size_t m_diveStep = 0;
     int m_diveWait = 0;
     ShipPanel m_shipPanel;
+    JoinPanel m_joinPanel; // with whom to sail
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
     PackPanel m_pack;

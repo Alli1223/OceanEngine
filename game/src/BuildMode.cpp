@@ -192,7 +192,7 @@ const Built* BuildMode::pieceAt(const Ui& ui, const FlyCamera& camera, const Hom
 
 void BuildMode::update(Input& input, const Ui& ui, FlyCamera& camera, const GameClient& client, float dt) {
     const Homestead* land = client.homestead();
-    if (!land || land->pieces.empty() || !mayBuild(*land, client.predicted().position)) return close();
+    if (!land || land->pieces.empty() || !land->open(client.name()) || !mayBuild(*land, client.predicted().position)) return close();
     m_noteAge += dt, m_sinceStroke += dt, m_patience -= dt;
     if (land->revision != m_waiting) m_patience = std::min(m_patience, 0.0f);
     m_overUi = ui.mouse() && std::ranges::any_of(m_covered, [&](const Rect& r) { return r.contains(*ui.mouse()); });

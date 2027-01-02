@@ -363,6 +363,14 @@ const Work* Homestead::work(uint16_t piece) const {
     const auto it = std::ranges::find(works, piece, &Work::piece);
     return it == works.end() ? nullptr : &*it;
 }
+const Resident* Homestead::resident(std::string_view name) const {
+    const auto it = std::ranges::find(residents, name, &Resident::name);
+    return it == residents.end() ? nullptr : &*it;
+}
+bool Homestead::open(std::string_view name) const {
+    const Resident* r = resident(name);
+    return founder.empty() || (r && r->member);
+}
 const Settler* Homestead::settler(uint8_t id) const {
     const auto it = std::ranges::find(settlers, id, &Settler::id);
     return it == settlers.end() ? nullptr : &*it;

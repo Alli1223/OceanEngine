@@ -1,5 +1,7 @@
 #include "AdventureHud.hpp"
 
+#include "Crews.hpp"
+
 #include "BookPanel.hpp"
 #include "HudText.hpp"
 #include "LookoutHud.hpp"
@@ -165,6 +167,19 @@ std::vector<AdventureEvent> AdventureHud::follow(const GameClient& client) {
             text = who + (me ? " bring " : " brings ") + (me ? "your" : "their") + " own ship" + (ship != client.ships().end() && !ship->title.empty() ? ": " + ship->title : "");
             break;
         }
+        case EventKind::CrewJoined: {
+            const std::string& owner = client.ownerOf(e.value);
+            const bool ours = !me && client.self().ship == e.value;
+            text = ours ? who + " has joined your crew!" : !owner.empty() && owner == client.nameOf(e.player) ? (me ? "You are aboard your own ship" : who + " sails their own ship: " + shipTitle(client, e.value)) : who + (me ? " join the crew of " : " joins the crew of ") + shipTitle(client, e.value);
+            break;
+        }
+        case EventKind::TownJoined:
+        case EventKind::TownLeft:
+            for (const Homestead& h : client.homesteads())
+                if (townKey(h.cellX, h.cellZ) == e.value) text = e.kind == EventKind::TownLeft ? who + (me ? " no longer live in " : " no longer lives in ") + townTitle(client, h) : me ? "This is your home now: build here as you like. The stock board says who has done what" : who + " has made " + townTitle(client, h) + " their home!";
+            break;
+        case EventKind::NotYourTown: text = me ? "Make this town your home first: press B, or ask at the stock board" : ""; break;
+        case EventKind::NoBerth: text = me ? "There is no room here for another ship" : ""; break;
         case EventKind::NotForSale: text = me ? "That came with somebody's own ship: it is not yours to sell" : ""; break;
         case EventKind::CannotAfford: text = me ? "There is not enough gold for that" : ""; break;
         case EventKind::StoreFull: text = me ? "There is no room for another in the store" : ""; break;

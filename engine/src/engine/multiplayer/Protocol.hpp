@@ -41,6 +41,7 @@
 //   server -> client  Tackle     rods, bobbers, stowed fish and the book of catches, likewise
 //   server -> client  Forage     what has been gathered: the basket, the book, and where nothing is left. Likewise
 //   server -> client  Crew       the hired hands: who they are, their tasks and what they say. Likewise, and more often
+//   server -> client  Roll       whose ships they are. Likewise
 //   server -> client  Homestead  an island of the crew's own: what stands there, and what is in the yard. When something is built, and now and then
 //   server -> client  Yard       what changes there all the time: the yard, the fields, the work at the benches, and who lives there. Likewise
 //   server -> client  Settler    somebody who lives there, and the errand they are on. Likewise
@@ -54,7 +55,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f7d; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f7e; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -72,7 +73,13 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler, Design, Brought, Sketch };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler, Design, Brought, Sketch, Roll };
+
+// Whose ships they are. Seldom changes; who sails on which is in PlayerState::ship.
+struct ShipRoll {
+    uint32_t revision = 0;
+    std::vector<std::pair<uint16_t, std::string>> ships; // BoatState::id and the owner: only those that have one
+};
 
 // What somebody is about to build, for the others to see: sent ten times a second while they are at it, and passed on as it
 // is. Nothing follows from it, and nothing is repeated that gets lost.
@@ -136,7 +143,7 @@ struct PlayerSnapshot {
     std::string name;
     PlayerState state;
     Appearance look;
-    bool introduced = true; // name and look come along: when they are news, and now and then
+    bool introduced = true; // name, look and PlayerState::ship come along: when they are news, and now and then
 };
 struct Snapshot {
     double time = 0.0;
@@ -144,6 +151,7 @@ struct Snapshot {
     uint32_t acknowledged = 0; // last input processed
     uint8_t you = 0;
     uint8_t choosing = 0; // the player who is picking the ship; 0 = she has been chosen
+    bool asked = false;   // you have just come: with whom do you want to sail?
     std::vector<BoatState> boats; // the crew's own first, then the traders
     std::vector<PlayerSnapshot> players; // and the hired hands (isHand)
 };
@@ -303,6 +311,7 @@ template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     for (bool* b : {&m.introduced, &close, &p.grounded, &p.acting, &p.bucketFull, &p.lineOut, &p.aiming, &p.trigger}) *b = flags & 1, flags = static_cast<uint8_t>(flags >> 1);
     if (m.introduced) s.text(m.name, kMaxNameLength), serialize(s, m.look);
     const bool exact = m.id == you;
+    if (exact || m.introduced) s.value(p.ship);
     const auto number = [&](float& v) { exact ? s.value(v) : s.half(v); };
     s.value(p.boat);
     if (close) {
@@ -624,6 +633,20 @@ template <class S> void serialize(S& s, Sold& m) {
     if constexpr (S::kReading)
         if (m.type >= itemTypes().size()) m.type = 0, s.fail();
 }
+template <class S> void serialize(S& s, Resident& m) {
+    s.text(m.name, kMaxNameLength);
+    s.value(m.member), s.value(m.home), s.value(m.given), s.value(m.built);
+}
+template <class S> void serialize(S& s, ShipRoll& m) {
+    s.value(m.revision);
+    auto count = static_cast<uint8_t>(std::min(m.ships.size(), kMaxBoats));
+    s.value(count);
+    if constexpr (S::kReading) {
+        if (count > kMaxBoats) return s.fail();
+        m.ships.resize(count);
+    }
+    for (size_t i = 0; i < count; ++i) s.value(m.ships[i].first), s.text(m.ships[i].second, kMaxNameLength);
+}
 template <class S> void serializeYard(S& s, Homestead& m) {
     s.value(m.cellX);
     s.value(m.cellZ);
@@ -645,6 +668,8 @@ template <class S> void serializeYard(S& s, Homestead& m) {
     serializeList<uint16_t>(s, m.plots, kMaxPieces);
     serializeList(s, m.jobs, kMostJobs);
     serializeList(s, m.beasts, kMostBeasts);
+    s.text(m.founder, kMaxNameLength);
+    serializeList(s, m.residents, kMostResidents);
 }
 template <class S> void serialize(S& s, Homestead& m) {
     serializeYard(s, m);
@@ -816,6 +841,7 @@ template <class S> void serialize(S& s, Snapshot& m) {
     s.value(m.acknowledged);
     s.value(m.you);
     s.value(m.choosing);
+    s.value(m.asked);
     const auto own = static_cast<size_t>(std::ranges::count_if(m.boats, [](const BoatState& b) { return !isTrader(b.id); }));
     auto ships = static_cast<uint8_t>(std::min(own, kMaxBoats)), traders = static_cast<uint8_t>(std::min(m.boats.size() - own, kMaxTraders));
     s.value(ships);

@@ -92,21 +92,22 @@ private:
         double lastViewTime = 0.0;
         double lastHeard = 0.0;
         double sketched = -1.0; // when what they are building was last passed on
+        uint16_t toldShip = 0; // the others know that they sail on her
         double joined = 0.0, lookedNew = 0.0; // when; the others are told for a while
         float budget = 0.0f; // steps this client may still take: nobody runs faster than time
         bool spawned = false;
-        uint16_t berth = 0;  // the ship they are about to go aboard: one of their own
+        uint16_t berth = 0;  // the ship they are about to go aboard
+        bool asked = false;  // they have just come, and have not said yet with whom they want to sail
         struct Upload {
             uint16_t request = 0;
             std::vector<std::vector<uint8_t>> parts;
         } upload;            // the design they are sending
         uint16_t answered = 0; // the last request
         BringResult answer = BringResult::None;
-        std::vector<uint16_t> brought; // their ships, by number
         HullWork work;
         GunWork gun;
         std::map<uint16_t, std::pair<uint32_t, int>> fitted; // what they have been told of each ship: revision, how often
-        std::pair<uint32_t, int> charted, tackled, foraged, mustered, felled; // and of the chart, the tackle, the basket, the hired hands and the trees that are gone
+        std::pair<uint32_t, int> charted, tackled, foraged, mustered, felled, enrolled; // and of the chart, the tackle, the basket, the hired hands, the trees that are gone and the owners of the ships
         std::map<std::pair<int, int>, std::pair<uint32_t, int>> settled, yards; // of each island of the crew's own
         std::map<uint8_t, std::pair<uint32_t, int>> settlers; // and everybody who lives there
         std::map<WorldEdits::TileKey, std::pair<uint32_t, int>> dug;     // and each tile of the ground
@@ -114,6 +115,25 @@ private:
     std::vector<std::pair<std::string, Pack>> m_packs; // of those who have left, by name
     void keepPack(const Client& client, std::vector<std::pair<std::string, Pack>>& packs) const;
 
+    // --- Whose ship is whose, and who sails on which (GameServerCrews.cpp)
+    std::vector<std::pair<std::string, uint16_t>> m_crews; // of those who have left, by name
+    std::map<std::string, double> m_left;                  // when
+    std::string m_flagOwner;
+    bool m_unclaimed = false; // the islands are from a save without founders
+    ShipRoll m_roll;
+    void arrive(Client& client); // remembers whose crew they were in, or has them asked
+    void depart(const Client& client, bool cutOff); // cutOff: they did not mean to go
+    void rememberCrew(const Client& client, std::vector<std::pair<std::string, uint16_t>>& crews) const;
+    void claimFlagship();
+    void enrol();
+    bool isHere(const std::string& name) const;
+    bool sign(Client& client, const PlayerInput& in); // an order about that
+    BringResult fitNew(Client& client, BoatState ship, std::string_view what);
+    bool makeRoom(const Client& client); // for one more ship of a player's
+    BringResult goAboard(Client& client, uint16_t ship);
+    BringResult sailOwn(Client& client, uint16_t type);
+    void dismissSilent(const std::string& name, const NetAddress& from);
+    std::string freeName(const std::string& wanted, const NetAddress& from) const;
     void run(std::stop_token stop);
     void buildWorld();
     void refloat(size_t which);
