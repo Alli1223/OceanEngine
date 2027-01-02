@@ -22,6 +22,7 @@
 #include "CraftPanel.hpp"
 #include "VillagerPanel.hpp"
 #include "HarbourPanel.hpp"
+#include "PackPanel.hpp"
 #include "WeaponPanel.hpp"
 #include "TradePanel.hpp"
 #include "Keeper.hpp"
@@ -223,7 +224,10 @@ private:
     void fishAlone(ocean::PlayerControls& controls); // LaunchOptions::fish
     void drill(ocean::PlayerControls& controls);     // LaunchOptions::weapon
     void muster();                                   // LaunchOptions::muster
-    void nextWeapon(int steps);                      // that the crew owns
+    void nextWeapon(int steps);                      // on their belt
+    void stepBelt(int steps);                        // to the next place with something in it, or to empty hands
+    bool takeOut(ocean::Tool gear, uint8_t kind = ocean::kAnyKind); // from the belt; false if it is not there
+    void followBelt();                               // m_tool and m_weapon: what the chosen place holds
     int m_fishStep = 0;
     bool m_fishing = false;
     int m_postStep = 0; // of LaunchOptions::post
@@ -240,6 +244,7 @@ private:
     ShipPanel m_shipPanel;
     WeaponPanel m_weaponPanel;
     HarbourPanel m_harbour;
+    PackPanel m_pack;
     CrewPanel m_crewPanel;
     ManifestPanel m_manifest;
     BuildMode m_build; // claiming an island, and creator mode
@@ -280,7 +285,9 @@ private:
     int m_turn = 0;       // of what is about to be put down
     uint8_t m_carried = 0;
     bool m_panelOpen = false; // and the mouse is free for it
-    ocean::Tool m_tool{};
+    int m_chosen = kEmptyHands; // place on the belt
+    ocean::Tool m_tool{};       // from there; or set by those who show something, who are then given it
+    std::pair<ocean::Tool, uint8_t> m_followed{};
     bool m_clickSpent = false; // the click that caught the mouse does nothing else
     std::vector<ocean::ItemView::Person> m_holders; // scratch
     std::vector<ocean::PropInstance> m_instances; // scratch

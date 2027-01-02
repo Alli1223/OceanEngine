@@ -151,6 +151,15 @@ private:
     void love(const AdventureState& adventure, double time);
     std::vector<MusicAt> m_music;
     std::vector<Gesture> m_gestures;
+    struct Lie { // of a tool on the ground
+        glm::quat rotation{1, 0, 0, 0};
+        glm::vec3 size{0.1f}, middle{0.0f}; // of its mesh
+        float half = 0.0f;                  // of its height as it lies
+    };
+    std::map<PropKind, Lie> m_lies;
+    const Lie& lie(const ItemType& type);
+    void showGear(const ItemType& type, const Eye& eye, double time);
+    void lantern(const Person& person, const Actor& body, glm::vec3 at, const Eye& eye, double time);
     void play(const Person& person, const Actor& body); // draws the instrument in their hands
     void hearts(glm::vec3 from, double since, double time);
     void wagon(const ItemState& item, const Held& at); // its wheels, and what is in it

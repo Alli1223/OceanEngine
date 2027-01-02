@@ -1,5 +1,7 @@
 #include "PlayerControl.hpp"
 
+#include "Belt.hpp"
+
 #include "FishingHud.hpp"
 #include "WeaponHud.hpp"
 
@@ -466,7 +468,7 @@ void farmPrompts(const GameClient& client, std::vector<std::string>& lines) {
     const std::string state = wet <= 0.0f ? std::format("{}, {:.0f} % grown: too dry to grow", name, std::floor(100.0 * static_cast<double>(plot->grownAt(now)))) : wet >= left ? std::format("{}: ripe in {}", name, minutes(left)) : std::format("{}: {} to go, wet for {}", name, minutes(left), minutes(wet));
     std::string how;
     if (client.sea() && field && client.sea()->weather({field->position.x, field->position.z}).z > kWateringRain) how = "The rain waters them";
-    else if (wet <= 0.85f * kWetSeconds) how = !can ? (wet < left ? "=  take the watering can" : "") : self.canful == 0 ? "The can is empty: fill it at a rain barrel or a well" : self.acting ? "Watering..." : "Hold click  water them";
+    else if (wet <= 0.85f * kWetSeconds) how = !can ? (wet < left ? takePrompt(self.pack, Tool::WateringCan, "take the watering can", "You need a watering can") : "") : self.canful == 0 ? "The can is empty: fill it at a rain barrel or a well" : self.acting ? "Watering..." : "Hold click  water them";
     if (lines.empty()) lines = {state};
     else lines.push_back(state);
     if (!how.empty()) lines.push_back(how);
@@ -565,7 +567,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         lines = {"W  climb     S  down     Space  let go"};
     } else if (boat && self.station >= 0) {
         const StationSpec& station = boat->spec().stations[static_cast<size_t>(self.station)];
-        const float bar = 150.0f, y = size.y - 150.0f;
+        const float bar = 150.0f, y = size.y - 150.0f - kBeltRoom;
         auto gauge = [&](float from, float to, float at) { // -1..1 along a bar
             game::gauge(draw, {centre.x, at}, bar, 0.5f + 0.5f * from, 0.5f + 0.5f * to, {226, 164, 66});
         };
@@ -644,18 +646,18 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         }
         if (isTrader(boat->id)) state = std::format("{}     H  back to your ship", traderReport(client, *boat)[1]);
         if (state.empty() && self.station < 0 && std::ranges::any_of(client.crew().hands, [](const Hand& h) { return h.task == CrewTask::Gunner && h.doing == CrewDoing::GunsReady; })) state = "K  fire a broadside, where you look";
-        if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, state, {.size = 17.0f, .color = soft});
+        if (!state.empty() && !panelOpen) prompt(ui, {centre.x, size.y - 34.0f - kBeltRoom}, state, {.size = 17.0f, .color = soft});
     } else if (self.mode == PlayerMode::Swim) {
         const float lungs = client.adventure().yard.has(Refit::Helmets) ? kHelmetLungs : kLungs, left = std::clamp(self.air / lungs, 0.0f, 1.0f);
         if (left < 0.985f) {
-            const float y = size.y - 172.0f;
+            const float y = size.y - 172.0f - kBeltRoom;
             game::gauge(draw, {centre.x, y}, 130.0f, 0.0f, left, left < 0.25f ? Color(200, 70, 50) : Color(110, 186, 205));
             prompt(ui, {centre.x, y - 26.0f}, self.air <= 0.0f ? "No breath left!" : left < 0.25f ? "Up, quickly!" : "Breath", {.size = 18.0f, .color = soft});
         }
         if (self.under) lines = {"Swim where you look     Space  up     Left Ctrl  down"};
         else lines = {"Swim to a ladder on the ship's side to climb aboard     H  back to the ship", "Left Ctrl  dive"};
     } else if (!boat) {
-        if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f}, whereabouts(client), {.size = 17.0f, .color = soft});
+        if (!panelOpen) prompt(ui, {centre.x, size.y - 34.0f - kBeltRoom}, whereabouts(client), {.size = 17.0f, .color = soft});
     }
     // Things and people come before the ship's gear when they are what is looked at
     const GameClient::Options options = client.options();
@@ -688,7 +690,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     }
     const int planks = client.adventure().stores.of(Provision::Wood);
     if (boat && boat->water < 1.0f && !self.carrying && leakInReach(self, *boat) >= 0)
-        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? (planks ? "Nailing planks over it..." : "Nailing scraps over it...") : "Hold click  nail planks over the hole", planks ? std::format("{} planks left aboard", planks) : std::string("No planks left aboard: with scraps it takes longer")} : std::vector<std::string>{"4  take the hammer to close the hole"};
+        lines = self.tool == Tool::Hammer ? std::vector<std::string>{self.acting ? (planks ? "Nailing planks over it..." : "Nailing scraps over it...") : "Hold click  nail planks over the hole", planks ? std::format("{} planks left aboard", planks) : std::string("No planks left aboard: with scraps it takes longer")} : std::vector<std::string>{takePrompt(self.pack, Tool::Hammer, "take the hammer to close the hole", "You need a hammer to close the hole")};
     if (boat && boat->water > 0.0f && !(self.station >= 0 && boat->spec().stations[static_cast<size_t>(self.station)].kind == StationKind::Pump)) { // how she is doing, wherever they are on her
         const float share = std::min(boat->water, 1.0f), half = 110.0f, y = 72.0f;
         const bool bad = share > 0.6f;
@@ -697,6 +699,11 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         prompt(ui, {centre.x, y + 28.0f},
                boat->water >= 1.0f ? "Going down! Swim clear, then H" : std::format("Water in the hull {:.0f} %{}", std::ceil(static_cast<double>(share) * 100.0), holes == 0 ? "" : holes == 1 ? "     1 hole" : std::format("     {} holes", holes)), {.size = 18.0f, .color = bad ? Color(255, 160, 130) : kCream});
     }
+    if (self.tool == Tool::Instrument && !self.carrying && !self.use && self.station < 0 && self.mode == PlayerMode::Walk) {
+        const bool plays = std::ranges::any_of(client.adventure().performances, [&](const Performance& p) { return p.player == client.id() && p.tune != Performance::kNone; });
+        lines.push_back(plays ? "Click  stop     T  another tune" : "Click  play     T  choose a tune");
+    }
+    if (self.tool == Tool::Lantern && self.mode == PlayerMode::Walk && !self.acting && lines.empty()) lines = {"Hold click  lift it higher"};
     if (self.tool == Tool::Hammer && boat && self.station < 0 && lines.empty()) lines = {"Look at a piece of furniture to move it", "B  open the ship's store"};
     else if (self.tool == Tool::Hammer && !boat && lines.empty()) lines = {"The hammer is for moving furniture aboard"};
     if (!self.boat && !self.carrying && self.mode == PlayerMode::Walk && (lines.empty() || self.tool == Tool::Net) && client.simulation()) { // something quick nearby
@@ -716,7 +723,7 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
         if (nearest) {
             std::string name = client.forage().found(nearest->kind) ? findType(nearest->kind).name : nearest->pool ? "Something new is in the water!" : "Something new!";
             name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
-            const std::string how = away ? "It is hiding: wait a moment" : self.tool == Tool::Net ? "Click  swing the net     Walk up to it, running scares it" : "9  take the net";
+            const std::string how = away ? "It is hiding: wait a moment" : self.tool == Tool::Net ? "Click  swing the net     Walk up to it, running scares it" : takePrompt(self.pack, Tool::Net, "take the net", "A net would catch it");
             if (self.tool == Tool::Net && !lines.empty()) lines.push_back(how);
             else lines = {name, how};
         } else if (self.tool == Tool::Net && lines.empty()) lines = {"Click  swing the net"};
@@ -728,11 +735,11 @@ void drawHud(Ui& ui, const GameClient& client, const FlyCamera& camera, bool cap
     if (panelOpen) lines.clear(); // its keys do nothing now
     if (self.tool == Tool::Map && self.station < 0 && client.adventure().hunts.size() + client.adventure().deliveries.size() > 0) lines.clear(); // the map is in front, with prompts of its own
     if (options.list.size() > 1 && !lines.empty() && lines.size() >= offered.size() && std::equal(offered.begin(), offered.end(), lines.begin())) { // unless something more urgent is to be said
-        const float below = optionList(ui, client, options, size.y - 112.0f - 39.0f * static_cast<float>(lines.size() - offered.size()));
+        const float below = optionList(ui, client, options, size.y - 112.0f - kBeltRoom - 39.0f * static_cast<float>(lines.size() - offered.size()));
         for (size_t i = offered.size(); i < lines.size(); ++i) prompt(ui, {centre.x, below + 39.0f * static_cast<float>(i - offered.size() + 1)}, lines[i], {.size = 19.0f, .color = soft});
         lines.clear();
     }
-    for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});
+    for (size_t i = 0; i < lines.size(); ++i) prompt(ui, {centre.x, size.y - 112.0f - kBeltRoom + 39.0f * static_cast<float>(i)}, lines[i], {.size = i == 0 ? 23.0f : 19.0f, .color = i == 0 ? white : soft});
     if (!captured) prompt(ui, {centre.x, 28.0f}, "Click  play     Tab  free the mouse     V  outside view     C  fly (no-clip)     Esc  menu", {.size = 18.0f});
     else {
         draw.circle(centre, 3.2f, {30, 18, 10, 90});

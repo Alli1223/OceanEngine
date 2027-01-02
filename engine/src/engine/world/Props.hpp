@@ -108,6 +108,7 @@ enum class PropKind : uint16_t {
     SteppingStones, Flagstones, FlagstoneTurn, GravelTrail, GravelPath, GravelTurn, PlankTrail, Boardwalk, BoardwalkTurn,
     StoneQuay, StoneQuayFoot, StoneQuaySteps, WoodenQuay, WoodenQuayFoot, WoodenQuaySteps,
     PierSteps, // from the beach up to a pier of one's own
+    CandleLantern, PaperLantern, BullseyeLantern, GlowJar, StormLantern, // to hold (items/Lantern.hpp); and HandLantern
     // Houses that people have added to, as they come up: outside and inside in turn (HousePlan.hpp). They stay last
     PlannedHouse, PlannedHouseLast = PlannedHouse + 255,
     Count

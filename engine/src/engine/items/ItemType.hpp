@@ -19,6 +19,11 @@
 // How it lies, slides, floats and slows its carrier follows from the numbers.
 namespace ocean {
 
+// What somebody has out when their hands are not full. What is not Hands is an item in their Pack (ItemType::gear).
+enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Rod, Weapon, Net, Axe, Pickaxe, WateringCan, Lantern, Instrument, Count }; // Hammer: moving furniture about, and patching the hull
+
+constexpr bool chops(Tool t) { return t == Tool::Axe || t == Tool::Pickaxe; }
+
 enum class ItemUse : uint8_t {
     Carry, // taken in both hands
     Read,  // gone once picked up: there is a map in it
@@ -49,6 +54,7 @@ const std::vector<std::pair<std::string, WagonType>>& wagonTypes(); // by the id
 
 struct PetType; // Pet.hpp
 struct InstrumentType; // Music.hpp
+struct LanternType; // Lantern.hpp
 
 struct ItemType {
     std::string id;
@@ -75,11 +81,20 @@ struct ItemType {
     int piece = -1;        // furniture: the row in kPieces
     int fish = -1;         // FishKind; ItemState::worth is then its weight, see packFish()
 
+    // What goes into somebody's pack instead of their arms (Pack.hpp)
+    Tool gear = Tool::Hands;      // that it is taken out as; Hands: it does not go there
+    uint8_t kind = 0;             // which weapon, rod, lantern or instrument
+    uint16_t cost = 0;            // in gold, where such things are sold; 0 = nowhere
+    bool market = false;          // merchants have it as well as the offices
+    std::string about;
+    const LanternType* lantern = nullptr;
+
+    bool packed() const { return gear != Tool::Hands; }
     bool goods() const { return price > 0; }
     bool furniture() const { return piece >= 0; }
     bool loadable() const { return goods() || treasure; } // into a wagon
-    bool lasting() const { return wagon || pet || instrument; } // never cleared away
-    bool kept() const { return goods() || furniture() || wagon || instrument; } // in the ship's store
+    bool lasting() const { return wagon || pet || packed(); } // never cleared away
+    bool kept() const { return goods() || furniture() || wagon || packed(); } // in the ship's store
     bool isFish() const { return fish >= 0; }
     FishKind fishKind() const { return static_cast<FishKind>(fish); }
     Mount mount() const { return piece >= 0 ? furnitureMount(kPieces[static_cast<size_t>(piece)].kind) : Mount::Floor; }
@@ -91,11 +106,8 @@ struct ItemType {
 const std::vector<ItemType>& itemTypes();
 uint8_t itemType(const std::string& id); // index
 uint8_t fishItem(FishKind kind);
+uint8_t gearItem(Tool gear, uint8_t kind = 0); // the item that is that
+uint16_t gearReturn(uint8_t type); // what one gets for it second-hand
 std::string itemName(uint8_t type, uint16_t worth); // with its article; a fish as it is by now: "a grilled cod"
-
-// What somebody has out when their hands are not full.
-enum class Tool : uint8_t { Hands, Shovel, Map, Hammer, Bucket, Spyglass, Rod, Weapon, Net, Axe, Pickaxe, WateringCan, Count }; // Hammer: moving furniture about, and patching the hull
-
-constexpr bool chops(Tool t) { return t == Tool::Axe || t == Tool::Pickaxe; }
 
 } // namespace ocean

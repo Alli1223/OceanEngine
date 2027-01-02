@@ -108,7 +108,7 @@ bool pierWithinReach(const BoatState& boat, const WorldColliders& colliders) {
 float mooredFurther(uint16_t type, const Berth& berth) { return berth.across ? 0.0f : std::max(boatModel(type).halfLength - 27.0f, 0.0f); }
 
 bool fits(uint16_t type, const Berth& berth) {
-    return berth.arm <= 0.0f || mooredFurther(type, berth) + boatModel(type).halfLength < berth.head - 3.5f;
+    return 2.0f * boatModel(type).halfLength <= berth.longest && (berth.arm <= 0.0f || mooredFurther(type, berth) + boatModel(type).halfLength < berth.head - 3.5f);
 }
 
 void moorAlongside(BoatState& boat, const Berth& berth, const WorldColliders& colliders) {

@@ -1,5 +1,6 @@
 #include "WeaponHud.hpp"
 
+#include "Icons.hpp"
 #include <engine/combat/Weapons.hpp>
 
 #include <glm/common.hpp>
@@ -7,6 +8,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <ranges>
 #include <array>
 #include <cmath>
 #include <format>
@@ -94,11 +96,11 @@ void drawWeaponHud(Ui& ui, const GameClient& client, const FlyCamera& camera) {
         for (const glm::vec2 way : {glm::vec2(1, 1), glm::vec2(-1, 1), glm::vec2(1, -1), glm::vec2(-1, -1)}) draw.line(centre + r * way, centre + (r + 9.0f) * way, fade({255, 120, 80}, alpha), 3.0f);
     }
 
-    // What it is, and what there is left for it: on a board above the belt
+    // What it is, and what there is left for it: on a board beside the belt
     const std::string left = type.ammo == Ammo::None ? "" : own.has(self.weapon) ? std::format("{} {}", own.left(type.ammo), ammoType(type.ammo).name) : std::format("No {} left!", ammoType(type.ammo).name);
     const TextStyle name{.size = 20.0f, .color = kCream}, rest{.size = 17.0f, .color = own.has(self.weapon) ? kGold : Color(255, 140, 110)};
     const float width = 62.0f + std::max(draw.measure(type.name, name).x, left.empty() ? 0.0f : draw.measure(left, rest).x) + 18.0f;
-    const Rect sign = Rect::at({20.0f, screen.y - 162.0f}, {width, 54.0f});
+    const Rect sign = Rect::at({20.0f, screen.y - 72.0f}, {width, 54.0f});
     draw.shadow(sign, 8.0f, 8.0f, 0.45f);
     draw.surface(sign, {.material = Material::Wood, .fill = kDarkWood, .radius = 8.0f, .border = 1.8f, .edge = kIron, .seed = 9.0f, .alpha = 0.92f});
     weaponIcon(draw, type.hold, {sign.lo.x + 30.0f, sign.centre().y}, 18.0f);
@@ -118,7 +120,7 @@ void weaponPrompts(const GameClient& client, std::vector<std::string>& lines) {
     else if (type.kind == WeaponKind::Bow) lines = {self.handling == Handling::Drawing ? self.ready >= 1.0f ? "Let go!" : "Let go to loose the arrow" : "Hold click  draw the bow     Right click  aim"};
     else if (self.handling == Handling::Loading) lines = {"Loading..."};
     else lines = {"Click  fire     Right click  aim"};
-    if (own.next(self.weapon, 1) != self.weapon) lines.push_back("Wheel, Q / R  another weapon");
+    if (std::ranges::count_if(std::views::iota(size_t{0}, kBeltSlots), [&](size_t i) { const ItemType* t = self.pack.at(i); return t && t->gear == Tool::Weapon; }) > 1) lines.push_back("Q / R  another weapon");
 }
 
 } // namespace game

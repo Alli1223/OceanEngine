@@ -1,5 +1,6 @@
 #include "LookoutHud.hpp"
 
+#include "Belt.hpp"
 #include "HudText.hpp"
 #include "Wayfinding.hpp"
 
@@ -196,7 +197,7 @@ void LookoutHud::drawGlass(Ui& ui, const GameClient& client, const FlyCamera& ca
     const auto styleOf = [](size_t i) { return i == 0 ? TextStyle{.size = 28.0f, .color = kInk, .face = Face::Title, .align = 0.5f} : TextStyle{.size = 18.0f, .color = kInk, .align = 0.5f}; };
     for (size_t i = 0; i < lines.size(); ++i) wide = std::max(wide, draw.measure(lines[i], styleOf(i)).x);
     const float high = 40.0f + 24.0f * static_cast<float>(lines.size() - 1) + 14.0f;
-    const Rect label = Rect::around({centre.x, std::min(centre.y + 0.74f * r, screen.y - 0.5f * high - 142.0f)}, {wide + 52.0f, high});
+    const Rect label = Rect::around({centre.x, std::min(centre.y + 0.74f * r, screen.y - 0.5f * high - 142.0f - kBeltRoom)}, {wide + 52.0f, high});
     sheet(draw, label, 8.0f, 3.0f, 0.94f);
     float y = label.lo.y + 25.0f;
     for (size_t i = 0; i < lines.size(); ++i) {

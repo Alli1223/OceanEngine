@@ -3,6 +3,7 @@
 #include <engine/multiplayer/GameClient.hpp>
 #include <engine/render/Camera.hpp>
 
+#include "Belt.hpp"
 #include "Paper.hpp"
 
 #include <cstdint>
@@ -36,14 +37,12 @@ struct MapPicture {
     std::vector<Mark> marks;
 };
 
-inline constexpr std::array<const char*, 12> kToolKeys{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="}; // for Tool
-
 // Everything on the screen that has to do with things, maps and gold.
 class AdventureHud {
 public:
     // New events since last time, already worked into the messages shown.
     std::vector<ocean::AdventureEvent> follow(const ocean::GameClient& client);
-    void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera);
+    void draw(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, int chosen); // chosen: the place on the belt that is in hand
     void nextMap() { ++m_page; }
     bool showSelf = true; // on the treasure map
     bool compassAboard = false; // on the screen there too, besides the real one by the wheel
@@ -57,7 +56,6 @@ private:
     void drawDelivery(Ui& ui, const ocean::GameClient& client, const ocean::Delivery& job, size_t page, size_t pages);
     void drawChart(Ui& ui, const ocean::GameClient& client, const ocean::Island& goal, glm::vec2 corner, float size);
     void drawCompass(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, std::optional<glm::vec2> target);
-    void drawBelt(Ui& ui, const ocean::GameClient& client);
     void drawPurse(Ui& ui, const ocean::GameClient& client);
     const MapPicture& picture(const ocean::GameClient& client, const ocean::Hunt& hunt);
 
@@ -72,6 +70,7 @@ private:
     uint16_t m_seen = 0;
     bool m_started = false;
     size_t m_page = 0;
+    Belt m_belt;
 };
 
 } // namespace game

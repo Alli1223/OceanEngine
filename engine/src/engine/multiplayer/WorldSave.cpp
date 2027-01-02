@@ -433,6 +433,25 @@ template <class S> void everything(S& s, WorldSave& save, uint32_t version) {
     if (version >= 8) shipyard(s, save.adventure.state.yard);
     if (version >= 10) crew(s, save.crew, version);
     if (version >= 12) homesteads(s, save.land, version);
+    if (version >= 24) {
+        list(s, save.packs, [&](std::pair<std::string, Pack>& v) {
+            s.text(v.first, kNameLimit);
+            v.second.anything = false;
+            array(s, v.second.slots, [&](uint8_t& slot) {
+                bool full = slot != 0;
+                s.value(full);
+                uint8_t type = full ? static_cast<uint8_t>(slot - 1u) : uint8_t{0};
+                if (full) thing(s, type);
+                slot = full && type < itemTypes().size() && itemTypes()[type].packed() ? static_cast<uint8_t>(type + 1u) : uint8_t{0};
+            });
+        });
+        if constexpr (S::kReading)
+            if (save.packs.size() > kMaxKeptPacks) save.packs.resize(kMaxKeptPacks);
+    } else if constexpr (S::kReading) { // weapons were in a chest that everybody shared; tools, everybody had
+        auto& store = save.adventure.state.store;
+        for (size_t i = 0; i < weapons().size(); ++i)
+            if (save.adventure.state.arsenal.owns(static_cast<uint8_t>(i))) store.push_back({gearItem(Tool::Weapon, static_cast<uint8_t>(i)), 1});
+    }
     if constexpr (S::kReading) std::erase_if(save.boats, [](const BoatState& b) { return b.type == kGoneShip; });
 }
 

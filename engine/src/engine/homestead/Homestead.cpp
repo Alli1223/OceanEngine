@@ -1,5 +1,6 @@
 #include "engine/homestead/Homestead.hpp"
 
+#include "engine/homestead/Berths.hpp"
 #include "engine/homestead/Office.hpp"
 #include "engine/world/HousePlan.hpp"
 #include "engine/world/WorldGenerator.hpp"
@@ -16,8 +17,6 @@ namespace ocean {
 
 namespace {
 
-constexpr float kShipDeep = -4.8f; // as in Village.cpp
-constexpr int kBerthSections = 6;  // beside a pier, for a ship
 constexpr float kSteepest = 4.5f;  // metres from the lowest to the highest corner of something that wants level ground
 
 glm::vec2 flat(glm::vec3 p) { return {p.x, p.z}; }
@@ -37,33 +36,15 @@ template <class F> void corners(const Buildable& b, const Site& s, float margin,
 
 // --- The harbour that follows from the pier sections
 
-struct Section {
-    glm::vec2 at, way;
-    bool done = false;
-};
-void harbour(LayoutContext& ctx, std::vector<Section> sections, const Homestead& h) {
-    const auto find = [&](glm::vec2 p, glm::vec2 way) {
-        return std::ranges::find_if(sections, [&](const Section& s) { return !s.done && glm::length(s.at - p) < 0.35f && std::abs(glm::dot(s.way, way)) > 0.99f; });
-    };
-    const std::vector<Section> all = sections;
-    for (size_t k = 0; k < sections.size(); ++k) {
-        if (sections[k].done) continue;
-        glm::vec2 way = sections[k].way, last = sections[k].at, first = last;
-        sections[k].done = true;
-        int count = 1;
-        for (auto n = find(last + way * kPierSection, way); n != sections.end(); n = find(last + way * kPierSection, way)) n->done = true, last = n->at, ++count;
-        for (auto n = find(first - way * kPierSection, way); n != sections.end(); n = find(first - way * kPierSection, way)) n->done = true, first = n->at, ++count;
-        if (ctx.height(first - way * kPierSection) < ctx.height(last + way * kPierSection)) std::swap(first, last), way = -way; // out to sea
-        const glm::vec2 root = first - way * (0.5f * kPierSection), across{-way.y, way.x};
-        const float length = kPierSection * static_cast<float>(count);
-        ctx.layout.piers.push_back({{root.x, kPierDeck, root.y}, way, length, kPierHalf});
+void harbour(LayoutContext& ctx, const Homestead& h) {
+    const Depths height = [&](glm::vec2 p) { return ctx.height(p); };
+    const std::vector<PierRun> runs = pierRuns(h, height);
+    for (const PierRun& run : runs) {
+        const glm::vec2 root = run.root, way = run.way, across{-way.y, way.x};
+        const int count = run.count;
+        ctx.layout.piers.push_back({{root.x, kPierDeck, root.y}, way, kPierSection * static_cast<float>(count), kPierHalf});
         const auto on = [&](float s, float side) { return root + way * (kPierSection * s) + across * side; };
-        const auto joined = [&](glm::vec2 p, float margin) { // does another pier stand there, or a quay?
-            return std::ranges::any_of(h.pieces, [&](const Built& o) { return o.spec().quay && away(o.spec(), o.site(), p) < margin; }) || std::ranges::any_of(all, [&](const Section& o) {
-                const glm::vec2 d = p - o.at;
-                return std::abs(glm::dot(d, o.way)) < 0.5f * kPierSection + margin && std::abs(glm::dot(d, glm::vec2(-o.way.y, o.way.x))) < kPierHalf + margin;
-            });
-        };
+        const auto joined = [&](glm::vec2 p, float margin) { return builtOver(h, p, margin); }; // does another pier stand there, or a quay?
         // Up from the beach, unless it is nearly as high there. All the way from wherever it began before piers were made higher
         if (const float ground = ctx.height(root - way * 0.4f); ground < kPierDeck - 0.35f && ground > -0.3f && !joined(root - way * 0.5f, 0.0f)) ctx.place(PropKind::PierSteps, {root.x, kPierDeck, root.y}, std::atan2(way.x, way.y));
         for (const float side : {1.0f, -1.0f}) {
@@ -75,28 +56,11 @@ void harbour(LayoutContext& ctx, std::vector<Section> sections, const Homestead&
                 const glm::vec2 rung = on(static_cast<float>(i) + 0.12f, side * kPierHalf);
                 if (i % 4 == 3 || (count < 4 && i == count - 1)) ctx.place(PropKind::PierLadder, {rung.x, kPierDeck, rung.y}, std::atan2(across.x * side, across.y * side));
             }
-            // Places for ships, from the far end inwards
-            const auto free = [&](int i) {
-                for (const float off : {1.5f, 5.0f, 10.0f})
-                    if (const glm::vec2 p = on(static_cast<float>(i) + 0.5f, side * (kPierHalf + off)); ctx.height(p) > kShipDeep || joined(p, 1.0f)) return false;
-                return true;
-            };
-            for (int end = count; end >= kBerthSections;) {
-                int deep = 0;
-                while (deep < kBerthSections && free(end - 1 - deep)) ++deep;
-                if (deep < kBerthSections) {
-                    end -= deep + 1;
-                    continue;
-                }
-                const glm::vec2 edge = on(static_cast<float>(end) - 0.5f * kBerthSections, side * kPierHalf);
-                ctx.layout.berths.push_back({{edge.x, kPierDeck, edge.y}, across * side, way, kPierSection * (static_cast<float>(count - end) + 0.5f * kBerthSections)});
-                end -= kBerthSections + 3;
-            }
         }
     }
-    if (ctx.layout.berths.empty()) return;
-    // The way out to sea is that of the longest pier with a berth
-    ctx.layout.berth = ctx.layout.berths.front();
+    ctx.layout.berths = berthsAt(h, runs, height);
+    // The way out to sea is that of the longest pier with a berth for ships of trade
+    if (!ctx.layout.berths.empty() && sizeOf(ctx.layout.berths.front()) != BerthSize::Small) ctx.layout.berth = ctx.layout.berths.front();
 }
 
 // Bollards along every edge of a quay where there is water, and here and there a ladder
@@ -367,7 +331,6 @@ IslandLayout sketchOf(const Buildable& b, const Site& s, const WorldGenerator& w
 std::shared_ptr<const IslandLayout> layoutOf(const Homestead& h, const WorldGenerator& world, const Island& island) {
     auto layout = std::make_shared<IslandLayout>();
     LayoutContext ctx{world, island, *layout, Rng(0)};
-    std::vector<Section> sections;
     for (const Built& p : h.pieces) {
         const Buildable& b = p.spec();
         ctx.rng = Rng(hashCombine(hashCombine(island.seed, 0x40e57eadu), p.id)); // each looks the same however many others there are
@@ -378,11 +341,10 @@ std::shared_ptr<const IslandLayout> layoutOf(const Homestead& h, const WorldGene
         }
         if (b.footing == Footing::Ground) s.position.y = world.height(flat(s.position)); // it follows the digging
         if (b.footing == Footing::Floor && std::ranges::none_of(h.pieces, [&](const Built& o) { return standsOn(p, o); })) s.position.y = world.height(flat(s.position));
-        if (b.footing == Footing::Deck && !b.quay) sections.push_back({flat(p.position), facing(p.yaw)});
         putDown(ctx, b, s, p.id);
     }
     ctx.rng = Rng(hashCombine(island.seed, 0xba5eu));
-    harbour(ctx, std::move(sections), h);
+    harbour(ctx, h);
     quaysides(ctx, h);
     return layout;
 }

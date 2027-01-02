@@ -1,5 +1,6 @@
 #include "WeaponPanel.hpp"
 
+#include "Icons.hpp"
 #include <engine/combat/Weapons.hpp>
 
 #include <algorithm>
@@ -68,7 +69,7 @@ std::optional<uint16_t> WeaponPanel::draw(Ui& ui, const GameClient& client) {
     r.cutBottom(8.0f);
     const bool shut = smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close");
     goldTag(draw, {foot.hi.x - 12.0f, foot.centre().y}, gold, 24.0f, kInk);
-    draw.text({foot.lo.x, foot.centre().y}, "The whole crew shares what you buy.", {.size = 18.0f, .color = kFaded});
+    draw.text({foot.lo.x, foot.centre().y}, "Ammunition and upgrades are for the whole crew.", {.size = 18.0f, .color = kFaded});
     constexpr std::array<const char*, 3> kPages{"Weapons", "Upgrades", "Ammunition"};
     const size_t before = m_page;
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
@@ -88,10 +89,9 @@ std::optional<uint16_t> WeaponPanel::draw(Ui& ui, const GameClient& client) {
                 const WeaponType& w = weapons()[i];
                 const Ui::Scope one(ui, i);
                 const Rect row = rows.cutTop(kRow);
-                if (listRow(ui, r, row, w.name, w.words, 62.0f) || !m_shown) m_shown = i;
+                if (listRow(ui, r, row, w.name + (client.predicted().pack.find(Tool::Weapon, i) ? "  (you have one)" : ""), w.words, 62.0f) || !m_shown) m_shown = i;
                 weaponIcon(draw, w.hold, {row.lo.x + 30.0f, row.centre().y}, 19.0f);
-                if (own.owns(i)) have(row, "In the chest");
-                else if (smallButton(ui, "buy", rowButton(row), std::format("Buy {}", w.price), gold >= w.price, true)) order = orderFor(Order::BuyWeapon, i);
+                if (smallButton(ui, "buy", rowButton(row), std::format("Buy {}", w.price), gold >= w.price && !client.predicted().pack.full(), true)) order = orderFor(Order::BuyWeapon, i);
             }
         }
         compare(ui, own, facts);

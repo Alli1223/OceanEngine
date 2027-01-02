@@ -215,6 +215,8 @@ PeopleView::Person& PeopleView::sailor(uint32_t id, const PlayerState& p, const 
             case Tool::WateringCan: act.hands = work.busy ? WateringCan : BucketRest; break;
             case Tool::Spyglass: act.hands = p.acting ? Spyglass : SpyglassRest; break;
             case Tool::Map: act.hands = ReadMap; break;
+            case Tool::Lantern: act.hands = Lantern; break;
+            case Tool::Instrument: act.hands = Carry; break;
             case Tool::Rod:
                 act.hands = p.charge > 0.0f || work.sinceCast < 0.45f ? Cast : p.lineOut && p.acting ? Reel : Fishing;
                 if (act.hands == Cast) act.handsTime = p.charge > 0.0f ? 0.55f * p.charge : 0.55f + work.sinceCast;

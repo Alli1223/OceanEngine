@@ -101,6 +101,7 @@ public:
     Dragged drag(Id id, const Rect& where);
     bool rightClicked() const { return m_rightPressed; }
     std::optional<glm::vec2> mouse() const { return m_input.mouse; }
+    bool mouseDown() const { return m_input.down; }
     float wheel() const { return m_input.wheel; }
 
 private:

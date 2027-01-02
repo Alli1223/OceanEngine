@@ -1,5 +1,6 @@
 #include "engine/homestead/Town.hpp"
 
+#include "engine/homestead/Berths.hpp"
 #include "engine/world/WorldGenerator.hpp"
 
 #include <algorithm>
@@ -126,7 +127,7 @@ TownStage earnedStage(const Homestead& h, size_t berths) {
 size_t berthsOf(const Homestead& h, const WorldGenerator& world) {
     const auto island = world.islandInCell(h.cellX, h.cellZ);
     const auto layout = island ? world.edits().built(island->id()) : nullptr;
-    return layout ? layout->berths.size() : 0;
+    return layout ? static_cast<size_t>(std::ranges::count_if(layout->berths, [](const Berth& b) { return sizeOf(b) != BerthSize::Small; })) : 0; // ships of trade are larger than a sloop
 }
 
 bool opened(const Homestead& h, const Buildable& b) { return h.freely || (h.stage >= b.stage && planKnown(h, b)); }

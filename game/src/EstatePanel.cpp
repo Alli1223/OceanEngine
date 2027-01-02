@@ -1,5 +1,7 @@
 #include "EstatePanel.hpp"
 
+#include "DockView.hpp"
+
 #include "BuildMode.hpp"
 #include "VillagerPanel.hpp"
 
@@ -110,10 +112,10 @@ std::optional<LandOrder> EstatePanel::trade(Ui& ui, const GameClient& client, co
     std::optional<LandOrder> order;
     const auto where = client.world()->islandInCell(land.cellX, land.cellZ);
     const auto layout = where ? client.world()->edits().built(where->id()) : nullptr;
-    if (!layout || layout->berths.empty()) {
+    if (!layout || !layout->berth) { // a sloop's place is not enough for them
         const Rect warning = r.cutTop(58.0f);
         draw.box(warning.inset(2.0f), {168, 32, 20, 34}, 6.0f, 1.4f, fade(kRed, 0.6f));
-        draw.text({warning.lo.x + 14.0f, warning.lo.y + 19.0f}, "No ship can come alongside yet. Build a pier out into deep water: six sections of it need five metres on one side. Dig a harbour if the sea is too shallow.", {.size = 17.5f, .color = kRed, .wrap = warning.width() - 28.0f});
+        draw.text({warning.lo.x + 14.0f, warning.lo.y + 19.0f}, "No trader can come alongside yet. Build a pier out into deep water: six sections of it need five metres on one side. Dig a harbour if the sea is too shallow.", {.size = 17.5f, .color = kRed, .wrap = warning.width() - 28.0f});
         r.cutTop(6.0f);
     }
     std::vector<uint8_t> goods;
@@ -318,8 +320,7 @@ void EstatePanel::island(Ui& ui, const GameClient& client, const Homestead& land
         ++groups[static_cast<size_t>(b.spec().group)];
         if (b.spec().produce) ++makers[b.kind];
     }
-    const size_t berths = layout ? layout->berths.size() : 0;
-    line("Harbour", berths ? std::format("Room for {} {}", berths, berths == 1 ? "ship" : "ships") : std::string("No room for ships yet"));
+    line("Harbour", DockView::summary(layout ? moorages(layout->berths) : std::vector<Moorage>{}));
     line("Houses", std::to_string(groups[static_cast<size_t>(BuildGroup::Homes)] + std::ranges::count_if(land.pieces, [](const Built& b) { return b.spec().house && b.spec().group == BuildGroup::Workshops; })));
     line("Furniture", std::to_string(groups[static_cast<size_t>(BuildGroup::Furniture)]));
     const Fame fame = fameOf(land);

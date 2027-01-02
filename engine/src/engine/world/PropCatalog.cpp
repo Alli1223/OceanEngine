@@ -497,6 +497,11 @@ constexpr std::array<PropDef, static_cast<size_t>(K::PlannedHouse)> kCatalog{{
     {K::WoodenQuayFoot, "wooden quay foot", 1500, 200, 0, 0, [](B& b, int) { meshQuayBlock(b, false, 1); }, true},
     {K::WoodenQuaySteps, "wooden quay steps", 1500, 200, 0, 0, [](B& b, int) { meshQuayBlock(b, false, 2); }, true},
     {K::PierSteps, "pier steps", 1200, 200, 0, 0, [](B& b, int) { meshPierSteps(b); }},
+    {K::CandleLantern, "candle lantern", 120, 30, 0, 0, [](B& b, int) { meshCandleLantern(b); }},
+    {K::PaperLantern, "paper lantern", 120, 30, 0, 0, [](B& b, int) { meshPaperLantern(b); }},
+    {K::BullseyeLantern, "bullseye lantern", 120, 30, 0, 0, [](B& b, int) { meshBullseyeLantern(b); }},
+    {K::GlowJar, "glowing jar", 120, 30, 0, 0, [](B& b, int) { meshGlowJar(b); }},
+    {K::StormLantern, "storm lantern", 120, 30, 0, 0, [](B& b, int) { meshStormLantern(b); }},
 }};
 // clang-format on
 

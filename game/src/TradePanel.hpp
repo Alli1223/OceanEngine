@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PackPanel.hpp"
 #include "Widgets.hpp"
 
 #include <engine/multiplayer/GameClient.hpp>
@@ -19,6 +20,7 @@ public:
     bool isOpen() const { return m_open; }
     // Draws it. Returns an order for the server, if a button was pressed.
     std::optional<uint16_t> draw(Ui& ui, const ocean::GameClient& client);
+    GearCounter gear; // a page of it
 
 private:
     bool m_open = false;

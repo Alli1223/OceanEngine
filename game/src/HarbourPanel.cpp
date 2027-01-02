@@ -63,12 +63,18 @@ std::optional<uint16_t> HarbourPanel::draw(Ui& ui, const GameClient& client) {
     r.cutBottom(8.0f);
     const bool shut = smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close");
     goldTag(draw, {foot.hi.x - 12.0f, foot.centre().y}, gold, 24.0f, kInk);
-    draw.text({foot.lo.x, foot.centre().y}, "The whole crew shares what you buy.", {.size = 18.0f, .color = kFaded});
-    constexpr std::array<const char*, 3> kPages{"Rowing boats", "Sails", "Ship"};
+    draw.text({foot.lo.x, foot.centre().y}, m_page == 3 ? "It goes into your bag (I). Used things fetch half." : "The whole crew shares what you buy.", {.size = 18.0f, .color = kFaded});
+    constexpr std::array<const char*, 4> kPages{"Rowing boats", "Sails", "Ship", "Tools and things"};
     tabs(ui, "pages", r.cutTop(36.0f), kPages, m_page);
     r.cutTop(12.0f);
     m_wheel.reset();
     std::optional<uint16_t> order;
+    gear.begin();
+    if (m_page == 3) {
+        gear.draw(ui, client, r, false);
+        if (shut) close();
+        return std::nullopt;
+    }
     const auto have = [&](const Rect& row, const char* words) { draw.text(rowButton(row).centre(), words, {.size = 18.0f, .color = kFaded, .align = 0.5f}); };
 
     // One part of the ship: its name, what is chosen, and a patch of colour for every choice

@@ -9,6 +9,8 @@
 #include "engine/net/ByteStream.hpp"
 #include "engine/homestead/Homestead.hpp"
 #include "engine/items/Adventure.hpp"
+#include "engine/items/Lantern.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/ShipDesign.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
@@ -52,7 +54,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f7c; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f7d; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -275,6 +277,21 @@ template <class S> void serialize(S& s, Appearance& m) {
 }
 
 // Exactly for the player it is sent to, whose prediction goes on from it; good enough to look at for the others.
+template <class S> void serialize(S& s, Pack& m) { // only the places with something in them
+    static_assert(kPackSlots <= 31);
+    uint32_t full = m.anything ? 1u << 31 : 0u;
+    for (size_t i = 0; i < kPackSlots; ++i) full |= m.slots[i] ? 1u << i : 0u;
+    s.value(full);
+    m.anything = full >> 31;
+    for (size_t i = 0; i < kPackSlots; ++i) {
+        if (!(full >> i & 1)) {
+            m.slots[i] = 0;
+            continue;
+        }
+        s.value(m.slots[i]);
+        if (m.slots[i] > itemTypes().size() || (m.slots[i] && !itemTypes()[m.slots[i] - 1u].packed())) m.slots[i] = 0;
+    }
+}
 template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     PlayerState& p = m.state;
     s.value(m.id);
@@ -306,6 +323,11 @@ template <class S> void serialize(S& s, PlayerSnapshot& m, uint8_t you) {
     s.value(p.canful);
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     if (p.tool >= Tool::Count) p.tool = Tool::Hands;
+    if (p.tool == Tool::Lantern || p.tool == Tool::Instrument) {
+        s.value(p.held);
+        if (p.held >= (p.tool == Tool::Lantern ? lanterns().size() : instruments().size())) p.held = 0;
+    }
+    if (exact) serialize(s, p.pack); // nobody else needs to know
     s.value(p.use);
     if (p.use) number(p.useYaw), s.vec(p.rise);
     if (p.use > uses().size()) p.use = 0;
