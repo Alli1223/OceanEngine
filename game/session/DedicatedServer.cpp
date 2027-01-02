@@ -1,5 +1,6 @@
 #include "DedicatedServer.hpp"
 
+#include "HostTools.hpp"
 #include "Keeper.hpp"
 
 #include <engine/core/Log.hpp>
@@ -23,19 +24,6 @@ namespace game {
 namespace {
 std::atomic<bool> stopRequested{false}, saveRequested{false}; // lock-free, so a signal handler may set them
 
-std::string jsonText(std::string_view text) {
-    std::string out = "\"";
-    for (const char c : text) {
-        if (static_cast<unsigned char>(c) < 32) {
-            out += std::format("\\u{:04x}", static_cast<unsigned>(static_cast<unsigned char>(c)));
-            continue;
-        }
-        if (c == '"' || c == '\\') out += '\\';
-        out += c;
-    }
-    return out + '"';
-}
-
 // Whoever reads it sees the old state or the new one, never half of one.
 bool replaceFile(const std::string& path, const std::string& text) {
     const std::string fresh = path + ".new";
@@ -48,13 +36,13 @@ bool replaceFile(const std::string& path, const std::string& text) {
 }
 } // namespace
 
-std::string statusJson(const ocean::GameServer::Stats& s, double ticksPerSecond, double uptime, const SessionOptions& options, uint32_t seed, int64_t savedAt) {
+std::string statusJson(const ocean::GameServer::Stats& s, double ticksPerSecond, double uptime, const SessionOptions& options, uint32_t seed, int64_t savedAt, const std::string& more) {
     std::string players;
     for (const std::string& name : s.players) players += (players.empty() ? "" : ",") + jsonText(name);
     return std::format("{{\"tick_rate\":{:.2f},\"tick_target\":{:.0f},\"step_ms\":{:.3f},\"slowest_step_ms\":{:.3f},\"uptime\":{:.0f},\"paused\":{},\"world_time\":{:.0f},\"hour\":{:.2f},"
-                       "\"ships\":{},\"players\":[{}],\"max_players\":{},\"seed\":{},\"ship\":{},\"weather\":{},\"port\":{},\"protocol\":{},\"saved_at\":{}}}\n",
+                       "\"ships\":{},\"players\":[{}],\"max_players\":{},\"seed\":{},\"ship\":{},\"weather\":{},\"port\":{},\"protocol\":{},\"saved_at\":{}{}}}\n",
                        ticksPerSecond, 1.0 / ocean::kServerStep, s.stepMs, s.slowestStepMs, uptime, s.paused, s.time, s.hours, s.ships, players, ocean::kMaxPlayers, seed, jsonText(s.ship),
-                       jsonText(ocean::weatherModeName(options.weather)), options.port, ocean::kProtocolMagic, savedAt);
+                       jsonText(ocean::weatherModeName(s.weather)), options.port, ocean::kProtocolMagic, savedAt, more);
 }
 
 int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions& conditions) {
@@ -79,16 +67,20 @@ int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions
     auto last = began;
     uint64_t steps = server.takeStats().steps;
     bool complained = false;
+    HostCommands commands(options.commandFile);
+    double rate = 0.0;
     while (!stopRequested) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         keeper.save(server, saveRequested.exchange(false));
+        const bool told = commands.look(server); // the answer goes out at once
         const auto now = Clock::now();
         const double passed = std::chrono::duration<double>(now - last).count();
-        if (options.statusFile.empty() || passed < 1.0) continue;
+        if (options.statusFile.empty() || (passed < 1.0 && !told)) continue;
         const ocean::GameServer::Stats stats = server.takeStats();
-        const double rate = static_cast<double>(stats.steps - std::exchange(steps, stats.steps)) / passed;
-        last = now;
-        const bool written = replaceFile(options.statusFile, statusJson(stats, rate, std::chrono::duration<double>(now - began).count(), options, config.world.seed, keeper.saved()));
+        if (passed >= 1.0) rate = static_cast<double>(stats.steps - std::exchange(steps, stats.steps)) / passed, last = now;
+        std::string more;
+        if (!options.commandFile.empty()) more = ",\"answer\":" + commands.answerJson() + ",\"host\":" + hostJson(server);
+        const bool written = replaceFile(options.statusFile, statusJson(stats, rate, std::chrono::duration<double>(now - began).count(), options, config.world.seed, keeper.saved(), more));
         if (!written && !complained) ocean::log::error("Server: cannot write {}", options.statusFile);
         complained = !written;
     }

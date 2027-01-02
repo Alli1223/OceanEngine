@@ -14,7 +14,7 @@ namespace game {
 // Returns the exit code.
 int runDedicatedServer(const SessionOptions& options, const ocean::NetConditions& conditions = {});
 
-// What --status-file writes: one JSON object. savedAt: Unix time, 0 = not saved.
-std::string statusJson(const ocean::GameServer::Stats& stats, double ticksPerSecond, double uptime, const SessionOptions& options, uint32_t seed, int64_t savedAt = 0);
+// What --status-file writes: one JSON object. savedAt: Unix time, 0 = not saved. more: further members, each after a comma.
+std::string statusJson(const ocean::GameServer::Stats& stats, double ticksPerSecond, double uptime, const SessionOptions& options, uint32_t seed, int64_t savedAt = 0, const std::string& more = {});
 
 } // namespace game

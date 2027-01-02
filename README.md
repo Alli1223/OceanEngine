@@ -120,7 +120,9 @@ restart, stop and start the server, change its settings, save it under a name, l
 another seed, put everything back to the defaults and look for updates. The controls answer the local network only, even with `--public`; the connection is
 not encrypted. To choose another password (8 characters or more), write it into that file and
 `sudo systemctl restart ocean-status`; without one there are no controls. What they may do is
-the list in `server/web/ocean_control.py`.
+the list in `server/web/ocean_control.py`. "In the game now" has what the host of a game finds in the debugging window: gold, goods for the crew's own islands,
+teleporting a player to an island, a ship or another player, time, weather, sea and ships. The running server does those itself
+(`--command-file`, `game/session/HostTools.cpp`; `fairwinds_server --help` lists them).
 
 To follow the main branch automatically:
 

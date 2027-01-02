@@ -11,6 +11,7 @@
 #include "engine/net/UdpSocket.hpp"
 #include "engine/traffic/TradeFleet.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -48,6 +49,20 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat = {}); // where they are aboard (of that ship, or the one they are on), or on land; tests and tools
+    // For whoever runs the server: a player somewhere else. What they carry stays behind.
+    enum class Moved : uint8_t { Yes, Loading, Nobody, Nowhere }; // Loading: ask again in a moment
+    Moved board(uint8_t id, uint16_t ship = 0); // 0: their own, or else the first
+    Moved join(uint8_t id, uint8_t other);      // to where another player is
+    Moved land(uint8_t id, int cellX, int cellZ); // on that island: at the main building, in the village, or on a beach
+    bool refloatShip(uint16_t ship);
+    struct Crewmate {
+        uint8_t id = 0;
+        std::string name;
+        PlayerState state;
+    };
+    std::vector<Crewmate> crewmates() const;
+    std::shared_ptr<const WorldGenerator> world() const;
+    void modifyConfig(const std::function<void(SessionConfig&, double time)>& change); // like setConfig()
     void fillCan(uint8_t id, uint8_t fields); // tests and tools
     void giveRod(uint8_t id, RodKind rod); // tests and tools
     void moorAtPier(); // the first ship, at the nearest village
@@ -74,6 +89,7 @@ public:
         size_t ships = 0;
         std::string ship; // the first of them: BoatType::id
         std::vector<std::string> players;
+        WeatherMode weather = WeatherMode::Dynamic;
     };
     Stats takeStats();
 
@@ -111,6 +127,9 @@ private:
     };
 
     void run(std::stop_token stop);
+    Client* playing(uint8_t id); // null: not there, or not aboard yet
+    void put(Client& client, uint16_t boat, glm::vec3 position, float yaw);
+    std::optional<glm::vec3> standingRoom(glm::vec2 near) const; // dry, level and free, as near as there is
     void buildWorld();
     void refloat(size_t which);
     BoatState spawnBoat(uint16_t type, size_t berth) const;

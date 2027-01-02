@@ -111,6 +111,8 @@ class Sampler:
         }
         game = self.game()
         if game is not None:
+            for private in ("host", "answer"): # for those who have logged in
+                game.pop(private, None)
             held = table(self.group / "memory.stat")
             game["memory"] = held.get("anon")
             both = now["game"] is not None and before["game"] is not None and now["game"] >= before["game"]
@@ -129,6 +131,10 @@ class Sampler:
             self.history.append(point)
             self.current = {"system": system, "game": game, "point": point, "period": PERIOD}
 
+    def game_host(self):
+        """What can be changed in the game, as it is now: fresher than the last sample."""
+        return (self.game() or {}).get("host")
+
     def run(self):
         while True:
             try:
@@ -144,7 +150,7 @@ class Sampler:
 
 def settings(path):
     """What the server's options say, as the page shows it."""
-    out = {"seed": 1337, "ship": "", "weather": "dynamic", "traders": 6, "hour": None}
+    out = {"seed": 1337, "ship": "", "weather": "dynamic", "traders": 6, "hour": None, "world": {}}
     words, frozen, hour = [], False, 0.0
     for line in read(path).splitlines():
         if line.startswith("OCEAN_SERVER_ARGS="):
@@ -155,6 +161,8 @@ def settings(path):
                 out[word[2:]] = int(value)
             elif word in ("--ship", "--weather"):
                 out[word[2:]] = value
+            elif word == "--world" and "=" in value:
+                out["world"].update([value.split("=", 1)])
             elif word == "--time":
                 hour = float(value)
             elif word == "--freeze-time":
@@ -169,7 +177,8 @@ def settings(path):
 class Control:
     """Who may use the controls, and the one request under way."""
 
-    def __init__(self, password, folder, result, settings_file):
+    def __init__(self, password, folder, result, settings_file, sampler):
+        self.sampler = sampler
         self.password = password
         self.request = pathlib.Path(folder) / "request.json"
         self.result, self.settings_file = result, settings_file
@@ -214,7 +223,7 @@ class Control:
             if self.pending and ((last or {}).get("id") == self.pending[0] or time.monotonic() - self.pending[1] > PATIENCE):
                 self.pending = None
             busy = self.pending[0] if self.pending else None
-        return {"settings": settings(self.settings_file), "busy": busy, "result": last, "saves": saves}
+        return {"settings": settings(self.settings_file), "busy": busy, "result": last, "saves": saves, "host": self.sampler.game_host()}
 
     def ask(self, action, wanted):
         """The number of the request, or None while another is under way."""
@@ -321,9 +330,9 @@ def main():
     if not a.password_file and "CREDENTIALS_DIRECTORY" in os.environ:
         a.password_file = os.path.join(os.environ["CREDENTIALS_DIRECTORY"], "password")
     password = read(a.password_file).strip() if a.password_file else ""
-    control = Control(password, a.request_dir, a.result_file, a.settings_file) if len(password) >= 8 else None
-    print("Controls are", "on" if control else "off: no password of 8 or more characters", flush=True)
     sampler = Sampler(a.status_file, a.unit)
+    control = Control(password, a.request_dir, a.result_file, a.settings_file, sampler) if len(password) >= 8 else None
+    print("Controls are", "on" if control else "off: no password of 8 or more characters", flush=True)
     threading.Thread(target=sampler.run, daemon=True).start()
     http.server.ThreadingHTTPServer((a.bind, a.port), handler(sampler, a.public, control)).serve_forever()
 

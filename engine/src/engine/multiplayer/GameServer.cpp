@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 
 namespace ocean {
@@ -234,6 +235,124 @@ void GameServer::movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16
         }
     if (const auto it = m_hands.find(id); it != m_hands.end()) it->second.state.position = position, it->second.state.velocity = glm::vec3(0.0f), it->second.state.boat = boat.value_or(it->second.state.boat);
 }
+GameServer::Client* GameServer::playing(uint8_t id) {
+    const auto it = std::ranges::find_if(m_clients, [&](const auto& e) { return e.second.id == id && e.second.spawned; });
+    return it != m_clients.end() ? &it->second : nullptr;
+}
+
+void GameServer::put(Client& c, uint16_t boat, glm::vec3 position, float yaw) {
+    m_adventure.leave(c.id);
+    c.berth = 0;
+    c.state = {};
+    c.state.boat = boat, c.state.position = position, c.state.yaw = yaw;
+}
+
+GameServer::Moved GameServer::board(uint8_t id, uint16_t ship) {
+    std::scoped_lock lock(m_mutex);
+    Client* c = playing(id);
+    if (!c) return Moved::Nobody;
+    const BoatState* to = ship ? findBoat(m_boats, ship) : nullptr;
+    if (!ship) {
+        for (const uint16_t own : c->brought)
+            if (const BoatState* boat = findBoat(m_boats, own)) to = boat;
+        if (!to) to = &m_boats.front();
+    }
+    if (!to) return Moved::Nowhere;
+    PlayerState aboard;
+    placeOnBoat(aboard, *to, static_cast<size_t>(id - 1));
+    put(*c, aboard.boat, aboard.position, aboard.yaw);
+    return Moved::Yes;
+}
+
+GameServer::Moved GameServer::join(uint8_t id, uint8_t other) {
+    std::scoped_lock lock(m_mutex);
+    Client* c = playing(id);
+    const Client* there = playing(other);
+    if (!c || !there || c == there) return Moved::Nobody;
+    const PlayerState to = there->state;
+    if (const BoatState* ship = to.boat && to.mode == PlayerMode::Climb ? findBoat(m_boats, to.boat) : nullptr) { // not into the rigging
+        PlayerState aboard;
+        placeOnBoat(aboard, *ship, static_cast<size_t>(id - 1));
+        put(*c, aboard.boat, aboard.position, aboard.yaw);
+        return Moved::Yes;
+    }
+    put(*c, to.boat, to.use ? to.rise : to.position, to.yaw);
+    if (to.mode == PlayerMode::Swim) c->state.mode = PlayerMode::Swim;
+    return Moved::Yes;
+}
+
+GameServer::Moved GameServer::land(uint8_t id, int cellX, int cellZ) {
+    std::scoped_lock lock(m_mutex);
+    Client* c = playing(id);
+    if (!c) return Moved::Nobody;
+    const WorldGenerator& world = *m_sim->world;
+    constexpr int kFarthest = 200; // cells: beyond that positions get too coarse to walk about
+    const auto island = std::max(std::abs(cellX), std::abs(cellZ)) <= kFarthest ? world.islandInCell(cellX, cellZ) : std::nullopt;
+    if (!island) return Moved::Nowhere;
+    glm::vec2 to = island->square;
+    if (const Homestead* own = homesteadAt(m_land.lands(), cellX, cellZ); own && !own->pieces.empty()) { // in front of the door
+        const Built& office = own->pieces.front();
+        const float out = (office.spec().house ? office.spec().house->half.y + office.spec().house->porch : 4.0f) + 2.0f;
+        to = glm::vec2(office.position.x, office.position.z) + out * glm::vec2(std::sin(office.yaw), std::cos(office.yaw));
+    } else if (!island->village) { // from the side of the ship towards the middle, until there is dry sand
+        const glm::vec3 ship = m_boats.front().position;
+        const glm::vec2 in = glm::normalize(island->center - glm::vec2(ship.x, ship.z) + glm::vec2(0.01f, 0.0f));
+        to = island->center - in * (1.6f * island->radius + 60.0f);
+        const auto steps = static_cast<int>(glm::length(to - island->center) / 1.5f);
+        for (int i = 0; i < steps && world.height(to) < 1.2f; ++i) to += 1.5f * in;
+    }
+    m_sim->prefetch({to.x, 0.0f, to.y});
+    if (!m_sim->colliders->prefetch(to)) return Moved::Loading;
+    const auto spot = standingRoom(to);
+    if (!spot) return Moved::Nowhere;
+    put(*c, 0, *spot, c->state.yaw);
+    return Moved::Yes;
+}
+
+std::optional<glm::vec3> GameServer::standingRoom(glm::vec2 near) const {
+    const WorldGenerator& world = *m_sim->world;
+    std::vector<Solid> solids;
+    for (float r = 0.0f; r < 40.0f; r += 1.5f)
+        for (int i = 0; i < (r > 0.0f ? 16 : 1); ++i) {
+            const float a = static_cast<float>(i) * glm::pi<float>() / 8.0f;
+            const glm::vec2 at = near + r * glm::vec2(std::sin(a), std::cos(a));
+            const float ground = world.height(at);
+            if (ground < 0.8f || world.normal(at).y < 0.85f || world.lava(at)) continue;
+            solids.clear();
+            m_sim->colliders->gather(at, 1.0f, solids);
+            const bool blocked = std::ranges::any_of(solids, [&](const Solid& s) {
+                const glm::vec2 beside = glm::max(glm::abs(s.toLocal(at)) - glm::vec2(s.half.x, s.half.z), glm::vec2(0.0f));
+                return glm::length(beside) < 0.6f && s.top() > ground + 0.3f && s.bottom() < ground + 2.2f;
+            });
+            if (!blocked) return glm::vec3(at.x, ground + 0.2f, at.y);
+        }
+    return std::nullopt;
+}
+
+bool GameServer::refloatShip(uint16_t ship) {
+    std::scoped_lock lock(m_mutex);
+    const auto it = std::ranges::find(m_boats, ship, &BoatState::id);
+    if (it == m_boats.end()) return false;
+    refloat(static_cast<size_t>(it - m_boats.begin()));
+    return true;
+}
+std::vector<GameServer::Crewmate> GameServer::crewmates() const {
+    std::scoped_lock lock(m_mutex);
+    std::vector<Crewmate> list;
+    for (const auto& [address, c] : m_clients)
+        if (c.spawned) list.push_back({c.id, c.name, c.state});
+    std::ranges::sort(list, {}, &Crewmate::id);
+    return list;
+}
+std::shared_ptr<const WorldGenerator> GameServer::world() const {
+    std::scoped_lock lock(m_mutex);
+    return m_sim->world;
+}
+void GameServer::modifyConfig(const std::function<void(SessionConfig&, double)>& change) {
+    std::scoped_lock lock(m_mutex);
+    if (!m_pendingConfig) m_pendingConfig = m_config;
+    change(*m_pendingConfig, m_time);
+}
 void GameServer::fillCan(uint8_t id, uint8_t fields) {
     std::scoped_lock lock(m_mutex);
     for (auto& [address, c] : m_clients)
@@ -340,7 +459,7 @@ float GameServer::stepMilliseconds() const {
 }
 GameServer::Stats GameServer::takeStats() {
     std::scoped_lock lock(m_mutex);
-    Stats s{.steps = m_steps, .stepMs = m_stepMs, .slowestStepMs = std::exchange(m_slowestMs, 0.0f), .time = m_time, .hours = std::fmod(m_config.hoursAt(m_time), 24.0), .paused = m_pauseWhenEmpty && m_clients.empty(), .ships = m_boats.size(), .ship = m_boats.empty() ? std::string{} : m_boats.front().spec().id, .players = {}};
+    Stats s{.steps = m_steps, .stepMs = m_stepMs, .slowestStepMs = std::exchange(m_slowestMs, 0.0f), .time = m_time, .hours = std::fmod(m_config.hoursAt(m_time), 24.0), .paused = m_pauseWhenEmpty && m_clients.empty(), .ships = m_boats.size(), .ship = m_boats.empty() ? std::string{} : m_boats.front().spec().id, .players = {}, .weather = m_config.sea.weather.mode};
     for (const auto& [address, client] : m_clients) s.players.push_back(client.name);
     return s;
 }

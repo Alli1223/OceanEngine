@@ -9,6 +9,7 @@
 #include "engine/boats/types/RoyalClipperLayout.hpp"
 #include "engine/boats/Damage.hpp"
 #include <DedicatedServer.hpp>
+#include <HostTools.hpp>
 #include <Keeper.hpp>
 #include <SavedWorlds.hpp>
 #include <ShipDesigns.hpp>
@@ -3200,6 +3201,96 @@ void dedicated() {
     std::filesystem::remove(path);
     std::filesystem::create_directory(path);
     check(game::runDedicatedServer(options) == EXIT_FAILURE, "with a save it cannot read, it does not start");
+}
+
+// What the web page asks the server to do, with two players there.
+void hostTools() {
+    SessionConfig config;
+    config.clockPaused = true;
+    GameServer server(config);
+    if (!server.start(0)) return check(false, "server starts");
+    JobSystem jobs{2};
+    GameClient ada(jobs), bo(jobs);
+    ada.connect({0x7f000001, server.port()}, "Ada"), bo.connect({0x7f000001, server.port()}, "Bo");
+    const auto play = [&](float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.01f) ada.update(0.01f, {}), bo.update(0.01f, {}), nextStep();
+    };
+    for (int i = 0; i < 20 && server.crewmates().size() < 2; ++i) play(0.5f);
+    if (server.crewmates().size() != 2) return check(false, "both are aboard");
+    const auto tell = [&](const std::string& command) { // it may have to load something while they play on
+        game::HostAnswer answer;
+        std::atomic<bool> done{false};
+        std::thread other([&] { answer = game::carryOut(server, command), done = true; });
+        while (!done) play(0.02f);
+        other.join();
+        std::printf("  %s: %s\n", command.c_str(), answer.message.c_str());
+        return answer.ok;
+    };
+    const int a = ada.id(), b = bo.id();
+    const auto state = [&](int id) {
+        for (const GameServer::Crewmate& m : server.crewmates())
+            if (m.id == id) return m.state;
+        return PlayerState{};
+    };
+
+    check(tell("gold 500") && server.adventure().gold == 500, "gold");
+    check(tell("time 21.5") && std::abs(std::fmod(server.config().hoursAt(server.time()), 24.0) - 21.5) < 0.01, "the time of day");
+    check(tell("weather storm") && tell("sea wind=12 surf=0.5") && tell("traders 2") && tell("damage off"), "weather, sea and the rest");
+    play(1.0f);
+    check(ada.config().sea.weather.mode == WeatherMode::Storm && ada.config().sea.waves.windSpeed == 12.0f && ada.config().sea.surfScale == 0.5f && !ada.config().damage && server.config().traders == 2, "reach everybody");
+    check(!tell("hole 1 2") && tell("damage on") && (play(0.3f), tell("hole 1 2")) && openLeaks(server.boatsAt(server.time()).front()) == 1, "a hole, if ships can have one");
+    check(tell("refloat 1") && openLeaks((play(0.3f), server.boatsAt(server.time()).front())) == 0, "and as good as new");
+    check(tell("hire") && server.crew().hands.size() == 1 && tell("furniture") && tell(std::format("chest {} castaway-chest", a)), "a hand, furniture and a chest");
+
+    // To a village, to a beach, to each other and back
+    const auto world = server.world();
+    std::vector<Island> islands;
+    world->islandsInBox(glm::vec2(-4000.0f), glm::vec2(4000.0f), islands);
+    size_t tried = 0;
+    for (const bool village : {true, false}) {
+        size_t of = 0;
+        for (const Island& island : islands) {
+            if (island.village != village || of == 3) continue;
+            ++of, ++tried;
+            check(tell(std::format("teleport {} island {} {}", a, island.cellX, island.cellZ)), "to an island");
+            const glm::vec3 landed = state(a).position;
+            play(2.0f);
+            const PlayerState there = state(a), seen = ada.predicted();
+            check(there.boat == 0 && there.grounded && there.mode == PlayerMode::Walk && glm::length(there.position - landed) < 1.0f && there.position.y > 0.5f, "they stand there, on dry land");
+            check(seen.boat == 0 && glm::length(seen.position - there.position) < 0.5f, "and see it so themselves");
+        }
+    }
+    check(tried >= 4, "several islands");
+    check(tell(std::format("teleport {} player {}", b, a)), "to another player");
+    play(1.0f);
+    check(state(b).boat == 0 && glm::length(state(b).position - state(a).position) < 1.5f, "side by side");
+    check(tell(std::format("teleport {} ship", a)), "to their ship");
+    play(1.0f);
+    check(state(a).boat == 1 && ada.predicted().boat == 1 && state(a).grounded, "on her deck");
+    check(tell(std::format("teleport {} player {}", b, a)), "to somebody aboard");
+    play(1.0f);
+    check(state(b).boat == 1, "aboard as well");
+
+    server.modifyLand([&](Homesteads& lands, SimulationWorld&) { lands.restore({.lands = {{.cellX = 1, .cellZ = 1}}}); });
+    check(!tell("stock 7 7 raw 50") && tell("stock 1 1 raw 50") && tell("stock all goods 20") && server.homesteads().front().stocked(itemType("timber")) == 70, "goods for the yard");
+
+    const auto before = server.config();
+    const auto gold = server.adventure().gold;
+    for (const char* bad : {"", "gold", "gold -5", "gold 1e9", "gold 5 5", "time 25", "time nan", "day 0", "weather hail", "sea wind=99", "sea wind=nan", "sea wind", "sea wind=5 x=1", "teleport 1", "teleport 99 ship", "teleport 1 ship 999", "teleport 1 player 1", "teleport 1 island 29999 29999", "teleport 1 island 99999999 0", "stock all gold 5", "stock all timber 0", "chest 1 timber", "hole 999 1", "ship raft", "quit"})
+        check(!tell(bad), "refuses nonsense");
+    check(server.adventure().gold == gold && server.config().sea.waves.windSpeed == before.sea.waves.windSpeed && server.config().dayLengthMinutes == before.dayLengthMinutes, "which changes nothing");
+    check(tell("ship sloop") && (play(1.5f), server.boatsAt(server.time()).front().spec().id == "sloop"), "another ship");
+    check(server.crewmates().size() == 2 && ada.playing() && bo.playing(), "and nobody was lost on the way");
+
+    const TestFolder folder;
+    std::filesystem::create_directories(folder.path);
+    const auto path = (folder.path / "command").string();
+    const auto leave = [&](const char* text) { std::ofstream(path, std::ios::trunc) << text; };
+    leave("7 gold 100");
+    game::HostCommands commands(path);
+    check(!commands.look(server) && server.adventure().gold == gold, "what was asked of the server before is not done again");
+    leave("8 gold 100\n");
+    check(commands.look(server) && !commands.look(server) && server.adventure().gold == gold + 100 && commands.answerJson().starts_with("{\"id\":8,\"ok\":true"), "something new is done once");
 }
 
 // A dedicated server stands still while nobody is there.
@@ -11624,7 +11715,7 @@ void homesteadTrade() {
 int main(int argc, char** argv) {
     const std::pair<const char*, void (*)()> tests[] = {{"floating", floating}, {"sailing", sailing}, {"slamming", slamming}, {"weather", weather}, {"big_ship", bigShip}, {"barge", bargeAtSea}, {"junk", junkAtSea}, {"great_britain", greatBritainAtSea}, {"royal_clipper", royalClipperAtSea}, {"rooms", rooms}, {"rooms_barge", roomsOfBarge}, {"rooms_junk", roomsOfJunk}, {"rooms_great_britain", roomsOfGreatBritain}, {"rooms_royal_clipper", roomsOfRoyalClipper}, {"fleet", fleet}, {"rowboat", rowboat}, {"rowboat_aboard", rowboatAboard}, {"rowboat_tow", rowboatTow}, {"rowboat_davits", rowboatDavits}, {"rowboat_errands", rowboatErrands}, {"harbour_offices", harbourOffices}, {"harbour_trade", harbourTrade}, {"anchor", anchor}, {"piers", piers}, {"traders", traders}, {"shared_traders", sharedTraders}, {"houses", houses}, {"house_plans", housePlans}, {"dry_piers", dryPiers}, {"house_extension", houseExtension}, {"visits", visits}, {"items", looseItems}, {"treasure", treasure}, {"shared_items", sharedItems}, {"furnishing", furnishing}, {"furniture_shop", furnitureShop}, {"shared_furniture", sharedFurniture}, {"damage", damage}, {"shared_damage", sharedDamage}, {"trade", trade}, {"shared_trade", sharedTrade}, {"reputation", reputation}, {"festival", festival}, {"shared_festival", sharedFestival}, {"settlements", settlements}, {"villagers", villagers}, {"shared_talk", sharedTalk}, {"sounds", soundBank}, {"soundscape", soundscape}, {"mooring_sloop", mooringSloop}, {"mooring_galleon", mooringGalleon}, {"mooring_barge", mooringBarge}, {"mooring_junk", mooringJunk}, {"mooring_great_britain", mooringGreatBritain}, {"mooring_royal_clipper", mooringRoyalClipper}, {"grounding", grounding}, {"walking", walking},
                                                         {"rigging", rigging}, {"trim", trim}, {"bell", bell}, {"lookout", lookout}, {"shared_lookout", sharedLookout}, {"sea_chart", seaChart}, {"shared_chart", sharedChart}, {"boarding", boarding}, {"ashore", ashore}, {"restart", restart}, {"fresh_restart", freshRestart}, {"wide_world", wideWorld}, {"docked", docked}, {"config", config}, {"tie_up", tieUp},   {"session", session}, {"bad_network", badNetwork},
-                                                        {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"sail_orders", sailOrders}, {"pushing_off", [] { pushingOff("sloop"); }}, {"pushing_off_galleon", [] { pushingOff("galleon"); }}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
+                                                        {"town", town}, {"town_works", townWorks}, {"paths_and_quays", pathsAndQuays}, {"full_town", fullTown}, {"handshake", handshake}, {"hostile_input", hostileInput}, {"pause", pauseWhenEmpty}, {"host_tools", hostTools}, {"full_server", fullServer}, {"packet_sizes", packetSizes}, {"world_file", worldFile}, {"saved_world", savedWorld}, {"saved_tackle", savedTackle}, {"dedicated", dedicated}, {"saved_worlds", savedWorldsList}, {"any_world_1", [] { anyWorld(17); }}, {"any_world_2", [] { anyWorld(501'003); }}, {"preferences", preferences}, {"characters", characters}, {"looks", looks}, {"barber", barber}, {"gunnery", gunnery}, {"shared_guns", sharedGuns}, {"hand_weapons", handWeapons}, {"weapons_in_hand", weaponsInHand}, {"weapon_shop", weaponShop}, {"shared_weapons", sharedWeapons}, {"target_practice", targetPractice}, {"using", usingFurniture}, {"shared_use", sharedUse}, {"fishing", fishing}, {"fish_keeping", fishKeeping}, {"shared_fishing", sharedFishing}, {"finds_temperate", [] { findsGrow(1); }}, {"finds_tropical", [] { findsGrow(0); }}, {"finds_volcanic", [] { findsGrow(2); }}, {"finds_snowy", [] { findsGrow(3); }}, {"finds_cherry", [] { findsGrow(4); }}, {"far_islands", farIslands}, {"paper_village", paperVillage}, {"older_world", olderWorld}, {"gathering", gathering}, {"rock_pools", rockPools}, {"catching", catching}, {"shared_foraging", sharedForaging}, {"chosen_ship", chosenShip}, {"ship_designs", shipDesigns}, {"brought_ships", broughtShips}, {"designing", designing}, {"casting_off", castingOff}, {"big_harbours", bigHarbours}, {"harbour_fronts", harbourFronts}, {"quay_stairs", quayStairs}, {"pier_ladders", pierLadders}, {"sea_life", seaLife}, {"sunken_places", sunkenPlaces}, {"diving", diving}, {"salvage", salvage}, {"options", optionsInOnePlace}, {"crew_sloop", [] { crewSails("sloop", false); }}, {"crew_barge", [] { crewSails("barge", false); }}, {"crew_junk", [] { crewSails("junk", false); }}, {"crew_galleon", [] { crewSails("galleon", false); }}, {"crew_great_britain", [] { crewSails("great-britain", false); }}, {"crew_royal_clipper", [] { crewSails("royal-clipper", false); }}, {"crew_alone", [] { crewSails("sloop", true); }}, {"crew_stairs_barge", [] { crewStairs("barge", 600.0); }}, {"crew_stairs_junk", [] { crewStairs("junk"); }}, {"crew_stairs_galleon", [] { crewStairs("galleon"); }}, {"crew_stairs_great_britain", [] { crewStairs("great-britain"); }}, {"crew_stairs_royal_clipper", [] { crewStairs("royal-clipper"); }}, {"galleys", galleys}, {"crew_cabins", crewCabins}, {"ship_stores", shipStores}, {"stores_sloop", [] { crewStores("sloop"); }}, {"stores_barge", [] { crewStores("barge"); }}, {"stores_junk", [] { crewStores("junk"); }}, {"stores_galleon", [] { crewStores("galleon"); }}, {"stores_great_britain", [] { crewStores("great-britain"); }}, {"stores_royal_clipper", [] { crewStores("royal-clipper"); }}, {"sea_routes", seaRoutes}, {"ports_for_all", portsForAll}, {"crew_port_call", crewPortCall}, {"crew_port_sloop", [] { crewPort("sloop"); }}, {"crew_port_galleon", [] { crewPort("galleon"); }}, {"crew_port_barge", [] { crewPort("barge"); }}, {"crew_port_junk", [] { crewPort("junk"); }}, {"crew_port_great_britain", [] { crewPort("great-britain", true); }}, {"crew_port_royal_clipper", [] { crewPort("royal-clipper", true); }}, {"crew_dinner_great_britain", [] { crewDinner("great-britain", 5); }}, {"crew_dinner_royal_clipper", [] { crewDinner("royal-clipper", 5); }}, {"crew_dinner_galleon", [] { crewDinner("galleon", 4); }}, {"crew_dinner_barge", [] { crewDinner("barge", 3); }}, {"aboard_sloop", [] { crewAboard("sloop"); }}, {"aboard_barge", [] { crewAboard("barge"); }}, {"aboard_junk", [] { crewAboard("junk"); }}, {"aboard_galleon", [] { crewAboard("galleon"); }}, {"aboard_great_britain", [] { crewAboard("great-britain"); }}, {"aboard_royal_clipper", [] { crewAboard("royal-clipper"); }}, {"crew_galley", [] { crewGalley("galleon"); }}, {"crew_galley_barge", [] { crewGalley("barge"); }}, {"crew_galley_junk", [] { crewGalley("junk"); }}, {"crew_galley_great_britain", [] { crewGalley("great-britain"); }}, {"crew_galley_royal_clipper", [] { crewGalley("royal-clipper"); }}, {"crew_lookout", crewLookout}, {"crew_boards", crewBoards}, {"crew_carpenter", [] { crewCarpenter("galleon"); }}, {"crew_bailing", [] { crewCarpenter("sloop"); }}, {"crew_gunner", crewGunner}, {"crew_shore", crewShore}, {"crew_mate", crewMate}, {"crew_life", crewLife}, {"build_table", buildTable}, {"landscaping", landscaping}, {"homestead", homestead}, {"shared_homestead", sharedHomestead}, {"homestead_trade", homesteadTrade}, {"farming", farming}, {"wagon", wagon}, {"sail_orders", sailOrders}, {"pushing_off", [] { pushingOff("sloop"); }}, {"pushing_off_galleon", [] { pushingOff("galleon"); }}, {"crafting", crafting}, {"own_villagers", ownVillagers}, {"livestock", livestockOnTheIsland}, {"herd", herdOfOnesOwn}, {"pets", petsAtHeel}, {"music", music}, {"busking", busking}, {"gestures", gestures}, {"village_dance", villageDance}, {"village_houses", villageHouses}, {"main_building", mainBuilding}, {"harbour_plans", harbourPlansFit}};
     bool any = false;
     for (const auto& [name, test] : tests)
         if (argc < 2 || std::string(argv[1]) == name) {
