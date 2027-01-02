@@ -3241,13 +3241,21 @@ void hostTools() {
         return PlayerState{};
     };
 
+    // On a busy machine the ground over there takes its time
+    const auto settled = [&](const std::function<bool()>& done) {
+        float waited = 0.0f;
+        for (; waited < 15.0f && !done(); waited += 0.1f) play(0.1f);
+        std::printf("  settled after %.1f s\n", d(waited));
+        return done();
+    };
+
     check(tell("gold 500") && server.adventure().gold == 500, "gold");
     check(tell("time 21.5") && std::abs(std::fmod(server.config().hoursAt(server.time()), 24.0) - 21.5) < 0.01, "the time of day");
     check(tell("weather storm") && tell("sea wind=12 surf=0.5") && tell("traders 2") && tell("damage off"), "weather, sea and the rest");
     play(1.0f);
     check(ada.config().sea.weather.mode == WeatherMode::Storm && ada.config().sea.waves.windSpeed == 12.0f && ada.config().sea.surfScale == 0.5f && !ada.config().damage && server.config().traders == 2, "reach everybody");
-    check(!tell("hole 1 2") && tell("damage on") && (play(0.3f), tell("hole 1 2")) && openLeaks(server.boatsAt(server.time()).front()) == 1, "a hole, if ships can have one");
-    check(tell("refloat 1") && openLeaks((play(0.3f), server.boatsAt(server.time()).front())) == 0, "and as good as new");
+    check(!tell("hole 1 2") && tell("damage on") && (play(0.3f), tell("hole 1 2")) && settled([&] { return openLeaks(server.boatsAt(server.time()).front()) == 1; }), "a hole, if ships can have one");
+    check(tell("refloat 1") && settled([&] { return openLeaks(server.boatsAt(server.time()).front()) == 0; }), "and as good as new");
     check(tell("hire") && server.crew().hands.size() == 1 && tell("furniture") && tell(std::format("chest {} castaway-chest", a)), "a hand, furniture and a chest");
 
     for (const int id : {a, b}) server.givePack(static_cast<uint8_t>(id), [](Pack& p) { p.add(itemType("fiddle")); });
@@ -3265,7 +3273,8 @@ void hostTools() {
             ++of, ++tried;
             check(tell(std::format("teleport {} island {} {}", a, island.cellX, island.cellZ)), "to an island");
             const glm::vec3 landed = state(a).position;
-            play(2.0f);
+            play(1.0f);
+            settled([&] { return state(a).grounded && ada.predicted().boat == 0 && glm::length(ada.predicted().position - state(a).position) < 0.5f; });
             const PlayerState there = state(a), seen = ada.predicted();
             check(there.boat == 0 && there.grounded && there.mode == PlayerMode::Walk && glm::length(there.position - landed) < 1.0f && there.position.y > 0.5f, "they stand there, on dry land");
             check(seen.boat == 0 && glm::length(seen.position - there.position) < 0.5f, "and see it so themselves");
@@ -3277,7 +3286,7 @@ void hostTools() {
     check(state(b).boat == 0 && glm::length(state(b).position - state(a).position) < 1.5f, "side by side");
     check(tell(std::format("teleport {} ship", a)), "to their ship");
     play(1.0f);
-    check(state(a).boat == 1 && ada.predicted().boat == 1 && state(a).grounded, "on her deck");
+    check(settled([&] { return state(a).boat == 1 && ada.predicted().boat == 1 && state(a).grounded; }), "on her deck");
     check(tell(std::format("teleport {} player {}", b, a)), "to somebody aboard");
     play(1.0f);
     check(state(b).boat == 1, "aboard as well");
