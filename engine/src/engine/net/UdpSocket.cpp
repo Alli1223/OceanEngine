@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -49,6 +50,10 @@ Socket openSocket() {
     if (s != INVALID_SOCKET) ioctlsocket(s, FIONBIO, &nonBlocking);
     return s;
 }
+int pollSocket(Socket s, int ms) {
+    WSAPOLLFD p{.fd = s, .events = POLLRDNORM, .revents = 0};
+    return WSAPoll(&p, 1, ms);
+}
 // An earlier packet found nobody listening there (yet).
 bool isPassingError() { return WSAGetLastError() == WSAECONNRESET || WSAGetLastError() == WSAENETRESET; }
 #else
@@ -60,6 +65,10 @@ Socket openSocket() {
     const Socket s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     if (s >= 0) fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
     return s;
+}
+int pollSocket(Socket s, int ms) {
+    pollfd p{.fd = s, .events = POLLIN, .revents = 0};
+    return poll(&p, 1, ms);
 }
 // An earlier packet found nobody listening there (yet), or a signal came.
 bool isPassingError() { return errno == ECONNREFUSED || errno == EINTR; }
@@ -138,6 +147,11 @@ void UdpSocket::flushDelayed() {
         sendNow(d.to, d.data);
         return true;
     });
+}
+
+void UdpSocket::wait(std::chrono::milliseconds atMost) const {
+    if (m_socket < 0 || !m_delayed.empty()) return;
+    pollSocket(static_cast<Socket>(m_socket), static_cast<int>(atMost.count())); // waking early does no harm
 }
 
 std::optional<std::pair<NetAddress, std::span<const uint8_t>>> UdpSocket::receive() {

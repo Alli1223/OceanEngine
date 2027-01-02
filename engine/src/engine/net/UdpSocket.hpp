@@ -41,6 +41,8 @@ public:
     void send(const NetAddress& to, std::span<const uint8_t> data);
     // Next waiting packet; empty when there is none. The data is valid until the next call.
     std::optional<std::pair<NetAddress, std::span<const uint8_t>>> receive();
+    // Sleeps until a packet is there to receive, at most this long. Not while delayed packets wait to be sent.
+    void wait(std::chrono::milliseconds atMost) const;
 
 private:
     using Clock = std::chrono::steady_clock;

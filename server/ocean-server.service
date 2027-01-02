@@ -7,6 +7,8 @@ After=network-online.target
 [Service]
 # Options are in /etc/default/ocean-server
 EnvironmentFile=-/etc/default/ocean-server
+# What the status page asks for while the game goes on; written by ocean_control.py
+Environment=OCEAN_COMMAND_FILE=/run/ocean-control/command
 ExecStart=/usr/local/bin/fairwinds_server --status-file /run/ocean-server/status.json --save-file /var/lib/ocean-server/world.sav $OCEAN_SERVER_ARGS
 Restart=on-failure
 RestartSec=3
