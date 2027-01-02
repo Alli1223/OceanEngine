@@ -6,6 +6,8 @@
 #include "engine/combat/Weapons.hpp"
 #include "engine/fishing/Fishing.hpp"
 #include "engine/items/ItemType.hpp"
+#include "engine/items/Lantern.hpp"
+#include "engine/items/Music.hpp"
 #include "engine/items/Uses.hpp"
 #include "engine/physics/SeaSurface.hpp"
 #include "engine/world/WorldColliders.hpp"
@@ -215,7 +217,7 @@ void changeFrame(PlayerState& p, uint16_t id, std::span<const BoatState> boats) 
 
 void placeOnBoat(PlayerState& p, const BoatState& boat, size_t spawn) {
     const auto& spawns = boat.spec().spawns;
-    p = {};
+    p = {.pack = p.pack};
     p.boat = boat.id;
     p.position = spawns[spawn % spawns.size()];
     p.grounded = true;
@@ -249,7 +251,19 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
     p.yaw = in.yaw;
     if (p.carrying > itemTypes().size()) p.carrying = 0;
     p.tool = p.carrying || in.tool >= static_cast<uint8_t>(Tool::Count) ? Tool::Hands : static_cast<Tool>(in.tool);
+    if (!p.pack.anything && !p.lineOut) {
+        const auto rod = p.pack.find(Tool::Rod);
+        p.rod = rod ? static_cast<uint8_t>(p.pack.at(*rod)->kind + 1) : uint8_t{0};
+    }
     if (p.tool == Tool::Rod && !p.rod) p.tool = Tool::Hands;
+    uint8_t which = in.weapon; // the one they ask for, or another that they have
+    if (p.tool != Tool::Hands && p.tool != Tool::Rod && !p.pack.anything) {
+        auto slot = p.pack.find(p.tool, p.tool == Tool::Weapon || p.tool == Tool::Lantern || p.tool == Tool::Instrument ? which : kAnyKind);
+        if (!slot) slot = p.pack.find(p.tool);
+        if (!slot) p.tool = Tool::Hands;
+        else which = p.pack.at(*slot)->kind;
+    }
+    p.held = p.tool == Tool::Lantern && which < lanterns().size() ? which : p.tool == Tool::Instrument && which < instruments().size() ? which : uint8_t{0};
     p.acting = (in.buttons & buttons::Act) && p.station < 0 && p.mode == PlayerMode::Walk && (p.grounded || (p.tool != Tool::Shovel && !chops(p.tool)));
     p.fed = std::max(p.fed - dt, 0.0f);
     if (!p.use) {
@@ -257,7 +271,9 @@ void stepPlayer(PlayerState& p, const PlayerInput& in, const PlayerEnvironment& 
         else if (p.lineOut) p.charge = -1.0f;
         else if (p.charge >= 0.0f) p.charge = std::min(p.charge + dt / kChargeSeconds, 1.0f);
     }
-    stepWeapon(p, in, env.arsenal, dt);
+    PlayerInput armed = in;
+    armed.weapon = which;
+    stepWeapon(p, armed, env.arsenal, dt);
     if (in.frame != p.boat) { // the view was turned while this side already had the person elsewhere
         if (const BoatState* b = findBoat(env.boats, in.frame)) p.yaw += b->heading();
         if (const BoatState* b = findBoat(env.boats, p.boat)) p.yaw -= b->heading();

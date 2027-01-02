@@ -444,7 +444,7 @@ void GameClient::reconcile(const PlayerState& truth, uint32_t acknowledged) {
         if (m_pending.front().input.sequence == acknowledged) {
             expected = &m_pending.front().result;
             m_stats.roundTrip += (static_cast<float>(now() - m_pending.front().sentAt) - m_stats.roundTrip) * 0.05f;
-            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
+            if (expected->boat == truth.boat && expected->station == truth.station && expected->mode == truth.mode && expected->use == truth.use && expected->carrying == truth.carrying && expected->pack == truth.pack && expected->held == truth.held && expected->rod == truth.rod && expected->bobber == truth.bobber && expected->lineOut == truth.lineOut && std::abs(expected->fed - truth.fed) < 0.5f &&
                 expected->tool == truth.tool && expected->canful == truth.canful && expected->bucketFull == truth.bucketFull && expected->weapon == truth.weapon && expected->handling == truth.handling && expected->loaded == truth.loaded && expected->salvo == truth.salvo &&
                 glm::length(expected->position - truth.position) < 0.01f && glm::length(expected->velocity - truth.velocity) < 0.1f) {
                 if (truth.use) m_state.charge = truth.charge; // what is on the fire: only the server knows
@@ -634,6 +634,8 @@ std::array<uint8_t, kRodCount> GameClient::rack() const {
     if (!m_received.empty())
         for (const PlayerSnapshot& p : m_received.back().players)
             if (p.id != m_id) out.push_back(p.state.rod);
+    for (const ItemState& i : m_adventure.items) // and those that somebody has put down
+        if (i.spec().gear == Tool::Rod) out.push_back(static_cast<uint8_t>(i.spec().kind + 1));
     return rodsInRack(m_tackle, out);
 }
 std::optional<FishingLine> GameClient::line() const {

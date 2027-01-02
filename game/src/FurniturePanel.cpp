@@ -65,7 +65,7 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
         pieces.push_back({id, owned});
     }
     if (!shop && !free && pieces.empty() && m_search.empty()) {
-        draw.text({r.lo.x, r.lo.y + 30.0f}, "It is empty. Buy furniture from the seller in a village square, or put away something from the ship: take the hammer (4), pick it up and press X. Goods in your arms go into the hold with X as well.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
+        draw.text({r.lo.x, r.lo.y + 30.0f}, "It is empty. Buy furniture from the seller in a village square, or put away something from the ship: take the hammer, pick it up and press X. Goods in your arms go into the hold with X as well.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
         return order;
     }
     constexpr float kRow = 42.0f;
@@ -87,9 +87,9 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
         if (shop) {
             if (const Rect button = row.cutRight(112.0f).inset(4.0f); piece.price > 0 && smallButton(ui, "buy", button, std::format("Buy {}", piece.price), a.gold >= piece.price, true)) order = orderFor(Order::Buy, id);
             if (owned > 0 && furnitureReturn(id) > 0 && smallButton(ui, "sell", row.cutRight(112.0f).inset(4.0f), std::format("Sell {}", furnitureReturn(id)), true, true)) order = orderFor(Order::SellBack, id);
-        } else if (smallButton(ui, "take", row.cutRight(112.0f).inset(4.0f), "Take out", self.carrying == 0)) {
+        } else if (smallButton(ui, "take", row.cutRight(112.0f).inset(4.0f), "Take out", itemTypes()[id].packed() ? !self.pack.full() : self.carrying == 0)) {
             order = orderFor(Order::TakeOut, id);
-            m_view = View::Closed;
+            if (!itemTypes()[id].packed()) m_view = View::Closed; // that needs a place now
         }
     }
     if (!isOpen()) m_shown.reset();

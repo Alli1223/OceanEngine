@@ -32,13 +32,14 @@ std::optional<LandOrder> OfficePanel::draw(Ui& ui, const GameClient& client) {
     Rect r = panel(ui, Rect::around(0.5f * ui.screen() + glm::vec2(0.0f, 8.0f), glm::min(glm::vec2(900.0f, 620.0f), ui.screen() - glm::vec2(60.0f, 90.0f))), titled(land->pieces[0].spec().name), 41.0f);
     Rect head = r.cutTop(44.0f);
     goldTag(ui.canvas, {head.hi.x - 4.0f, head.centre().y}, client.adventure().gold, 25.0f, kInk);
-    constexpr std::array<const char*, 2> kPages{"Wagons", "This building"};
+    constexpr std::array<const char*, 3> kPages{"Wagons", "This building", "Tools and things"};
     tabs(ui, "pages", head, kPages, m_page);
     r.cutTop(8.0f);
     Rect foot = r.cutBottom(44.0f);
     r.cutBottom(8.0f);
     if (smallButton(ui, "close", foot.cutRight(120.0f).inset(0.0f, 3.0f), "Close")) m_open = false;
-    ui.canvas.text({foot.lo.x + 4.0f, foot.centre().y}, m_page == 0 ? "What is ordered here waits in front of the yard." : "Of one size, furniture stays where it is. For another it is put into the yard.", {.size = 17.5f, .color = kFaded});
+    ui.canvas.text({foot.lo.x + 4.0f, foot.centre().y}, m_page == 2 ? "What you buy goes into your bag (I). Used things fetch half of their price." : m_page == 0 ? "What is ordered here waits in front of the yard." : "Of one size, furniture stays where it is. For another it is put into the yard.", {.size = 17.5f, .color = kFaded});
+    if (m_page == 2) return gear.draw(ui, client, r, false), std::nullopt;
     return m_page == 0 ? wagons(ui, client, r) : building(ui, client, *land, r);
 }
 

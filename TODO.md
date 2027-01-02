@@ -71,3 +71,12 @@ Rules for all of it:
 - [x] Every home has a main room, a bedroom and a washroom
 - [x] Others see what somebody is building
 - [x] Rain waters the fields; a beached ship can be pushed off; debugging buttons that fill the yard
+
+## 9. Things to carry, and room for ships
+
+- [x] A belt with clear pictures, and a bag: everybody begins with a few tools
+- [x] Everything can be dropped, picked up and put into the store
+- [x] Offices buy and sell tools, lanterns, instruments, rods and weapons
+- [x] Six lanterns to hold out or put down
+- [x] While building a harbour: where ships can lie, how large they may be, and how many at once
+- [x] The band in the bandstand plays its instruments again

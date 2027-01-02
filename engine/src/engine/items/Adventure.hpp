@@ -80,6 +80,7 @@ enum class EventKind : uint8_t { MapInBottle, MapFromTrader, TreasureFound, Noth
                                 StoresLaidIn, StoresBought, StoresFull, StoresLow, AteStores, // the Provision << 8 and how many; likewise; the Provision; likewise, and kNoneLeft; what is left
                                 TownReady, TownGrew, // the TownStage
                                 MarketDay, RoundStood, ShipMended, PacketCame, StoryCame, StoryThanks, PlanFound, WorkStep, WorkDone, // gold; gold; the ship; how many; Settler::id twice; of buildables() three times
+                                BoughtGear, SoldGear, PackFull, HasRod, // the type of item; gold; the type; the type
                                 Count };
 struct AdventureEvent {
     uint16_t sequence = 0;
@@ -93,12 +94,13 @@ inline constexpr uint16_t kFirstOfItsKind = 0x100, kHeaviestYet = 0x200;
 inline constexpr uint16_t kIntoTheYard = 0x8000; // Harvested: the crop, how many crates << 8, and with it. WagonEmptied: how many things, and with it if not into the ship's store
 inline constexpr uint16_t kNoneLeft = 0x100; // StoresLow
 inline constexpr uint16_t kWasMeal = 0x200; // Ate, SharedMeal: the ItemType, not the kind of fish
+inline constexpr uint16_t kIntoTheRack = 0x100; // BoughtGear
 inline constexpr uint16_t kIsBobber = 0x100; // BoughtTackle: a BobberKind, not a RodKind
 // Furniture the crew owns that is not standing anywhere at the moment.
 struct Stored {
     uint8_t type = 0, count = 0;
 };
-inline constexpr size_t kMaxStored = kPieceCount + 40; // and merchandise (ItemType::goods())
+inline constexpr size_t kMaxStored = kPieceCount + 90; // and merchandise (ItemType::goods())
 struct AdventureState {
     double time = 0.0;
     uint32_t gold = 0;
@@ -167,7 +169,10 @@ enum class Order : uint8_t { Buy = 1, SellBack, TakeOut, PutAway, BuyGoods, Take
                              HoldFeast, BuildFreely, BuyRound, GrantStory, GiveToWork, // GrantStory: extra: Settler::id. GiveToWork: extra: the piece. BuyRound: at the board of one's own tavern. The others at the stock board: nothing; 1: everything is in the plans, 0: what the stage allows (homestead/Town.hpp)
                              SetSails,         // from the helm: how much canvas the crew is to carry, 0..kSailSteps (crew/Crew.hpp)
                              PushShip,         // off a beach, for a moment: again and again while they hold the key. extra: the ship
-                             ExtendHouse };    // the HousePlan (world/HousePlan.hpp); extra: the piece
+                             ExtendHouse,      // the HousePlan (world/HousePlan.hpp); extra: the piece
+                             PackMove, PackDrop, PackStow, // a place in one's pack (Pack.hpp); extra: where to; the others: the type of item that is there
+                             BuyGear, SellGear }; // in an office, or the basics at a merchant's: the type; a place in the pack, and extra as above
+enum class GearShop : uint8_t { None, Basics, Everything };
  // assignment(...), which hand
 inline constexpr uint8_t kAllOfThem = 0x80;
 constexpr uint16_t orderFor(Order what, uint8_t type) { return static_cast<uint16_t>(static_cast<uint16_t>(what) << 8 | type); }
@@ -324,6 +329,8 @@ public:
         bool treasure = false;
     };
     std::vector<Luck> takeLuck() { return std::exchange(m_luck, {}); }
+    // Buying, selling, dropping and moving what is in their pack (AdventurePack.cpp)
+    void handleGear(uint8_t id, PlayerState& player, Order what, uint8_t which, uint16_t extra, GearShop shop, std::span<const BoatState> boats, const SimulationWorld& sim);
     void announce(EventKind kind, uint16_t value = 0, uint8_t player = 0) { tell(kind, player, value); }
     // She has gone down: her cargo floats up, her furniture is saved.
     void shipLost(const BoatState& boat, const SimulationWorld& sim);
@@ -362,13 +369,16 @@ private:
     void sendForMap(uint8_t tier, uint8_t player, glm::vec2 from, bool here, uint16_t opened);
     void runErrands(SimulationWorld& sim);
     glm::vec3 arms(const PlayerState& player) const;
+    bool pocket(uint8_t id, PlayerState& player, uint8_t type); // false: they have been told why not
+    ItemState* layDown(const PlayerState& player, uint8_t type, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void ownWeapon(uint8_t weapon);
     uint16_t newId();
     void obey(uint8_t id, PlayerState& player, const PlayerInput& input, std::span<const BoatState> boats, const SimulationWorld& sim);
     bool place(uint8_t id, PlayerState& player, uint8_t turn, std::span<const BoatState> boats);
     bool takeUp(uint8_t id, PlayerState& player, uint16_t fitting, std::span<const BoatState> boats);
     void trade(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     ItemState* handOver(uint8_t id, PlayerState& player, uint8_t type, uint16_t worth, const Townsperson& from);
-    void arms(uint8_t id, const PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
+    void arms(uint8_t id, PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     void shipyard(uint8_t id, const PlayerState& player, Order what, uint8_t which, std::span<const BoatState> boats, const SimulationWorld& sim);
     void callOut(uint8_t id, const PlayerState& player, std::span<const BoatState> boats, const SimulationWorld& sim);
     void press(const Island& island, uint8_t type, int count);

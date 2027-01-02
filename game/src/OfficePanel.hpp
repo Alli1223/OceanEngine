@@ -1,5 +1,6 @@
 #pragma once
 
+#include "PackPanel.hpp"
 #include "Widgets.hpp"
 
 #include <engine/multiplayer/GameClient.hpp>
@@ -11,7 +12,7 @@ namespace game {
 
 struct LandOrder;
 
-// The book in the main building of one's island: wagons to order, and the building itself, to be made larger or
+// The book in the main building of one's island: wagons to order, tools and the like to buy and sell, and the building itself, to be made larger or
 // given another style.
 class OfficePanel {
 public:
@@ -19,6 +20,7 @@ public:
     void close() { m_open = false; }
     bool isOpen() const { return m_open; }
     std::optional<LandOrder> draw(Ui& ui, const ocean::GameClient& client);
+    GearCounter gear; // a page of it
 
 private:
     std::optional<LandOrder> wagons(Ui& ui, const ocean::GameClient& client, Rect r);

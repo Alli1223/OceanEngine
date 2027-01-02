@@ -1,6 +1,7 @@
 #include "engine/items/Music.hpp"
 
 #include "engine/items/ItemType.hpp"
+#include "engine/player/Player.hpp"
 
 #include <glm/geometric.hpp>
 
@@ -35,6 +36,7 @@ int instrumentOf(uint8_t carrying) {
     const InstrumentType* i = itemTypes()[carrying - 1u].instrument;
     return i ? static_cast<int>(i - instruments().data()) : -1;
 }
+int instrumentOf(const PlayerState& p) { return p.tool == Tool::Instrument && p.held < instruments().size() ? p.held : instrumentOf(p.carrying); }
 
 std::span<const EmoteType> emotes() {
     static constexpr std::array<EmoteType, 10> all{{

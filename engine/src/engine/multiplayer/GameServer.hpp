@@ -49,7 +49,7 @@ public:
     std::vector<BoatState> boatsAt(double time) const; // recent past
     void modifyBoats(const std::function<void(std::vector<BoatState>&)>& change); // tests and tools
     void movePlayer(uint8_t id, glm::vec3 position, std::optional<uint16_t> boat = {}); // where they are aboard (of that ship, or the one they are on), or on land; tests and tools
-    // For whoever runs the server: a player somewhere else. What they carry stays behind.
+    // For whoever runs the server: a player somewhere else. What is in their arms stays behind, their pack comes along.
     enum class Moved : uint8_t { Yes, Loading, Nobody, Nowhere }; // Loading: ask again in a moment
     Moved board(uint8_t id, uint16_t ship = 0); // 0: their own, or else the first
     Moved join(uint8_t id, uint8_t other);      // to where another player is
@@ -65,6 +65,7 @@ public:
     void modifyConfig(const std::function<void(SessionConfig&, double time)>& change); // like setConfig()
     void fillCan(uint8_t id, uint8_t fields); // tests and tools
     void giveRod(uint8_t id, RodKind rod); // tests and tools
+    void givePack(uint8_t id, const std::function<void(Pack&)>& change); // likewise
     void moorAtPier(); // the first ship, at the nearest village
     void modifyAdventure(const std::function<void(Adventure&, const std::vector<BoatState>&, SimulationWorld&)>& change); // tests and tools
     AdventureState adventure() const;
@@ -99,6 +100,7 @@ private:
         uint64_t session = 0;
         uint8_t id = 0;
         std::string name;
+        bool ownsName = true; // nobody else here had it first: what they have with them is kept under it
         PlayerState state;
         Appearance look;
         std::vector<PlayerInput> queue; // in order, not yet applied
@@ -125,6 +127,8 @@ private:
         std::map<uint8_t, std::pair<uint32_t, int>> settlers; // and everybody who lives there
         std::map<WorldEdits::TileKey, std::pair<uint32_t, int>> dug;     // and each tile of the ground
     };
+    std::vector<std::pair<std::string, Pack>> m_packs; // of those who have left, by name
+    void keepPack(const Client& client, std::vector<std::pair<std::string, Pack>>& packs) const;
 
     void run(std::stop_token stop);
     Client* playing(uint8_t id); // null: not there, or not aboard yet

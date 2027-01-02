@@ -95,7 +95,7 @@ std::vector<Buildable> handmade() {
          .build = just(K::StockBoard, 1.6f), .fixed = true},
 
         // --- Harbour
-        {.id = "pier", .name = "pier section", .about = "Four metres. Eight or more, the last six over deep water, make a berth for ships.", .group = G::Harbour, .footing = F::Deck, .half = {kPierHalf, 0.5f * kPierSection}, .height = 0.4f,
+        {.id = "pier", .name = "pier section", .about = "Four metres. Four in a row over two metres of water make a berth for a sloop, six over five metres one for a galleon.", .group = G::Harbour, .footing = F::Deck, .half = {kPierHalf, 0.5f * kPierSection}, .height = 0.4f,
          .cost = {{"timber", 1}},
          .build = [](LayoutContext& ctx, const Site& s) {
              ctx.place(K::Dock, s.position, s.yaw), ctx.clear(flat(s.position), kPierHalf + 3.5f);

@@ -1,4 +1,7 @@
+#include "engine/items/Lantern.hpp"
 #include "engine/items/Music.hpp"
+#include "engine/combat/Weapons.hpp"
+#include "engine/fishing/Tackle.hpp"
 #include "engine/items/Pet.hpp"
 #include "engine/items/ItemType.hpp"
 
@@ -84,7 +87,7 @@ const std::vector<ItemType>& itemTypes() {
     };
     for (const auto& [id, pet] : petTypes())
         list.push_back({.id = id, .name = std::string("a ") + propDef(pet.stands).name, .mesh = pet.sits, .radius = pet.dog ? 0.20f : 0.14f, .height = pet.dog ? 0.55f : 0.36f, .grip = 0.95f, .draught = pet.dog ? 0.30f : 0.17f, .carrySpeed = pet.dog ? 0.85f : 0.97f, .throwSpeed = 0.0f, .pet = &pet});
-    for (const InstrumentType& i : instruments()) list.push_back({.id = std::string(i.id), .name = std::string(i.name), .mesh = i.mesh, .radius = 0.18f, .height = 0.20f, .grip = 0.5f, .draught = 0.06f, .carrySpeed = 0.97f, .throwSpeed = 3.0f, .instrument = &i});
+    for (const InstrumentType& i : instruments()) list.push_back({.id = std::string(i.id), .name = std::string(i.name), .mesh = i.mesh, .radius = 0.18f, .height = 0.20f, .grip = 0.5f, .draught = 0.06f, .carrySpeed = 0.97f, .throwSpeed = 3.0f, .instrument = &i, .gear = Tool::Instrument, .kind = static_cast<uint8_t>(&i - instruments().data()), .cost = i.price, .market = true, .about = std::string(i.about)});
     for (size_t i = 0; i < kPieceCount; ++i) {
         const FurniturePiece& p = kPieces[i];
         const glm::vec3 e = furnitureExtent(p.kind, p.variant);
@@ -98,6 +101,39 @@ const std::vector<ItemType>& itemTypes() {
         const float kg = middlingWeight(kind), length = fishLength(kind, kg);
         list.push_back({.id = f.id, .name = f.name, .mesh = fishMesh(kind, Doneness::Raw), .radius = std::clamp(0.38f * length, 0.10f, 0.55f), .height = std::clamp(0.20f * length, 0.06f, 0.30f),
                         .grip = 0.22f, .draught = 0.05f, .carrySpeed = 1.0f - 0.38f * std::min(std::sqrt(kg / 100.0f), 1.0f), .throwSpeed = 6.0f - 2.5f * std::min(std::sqrt(kg / 100.0f), 1.0f), .fish = static_cast<int>(i)}); // slippery
+    }
+    // For the pack. What the crew needs to keep her afloat is cheap
+    struct ToolRow {
+        const char *id, *name, *about;
+        Tool gear;
+        PropKind mesh;
+        uint16_t cost;
+        float radius, height;
+    };
+    for (const ToolRow& t : std::initializer_list<ToolRow>{
+             {"shovel", "a shovel", "To dig where the cross is.", Tool::Shovel, PropKind::Shovel, 8, 0.30f, 0.12f},
+             {"map-case", "a map case", "Keeps the treasure maps that the crew has found.", Tool::Map, PropKind::MapScroll, 6, 0.22f, 0.08f},
+             {"hammer", "a hammer", "Nails planks over holes, and moves furniture.", Tool::Hammer, PropKind::Hammer, 8, 0.18f, 0.08f},
+             {"bucket", "a bucket", "To bail her out.", Tool::Bucket, PropKind::Bucket, 6, 0.17f, 0.30f},
+             {"spyglass", "a spyglass", "Brings far shores near.", Tool::Spyglass, PropKind::Spyglass, 40, 0.18f, 0.08f},
+             {"insect-net", "a net", "For butterflies, and whatever else is quick.", Tool::Net, PropKind::BugNet, 18, 0.30f, 0.14f},
+             {"axe", "an axe", "Trees become timber.", Tool::Axe, PropKind::Axe, 25, 0.28f, 0.10f},
+             {"pickaxe", "a pickaxe", "Rocks become stone and iron.", Tool::Pickaxe, PropKind::Pickaxe, 30, 0.30f, 0.12f},
+             {"watering-can", "a watering can", "For the fields of an island of your own.", Tool::WateringCan, PropKind::WateringCan, 15, 0.18f, 0.28f},
+         }) list.push_back({.id = t.id, .name = t.name, .mesh = t.mesh, .radius = t.radius, .height = t.height, .grip = 0.75f, .draught = 0.05f, .throwSpeed = 3.0f, .gear = t.gear, .cost = t.cost, .market = true, .about = t.about});
+    for (size_t i = 0; i < lanterns().size(); ++i) {
+        const LanternType& l = lanterns()[i];
+        list.push_back({.id = std::string(l.id), .name = std::string(l.name), .mesh = l.mesh, .radius = 0.14f, .height = l.hangs, .grip = 0.75f, .draught = 0.10f, .throwSpeed = 3.0f, .gear = Tool::Lantern, .kind = static_cast<uint8_t>(i), .cost = l.price, .market = l.market, .about = std::string(l.about), .lantern = &l});
+    }
+    for (size_t i = 0; i < weapons().size(); ++i) {
+        const WeaponType& w = weapons()[i];
+        std::string name = w.name;
+        name[0] = static_cast<char>(std::tolower(static_cast<unsigned char>(name[0])));
+        list.push_back({.id = "weapon-" + w.id, .name = "a " + name, .mesh = w.mesh, .radius = 0.30f, .height = 0.10f, .grip = 0.75f, .draught = 0.05f, .throwSpeed = 3.0f, .gear = Tool::Weapon, .kind = static_cast<uint8_t>(i), .cost = w.price, .about = w.words});
+    }
+    for (size_t i = 0; i < kRodCount; ++i) {
+        const RodType& r = rodType(static_cast<RodKind>(i));
+        list.push_back({.id = std::string("rod-") + r.id, .name = r.name, .mesh = rodMesh(static_cast<RodKind>(i)), .radius = 0.40f, .height = 0.10f, .grip = 0.75f, .draught = 0.05f, .throwSpeed = 3.0f, .gear = Tool::Rod, .kind = static_cast<uint8_t>(i), .cost = r.price, .about = r.remark});
     }
     OCEAN_ASSERT(list.size() < 255, "PlayerState::carrying is a byte");
     std::vector<std::string_view> ids;
@@ -122,6 +158,12 @@ uint8_t fishItem(FishKind kind) {
     static const uint8_t first = itemType(fishType(FishKind{}).id);
     return static_cast<uint8_t>(first + static_cast<uint8_t>(kind));
 }
+uint8_t gearItem(Tool gear, uint8_t kind) {
+    const auto it = std::ranges::find_if(itemTypes(), [&](const ItemType& t) { return t.gear == gear && t.kind == kind; });
+    OCEAN_ASSERT(it != itemTypes().end(), "every tool is an item");
+    return static_cast<uint8_t>(it - itemTypes().begin());
+}
+uint16_t gearReturn(uint8_t type) { return type < itemTypes().size() && itemTypes()[type].packed() ? static_cast<uint16_t>(itemTypes()[type].cost / 2) : uint16_t{0}; }
 std::string itemName(uint8_t type, uint16_t worth) {
     const ItemType& t = itemTypes()[type];
     return t.isFish() ? fishName(t.fishKind(), worth) : t.pet && worth ? petName(worth) : t.name;

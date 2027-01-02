@@ -47,8 +47,8 @@ struct Draft {
 };
 
 HarbourPlan jetty() {
-    Draft d{{.id = "jetty", .name = "fishing jetty", .about = "Ready made. For rowing boats: a short pier, and racks for nets and fish.", .basins = {{{-6.0f, 10.0f}, {6.0f, 26.0f}, -2.2f}}}};
-    const float end = d.out(0.0f, 0.0f, 5);
+    Draft d{{.id = "jetty", .name = "fishing jetty", .about = "Ready made. A short pier for two sloops and the rowing boats, with racks for nets and fish.", .basins = {{{-8.0f, 9.0f}, {8.0f, 36.0f}, -2.8f}}, .berths = 2}};
+    const float end = d.out(0.0f, 0.0f, 7);
     d.lamps(0.0f, 4.0f, end - 1.0f);
     d.beach();
     return d.plan;
@@ -84,14 +84,14 @@ HarbourPlan twinPiers() {
     return d.plan;
 }
 HarbourPlan grandHarbour() {
-    Draft d{{.id = "grand", .name = "grand harbour", .about = "Ready made. Three great piers behind a quay with a light at either end: six ships, however large.", .basins = {{{-42.0f, 23.0f}, {42.0f, 84.0f}}}, .berths = 6}};
-    const float end = d.out(0.0f, 0.0f, 5), edge = d.across(end, 7, 7);
-    for (const float x : {-24.0f, 0.0f, 24.0f}) {
-        const float tip = d.out(x, edge, 8);
+    Draft d{{.id = "grand", .name = "grand harbour", .about = "Ready made. Three great piers behind a quay with a light at either end: room for six ships, two of them as long as the Great Britain.", .basins = {{{-46.0f, 23.0f}, {46.0f, 104.0f}}}, .berths = 6}};
+    const float end = d.out(0.0f, 0.0f, 5), edge = d.across(end, 8, 8);
+    for (const float x : {-28.0f, 0.0f, 28.0f}) {
+        const float tip = d.out(x, edge, 12);
         d.lamps(x, edge + 8.0f, tip);
         d.add("crane", x + 0.6f, edge + 16.8f, kQuarter);
     }
-    for (const float x : {-28.5f, 28.5f}) d.add("beacon", x, end + kPierHalf);
+    for (const float x : {-32.5f, 32.5f}) d.add("beacon", x, end + kPierHalf);
     d.lamps(0.0f, 8.0f, 16.0f, 8.0f), d.beach();
     for (const float x : {-9.0f, 9.0f}) d.add("cargo", x, -5.0f, 0.03f * x), d.add("lamp-post", 1.35f * x, end + 0.2f, glm::pi<float>());
     d.add("anchors", 5.5f, -7.0f, 0.5f);
@@ -166,6 +166,11 @@ float seabed(const HarbourPlan& plan, glm::vec2 local, float now) { // how deep 
         next = std::min(next, now + w * (std::min(b.height, now) - now));
     }
     return next;
+}
+float dugOut(const HarbourPlan& plan, const Site& s, glm::vec2 p, float now) {
+    const glm::vec2 d = p - glm::vec2(s.position.x, s.position.z);
+    const float c = std::cos(s.yaw), n = std::sin(s.yaw);
+    return seabed(plan, {c * d.x - n * d.y, n * d.x + c * d.y}, now);
 }
 std::vector<std::array<int, 3>> basinPoints(const Homestead& h, const WorldGenerator& world, const HarbourPlan& plan, const Site& s) {
     std::vector<std::array<int, 3>> points;

@@ -38,6 +38,7 @@ struct InstrumentType {
 };
 std::span<const InstrumentType> instruments();
 int instrumentOf(uint8_t carrying); // PlayerState::carrying -> index into instruments(), or -1
+int instrumentOf(const PlayerState& player); // out of their pack, or in their arms; or -1
 
 struct EmoteType {
     std::string_view name; // "Wave"

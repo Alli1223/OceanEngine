@@ -461,7 +461,7 @@ std::optional<uint16_t> BookPanel::draw(Ui& ui, const GameClient& client) {
         for (size_t k = 0; k < kFindKindCount; ++k)
             if (box.basket[k]) have.push_back(static_cast<FindKind>(k));
         say("The whole crew shares it. Merchants buy what is in it.");
-        if (have.empty()) draw.text({r.lo.x, r.lo.y + 26.0f}, "It is empty. Go ashore and look around in the woods, in meadows and on beaches, and press F to gather what you find. A net (9) is for what gets away.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
+        if (have.empty()) draw.text({r.lo.x, r.lo.y + 26.0f}, "It is empty. Go ashore and look around in the woods, in meadows and on beaches, and press F to gather what you find. A net is for what gets away.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
         const Scrolled list(ui, "basket", r, kRow * static_cast<float>(have.size()));
         Rect rows = list.rows;
         for (const FindKind kind : have) {
