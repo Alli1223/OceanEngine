@@ -69,6 +69,11 @@ Lines anybody(T topic, uint8_t about) {
     case T::Tired: return {"I can't keep my eyes open. Good night, captain.", "*yawn* I'm off to bed.", "Not another step. I need some sleep."};
     case T::Starving: return {"No food, no work. I'll be in my bunk.", "I'm too hungry to lift a finger, captain.", "Call me when there's something to eat."};
     case T::Docked: return {"Made fast, captain. Mind the gap.", "Alongside and all lines fast!", "Here's your pier, captain."};
+    case T::Sails:
+        if (about == 0) return {"Aye, all sails in!", "Furling everything, captain!"};
+        if (about >= kSailSteps) return {"Aye, all the canvas she's got!", "Full sail it is, captain!"};
+        if (about == 1) return {"Aye, just a scrap of sail."};
+        return {about == 2 ? "Half sail, aye!" : "Aye, nearly all of it, captain."};
     case T::NoWay: return {"There's no way through to that mark for us, captain."};
     case T::PierTooSmall: return {"That pier is too small for a ship like her. We'll anchor here, captain."};
     case T::HarbourFull: return {"There's no free berth for us. We'll anchor off the harbour."};

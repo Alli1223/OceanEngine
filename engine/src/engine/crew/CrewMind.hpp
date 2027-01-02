@@ -263,6 +263,7 @@ private:
     bool warp(const BoatState& boat, const Around& around, float dt); // true: she is being warped
     bool findBerth(const BoatState& boat, const Around& around);
     void watchTheWay(const BoatState& boat, const Around& around, float dt);
+    Hand* sailHand();
     bool onDuty(CrewTask task) const; // is anybody seeing to that?
 
     JobSystem& m_jobs;
@@ -277,6 +278,7 @@ private:
     std::optional<std::pair<CourseMark, double>> m_layover; // she has just put in: that mark has time until then
     std::optional<CourseMark> m_refused; // a mark there is no way to
     float m_canvas = 0.0f;              // how much sail she is to carry
+    std::optional<uint8_t> m_sailOrder; // the captain wants this much of it, in kSailSteps, until somebody else navigates
     bool m_held = true;                 // by her anchor or her lines
     bool m_helmTaken = false;           // by a player
     bool m_atRopes = false;             // likewise

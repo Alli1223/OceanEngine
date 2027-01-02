@@ -313,6 +313,14 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         torque += up * (model.inertia.y * std::clamp(2.5f * (std::clamp(0.5f * off, -0.14f, 0.14f) - turning), -0.5f, 0.5f));
     }
 
+    // --- Pushed off a beach ------------------------------------------------------------------------
+    if (env.shove) {
+        const glm::vec2 way = env.shove->way, v{boat.velocity.x, boat.velocity.z};
+        const float pace = glm::dot(v, way), pull = std::clamp(3.0f * (env.shove->speed - pace), -7.0f, 2.2f); // held back with all they have where she would slide
+        const glm::vec2 aside = v - way * pace, steady = way * pull - aside * std::min(3.0f, 4.0f / std::max(glm::length(aside), 1e-3f));
+        push(com, model.mass * glm::vec3(steady.x, 0.0f, steady.y));
+    }
+
     // --- Mooring lines ---------------------------------------------------------------------------
     for (size_t i = 0; i < type.cleats.size(); ++i) {
         MooringLine& line = boat.lines[i];
@@ -351,6 +359,7 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
         if (closing > boat.blow.speed) boat.blow = {local, closing};
     };
     bool grounded = false;
+    const bool lifted = env.shove && glm::dot(glm::vec2(boat.velocity.x, boat.velocity.z), env.shove->way) < env.shove->speed; // they let her down again when she runs away from them
     if (shallowest > boat.position.y + model.keelPoints[0].y - 3.0f || shallowest > -4.0f)
         for (const glm::vec3& k : model.keelPoints) {
             const glm::vec3 p = boat.toWorld(k);
@@ -360,7 +369,7 @@ void stepBoat(BoatState& boat, const BoatEnvironment& env, float dt) {
             // What counts is how fast she runs up the slope, not that a swell sets her down on it.
             if (const float slope = glm::length(glm::vec2(n.x, n.z)); slope > 0.03f) struck(k, -glm::dot(pointVelocity(p), glm::vec3(n.x, 0.0f, n.z)) / slope);
             grounded = true;
-            contact(p, n, bed - p.y, seaward ? 0.07f : 0.5f);
+            contact(p, n, bed - p.y, seaward || lifted ? 0.07f : 0.5f);
         }
     for (const Solid& solid : env.solids)
         for (const glm::vec3& k : model.sidePoints) {

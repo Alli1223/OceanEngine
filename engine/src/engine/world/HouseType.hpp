@@ -47,6 +47,16 @@ struct HouseStairs { // up to the next storey, along X
     int risers = 10;
 };
 
+// A wall between two rooms, up to the ceiling or into the roof. Its doorways have a curtain, drawn aside.
+struct InnerWall {
+    static constexpr float kHalf = 0.05f, kDoor = 0.92f, kHead = 2.04f; // half its thickness; a doorway's width and height
+    bool alongX = false; // or along Z
+    float at = 0.0f;     // where it stands: the other one of x and z
+    float from = 0.0f, to = 0.0f;
+    std::vector<float> doorways; // the middle of each, along it
+    int storey = 0;
+};
+
 struct HouseRoof {
     RoofShape shape = RoofShape::GableX;
     RoofCover cover = RoofCover::Shingles;
@@ -76,18 +86,25 @@ struct HouseType {
     bool shutters = false, flowerBoxes = false, ivy = false, bunting = false, awning = false;
     // Ornaments, all of them out of reach
     std::vector<float> dormers; // along the front of a GableX roof
-    float balcony = 0.0f;       // depth of one in front of the upper storey
+    float balcony = 0.0f, balconyAt = 0.0f; // depth of one in front of the upper storey, and its middle
     float sails = 0.0f;         // length of a windmill's sails
     bool cupola = false, weathervane = false, hoist = false;
     HouseSign sign = HouseSign::None;
     std::vector<HouseOpening> openings;
-    std::optional<HouseStairs> stairs;
+    std::optional<HouseStairs> stairs; // from every storey to the next, one flight above the other
+    std::vector<InnerWall> walls;
     std::vector<Furnishing> furniture;
 
     // --- For writing down a house
     void addDoor(Side side, float at, float width = 1.05f) { openings.push_back({side, at, width, 0.0f, 2.05f, 0, true}); }
     void addWindow(Side side, float at, float width = 0.95f, float sill = 1.0f, float height = 0.95f, int level = 0) { openings.push_back({side, at, width, sill, height, level, false}); }
     void put(Furniture kind, float x, float z, float yaw = 0.0f, int variant = 0, int level = 0);
+    void addWall(bool alongX, float at, float from, float to, std::vector<float> doorways = {}, int level = 0) { walls.push_back({alongX, at, from, to, std::move(doorways), level}); }
+    // A bedroom at the back and a washroom at the front, side by side with the main room at that end: walls, doorways, lamps and
+    // what has to be in them. wide: metres of them inside, 2.1 or more for a Bed, 1.7 for a Bunk.
+    void addRooms(Side end, float wide, Furniture bed = Furniture::Bed, int variant = 0);
+    // The same above the stairs, which come up at the back on the left: a bedroom to the right of that x, a washroom at the front on the left
+    void addRoomsUpstairs(float x, Furniture bed = Furniture::Bed, int variant = 0);
     // With its back to a wall. `along` as for openings.
     void against(Side side, float along, Furniture kind, int variant = 0, int level = 0);
 
@@ -102,7 +119,7 @@ struct HouseType {
 };
 
 const std::vector<HouseType>& houseTypes();
-const HouseType* houseType(PropKind outside); // null if the prop is not a house
+const HouseType* houseType(PropKind outside); // null if the prop is not a house; also those people have added to (HousePlan.hpp)
 
 // Collision boxes in house space: walls with their doorways open, floors, stairs and furniture.
 std::vector<Solid> houseSolids(const HouseType& house);

@@ -179,6 +179,14 @@ std::vector<Solid> quayStairSolids() { // down along the wall into the water (me
     }
     return all;
 }
+std::vector<Solid> pierStepSolids() { // meshPierSteps
+    std::vector<Solid> all;
+    for (int i = 0; i < kPierSteps; ++i) {
+        const float top = -kPierStepRise * static_cast<float>(i + 1);
+        all.push_back({{0.0f, 0.5f * (top - 3.0f), -kPierStepRun * (static_cast<float>(i) + 0.5f)}, {1.12f, 0.5f * (top + 3.0f), 0.5f * kPierStepRun}});
+    }
+    return all;
+}
 std::vector<Solid> quayBlockSteps() { // meshQuayBlock
     std::vector<Solid> all;
     constexpr float kRun = 4.0f / kQuayBlockSteps;
@@ -294,7 +302,7 @@ struct WorldColliders::Shared {
                 const auto kind = static_cast<PropKind>(k);
                 if (scatter.instances[k].empty()) continue;
                 const HouseType* house = houseType(kind);
-                const std::vector<Solid> shapes = house ? houseSolids(*house) : penType(kind) ? penType(kind)->walls : kind == PropKind::Bandstand ? bandstandSolids() : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind == PropKind::StoneQuaySteps || kind == PropKind::WoodenQuaySteps ? quayBlockSteps() : kind == PropKind::Wreck ? std::vector<Solid>(wreckSolids().begin(), wreckSolids().end()) : kind == PropKind::SeaCave ? std::vector<Solid>(caveSolids().begin(), caveSolids().end()) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
+                const std::vector<Solid> shapes = house ? houseSolids(*house) : penType(kind) ? penType(kind)->walls : kind == PropKind::Bandstand ? bandstandSolids() : kind == PropKind::PaddyYoung || kind == PropKind::PaddyLush ? paddySolids() : kind == PropKind::ArchedBridge ? bridgeSolids() : kind == PropKind::QuayStairs ? quayStairSolids() : kind == PropKind::PierSteps ? pierStepSolids() : kind == PropKind::StoneQuaySteps || kind == PropKind::WoodenQuaySteps ? quayBlockSteps() : kind == PropKind::Wreck ? std::vector<Solid>(wreckSolids().begin(), wreckSolids().end()) : kind == PropKind::SeaCave ? std::vector<Solid>(caveSolids().begin(), caveSolids().end()) : kind >= PropKind::PoolLarge && kind <= PropKind::PoolSmall ? poolSolids(static_cast<size_t>(kind) - static_cast<size_t>(PropKind::PoolLarge)) : kind == PropKind::Torii ? std::vector<Solid>{{{-1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}, {{1.68f, 1.5f, 0.0f}, {0.2f, 2.0f, 0.2f}}} : std::vector<Solid>{propSolid(kind)};
                 for (const PropInstance& inst : scatter.instances[k]) {
                     const glm::vec3 position{inst.positionScale};
                     const float scale = inst.positionScale.w, yaw = 2.0f * std::atan2(inst.rotation.y, inst.rotation.w);

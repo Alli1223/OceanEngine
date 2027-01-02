@@ -196,13 +196,17 @@ float waveChop(vec2 gains, FrameData f) {
 // Patches of rougher and calmer sea drifting with the wind.
 float seaState(vec2 x, FrameData f) { return 0.6 + 0.8 * valueNoise(x * 0.006 - f.simRegionMax.yw); }
 
+// Calm in the lee of the land, and higher the further out. Must match offing() in SeaSurface.cpp.
+float offing(float travel, float storm) { return mix(0.45, 1.3 - 0.3 * storm, smoothstep(3.0, 30.0, travel)); }
+
 // x0: rest position; footprint: size of a pixel (or texel, or mesh cell) in metres.
 WaterSurface sampleWater(vec2 x0, float footprint, FrameData f) {
     float depth = f.fogParams.z - regionTerrainHeight(x0, f);
     vec4 weather = weatherAt(x0, f);
-    vec2 gains = seaGains(weather);
+    vec3 shore = shoreMap(x0, f);
+    vec2 gains = seaGains(weather) * vec2(offing(shore.y, weather.x), 1.0);
     WaveSample ws = sampleWaves(f.waves, uint(f.oceanParams.y), x0, f.oceanParams.x, footprint, depth,
-                                gains * seaState(x0, f) * mix(0.25, 1.0, smoothstep(0.03, 0.45, shoreMap(x0, f).z)), waveChop(gains, f));
+                                gains * seaState(x0, f) * mix(0.25, 1.0, smoothstep(0.03, 0.45, shore.z)), waveChop(gains, f));
     SurfContext c = surfContext(x0, f);
     float e = max(0.08, footprint);
     WaterSurface w;

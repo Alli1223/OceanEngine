@@ -5,6 +5,7 @@
 #include "engine/combat/Weapons.hpp"
 #include "engine/characters/Appearance.hpp"
 #include "engine/crew/Crew.hpp"
+#include "engine/world/HousePlan.hpp"
 #include "engine/net/ByteStream.hpp"
 #include "engine/homestead/Homestead.hpp"
 #include "engine/items/Adventure.hpp"
@@ -51,7 +52,7 @@
 // only boats and people are sent.
 namespace ocean {
 
-inline constexpr uint32_t kProtocolMagic = 0x4e43'4f79; // changes with the message layout, and when the same seed gives another world
+inline constexpr uint32_t kProtocolMagic = 0x4e43'4f7c; // changes with the message layout, and when the same seed gives another world
 inline constexpr uint16_t kDefaultPort = 27500;
 inline constexpr size_t kMaxPlayers = 16;
 inline constexpr size_t kMaxBoats = 24; // tenders and all
@@ -69,7 +70,20 @@ inline constexpr size_t kShotsPerPacket = 18;
 inline constexpr double kServerStep = 1.0 / 60.0;
 inline constexpr int kStepsPerSnapshot = 2;
 
-enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler, Design, Brought };
+enum class MessageType : uint8_t { Hello, Config, Input, Snapshot, Bye, Full, Adventure, Fittings, Chart, Challenge, Look, Shots, Tackle, Ship, Part, Forage, Crew, Homestead, Felled, Land, Yard, Settler, Design, Brought, Sketch };
+
+// What somebody is about to build, for the others to see: sent ten times a second while they are at it, and passed on as it
+// is. Nothing follows from it, and nothing is repeated that gets lost.
+struct BuildSketch {
+    enum class Doing : uint8_t { Nothing, Looking, Placing, Moving, TakingDown, Extending, Shaping, Count };
+    uint8_t player = 0; // filled in by the server
+    Doing doing = Doing::Nothing;
+    uint16_t kind = kNoBuildable; // of buildables(): what it is about
+    uint8_t plan = 0;             // HousePlan, if that is a house
+    bool fits = false;
+    glm::vec3 at{0.0f};
+    float yaw = 0.0f;
+};
 
 // What becomes of a design that somebody has sent.
 enum class BringResult : uint8_t { None, Welcome, NoRoom, Unusable, NotHere };
@@ -524,6 +538,13 @@ template <class S> void serialize(S& s, Built& m) {
     }
     s.vec(m.position);
     s.value(m.yaw);
+    s.value(m.plan);
+    if constexpr (S::kReading) if (m.plan && (!buildables()[m.kind].house || !possible(*buildables()[m.kind].house, {m.plan}))) m.plan = 0, s.fail();
+}
+template <class S> void serialize(S& s, BuildSketch& m) {
+    s.value(m.player), s.value(m.doing), s.value(m.kind), s.value(m.plan), s.value(m.fits), s.vec(m.at), s.value(m.yaw);
+    if constexpr (S::kReading)
+        if (m.doing >= BuildSketch::Doing::Count || (m.kind != kNoBuildable && m.kind >= buildables().size()) || !(std::abs(m.at.x) + std::abs(m.at.y) + std::abs(m.at.z) < 1e7f) || !(std::abs(m.yaw) < 100.0f)) s.fail();
 }
 template <class S> void serialize(S& s, Plot& m) {
     s.value(m.piece);
@@ -661,6 +682,7 @@ template <class S> void serialize(S& s, CrewBook& m) {
     s.value(m.uniform.dye);
     s.value(m.owed);
     s.value(m.mutiny);
+    s.value(m.canvas);
     serializeList(s, m.hands, kMostHands);
     serializeList<uint32_t>(s, m.gone, kMostGone);
 }

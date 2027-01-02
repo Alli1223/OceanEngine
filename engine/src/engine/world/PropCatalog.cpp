@@ -24,7 +24,7 @@ constexpr PropDef houseInside(const char* name) {
 }
 
 // clang-format off
-constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
+constexpr std::array<PropDef, static_cast<size_t>(K::PlannedHouse)> kCatalog{{
     // kind             name              draw    shadow  lod1   lod2   mesh
     {K::Palm0,          "palm A",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 0); }},
     {K::Palm1,          "palm B",         1700,   450,    70,    240,   [](B& b, int l) { meshPalm(b, l, 1); }},
@@ -496,6 +496,7 @@ constexpr std::array<PropDef, kWorldKindCount> kCatalog{{
     {K::WoodenQuay, "wooden quay", 1500, 200, 0, 0, [](B& b, int) { meshQuayBlock(b, false, 0); }, true},
     {K::WoodenQuayFoot, "wooden quay foot", 1500, 200, 0, 0, [](B& b, int) { meshQuayBlock(b, false, 1); }, true},
     {K::WoodenQuaySteps, "wooden quay steps", 1500, 200, 0, 0, [](B& b, int) { meshQuayBlock(b, false, 2); }, true},
+    {K::PierSteps, "pier steps", 1200, 200, 0, 0, [](B& b, int) { meshPierSteps(b); }},
 }};
 // clang-format on
 
@@ -505,6 +506,16 @@ constexpr bool inEnumOrder() {
     return true;
 }
 static_assert(inEnumOrder(), "PropCatalog: one row per PropKind, in the order of the enum");
+
+template <size_t I>
+constexpr PropDef plannedKind() {
+    constexpr K kind = static_cast<K>(static_cast<size_t>(K::PlannedHouse) + I);
+    if constexpr (I % 2) return houseInside<kind>("inside of a house");
+    else return houseOutside<kind>("house");
+}
+template <size_t... I>
+constexpr std::array<PropDef, sizeof...(I)> allPlanned(std::index_sequence<I...>) { return {plannedKind<I>()...}; }
+constexpr auto kPlannedHouses = allPlanned(std::make_index_sequence<kWorldKindCount - static_cast<size_t>(K::PlannedHouse)>{});
 
 template <size_t I>
 constexpr PropDef furniture() {
@@ -531,7 +542,7 @@ constexpr auto kFishy = allFishy(std::make_index_sequence<kPropKindCount - kFirs
 
 const PropDef& propDef(PropKind kind) {
     const auto k = static_cast<size_t>(kind);
-    return k < kWorldKindCount ? kCatalog[k] : k < kFirstFish ? kFurniture[k - kWorldKindCount] : kFishy[k - kFirstFish];
+    return k < kCatalog.size() ? kCatalog[k] : k < kWorldKindCount ? kPlannedHouses[k - kCatalog.size()] : k < kFirstFish ? kFurniture[k - kWorldKindCount] : kFishy[k - kFirstFish];
 }
 
 } // namespace ocean

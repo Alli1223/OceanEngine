@@ -203,13 +203,28 @@ void meshAnchorPile(MeshBuilder& builder) { // an old anchor lying on its chain
 void meshPierLadder(MeshBuilder& builder) { // hangs on the edge of a deck at y = 0, down into the water
     Harbour b(builder);
     for (const float x : {-0.27f, 0.27f}) {
-        b.tube({{x, -2.75f, 0.13f}, {x, 0.02f, 0.13f}, {x, 0.62f, 0.10f}, {x, 0.78f, -0.04f}, {x, 0.74f, -0.22f}, {x, 0.0f, -0.26f}}, {0.042f, 0.042f, 0.036f, 0.034f, 0.034f, 0.036f}, 8,
+        b.tube({{x, -3.5f, 0.13f}, {x, 0.02f, 0.13f}, {x, 0.62f, 0.10f}, {x, 0.78f, -0.04f}, {x, 0.74f, -0.22f}, {x, 0.0f, -0.26f}}, {0.042f, 0.042f, 0.036f, 0.034f, 0.034f, 0.036f}, 8,
                [&](int i, int) { return i ? kTimber * 1.1f : glm::mix(kTimber, kWeed, 0.7f); }, kStd);
-        for (const float y : {-0.10f, -1.55f}) b.box({x, y, 0.06f}, {0.055f, 0.035f, 0.10f}, kIron, kStd);
+        for (const float y : {-0.10f, -1.95f}) b.box({x, y, 0.06f}, {0.055f, 0.035f, 0.10f}, kIron, kStd);
     }
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < 12; ++i) {
         const float y = -0.14f - 0.30f * static_cast<float>(i);
-        rod(b, {-0.31f, y, 0.13f}, {0.31f, y, 0.13f}, 0.030f, 0.030f, y < -1.2f ? glm::mix(kTimber, kWeed, 0.6f) : kTimber * 1.25f, 7);
+        rod(b, {-0.31f, y, 0.13f}, {0.31f, y, 0.13f}, 0.030f, 0.030f, y < -1.9f ? glm::mix(kTimber, kWeed, 0.6f) : kTimber * 1.25f, 7);
+    }
+}
+
+void meshPierSteps(MeshBuilder& builder) { // from the beach up to the end of a pier at y = 0, which lies towards +Z
+    Harbour b(builder);
+    for (int i = 0; i < kPierSteps; ++i) {
+        const float y = -kPierStepRise * static_cast<float>(i + 1), z = -kPierStepRun * (static_cast<float>(i) + 0.5f);
+        b.box({0, y - 0.035f, z}, {1.12f, 0.035f, 0.5f * kPierStepRun + 0.02f}, jitterColor(b.rng(), kTimber * 1.1f, 0.14f), kStd);
+        b.box({0, y - 0.13f, z + 0.5f * kPierStepRun - 0.03f}, {1.05f, 0.10f, 0.02f}, kOld * 0.9f, kStd);
+    }
+    const vec3 foot{0, -kPierStepRise * kPierSteps, -kPierStepRun * kPierSteps};
+    for (const float x : {-1.14f, 1.14f}) {
+        b.box(0.5f * foot + vec3(x, -0.16f, 0), {0.05f, 0.14f, 0.5f * glm::length(foot) + 0.1f}, kOld, kStd, {1, 0, 0}, {0, foot.z, -foot.y});
+        for (const float t : {0.12f, 0.9f}) b.box(foot * t + vec3(x, 0.05f, 0), {0.06f, 0.95f, 0.06f}, kOld, kStd);
+        rod(b, foot * 0.05f + vec3(x, 0.98f, 0), foot * 0.97f + vec3(x, 0.98f, 0), 0.04f, 0.04f, kTimber, 7);
     }
 }
 

@@ -70,6 +70,34 @@ void GameClient::sendLook(double now) {
     m_socket.send(m_server, w.data());
 }
 
+void GameClient::sendSketch(double now) {
+    if (now - m_lastSketch < 0.1) return;
+    if (m_sketched) m_sketchEnds = 3;
+    else if (m_sketchEnds-- > 0) m_sketch = {};
+    else return void(m_sketchEnds = 0);
+    m_sketched = false, m_lastSketch = now;
+    ByteWriter w;
+    MessageHeader h{.type = MessageType::Sketch, .session = m_session};
+    serialize(w, h);
+    serialize(w, m_sketch);
+    m_socket.send(m_server, w.data());
+}
+
+void GameClient::showSketches(double now, float dt) {
+    std::erase_if(m_heard, [&](const auto& e) { return e.second.first.doing == BuildSketch::Doing::Nothing || now - e.second.second > 2.0; });
+    std::vector<BuildSketch> shown;
+    for (const auto& [id, heard] : m_heard) {
+        BuildSketch s = heard.first;
+        const auto before = std::ranges::find(m_sketches, id, &BuildSketch::player);
+        if (before != m_sketches.end() && before->doing == s.doing && before->kind == s.kind && glm::length(before->at - s.at) < 12.0f) {
+            const float k = 1.0f - std::exp(-14.0f * dt);
+            s.at = glm::mix(before->at, s.at, k), s.yaw = before->yaw + k * std::remainder(s.yaw - before->yaw, glm::two_pi<float>());
+        }
+        shown.push_back(s);
+    }
+    m_sketches = std::move(shown);
+}
+
 void GameClient::chooseShip(uint16_t type, bool final) {
     if (m_ship != std::pair(type, final)) m_ship = {type, final}, m_lastShip = 0.0;
 }
@@ -196,6 +224,10 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         const auto known = std::ranges::find(m_fitted, f.boat, &FittedBoat::boat);
         if (known == m_fitted.end()) m_fitted.push_back(std::move(f));
         else if (f.revision > known->revision) *known = std::move(f);
+    } else if (h.type == MessageType::Sketch) {
+        BuildSketch sketch;
+        serialize(r, sketch);
+        if (r.ok()) m_heard[sketch.player] = {sketch, now};
     } else if (h.type == MessageType::Brought) {
         uint16_t request = 0;
         BringResult answer = BringResult::None;
@@ -234,7 +266,7 @@ void GameClient::take(std::span<const uint8_t> data, double now, bool joined) {
         if (!r.ok() || !m_sim) return;
         auto known = std::ranges::find_if(m_sim->homesteads, [&](const Homestead& o) { return o.cellX == land.cellX && o.cellZ == land.cellZ; });
         if (known != m_sim->homesteads.end() && known->revision >= land.revision) return;
-        const auto alike = [](const Built& a, const Built& b) { return a.id == b.id && a.kind == b.kind && a.position == b.position && a.yaw == b.yaw; };
+        const auto alike = [](const Built& a, const Built& b) { return a.id == b.id && a.kind == b.kind && a.position == b.position && a.yaw == b.yaw && a.plan == b.plan; };
         const bool same = known != m_sim->homesteads.end() && std::ranges::equal(known->pieces, land.pieces, alike) && std::ranges::equal(known->works, land.works, {}, &Work::step, &Work::step); // only the yard is another
         if (known == m_sim->homesteads.end()) known = m_sim->homesteads.insert(known, std::move(land));
         else land.settlers = std::move(known->settlers), *known = std::move(land);
@@ -765,11 +797,13 @@ void GameClient::update(float dt, const PlayerControls& controls) {
         sendHello();
         m_lastHello = t;
     }
-    if (m_status == Status::Playing) sendLook(t), sendShip(t), sendDesign(t);
+    if (m_status == Status::Playing) sendLook(t), sendShip(t), sendDesign(t), sendSketch(t);
+    showSketches(t, dt);
     advanceClock(t, dt);
     if (!playing() || !m_clockSet || m_history.empty()) return;
 
     m_yaw = wrapAngle(m_yaw + controls.look.x);
+    if (m_state.carrying && itemTypes()[m_state.carrying - 1u].wagon && !m_state.use) m_yaw = m_state.yaw + std::clamp(wrapAngle(m_yaw - m_state.yaw), -0.8f, 0.8f); // it has to come along
     m_pitch = std::clamp(m_pitch + controls.look.y, -1.5f, 1.5f);
     m_turn = ((controls.turn % kTurnSteps) + kTurnSteps) % kTurnSteps;
     if (controls.order) m_order = controls.order, m_mark = controls.mark, m_height = controls.height, m_angle = controls.angle, m_extra = controls.extra;
@@ -812,7 +846,8 @@ void GameClient::update(float dt, const PlayerControls& controls) {
     if (m_previous.boat == m_state.boat && glm::length(m_previous.position - m_state.position) < 2.0f)
         m_shown.position = glm::mix(m_previous.position, m_state.position, blend);
     m_shown.position += m_error;
-    m_shown.yaw = m_yaw;
+    const bool wagon = m_state.carrying && itemTypes()[m_state.carrying - 1u].wagon; // that comes round more slowly than they look
+    m_shown.yaw = wagon && m_previous.boat == m_state.boat ? m_previous.yaw + wrapAngle(m_state.yaw - m_previous.yaw) * blend : m_yaw;
     m_shown.pitch = m_pitch;
     interpolateOthers(dt);
     updateAdventure();

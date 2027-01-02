@@ -150,7 +150,7 @@ void main() {
         float age = mod(f.cameraPos.w + rnd.x * 37.0, cycle);
         if (age > life) return;
         vec4 w = weatherAt(x, f);
-        vec2 gains = seaGains(w) * seaState(x, f);
+        vec2 gains = seaGains(w) * seaState(x, f) * vec2(offing(shoreMap(x, f).y, w.x), 1.0);
         float depth = f.fogParams.z - regionTerrainHeight(x, f);
         WaveSample ws = sampleWaves(f.waves, uint(f.oceanParams.y), x, f.oceanParams.x - age, 0.6, depth, gains, waveChop(gains, f));
         if (ws.jacobian > 0.60 + 0.12 * rnd.y || ws.displacement.y < 0.3) return;

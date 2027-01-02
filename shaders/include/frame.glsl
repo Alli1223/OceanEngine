@@ -116,6 +116,8 @@ struct FrameData {
     uint roomCount, roomPad;
     NearBuffer near;
     vec2 nearOrigin;
+    vec4 cut;      // the house that is open from above: xz of its middle, height from which nothing is drawn
+    vec4 cutFrame; // cos and sin of its yaw, half size; 0 = there is none
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer FrameRef { FrameData f; };

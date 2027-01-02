@@ -60,3 +60,14 @@ Rules for all of it:
 - [x] Wooden harbour edges: piles and planking with a flat deck, in the same sizes as the stone ones
 - [x] Corners, ends, steps down to the water, bollards and ladders, so that a whole harbour front can be closed
 - [x] Ships can tie up at the walls, people can walk on them, and they are saved like everything else
+
+## 8. Houses, sails and building together
+
+- [x] More sail or less from the helm: the crew sets it
+- [x] A wagon turns about its wheels
+- [x] A search field at the top of the long lists
+- [x] Furnishing a house with the roof taken away, and beds easy to find
+- [x] More rooms and more floors for a house that stands
+- [x] Every home has a main room, a bedroom and a washroom
+- [x] Others see what somebody is building
+- [x] Rain waters the fields; a beached ship can be pushed off; debugging buttons that fill the yard

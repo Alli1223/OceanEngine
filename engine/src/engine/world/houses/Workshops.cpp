@@ -379,13 +379,15 @@ HouseType settlersCabin() {
     h.shutters = true;
     h.addDoor(Side::Front, 0.0f);
     for (const float x : {-1.85f, 1.85f}) h.addWindow(Side::Front, x, 1.0f, 0.9f, 1.0f);
-    h.addWindow(Side::Left, 0.0f, 1.0f, 0.95f, 1.0f);
+    h.addWindow(Side::Left, -0.7f, 1.0f, 0.95f, 1.0f);
+    h.addWindow(Side::Left, 1.3f, 0.9f, 0.95f, 1.0f);
     h.addWindow(Side::Right, 0.0f, 1.0f, 0.95f, 1.0f);
-    h.against(Side::Back, 0.0f, F::Stove);
-    h.put(F::HangingLamp, 0.0f, 0.4f);
+
+    h.addRooms(Side::Left, 2.1f, F::Bed, 1);
+    h.against(Side::Back, 1.1f, F::Stove);
+    h.put(F::HangingLamp, 1.0f, 0.3f);
     return h;
 }
-
 HouseType settlersHouse() {
     HouseType h;
     h.id = "settler's house";
@@ -406,14 +408,15 @@ HouseType settlersHouse() {
     for (const float x : {-2.2f, 2.2f}) h.addWindow(Side::Front, x, 1.1f, 0.9f, 1.05f), h.addWindow(Side::Front, x, 0.95f, 0.9f, 1.05f, 1);
     h.addWindow(Side::Left, 0.5f, 1.0f, 0.95f, 1.0f);
     h.addWindow(Side::Right, 0.5f, 1.0f, 0.95f, 1.0f);
-    h.addWindow(Side::Left, 0.5f, 0.95f, 0.95f, 1.0f, 1);
+    h.addWindow(Side::Left, -0.2f, 0.95f, 0.95f, 1.0f, 1);
     h.stairs = HouseStairs{.foot = 0.9f, .z = -2.42f};
+
     h.against(Side::Right, -1.2f, F::Stove);
     h.put(F::HangingLamp, -1.0f, 0.6f);
-    h.put(F::HangingLamp, 0.6f, 0.6f, 0.0f, 0, 1);
+    h.put(F::HangingLamp, 1.8f, 0.6f);
+    h.addRoomsUpstairs(1.12f, F::Bed, 1);
     return h;
 }
-
 HouseType harbourOffice() {
     HouseType h;
     h.id = "harbour master's office";

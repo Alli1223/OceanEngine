@@ -40,7 +40,8 @@ struct Built {
     uint16_t kind = 0; // index into buildables()
     glm::vec3 position{0.0f};
     float yaw = 0.0f;
-    const Buildable& spec() const { return buildables()[kind]; }
+    uint8_t plan = 0; // what has been added to a house (HousePlan.hpp)
+    const Buildable& spec() const { return plan ? buildableAs(kind, plan) : buildables()[kind]; }
     Site site() const { return {position, yaw}; }
 };
 
@@ -118,6 +119,8 @@ bool overlap(const Buildable& a, const Site& s, const Buildable& b, const Site& 
 // Where it goes when somebody points there: pier sections join on to others, and everything stands at its proper
 // height. `floor`: the height of what they point at (Footing::Floor).
 Site settled(const Homestead& h, const WorldGenerator& world, const Buildable& b, Site s, float floor);
+float away(const Buildable& b, const Site& s, glm::vec2 p); // metres from p to the edge of the ground it takes up; < 0 on it
+bool mayBuild(const Homestead& h, glm::vec3 feet); // from there: at the plans, or in a home or just outside it
 bool standsOn(const Built& thing, const Built& under); // furniture in a house, a lamp on a pier
 float floorAt(const Homestead& h, const WorldGenerator& world, glm::vec2 p); // of a pier, a house, or the ground
 // Is there room, and the right ground? `ignore`: a piece that is being moved.

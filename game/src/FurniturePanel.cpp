@@ -60,10 +60,11 @@ std::optional<uint16_t> FurniturePanel::draw(Ui& ui, const GameClient& client) {
         const auto stored = std::ranges::find(a.store, id, &Stored::type);
         const int owned = stored != a.store.end() ? stored->count : 0;
         if (!free && (shop ? piece.price == 0 && owned == 0 : owned == 0)) continue;
-        if ((shop || free) && static_cast<size_t>(piece.area) != m_area) continue;
+        if (m_search.empty() && (shop || free) && static_cast<size_t>(piece.area) != m_area) continue;
+        if (!matches(m_search, {type.name, type.furniture() ? kAreas[static_cast<size_t>(piece.area)] : ""})) continue;
         pieces.push_back({id, owned});
     }
-    if (!shop && !free && pieces.empty()) {
+    if (!shop && !free && pieces.empty() && m_search.empty()) {
         draw.text({r.lo.x, r.lo.y + 30.0f}, "It is empty. Buy furniture from the seller in a village square, or put away something from the ship: take the hammer (4), pick it up and press X. Goods in your arms go into the hold with X as well.", {.size = 20.0f, .color = kInk, .wrap = r.width()});
         return order;
     }

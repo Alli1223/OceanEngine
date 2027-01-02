@@ -4,6 +4,7 @@
 #include "engine/homestead/Homestead.hpp"
 #include "engine/player/Player.hpp"
 #include "engine/traffic/TradeFleet.hpp"
+#include "engine/world/HousePlan.hpp"
 #include "engine/world/WalkMap.hpp"
 
 #include <atomic>
@@ -204,6 +205,7 @@ private:
     bool shipAt(const Homestead& h, const Built& pier, std::span<const BoatState> boats) const;
     std::vector<std::pair<WorldEdits::TileKey, WorldEdits::Tile>> landSave() const;
     Obstacle buildHarbour(Homestead& h, const Island& island, const Buildable& b, const Site& s, bool pay);
+    Obstacle extend(Homestead& h, const Island& island, uint16_t piece, HousePlan plan, bool pay);
     Obstacle rebuildOffice(Homestead& h, const Island& island, const struct Office& to, bool pay);
     void giveBack(Homestead& h, const Built& piece); // what it was made of, to the yard
     Obstacle build(Homestead& h, const Island& island, const Buildable& b, uint16_t kind, Site s, float floor, bool pay);

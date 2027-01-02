@@ -37,6 +37,8 @@ struct Following { // kept between frames
     float aside = 0.0f, nearer = 0.0f; // from outside: over the right shoulder with a weapon in hand, closer while aiming, 0..1
 };
 void followPlayer(ocean::FlyCamera& camera, const ocean::GameClient& client, const ocean::WorldGenerator& world, ViewMode mode, Following& following, float dt);
+// Are they at her helm, with somebody aboard who sees to the sails when told to?
+bool crewMinds(const ocean::GameClient& client);
 // Prompts, station help and name tags, drawn over the scene.
 void drawHud(Ui& ui, const ocean::GameClient& client, const ocean::FlyCamera& camera, bool captured, bool panelOpen);
 // The same while flying about in no-clip.

@@ -23,24 +23,24 @@ HouseType fishermansHut() {
     h.paint = HousePaint::Island;
     h.roof = {RoofShape::Hip, RoofCover::Thatch, kThatch, 2.1f, 0.65f};
     h.shutters = true;
-    h.addDoor(Side::Front, 0.0f);
-    h.addWindow(Side::Left, 0.6f);
+    h.addDoor(Side::Front, 0.5f);
+    h.addWindow(Side::Left, 1.25f);
     h.addWindow(Side::Right, 0.4f);
+    h.addWindow(Side::Back, -1.1f, 0.7f);
 
-    h.put(F::Hammock, -1.80f, -0.95f, 0.0f, 0);
-    h.against(Side::Back, 0.2f, F::SeaChest, 1);
-    h.against(Side::Back, 0.3f, F::WallNet);
-    h.put(F::Rug, 0.0f, 0.3f, 0.0f, 0);
-    h.put(F::TeaTable, 1.35f, 0.35f, 0.0f, 1);
-    h.put(F::Stool, 1.95f, 0.95f);
-    h.put(F::Stool, 0.85f, -0.35f);
-    h.put(F::Barrel, 1.92f, -1.72f);
-    h.against(Side::Front, 1.55f, F::WallShelf, 0);
-    h.put(F::Plant, -2.0f, 1.80f, 0.0f, 1);
-    h.put(F::HangingLamp, 0.0f, 0.0f);
+    h.addRooms(Side::Left, 1.75f, F::Bunk, 1);
+    h.against(Side::Back, 1.0f, F::SeaChest, 1);
+    h.against(Side::Back, 0.9f, F::WallNet);
+    h.put(F::Rug, 0.8f, 0.3f, 0.0f, 0);
+    h.put(F::TeaTable, 1.75f, 0.1f, 0.0f, 1);
+    h.put(F::Stool, 1.75f, 0.75f);
+    h.put(F::Stool, 1.75f, -0.6f);
+    h.put(F::Barrel, 1.95f, -1.75f);
+    h.against(Side::Front, 1.68f, F::WallShelf, 0);
+    h.put(F::Plant, 2.05f, 1.85f, 0.0f, 1);
+    h.put(F::HangingLamp, 0.9f, 0.0f);
     return h;
 }
-
 HouseType stiltHouse() {
     HouseType h;
     h.id = "stilt house";
@@ -58,27 +58,24 @@ HouseType stiltHouse() {
     h.addDoor(Side::Front, 0.0f);
     h.addWindow(Side::Front, -1.95f);
     h.addWindow(Side::Front, 1.95f);
-    h.addWindow(Side::Left, 1.1f);
+    h.addWindow(Side::Left, 1.3f);
+    h.addWindow(Side::Left, -0.8f);
     h.addWindow(Side::Right, 1.2f);
 
-    h.against(Side::Back, -2.25f, F::Bed, 0);
-    h.against(Side::Left, -1.2f, F::Painting, 1);
-    h.against(Side::Left, 0.75f, F::SeaChest, 0);
+    h.addRooms(Side::Left, 2.2f, F::Bed, 0);
     h.against(Side::Right, -1.0f, F::Stove);
     h.against(Side::Back, 1.05f, F::Counter);
     h.against(Side::Back, 1.05f, F::WallShelf, 0);
-    h.put(F::Herbs, 0.0f, -1.7f);
-    h.put(F::Rug, 0.0f, 0.4f, 0.0f, 0);
-    h.put(F::Cat, 0.35f, 0.1f, 0.6f, 0);
+    h.against(Side::Back, 2.55f, F::Painting, 1);
+    h.put(F::Herbs, 0.9f, -1.7f);
+    h.put(F::Rug, 0.9f, 0.3f, 0.0f, 0);
+    h.put(F::Cat, 1.25f, 0.0f, 0.6f, 0);
     h.put(F::TeaTable, 1.95f, 1.25f);
     h.put(F::Stool, 2.65f, 1.55f);
     h.put(F::Stool, 1.25f, 1.65f);
-    h.put(F::ArmChair, -2.15f, 1.65f, 2.3f);
-    h.put(F::Plant, -0.95f, 2.0f, 0.0f, 1);
-    h.put(F::HangingLamp, 0.0f, 0.0f);
+    h.put(F::HangingLamp, 1.0f, 0.1f);
     return h;
 }
-
 HouseType beachBar() {
     HouseType h;
     h.id = "beach bar";

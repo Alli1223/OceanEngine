@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/world/Quay.hpp"
 #include "engine/items/ItemType.hpp"
 #include "engine/world/IslandFeatures.hpp"
 
@@ -90,9 +91,12 @@ struct Buildable {
 
 const std::vector<Buildable>& buildables();
 inline constexpr uint16_t kNoBuildable = 0xffff;
+// A house that has been added to: its row, as it is now. The row itself if that is not possible
+const Buildable& buildableAs(uint16_t kind, uint8_t plan);
+Buildable houseRow(const HouseType& house); // for any house; it has to outlive the row
 uint16_t buildableIndex(std::string_view id); // kNoBuildable if there is none
 
-inline constexpr float kPierDeck = 1.15f, kPierSection = 4.0f, kPierHalf = 1.25f;
+inline constexpr float kPierSection = 4.0f, kPierHalf = 1.25f;
 // In the space of the first land office; Office.hpp knows where it is in the others
 inline constexpr glm::vec3 kPlanTable{0.75f, 0.42f, -0.35f};
 // In the space of the stockyard: its floor, and the board beside it
